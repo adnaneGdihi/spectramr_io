@@ -23,37 +23,6 @@ from spectramr_io.tissue_maps import Slab
 __all__ = ["play_slice", "play_volume"]
 
 
-def _moved(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid: tuple) -> Any:
-    """``field`` ``(n, L, h, w)`` as the cells at ``where`` ``(3, h, w)`` see it in each pose of
-    ``moves``: ``(P, n, h, w)``. ``grid`` is ``(os, matrix, fov_mm, os_z, nz, voxel_z_mm,
-    z0_mm)``."""
-    import numpy as np
-    import torch
-
-    def stacked(i: int) -> Any:
-        return torch.as_tensor(np.stack([m[i] for m in moves])).to(where.device, where.dtype)
-
-    at = torch.einsum("pab,bhw->pahw", stacked(0), where) + stacked(1)[:, :, None, None]
-    os, (ny, nx), fov, os_z, nz, dz, z0 = grid
-    depth, h, w = field.shape[-3:]
-
-    def unit(index: Any, n: int) -> Any:
-        return 2.0 * index / (n - 1) - 1.0 if n > 1 else index * 0.0
-
-    x = unit((at[:, 0] / fov[1] * nx + nx // 2 + 0.5) * os - 0.5, w)
-    y = unit((at[:, 1] / fov[0] * ny + ny // 2 + 0.5) * os - 0.5, h)
-    z = unit(((at[:, 2] - z0) / dz + nz // 2 + 0.5) * os_z - 0.5, depth)
-    points = torch.stack([x, y, z], dim=-1)[:, None].to(torch.float32)
-    out = torch.nn.functional.grid_sample(
-        field[None].expand(len(moves), -1, -1, -1, -1),
-        points,
-        mode="bilinear",
-        padding_mode="border",
-        align_corners=True,
-    )
-    return out[:, :, 0]
-
-
 def _layered(name: str, v: Any, shape: tuple[int, int, int], device: Any) -> Any:
     """A number, ``(h, w)`` or ``(L, h, w)`` map as float32 ``(L, h, w)``."""
     import torch
@@ -85,6 +54,16 @@ def _coils(scanner: Any, maps: Any, shape: tuple, matrix: tuple, threads: int | 
     return flat[:, None].expand(-1, shape[0], -1, -1)
 
 
+def _warp(bend: Any, where: Any, moves: Sequence[tuple[Any, Any]]) -> Any:
+    """``(pose * 9, cell)`` of ``bend`` where the cells at ``where`` ``(3, h, w)`` mm are in each
+    pose; the coils stay with the scanner, so their field follows the position."""
+    import torch
+
+    at = where.flatten(1)
+    seen = [at.new_tensor(r) @ at + at.new_tensor(d)[:, None] for r, d in moves] or [at]
+    return torch.cat([bend.block(p) for p in seen]).contiguous()
+
+
 def _play_stack(
     seq: PulseqSequence,
     layers: Sequence[Any],
@@ -102,8 +81,11 @@ def _play_stack(
     min_amplitude: float,
     threads: int | None,
     coil_at: Any,
+    pairs: Any = None,
 ) -> Any:
-    """``voxel_z`` is ``(layers per voxel, nz, voxel_mm, centre_mm)`` of the stack's grid."""
+    """``voxel_z`` is ``(layers per voxel, nz, voxel_mm, centre_mm)`` of the stack's grid.
+    ``pairs`` are ``(flip scales, mm)`` bins that the engine carries itself: they differ from the
+    one layer in their flip angles, and stand for the two at that distance from it."""
     import numpy as np
     import torch
 
@@ -125,20 +107,24 @@ def _play_stack(
         "eddy": [(a, t * 1e-3) for a, t in errors.eddy],
         "merge_per_m": errors.eddy_merge_per_m if any(a for a, _ in errors.eddy) else None,
     }
+    bend = errors.gradient_nonlinearity
+    bend = None if bend is None or bend.linear() else bend
     total, out = None, None
+    shared: dict = {}
     states, dropped = 0, 0.0
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
         tensors = _object(maps, replace(scanner, b0_hz=b0[i], b1_scale=b1[i], errors=None))
         layer_coils = coils[:, i]
-        if moves:
+        if moves or bend:
             where = scanner_fields.positions(
                 tuple(pd.shape), matrix, maps.fov_mm, offset_mm=z, device=pd.device
             )
+        if moves:
             grid = (os, matrix, maps.fov_mm, *voxel_z)
             ri = torch.view_as_real(coils.resolve_conj().contiguous())
-            seen_b0 = _moved(b0[None], where, moves, grid)[:, 0]
-            seen_b1 = _moved(b1[None], where, moves, grid)[:, 0]
-            seen = _moved(ri.movedim(-1, 1).flatten(0, 1), where, moves, grid)
+            seen_b0 = scanner_errors.moved_fields(b0[None], where, moves, grid)[:, 0]
+            seen_b1 = scanner_errors.moved_fields(b1[None], where, moves, grid)[:, 0]
+            seen = scanner_errors.moved_fields(ri.movedim(-1, 1).flatten(0, 1), where, moves, grid)
             seen = seen.unflatten(1, (-1, 2)).movedim(2, -1)
             layer_coils = torch.view_as_complex(seen.contiguous())
             # A pose at rest reads the fields as given, without the rounding of interpolation.
@@ -151,6 +137,9 @@ def _play_stack(
             tensors[6] = seen_b1.flatten(0, 1).contiguous()
             layer_coils = layer_coils.flatten(0, 1)
         last = i == len(z_mm) - 1
+        warp = None
+        if bend:
+            warp = _warp(bend, where, moves)
         res = dispatch.op(
             PLAY,
             *tensors,
@@ -174,7 +163,10 @@ def _play_stack(
             pose_of_excitation=of_excitation or None,
             weight=weight,
             previous=total,
+            warp=warp,
             noise_std=noise_std_of,
+            layers=pairs,
+            shared=shared,
             **gradients,
         )
         total, out = res["signal"], res
@@ -218,6 +210,19 @@ def play_slice(
         keep = (np.abs(scales[:, excite]) > 1e-4).any(axis=1)
         rel, scales = rel[keep], scales[keep]
     z = [float(offset_mm + v) for v in rel]
+    bins_of = None
+    # A symmetric pulse flips the layers at +-z alike, and without a concomitant field they differ
+    # in the kz phase alone: one run of the engine carries every such pair.
+    bend = errors.gradient_nonlinearity
+    if scales is not None and not scanner.concomitant and (bend is None or bend.linear()):
+        symmetric = np.allclose(scales, scales[::-1], rtol=0.0, atol=1e-9)
+        if symmetric and np.allclose(rel, -rel[::-1]):
+            upper = rel > -0.25 * dz
+            bins_of = [
+                ([float(f) for f in row], float(v) if v > 0.25 * dz else 0.0)
+                for v, row in zip(rel[upper], scales[upper], strict=True)
+            ]
+            z, scales = [float(offset_mm)], None
     one = len(z)
     b = [_layered(n, getattr(scanner, n), (1, *maps.pd.shape), maps.pd.device)[0]
          for n in ("b0_hz", "b1_scale")]  # fmt: skip
@@ -239,6 +244,7 @@ def play_slice(
         min_amplitude=min_amplitude,
         threads=threads,
         coil_at=coils.expand(-1, one, -1, -1),
+        pairs=bins_of,
     )
 
 

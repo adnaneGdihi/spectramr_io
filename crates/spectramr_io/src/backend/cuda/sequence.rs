@@ -5,9 +5,9 @@
 use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
-use crate::kernels::sequence::{Graph, Grid, Poses};
+use crate::kernels::sequence::{Graph, Grid, Layer, Poses, Route, combinable};
 use crate::pulseq::Program;
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 pub(crate) static MODULE: Module = Module {
     name: "sequence.cu",
@@ -15,9 +15,10 @@ pub(crate) static MODULE: Module = Module {
     kernels: &[
         "sq_check",
         "sq_pose",
-        "sq_rotate",
+        "sq_coef",
+        "sq_see",
         "sq_cycles",
-        "sq_route",
+        "sq_step",
         "sq_readout",
         "sq_sum",
         "sq_noise",
@@ -42,6 +43,45 @@ pub fn rows_len(p: &Program, grid: &Grid, n_coils: usize) -> usize {
     samples_per_launch(p, grid, n_coils) * n_coils * grid.cells.0
 }
 
+/// The routes of one period as `sq_step` reads them, with their diffusion weightings: first the
+/// slots of the `states` next states that no route writes (`src` -1), then the routes, `from`
+/// flagged with 4 where an earlier route has written the slot.
+fn steps(routes: &[Route]) -> (Vec<[i32; 4]>, Vec<f32>, Vec<[f32; 6]>) {
+    let mut written = vec![false; 3 * next_states(routes)];
+    let slot = |r: &Route| 3 * r.dst as usize + r.to as usize;
+    let routed: Vec<[i32; 4]> = routes
+        .iter()
+        .map(|r| {
+            let add = std::mem::replace(&mut written[slot(r)], true);
+            [
+                r.src as i32,
+                i32::from(r.from) | (i32::from(add) << 2),
+                r.dst as i32,
+                r.to.into(),
+            ]
+        })
+        .collect();
+    let empty = written.iter().enumerate().filter(|(_, w)| !**w);
+    let mut out: Vec<[i32; 4]> = empty
+        .map(|(i, _)| [-1, 0, (i / 3) as i32, (i % 3) as i32])
+        .collect();
+    let mut weight = vec![0.0; out.len()];
+    let mut tensor = vec![[0.0; 6]; out.len()];
+    out.extend(routed);
+    weight.extend(routes.iter().map(|r| r.b));
+    tensor.extend(routes.iter().map(|r| r.bt));
+    (out, weight, tensor)
+}
+
+fn next_states(routes: &[Route]) -> usize {
+    routes.iter().map(|r| r.dst as usize + 1).max().unwrap_or(1)
+}
+
+/// The rows of the route table of [`tables`].
+pub fn route_rows(g: &Graph) -> usize {
+    g.routes.iter().map(|r| steps(r).0.len()).sum()
+}
+
 /// The host tables the kernels read.
 pub struct Tables {
     /// `[seconds, gx, gy, gz]` of every period, in play order.
@@ -49,6 +89,8 @@ pub struct Tables {
     /// `[src, from, dst, to]` of every period, and its diffusion weighting.
     pub routes: Vec<i32>,
     pub route_b: Vec<f32>,
+    /// The tensor of every route's weighting, `[xx, yy, zz, xy, xz, yz]`.
+    pub route_bt: Vec<f32>,
     /// `[kx, ky, kz, weight, t]` per sample of every coherence a readout sees.
     pub samples: Vec<f64>,
     pub place: Vec<f64>,
@@ -59,7 +101,13 @@ pub struct Tables {
 }
 
 pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
-    let routes = || g.routes.iter().flatten();
+    let (mut routes, mut route_b, mut route_bt) = (Vec::new(), Vec::new(), Vec::new());
+    for period in &g.routes {
+        let (r, b, t) = steps(period);
+        routes.extend(r.into_iter().flatten());
+        route_b.extend(b);
+        route_bt.extend(t.into_iter().flatten());
+    }
     let mut samples = Vec::new();
     for (r, seen) in p.readouts.iter().zip(&g.seen) {
         for s in seen {
@@ -76,10 +124,9 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
             .iter()
             .flat_map(|p| p.nodes.iter().flatten().copied())
             .collect(),
-        routes: routes()
-            .flat_map(|r| [r.src as i32, r.from.into(), r.dst as i32, r.to.into()])
-            .collect(),
-        route_b: routes().map(|r| r.b).collect(),
+        routes,
+        route_b,
+        route_bt,
         samples,
         keys: g.keys.iter().flatten().flatten().copied().collect(),
         poses: if poses.poses.is_empty() {
@@ -106,7 +153,8 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
 }
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
-/// scratch and output buffers `amp`, `next` `(states, 3, cell)`, `cycles` `(cell,)`, `rows`
+/// scratch and output buffers `amp`, `next` `(states, 3, cell)`, `cycles` `(cell,)`, `coef` float4
+/// `(cell,)`, `seen` complex64 `(cell,)`, `rows`
 /// ([`rows_len`]).
 #[derive(Clone, Copy)]
 pub struct Buffers {
@@ -116,6 +164,9 @@ pub struct Buffers {
     pub nodes: u64,
     pub routes: u64,
     pub route_b: u64,
+    pub route_bt: u64,
+    /// `(pose, 9, cell)` float32 of a nonlinear gradient, 0 for none.
+    pub warp: u64,
     pub samples: u64,
     pub place: u64,
     pub keys: u64,
@@ -123,44 +174,107 @@ pub struct Buffers {
     pub amp: u64,
     pub next: u64,
     pub cycles: u64,
+    pub coef: u64,
+    pub seen: u64,
     pub rows: u64,
     pub status: u64,
     pub out: u64,
 }
 
+/// The layers one pass carries through the program: `combine`d ahead of the readouts, or a single
+/// one whose mirrored pair is summed with the readouts.
+struct Pass<'a> {
+    layers: &'a [Layer],
+    combine: bool,
+}
+
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
+/// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`.
+#[allow(clippy::too_many_arguments)]
 pub fn play(
+    p: &Program,
+    g: &Graph,
+    grid: &Grid,
+    motion: &Poses,
+    layers: &[Layer],
+    frame: (i32, u64),
+    n_coils: usize,
+    capacity: usize,
+    b: Buffers,
+) -> Result<()> {
+    if layers.is_empty() {
+        let own = [Layer {
+            flips: vec![1.0; p.periods.len()],
+            mirror_mm: grid.mirror_mm,
+        }];
+        let pass = Pass {
+            layers: &own,
+            combine: false,
+        };
+        return run(p, g, grid, motion, frame, n_coils, pass, b);
+    }
+    let combine = combinable(p, grid);
+    for chunk in layers.chunks(if combine { capacity.max(1) } else { 1 }) {
+        let pass = Pass {
+            layers: chunk,
+            combine,
+        };
+        run(p, g, grid, motion, frame, n_coils, pass, b)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run(
     p: &Program,
     g: &Graph,
     grid: &Grid,
     motion: &Poses,
     (device, stream): (i32, u64),
     n_coils: usize,
+    pass: Pass<'_>,
     b: Buffers,
 ) -> Result<()> {
     let l = Launch::new(&MODULE, device, stream)?;
     let cells = grid.cells.0 * grid.cells.1;
     let per_cell = grid_checked(cells)?;
     let [t1, t2, pd, adc, ppm, b0, b1] = b.maps.map(Arg::P);
-    let (mut amp, mut next) = (b.amp, b.next);
-    let mut a = [
-        t1,
-        t2,
-        pd,
-        adc,
-        ppm,
-        b0,
-        b1,
-        Arg::P(b.t2_prime),
-        Arg::P(amp),
-        Arg::P(b.status),
-        u(cells),
-    ];
-    l.run("sq_check", per_cell, BLOCK, &mut a)?;
+    // Every layer has its amplitudes; a step writes into the spare set, which then changes
+    // places with the layer's.
+    let size = 3 * cells * g.states * 8;
+    let mut amps: Vec<u64> = (0..pass.layers.len())
+        .map(|k| b.amp + (k * size) as u64)
+        .collect();
+    let mut spare = b.next;
+    let coef = |k: usize| Arg::P(b.coef + (k * cells * 16) as u64);
+    let mirror = match pass.combine {
+        true => 0.0,
+        false => pass.layers[0].mirror_mm * 1e-3,
+    };
+    for &amp in &amps {
+        let mut a = [
+            t1,
+            t2,
+            pd,
+            adc,
+            ppm,
+            b0,
+            b1,
+            Arg::P(b.t2_prime),
+            Arg::P(amp),
+            Arg::P(b.status),
+            u(cells),
+        ];
+        l.run("sq_check", per_cell, BLOCK, &mut a)?;
+    }
     // The pose table's address, 0 for a still object; b0, b1 and coils hold a block per pose.
     let table = |i: usize| match motion.poses.is_empty() {
         true => 0,
         false => b.poses + (i * 96) as u64,
+    };
+    let warp = |i: usize| match b.warp {
+        0 => Arg::P(0),
+        base => Arg::P(base + (i * 9 * cells * 4) as u64),
     };
     let block = |base: u64, i: usize, size: usize| Arg::P(base + (i * cells * size) as u64);
     let cycles = |first: usize, end: usize, reset: bool, pose: usize| -> Result<()> {
@@ -181,39 +295,42 @@ pub fn play(
         l.run("sq_cycles", per_cell, BLOCK, &mut a)
     };
     let (mut node, mut route, mut sample, mut first) = (0, 0, 0, 0);
-    let mut states = 1;
     let step = samples_per_launch(p, grid, n_coils);
     let mut pose = p.periods.first().and_then(|p| motion.of(p)).unwrap_or(0);
     let mut key = 0;
-    for ((period, routes), keys) in p.periods.iter().zip(&g.routes).zip(&g.keys) {
+    let periods = p.periods.iter().zip(&g.routes).zip(&g.keys);
+    for (index, ((period, routes), keys)) in periods.enumerate() {
         let next_pose = motion.of(period).unwrap_or(0);
         if next_pose != pose {
-            let mut a = [
-                Arg::P(amp),
-                pd,
-                block(b.maps[5], pose, 4),
-                block(b.maps[5], next_pose, 4),
-                Arg::P(b.keys + (key * 32) as u64),
-                u(cells),
-                u(keys.len()),
-                Arg::P(table(pose)),
-                Arg::P(table(next_pose)),
-                Arg::P(b.place),
-            ];
-            l.run("sq_pose", per_cell, BLOCK, &mut a)?;
+            for &amp in &amps {
+                let mut a = [
+                    Arg::P(amp),
+                    pd,
+                    block(b.maps[5], pose, 4),
+                    block(b.maps[5], next_pose, 4),
+                    Arg::P(b.keys + (key * 32) as u64),
+                    u(cells),
+                    u(keys.len()),
+                    Arg::P(table(pose)),
+                    Arg::P(table(next_pose)),
+                    Arg::P(b.place),
+                    warp(pose),
+                    warp(next_pose),
+                ];
+                l.run("sq_pose", per_cell, BLOCK, &mut a)?;
+            }
             pose = next_pose;
         }
         key += keys.len();
-        let mut a = [
-            Arg::P(amp),
-            block(b.maps[6], pose, 4),
-            pd,
-            u(cells),
-            u(states),
-            Arg::D(period.flip_deg),
-            Arg::D(period.phase_rad),
-        ];
-        l.run("sq_rotate", per_cell, BLOCK, &mut a)?;
+        for (k, layer) in pass.layers.iter().enumerate() {
+            let mut a = [
+                coef(k),
+                block(b.maps[6], pose, 4),
+                u(cells),
+                Arg::D(period.flip_deg * layer.flips[index]),
+            ];
+            l.run("sq_coef", per_cell, BLOCK, &mut a)?;
+        }
         cycles(0, 0, true, pose)?;
         let mut done = 0;
         for i in period.readouts.clone() {
@@ -223,12 +340,32 @@ pub fn play(
                 cycles(node + done, node + s.nodes, false, pose)?;
                 done = s.nodes;
                 for (j, seen) in g.seen[i].iter().enumerate() {
-                    let state = 3 * seen.state as usize + seen.from as usize;
+                    let kz = seen.k[2] + r.q.first().map_or(0.0, |q| q[2]);
+                    for (k, (layer, &amp)) in pass.layers.iter().zip(&amps).enumerate() {
+                        let half = layer.mirror_mm * 1e-3;
+                        let share = match pass.combine && half > 0.0 {
+                            true => 2.0 * (TAU * kz * half).cos(),
+                            false => 1.0,
+                        };
+                        let mut a = [
+                            Arg::P(amp),
+                            Arg::P(b.seen),
+                            coef(k),
+                            pd,
+                            u(cells),
+                            u(seen.state as usize),
+                            u(seen.from as usize),
+                            Arg::D(period.phase_rad),
+                            Arg::F(share as f32),
+                            Arg::U(u32::from(k > 0)),
+                        ];
+                        l.run("sq_see", per_cell, BLOCK, &mut a)?;
+                    }
                     let k = Arg::P(b.samples + ((sample + j * ns) * 40) as u64);
                     for from in (s.first..s.end).step_by(step) {
                         let count = step.min(s.end - from);
                         let mut a = [
-                            Arg::P(amp + (state * cells * 8) as u64),
+                            Arg::P(b.seen),
                             t2,
                             pd,
                             adc,
@@ -252,6 +389,13 @@ pub fn play(
                             Arg::D(FRAC_PI_2 - r.phase_rad),
                             Arg::P(b.place),
                             Arg::P(table(pose)),
+                            warp(pose),
+                            Arg::D(seen.bt[0]),
+                            Arg::D(seen.bt[1]),
+                            Arg::D(seen.bt[2]),
+                            Arg::D(seen.bt[3]),
+                            Arg::D(seen.bt[4]),
+                            Arg::D(seen.bt[5]),
                         ];
                         let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
                         l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;
@@ -265,6 +409,7 @@ pub fn play(
                             u(from),
                             u(count),
                             Arg::D(grid.scale()),
+                            Arg::D(mirror),
                         ];
                         l.run("sq_sum", grid_checked(n_coils * count)?, BLOCK, &mut a)?;
                     }
@@ -275,33 +420,39 @@ pub fn play(
         }
         cycles(node + done, node + period.nodes.len(), false, pose)?;
         node += period.nodes.len();
-        states = routes.iter().map(|r| r.dst as usize + 1).max().unwrap_or(1);
-        let mut a = [
-            Arg::P(amp),
-            Arg::P(next),
-            t1,
-            t2,
-            adc,
-            pd,
-            Arg::P(b.cycles),
-            Arg::P(b.routes),
-            Arg::P(b.route_b),
-            u(cells),
-            u(route),
-            u(route + routes.len()),
-            u(states),
-            Arg::D(period.dt_s),
-        ];
-        l.run("sq_route", per_cell, BLOCK, &mut a)?;
-        route += routes.len();
-        std::mem::swap(&mut amp, &mut next);
+        let rows = steps(routes).0.len();
+        for (k, amp) in amps.iter_mut().enumerate() {
+            let mut a = [
+                Arg::P(*amp),
+                Arg::P(spare),
+                coef(k),
+                t1,
+                t2,
+                adc,
+                pd,
+                Arg::P(b.cycles),
+                Arg::P(b.routes),
+                Arg::P(b.route_b),
+                u(cells),
+                u(route),
+                u(route + rows),
+                Arg::D(period.dt_s),
+                Arg::D(period.phase_rad),
+                Arg::P(b.route_bt),
+                warp(pose),
+            ];
+            l.run("sq_step", per_cell, BLOCK, &mut a)?;
+            std::mem::swap(amp, &mut spare);
+        }
+        route += rows;
     }
     Ok(())
 }
 
-/// Adds the host's noise draws of `seed` to `out`; `std` float32 holds one level per sample.
+/// Adds the host's noise draws of `seed` to `out` `(coil, n)`; `std` float32 holds one level per
+/// sample.
 pub fn noise(
-    p: &Program,
+    n: usize,
     (device, stream): (i32, u64),
     n_coils: usize,
     seed: u64,
@@ -309,7 +460,6 @@ pub fn noise(
     out: u64,
 ) -> Result<()> {
     let l = Launch::new(&MODULE, device, stream)?;
-    let n = p.samples();
     let mut a = [
         Arg::P(out),
         Arg::P(std),

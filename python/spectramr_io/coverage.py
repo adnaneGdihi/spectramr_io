@@ -129,6 +129,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": patient_entries.render_cuda,
     },
     # The simulated scan (``spectramr_io.scanner_twin``): kernels/scanner_twin and its NVRTC twin.
+    "scanner_twin:noise": {"cpu": sequence_entries.noise_cpu, "cuda": sequence_entries.noise_cuda},
     "scanner_twin:play": {
         "cpu": sequence_entries.play_cpu,
         "cuda": sequence_entries.play_cuda,

@@ -17,6 +17,7 @@ fn grid(n: usize) -> Grid {
         field_t: 3.0,
         offset_mm: 0.0,
         concomitant: None,
+        mirror_mm: 0.0,
     }
 }
 
@@ -61,6 +62,7 @@ fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<usize>) -> Pe
         q: [0.0, 0.0, qz],
         m1: [0.0, 0.0, 0.5 * qz * dt],
         b: 4e-6 * std::f64::consts::PI.powi(2) * qz * qz * dt / 3.0,
+        bt: [0.0; 6],
         nodes: vec![],
         readouts: readout.map_or(0..0, |i| i..i + 1),
     }
@@ -79,6 +81,7 @@ fn readout(i: usize, p: &Period, at: f64, n: usize, dwell: f64) -> Readout {
         q: t.iter().map(|&t| q(t)).collect(),
         m1: [0.0, 0.0, 0.5 * q(mid)[2] * mid],
         b: p.b * (mid / p.dt_s).powi(3),
+        bt: [0.0; 6],
         segments: vec![Segment {
             first: 0,
             end: n,

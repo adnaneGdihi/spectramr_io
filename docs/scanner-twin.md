@@ -30,7 +30,7 @@ coil dominates and as `B` where the body does. They are equal at `noise_crossove
 published values lie between 0.25 and 1 T and depend on the coil. The default `snr0` is an assumption.
 Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
 
-Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay and concomitant
+Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), and `scan` refuses them by name. Not modelled by either:
 magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
 
@@ -116,9 +116,11 @@ Time on one V100 (128 x 128, 4 coils, 256 x 256 cells), relative to the same sca
 | motion, a pose per excitation | 1.3 | 1.0 | 1.1 |
 | eddy currents (1 %, 1 ms) | 1.4 | see below | 1.1 |
 
-A slice profile costs one run per bin: 8.8 times a gradient echo at 9 bins over 2 thicknesses
-(`small_tip`) and 19 times at 15 bins over 3 (`bloch`). A volume costs its layers times one layer
-(128 x 128 x 32 gradient echo: 616 s). Eight dielectric coil maps on 256 x 256 cells take 0.03 s.
+On a V100 (128 x 128, 4 coils; slice-selective gradient echo 0.41 s), a `bloch` slice profile of
+15 bins costs 3.6 s (8.8 times) and of 9 bins 3.5 s: bins on both sides of the centre share their
+amplitudes and all are summed before one readout, so the cost is that of the propagation. A volume
+costs its layers times one layer (128 x 128 x 32 gradient echo by `play_volume`: 430 s). Eight
+dielectric coil maps on 256 x 256 cells take 0.03 s.
 
 A long echo train with eddy currents needs more than the 4096 states of the phase graph at the
 default settings and is refused. With `min_amplitude=1e-3` it plays at 1.4 times the plain scan's
@@ -141,7 +143,8 @@ errors = ScannerErrors(
     eddy=((0.01, 1.0),),                   # (amplitude, tau in ms)
     motion=Motion(translation_mm, rotation_deg),   # (t, 3) each
     slice_profile="bloch",                 # "uniform", "small_tip" or "bloch"
-    fat_suppression=0.9)
+    fat_suppression=0.9,
+    gradient_nonlinearity=GradientNonlinearity(x={"x3-3xy2": 2.0}, radius_mm=100.0))
 ```
 
 | Error | Model | Assumed or left out |
@@ -150,6 +153,7 @@ errors = ScannerErrors(
 | Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
 | Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
+| Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
 | Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
 
 In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
@@ -163,6 +167,28 @@ whole number per voxel; `b0_hz`, `b1_scale` and `t2_prime_ms` may be `(L, h, w)`
 `(coil, L, h, w)`. Each layer is one run of the engine at its z, with the sinc of its thickness
 along kz; layers do not interact. The result is scaled for an orthonormal 3-D transform. Tissue
 is uniform in z within a layer, and the slab is excited uniformly unless a `slice_profile` is set.
+
+## Closed form of a spoiled acquisition
+
+`scanner_closed.scan_volume` takes the arguments of `play_volume` for a Cartesian spin echo or
+gradient echo with one readout per excitation: the magnetisation of each cell from the recursion of
+its repetition, then a readout sum over x and one matrix transform each over y and z. `scan` uses
+the same for a 2-D spin echo with a `slice_profile`, the bins summed before the transform.
+
+It assumes that no transverse magnetisation reaches the next excitation. A sequence where more than
+`exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True` gives it the perfectly spoiled
+signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
+(add dummies), echo trains, preparation pulses, several readouts, non-Cartesian lines, motion, eddy
+currents, gradient delay and concomitant fields are refused by name.
+
+| Against the engine | Difference (relative L2) |
+|---|---|
+| gradient echo volume, TR 60 s | below 1e-4 |
+| `exp(-TR/T2)` up to 0.1 (TR 500 ms, T2 up to 200 ms) | up to 2.5e-3 |
+| spin echo with a 45-bin `bloch` profile | below 5e-3 (15 engine bins: 4e-2) |
+
+On a V100 the closed form of a 128 x 128 x 32 volume with 4 coils takes 0.7 s, and `scan` of a
+2-D spin echo with 15 bins 0.35 s (`play`: 0.77 s).
 
 ## Dielectric shading above 1.5 T: SYNTHETIC
 

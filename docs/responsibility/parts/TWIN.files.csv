@@ -3,9 +3,10 @@ crates/spectramr_io/src/backend/cuda/patient/growth.cu,56,cuda,impl,R-TWIN-004,T
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,111,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,121,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.cu,241,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.cu,328,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
 crates/spectramr_io/src/kernels/scanner_twin/mod.rs,131,cpu,owner,R-TWIN-001,Spin-echo scan in closed form
-crates/spectramr_io/src/kernels/sequence/mod.rs,260,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
+crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
+crates/spectramr_io/src/kernels/sequence/mod.rs,293,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,64,py,owner,R-TWIN-004,Tumour growth steps

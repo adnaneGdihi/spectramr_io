@@ -9,14 +9,16 @@ use super::plane::{err, threads_of};
 use super::pulseq::PySeq;
 use super::{c_slice, c_slice_mut};
 use num_complex::Complex;
+use numpy::PyReadwriteArray2;
 use numpy::ndarray::{Array2, Array3};
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray2, PyReadonlyArray3, PyReadwriteArray2};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3};
 use numpy::{PyArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type C32 = Complex<f32>;
+type Dicts<'py> = Vec<Bound<'py, PyDict>>;
 
 #[pyclass(name = "SequencePlan", frozen)]
 pub(super) struct PySequencePlan {
@@ -24,6 +26,7 @@ pub(super) struct PySequencePlan {
     pub graph: Graph,
     pub grid: Grid,
     pub poses: Poses,
+    pub layers: Vec<engine::Layer>,
     /// The trajectory of the sequence as written, when the played one differs.
     nominal_k: Option<Vec<f64>>,
 }
@@ -54,6 +57,7 @@ impl PySequencePlan {
         d.set_item("dwell_s", r.iter().map(|r| r.dwell_s).collect::<Vec<_>>())?;
         d.set_item("periods", self.program.periods.len())?;
         d.set_item("states", self.graph.states)?;
+        d.set_item("combinable", engine::combinable(&self.program, &self.grid))?;
         d.set_item("dropped", self.graph.dropped)?;
         // The diffusion weighting of the least weighted coherence of each readout.
         let least = |s: &Vec<engine::Seen>| s.iter().map(|s| s.b).fold(f64::INFINITY, f64::min);
@@ -69,7 +73,7 @@ impl PySequencePlan {
     }
 
     /// Plays into `out` `(coil, sample)`; `noise_std` holds one level per readout.
-    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None))]
+    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn play_cpu(
         &self,
@@ -81,6 +85,7 @@ impl PySequencePlan {
         noise_std: Vec<f64>,
         noise_seed: Option<u64>,
         threads: Option<usize>,
+        warp: Option<PyReadonlyArray2<'_, f32>>,
     ) -> PyResult<()> {
         let t = threads_of(threads)?;
         let names = ["t1_ms", "t2_ms", "pd", "adc", "ppm", "b0_hz", "b1_scale"];
@@ -120,13 +125,19 @@ impl PySequencePlan {
             )));
         }
         let coils = c_slice("coil maps", &coils)?;
+        let warp = warp
+            .as_ref()
+            .map(|m| c_slice("gradient nonlinearity", m))
+            .transpose()?;
         let out = c_slice_mut("out", &mut out)?;
         py.detach(|| {
             let (p, g) = (&self.program, &self.graph);
             let (grid, poses) = (&self.grid, &self.poses);
-            out.copy_from_slice(&engine::play_posed(
-                p, g, grid, poses, &object, t2_prime, coils, t,
-            )?);
+            let got = match self.layers.as_slice() {
+                [] => engine::play_posed(p, g, grid, poses, &object, t2_prime, warp, coils, t)?,
+                l => engine::play_layers(p, g, grid, poses, &object, t2_prime, warp, coils, l, t)?,
+            };
+            out.copy_from_slice(&got);
             match noise_seed {
                 Some(seed) => engine::add_noise(p, out, &noise_std, seed, t),
                 None => Ok(()),
@@ -157,6 +168,66 @@ fn sequence_noise(
         .map_err(err)
 }
 
+/// Adds the engine's noise draws to `out` `(coil, sample)`, one level per sample.
+#[pyfunction]
+#[pyo3(signature = (out, std, noise_seed, threads=None))]
+fn sequence_sample_noise(
+    py: Python<'_>,
+    mut out: PyReadwriteArray2<'_, C32>,
+    std: PyReadonlyArray1<'_, f32>,
+    noise_seed: u64,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let t = threads_of(threads)?;
+    let std = c_slice("noise levels", &std)?;
+    if out.shape()[1] != std.len() {
+        return Err(PyValueError::new_err("out must be (coil, sample)"));
+    }
+    let out = c_slice_mut("out", &mut out)?;
+    py.detach(|| engine::add_sample_noise(out, std, noise_seed, t))
+        .map_err(err)
+}
+
+/// The played `seq` without a state graph: `(periods, readouts)`, one period per RF pulse with its
+/// flip angle, phase and length, and per readout its period, receiver phase, dwell, the sample
+/// times from that pulse's centre and the gradient moment from it (cycles/m).
+#[pyfunction]
+fn sequence_periods<'py>(
+    py: Python<'py>,
+    seq: &Bound<'py, PySeq>,
+    field_t: f64,
+) -> PyResult<(Dicts<'py>, Dicts<'py>)> {
+    let seq = &seq.get().seq;
+    let p = py.detach(|| program(seq, field_t)).map_err(err)?;
+    let periods = p
+        .periods
+        .iter()
+        .map(|v| {
+            let d = PyDict::new(py);
+            d.set_item("flip_deg", v.flip_deg)?;
+            d.set_item("phase_rad", v.phase_rad)?;
+            d.set_item("dt_s", v.dt_s)?;
+            d.set_item("q", v.q)?;
+            Ok(d)
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let readouts = p
+        .readouts
+        .iter()
+        .map(|r| {
+            let d = PyDict::new(py);
+            d.set_item("period", r.period)?;
+            d.set_item("phase_rad", r.phase_rad)?;
+            d.set_item("dwell_s", r.dwell_s)?;
+            d.set_item("t_s", PyArray1::from_vec(py, r.t_s.clone()))?;
+            let q = Array2::from_shape_fn((r.q.len(), 3), |(i, j)| r.q[i][j]);
+            d.set_item("q", q.into_pyarray(py))?;
+            Ok(d)
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok((periods, readouts))
+}
+
 /// Every RF pulse of `seq` with its samples and the z gradient under it.
 #[pyfunction]
 fn sequence_pulses<'py>(
@@ -171,6 +242,7 @@ fn sequence_pulses<'py>(
             let d = PyDict::new(py);
             d.set_item("flip_deg", s.flip_deg)?;
             d.set_item("excitation", s.excitation)?;
+            d.set_item("refocusing", s.refocusing)?;
             d.set_item("t_s", PyArray1::from_vec(py, s.t_s))?;
             d.set_item("dt_s", PyArray1::from_vec(py, s.dt_s))?;
             d.set_item("re", PyArray1::from_vec(py, s.re))?;
@@ -187,7 +259,7 @@ fn sequence_pulses<'py>(
 #[pyfunction]
 #[pyo3(signature = (seq, cells, matrix, fov_mm, slice_mm, field_t, offset_mm, concomitant, min_amplitude,
     gradient_delay_s=None, eddy=None, flip_scale=None, poses=None, pose_of_excitation=None,
-    merge_per_m=None))]
+    merge_per_m=None, layers=None))]
 #[allow(clippy::too_many_arguments)]
 fn sequence_plan(
     py: Python<'_>,
@@ -206,6 +278,7 @@ fn sequence_plan(
     poses: Option<Vec<[f64; 12]>>,
     pose_of_excitation: Option<Vec<usize>>,
     merge_per_m: Option<f64>,
+    layers: Option<Vec<(Vec<f64>, f64)>>,
 ) -> PyResult<PySequencePlan> {
     let concomitant = concomitant
         .map(B0Axis::from_name)
@@ -219,6 +292,7 @@ fn sequence_plan(
         field_t,
         offset_mm,
         concomitant,
+        mirror_mm: 0.0,
     };
     let seq = &seq.get().seq;
     let errors = Gradients {
@@ -237,6 +311,11 @@ fn sequence_plan(
         of_excitation: pose_of_excitation.unwrap_or_default(),
     };
     let scale = flip_scale;
+    let layers: Vec<engine::Layer> = layers
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(flips, mirror_mm)| engine::Layer { flips, mirror_mm })
+        .collect();
     py.detach(|| {
         grid.check()?;
         let mut played = program_with(seq, field_t, &errors)?;
@@ -257,6 +336,18 @@ fn sequence_plan(
             }
         }
         poses.check(&played)?;
+        let wrong = |l: &engine::Layer| {
+            l.flips.len() != played.periods.len()
+                || l.flips.iter().any(|v| !v.is_finite())
+                || !(l.mirror_mm >= 0.0 && l.mirror_mm.is_finite())
+                || (l.mirror_mm > 0.0 && grid.concomitant.is_some())
+        };
+        if layers.iter().any(wrong) || (!layers.is_empty() && scale.is_some()) {
+            return Err(Error::Value(
+                "play: a layer needs one finite flip factor per RF pulse and a distance of 0 or more"
+                    .into(),
+            ));
+        }
         // Without concomitant fields a readout needs no cut where its gradient changes, and one
         // cut per 8 samples of an eddy-distorted readout is what would cost.
         if !errors.is_zero() && grid.concomitant.is_none() {
@@ -269,12 +360,14 @@ fn sequence_plan(
             }
         }
         let unit = merge_per_m.unwrap_or(engine::SAME_K);
-        let graph = engine::graph_merging(&played, &grid, min_amplitude, unit)?;
+        let flips: Vec<Vec<f64>> = layers.iter().map(|l| l.flips.clone()).collect();
+        let graph = engine::graph_layers(&played, &grid, min_amplitude, unit, &flips)?;
         Ok(PySequencePlan {
             program: played,
             graph,
             grid,
             poses,
+            layers,
             nominal_k,
         })
     })
@@ -307,6 +400,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySequencePlan>()?;
     m.add_function(wrap_pyfunction!(sequence_plan, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_noise, m)?)?;
+    m.add_function(wrap_pyfunction!(sequence_sample_noise, m)?)?;
+    m.add_function(wrap_pyfunction!(sequence_periods, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulses, m)?)?;
     m.add_function(wrap_pyfunction!(scanner_coil_maps, m)?)
 }
