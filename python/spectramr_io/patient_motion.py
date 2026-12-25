@@ -1,0 +1,169 @@
+"""Breathing and the heartbeat during a scan: the patient deforms, which a rigid ``Motion`` cannot do.
+
+The patient is rendered at a few phases, the sequence is played through each, and the samples that
+follow an excitation are taken from the phase at its time. So a phase is frozen from one excitation
+to the next, and every cell has the magnetisation it would have had it always been in that phase:
+the memory a moving spin keeps between excitations is lost. With transverse coherences spoiled in
+every repetition the two agree for a rigid shift, which ``Motion`` simulates exactly.
+
+Blood does not flow and no gradient encodes velocity. Everything is SIMULATED; periods and the
+shape of the contraction are assumptions. The breathing trace is that of ``respiratory_motion``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import Any
+
+import numpy as np
+
+from spectramr_io import _native
+from spectramr_io.pulseq import PulseqSequence
+
+__all__ = ["Breathing", "Heartbeat", "Physiology", "draw_physiology", "phases", "play_moving"]
+
+#: Shares of the RR interval: end-systole, and the end of the early filling after it.
+END_SYSTOLE, FILLED = 0.35, 0.60
+
+
+@dataclass(frozen=True)
+class Breathing:
+    """A breath takes ``period_s``; the scan starts at the share ``start`` of one."""
+
+    period_s: float
+    start: float = 0.0
+
+
+@dataclass(frozen=True)
+class Heartbeat:
+    """A beat takes ``rr_ms``; the scan starts at the share ``start`` of one. With ``gate_ms`` the
+    scan is gated: ``shots_per_beat`` excitations follow each R wave after that delay. The wait
+    for the next R wave is not played, so the repetition time stays the sequence's."""
+
+    rr_ms: float
+    start: float = 0.0
+    gate_ms: float | None = None
+    shots_per_beat: int = 1
+
+
+@dataclass(frozen=True)
+class Physiology:
+    """``breathing=None`` is a breath held at end-expiration, ``heartbeat=None`` a heart at
+    end-diastole. The states of each are rounded to ``levels`` steps: at most ``levels**2``
+    phases are played."""
+
+    breathing: Breathing | None = None
+    heartbeat: Heartbeat | None = None
+    levels: int = 6
+
+    def __post_init__(self) -> None:
+        b, h = self.breathing, self.heartbeat
+        if b is not None and not (b.period_s > 0 and 0 <= b.start <= 1):
+            raise ValueError(f"breathing needs period_s > 0 and start in [0, 1], got {b}")
+        if h is not None and not (h.rr_ms > 0 and 0 <= h.start <= 1 and h.shots_per_beat >= 1):
+            raise ValueError(f"heartbeat needs rr_ms > 0, start in [0, 1] and shots, got {h}")
+        if h is not None and h.gate_ms is not None and not 0 <= h.gate_ms < h.rr_ms:
+            raise ValueError(f"gate_ms must lie within the beat of {h.rr_ms} ms, got {h.gate_ms}")
+        if not isinstance(self.levels, int) or self.levels < 2:
+            raise ValueError(f"levels must be an int of at least 2, got {self.levels!r}")
+
+    def reference(self) -> tuple[float, float]:
+        """The ``(breath, beat)`` an image without motion shows: end-expiration, and end-diastole
+        or the phase of the gate."""
+        h = self.heartbeat
+        if h is None or h.gate_ms is None:
+            return 0.0, 0.0
+        return 0.0, float(self._rounded(contraction([h.gate_ms / h.rr_ms]))[0])
+
+    def _rounded(self, state: Any) -> Any:
+        return np.rint(np.asarray(state) * (self.levels - 1)) / (self.levels - 1)
+
+
+def draw_physiology(
+    seed: int, *, breath_hold: bool = False, gated: bool = False, shots_per_beat: int = 1,
+    levels: int = 6,
+) -> Physiology:  # fmt: skip
+    """A period of 3.5 to 5.5 s and an RR interval of 750 to 1100 ms, each started anywhere; the
+    gate, if any, at 70 percent of the interval. The amplitudes belong to the patient."""
+    import torch
+
+    g = torch.Generator().manual_seed(int(seed))
+    period, breath, rr, beat = torch.rand(4, generator=g, dtype=torch.float64).tolist()
+    rr = 750.0 + 350.0 * rr
+    return Physiology(
+        None if breath_hold else Breathing(3.5 + 2.0 * period, breath),
+        Heartbeat(rr, beat, 0.7 * rr if gated else None, shots_per_beat),
+        levels,
+    )
+
+
+def contraction(share: Any) -> Any:
+    """How contracted the ventricle is at the shares ``share`` of the RR interval: a cosine to 1 at
+    end-systole and back to 0, then rest."""
+    s = np.asarray(share, dtype=np.float64) % 1.0
+    rise = 0.5 * (1 - np.cos(math.pi * s / END_SYSTOLE))
+    fall = 0.5 * (1 + np.cos(math.pi * (s - END_SYSTOLE) / (FILLED - END_SYSTOLE)))
+    return np.where(s < END_SYSTOLE, rise, np.where(s < FILLED, fall, 0.0))
+
+
+def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
+    """``(excitation, 2)``: the ``(breath, beat)`` at the excitation times ``times_s``."""
+    times = np.asarray(times_s, dtype=np.float64)
+    out = np.zeros((len(times), 2))
+    if (b := physiology.breathing) is not None:
+        out[:, 0] = _native.patient_breathing(times.tolist(), b.period_s, b.start)
+    if (h := physiology.heartbeat) is not None:
+        rr = h.rr_ms * 1e-3
+        share = times / rr + h.start
+        if h.gate_ms is not None:
+            shot = np.arange(len(times)) % h.shots_per_beat
+            share = (h.gate_ms * 1e-3 + shot * tr_s) / rr
+        out[:, 1] = contraction(share)
+    return physiology._rounded(out)
+
+
+def play_moving(
+    seq: PulseqSequence,
+    render: Callable[[tuple[float, float]], Any],
+    scanner: Any,
+    physiology: Physiology,
+    *,
+    noise_seed: int | None,
+    **play: Any,
+) -> Any:
+    """``scanner_twin.play`` of the patient that ``render((breath, beat))`` gives, moving as
+    ``physiology`` says. The arguments of ``play`` follow. A ``Slab`` is played layer by layer and
+    averaged. The noise is that of one play."""
+    from spectramr_io import scanner_twin
+
+    events = seq.timeline()
+    if not events:
+        raise ValueError("the sequence reads no sample")
+    at = phases([e.t_excitation_s for e in events], physiology, events[0].tr_s)
+    distinct, which = np.unique(at, axis=0, return_inverse=True)
+    of_sample = np.repeat(which.reshape(-1), [len(e.k) for e in events])
+    exact = replace(scanner, digitiser=None)
+    signal, last = None, None
+    for i, state in enumerate(distinct):
+        maps = render((float(state[0]), float(state[1])))
+        layers = getattr(maps, "layers", ()) or (maps,)
+        total = None
+        for layer in layers:
+            last = scanner_twin.play(seq, layer, exact, noise_seed=None, **play)
+            total = last.signal if total is None else total + last.signal
+        if signal is None:
+            signal = total.new_zeros(total.shape)
+        pick = _index(of_sample == i, signal)
+        signal[:, pick] = total[:, pick] / len(layers)
+    if noise_seed is not None:
+        empty = replace(layers[0], pd=layers[0].pd.new_zeros(layers[0].pd.shape))
+        signal = signal + scanner_twin.play(seq, empty, exact, noise_seed=noise_seed, **play).signal
+    return scanner_twin._convert(replace(last, signal=signal), scanner)
+
+
+def _index(chosen: Any, like: Any) -> Any:
+    import torch
+
+    return torch.from_numpy(np.flatnonzero(chosen)).to(like.device)
