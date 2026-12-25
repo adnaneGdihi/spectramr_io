@@ -5,6 +5,7 @@
 
 pub mod brain;
 pub mod draw;
+pub mod knee;
 mod ms;
 pub mod render;
 pub mod shape;
@@ -53,6 +54,7 @@ pub struct Patient {
 
 pub enum Anat {
     Brain(brain::Brain),
+    Knee(knee::Knee),
 }
 
 struct Anatomy {
@@ -63,13 +65,22 @@ struct Anatomy {
     build: fn(&mut Draws, &mut Scene, &mut Record, f64) -> Anat,
 }
 
-const ANATOMIES: [Anatomy; 1] = [Anatomy {
-    name: "brain",
-    fields: &[3.0, 1.5],
-    slice_mm: 5.0,
-    adc_known: true,
-    build: |d, s, r, _| Anat::Brain(brain::build(d, s, r)),
-}];
+const ANATOMIES: [Anatomy; 2] = [
+    Anatomy {
+        name: "brain",
+        fields: &[3.0, 1.5],
+        slice_mm: 5.0,
+        adc_known: true,
+        build: |d, s, r, _| Anat::Brain(brain::build(d, s, r)),
+    },
+    Anatomy {
+        name: "knee",
+        fields: &[3.0],
+        slice_mm: 3.0,
+        adc_known: false,
+        build: |d, s, r, z| Anat::Knee(knee::build(d, s, r, z)),
+    },
+];
 
 /// What a pathology edits.
 pub struct Ctx<'a> {
