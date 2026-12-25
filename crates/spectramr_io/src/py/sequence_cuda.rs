@@ -22,6 +22,7 @@ fn gpu_sequence_tables<'py>(
     d.set_item("nodes", PyArray1::from_vec(py, t.nodes))?;
     d.set_item("routes", PyArray1::from_vec(py, t.routes))?;
     d.set_item("route_b", PyArray1::from_vec(py, t.route_b))?;
+    d.set_item("route_bt", PyArray1::from_vec(py, t.route_bt))?;
     d.set_item("samples", PyArray1::from_vec(py, t.samples))?;
     d.set_item("place", PyArray1::from_vec(py, t.place))?;
     d.set_item("keys", PyArray1::from_vec(py, t.keys))?;
@@ -39,7 +40,7 @@ fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -59,6 +60,7 @@ fn gpu_sequence_play(
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     capacity: usize,
+    warp: Option<Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let p = plan.get();
     let n = p.grid.cells.0 * p.grid.cells.1;
@@ -112,6 +114,12 @@ fn gpu_sequence_play(
         nodes: table("nodes", "float64", 4 * nodes)?,
         routes: table("routes", "int32", 4 * routes)?,
         route_b: table("route_b", "float32", routes)?,
+        route_bt: table("route_bt", "float32", 6 * routes)?,
+        warp: warp
+            .as_ref()
+            .map(|t| ptr(t, "warp", device, "float32", count * 9 * n))
+            .transpose()?
+            .unwrap_or(0),
         samples: table("samples", "float64", 5 * samples)?,
         place: table("place", "float64", 9)?,
         keys: table(

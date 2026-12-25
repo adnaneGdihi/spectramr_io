@@ -78,6 +78,9 @@ pub(super) fn add(
                 .collect()
         });
         let z_fixed = if shift.is_none() { z0 } else { 0.0 };
+        // A nonlinear gradient encodes every cell off its own position: a phase per cell and
+        // sample, of the moment in the scanner's frame.
+        let scanner_k = block.displaced(block.pose, 0).map(|_| k.clone());
         let k: Vec<[f64; 3]> = match pose {
             Some(p) => k.iter().map(|&k| p.turned(k)).collect(),
             None => k,
@@ -93,7 +96,8 @@ pub(super) fn add(
                 if a.norm_sqr() == 0.0 {
                     continue;
                 }
-                let size = f64::from(block.pd[j]) * (-seen.b * block.adc[j]).exp();
+                let weighting = block.weighting(j, seen.b, &seen.bt);
+                let size = f64::from(block.pd[j]) * (-weighting * block.adc[j]).exp();
                 for (s, c) in r.segments.iter().zip(cycles) {
                     let extra = grid.concomitant.map_or(0.0, |axis| {
                         concomitant_hz(s.grad, block.r[j], grid.field_t, axis)
@@ -130,6 +134,14 @@ pub(super) fn add(
                 let e = &x_phase[block.cell[j] % w * ns..][..ns];
                 for ((re, im), e) in re.iter_mut().zip(&mut im).zip(e) {
                     (*re, *im) = (*re * e.re - *im * e.im, *re * e.im + *im * e.re);
+                }
+                if let (Some(k), Some(d)) = (&scanner_k, block.displaced(block.pose, j)) {
+                    for ((re, im), k) in re.iter_mut().zip(&mut im).zip(k) {
+                        let turns: f64 = (0..3).map(|a| k[a] * d[a]).sum();
+                        let (s, c) = (-TAU * turns.fract()).sin_cos();
+                        let (c, s) = (c as f32, s as f32);
+                        (*re, *im) = (*re * c - *im * s, *re * s + *im * c);
+                    }
                 }
                 for (c, row) in row.chunks_mut(ns).enumerate() {
                     let m = coils[c * cells + block.cell[j]];

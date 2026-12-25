@@ -73,7 +73,7 @@ impl PySequencePlan {
     }
 
     /// Plays into `out` `(coil, sample)`; `noise_std` holds one level per readout.
-    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None))]
+    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None))]
     #[allow(clippy::too_many_arguments)]
     fn play_cpu(
         &self,
@@ -85,6 +85,7 @@ impl PySequencePlan {
         noise_std: Vec<f64>,
         noise_seed: Option<u64>,
         threads: Option<usize>,
+        warp: Option<PyReadonlyArray2<'_, f32>>,
     ) -> PyResult<()> {
         let t = threads_of(threads)?;
         let names = ["t1_ms", "t2_ms", "pd", "adc", "ppm", "b0_hz", "b1_scale"];
@@ -124,13 +125,17 @@ impl PySequencePlan {
             )));
         }
         let coils = c_slice("coil maps", &coils)?;
+        let warp = warp
+            .as_ref()
+            .map(|m| c_slice("gradient nonlinearity", m))
+            .transpose()?;
         let out = c_slice_mut("out", &mut out)?;
         py.detach(|| {
             let (p, g) = (&self.program, &self.graph);
             let (grid, poses) = (&self.grid, &self.poses);
             let got = match self.layers.as_slice() {
-                [] => engine::play_posed(p, g, grid, poses, &object, t2_prime, coils, t)?,
-                l => engine::play_layers(p, g, grid, poses, &object, t2_prime, coils, l, t)?,
+                [] => engine::play_posed(p, g, grid, poses, &object, t2_prime, warp, coils, t)?,
+                l => engine::play_layers(p, g, grid, poses, &object, t2_prime, warp, coils, l, t)?,
             };
             out.copy_from_slice(&got);
             match noise_seed {

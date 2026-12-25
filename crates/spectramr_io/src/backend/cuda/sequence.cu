@@ -36,18 +36,38 @@ __device__ __forceinline__ void place(const Place& p, u32 i, const double* pose,
     }
 }
 
+// Where a nonlinear gradient encodes the cell at r: `warp` (9, cell) begins with the
+// displacement, m; null for linear gradients.
+__device__ __forceinline__ void encoded(const float* warp, u32 i, u32 ncell, double* r) {
+    if (!warp) return;
+    for (u32 a = 0; a < 3; ++a) r[a] += (double)warp[(size_t)a * ncell + i];
+}
+
+// The b value the cell sees: the tensor [xx, yy, zz, xy, xz, yz] weighed by J J^T of the
+// nonlinearity, rows 3..9 of `warp` (the off-diagonals stored doubled).
+__device__ __forceinline__ double weighting(const float* warp, u32 i, u32 ncell, double b,
+                                            const double* bt) {
+    if (!warp) return b;
+    double sum = 0.0;
+    for (u32 a = 0; a < 6; ++a) sum += (double)warp[(size_t)(3 + a) * ncell + i] * bt[a];
+    return sum > 0.0 ? sum : 0.0;
+}
+
 // The phase a coherence has gathered stays with its spins when the object moves:
 // F e^(-2 pi i (K.r + f tau)) is the same before and after. `keys` holds [kx, ky, kz, tau].
 extern "C" __global__ void sq_pose(float2* amp, const float* pd, const float* b0_old,
                                    const float* b0_new, const double* keys, u32 ncell,
                                    u32 states, const double* old_pose, const double* new_pose,
-                                   const double* table) {
+                                   const double* table, const float* old_warp,
+                                   const float* new_warp) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ncell || !(pd[i] > 0.0f)) return;
     Place p = read_place(table);
     double ro[3], rn[3];
     place(p, i, old_pose, ro);
     place(p, i, new_pose, rn);
+    encoded(old_warp, i, ncell, ro);
+    encoded(new_warp, i, ncell, rn);
     double df = (double)b0_new[i] - (double)b0_old[i];
     for (u32 k = 0; k < states; ++k) {
         const double* v = keys + 4 * (size_t)k;
@@ -176,7 +196,7 @@ extern "C" __global__ void sq_step(const float2* amp, float2* next, const float4
                                    const float* t1, const float* t2, const float* adc,
                                    const float* pd, const double* cycles, const int* routes,
                                    const float* b, u32 ncell, u32 first, u32 end, double dt,
-                                   double phase) {
+                                   double phase, const float* bt, const float* warp) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ncell || !(pd[i] > 0.0f)) return;
     float e1 = (float)exp(-dt / ((double)t1[i] * 1e-3));
@@ -204,7 +224,11 @@ extern "C" __global__ void sq_step(const float2* amp, float2* next, const float4
         float2 v = turned[from];
         v = from == 2 ? make_float2(v.x * e1, v.y * e1) : cmul(v, xy);
         if (b[n] > 1e-3f) {
-            float w = (float)exp(-(double)b[n] * (double)adc[i]);
+            double tensor[6] = {0.0};
+            if (warp)
+                for (u32 a = 0; a < 6; ++a) tensor[a] = bt[6 * (size_t)n + a];
+            double local = weighting(warp, i, ncell, b[n], tensor);
+            float w = (float)exp(-local * (double)adc[i]);
             v.x *= w;
             v.y *= w;
         }
@@ -231,7 +255,9 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
                                       const float2* coils, const double* k, double2* rows,
                                       u32 ncell, u32 nc, u32 first, u32 count, double tau,
                                       double b, double mid, double gx, double gy, double gz,
-                                      double turn, const double* table, const double* pose) {
+                                      double turn, const double* table, const double* pose,
+                                      const float* warp, double bxx, double byy, double bzz,
+                                      double bxy, double bxz, double byz) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     Place p = read_place(table);
     u32 ny = ncell / p.w, group = idx / (ny * count);
@@ -241,14 +267,17 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
     const double* v = k + 5 * (size_t)(first + m);
     double re[COIL_GROUP] = {0.0}, im[COIL_GROUP] = {0.0};
     double g[3] = {gx, gy, gz}, r[3], t = v[4];
+    double bt[6] = {bxx, byy, bzz, bxy, bxz, byz};
     for (u32 i = y * p.w; v[3] != 0.0 && i < (y + 1) * p.w; ++i) {
         float2 a = amp[i];
         if (!(pd[i] > 0.0f) || (a.x == 0.0f && a.y == 0.0f)) continue;
         place(p, i, pose, r);
         double f = (double)b0[i] + (double)ppm[i] * 42.577 * p.field;
+        double across = sq_field(g, r, p);  // at the spin's position, not its encoded one
+        encoded(warp, i, ncell, r);
         double cyc = v[0] * r[0] + v[1] * r[1] + v[2] * r[2] + f * (tau + t) + cycles[i] +
-                     sq_field(g, r, p) * (t - mid);
-        double e = t / ((double)t2[i] * 1e-3) + b * (double)adc[i];
+                     across * (t - mid);
+        double e = t / ((double)t2[i] * 1e-3) + weighting(warp, i, ncell, b, bt) * (double)adc[i];
         if (t2p) e += fabs(tau + t) / ((double)t2p[i] * 1e-3);
         // The phase is reduced in double; float32 then holds its sine, cosine and the decay to
         // the precision of the amplitudes.

@@ -35,6 +35,8 @@ pub struct Route {
     pub dst: u32,
     pub to: u8,
     pub b: f32,
+    /// The tensor of `b` as in `Period::bt`.
+    pub bt: [f32; 6],
 }
 
 /// A coherence a readout sees: `k` and `tau` at the period's start.
@@ -45,6 +47,7 @@ pub struct Seen {
     pub k: [f64; 3],
     pub tau: f64,
     pub b: f64,
+    pub bt: [f64; 6],
 }
 
 #[derive(Debug, Default)]
@@ -89,6 +92,15 @@ fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     let k2: f64 = k.iter().map(|v| v * v).sum();
     let c: f64 = k.iter().zip(m1).map(|(a, b)| a * b).sum();
     (b + 4e-6 * PI * PI * (k2 * dt + 2.0 * c)).max(0.0)
+}
+
+/// [`b_value`] as a tensor, `[xx, yy, zz, xy, xz, yz]`, which a nonlinear gradient needs.
+fn b_tensor(k: [f64; 3], dt: f64, m1: [f64; 3], bt: [f64; 6]) -> [f64; 6] {
+    let pairs = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
+    std::array::from_fn(|i| {
+        let (a, c) = pairs[i];
+        bt[i] + 4e-6 * PI * PI * (k[a] * k[c] * dt + k[a] * m1[c] + k[c] * m1[a])
+    })
 }
 
 /// Moments closer than this (cycles/m) are one coherence: 0.0005 cycles over half a metre.
@@ -163,14 +175,16 @@ fn advance(now: &[State], p: &Period, unit_k: f64, rows: usize) -> (Next, Vec<Ro
             }
             let sign = if from == B { -1.0 } else { 1.0 };
             let k = st.k.map(|v| v * sign);
-            let (dst, to, b) = if from == Z {
+            let (dst, to, b, bt) = if from == Z {
                 let (d, to) = next.slot(k, st.tau);
                 debug_assert_eq!(to, A);
-                (d, Z, b_value(k, p.dt_s, [0.0; 3], 0.0))
+                let bt = b_tensor(k, p.dt_s, [0.0; 3], [0.0; 6]);
+                (d, Z, b_value(k, p.dt_s, [0.0; 3], 0.0), bt)
             } else {
                 let q = std::array::from_fn(|a| k[a] + p.q[a]);
                 let (d, to) = next.slot(q, st.tau * sign + p.dt_s);
-                (d, to, b_value(k, p.dt_s, p.m1, p.b))
+                let bt = b_tensor(k, p.dt_s, p.m1, p.bt);
+                (d, to, b_value(k, p.dt_s, p.m1, p.b), bt)
             };
             for (r, amp) in st.amp.iter().enumerate() {
                 let [t1, t2, _] = REFERENCES[r % NR];
@@ -183,6 +197,7 @@ fn advance(now: &[State], p: &Period, unit_k: f64, rows: usize) -> (Next, Vec<Ro
                 dst: dst as u32,
                 to: to as u8,
                 b: b as f32,
+                bt: bt.map(|v| v as f32),
             });
         }
     }
@@ -260,6 +275,7 @@ pub fn graph_layers(
                         k,
                         tau: st.tau * sign,
                         b: b_value(k, t, r.m1, r.b),
+                        bt: b_tensor(k, t, r.m1, r.bt),
                     });
                 }
             }

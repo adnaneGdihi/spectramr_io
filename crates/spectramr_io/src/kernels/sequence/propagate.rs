@@ -20,6 +20,7 @@ pub(super) struct Block<'a> {
     /// Their positions on the object grid.
     home: Vec<[f64; 3]>,
     pub poses: &'a Poses,
+    warp: Option<&'a [f32]>,
     pub pose: usize,
     b0: &'a [f32],
     b1_scale: &'a [f32],
@@ -42,6 +43,7 @@ impl<'a> Block<'a> {
         poses: &'a Poses,
         o: &Object<'a>,
         t2_prime_ms: Option<&[f32]>,
+        warp: Option<&'a [f32]>,
         rows: std::ops::Range<usize>,
     ) -> Result<Self> {
         let w = grid.cells.1;
@@ -60,6 +62,7 @@ impl<'a> Block<'a> {
             r: home.clone(),
             home,
             poses,
+            warp,
             pose: 0,
             b0: o.b0_hz,
             b1_scale: o.b1,
@@ -86,6 +89,31 @@ impl<'a> Block<'a> {
         self.cell.is_empty()
     }
 
+    /// The warp's entry `row` of cell `j` in `pose`, 0 rows first.
+    fn warp_at(&self, pose: usize, row: usize, j: usize) -> Option<f64> {
+        let at = (9 * pose + row) * self.cells + self.cell[j];
+        self.warp.map(|w| f64::from(w[at]))
+    }
+
+    /// How far from its position a nonlinear gradient encodes cell `j` in `pose`, metres.
+    pub fn displaced(&self, pose: usize, j: usize) -> Option<[f64; 3]> {
+        self.warp?;
+        Some(std::array::from_fn(|a| {
+            self.warp_at(pose, a, j).unwrap_or(0.0)
+        }))
+    }
+
+    /// The diffusion weighting cell `j` sees of a coherence with trace `b` and tensor `bt`.
+    pub fn weighting(&self, j: usize, b: f64, bt: &[f64; 6]) -> f64 {
+        match self.warp {
+            None => b,
+            Some(_) => (0..6)
+                .filter_map(|i| Some(self.warp_at(self.pose, 3 + i, j)? * bt[i]))
+                .sum::<f64>()
+                .max(0.0),
+        }
+    }
+
     /// Moves the cells to `pose`, with `ppm` already in `f_hz`. The phase a coherence has gathered
     /// stays with its spins: `F e^(-2 pi i (K.r + f tau))` is the same before and after.
     fn set_pose(&mut self, pose: usize, keys: &[[f64; 4]]) {
@@ -98,11 +126,19 @@ impl<'a> Block<'a> {
             .iter()
             .map(|&i| f64::from(self.b0[new + i]) - f64::from(self.b0[old + i]))
             .collect();
+        // The shift of each cell's encoded position.
+        let shift: Vec<[f64; 3]> = (0..n)
+            .map(|j| {
+                let was = self.displaced(self.pose, j).unwrap_or([0.0; 3]);
+                let is = self.displaced(pose, j).unwrap_or([0.0; 3]);
+                std::array::from_fn(|d| (self.r[j][d] + was[d]) - (r[j][d] + is[d]))
+            })
+            .collect();
         for (state, key) in self.amp.chunks_mut(3 * n).zip(keys) {
             let (a, rest) = state.split_at_mut(n);
             let (b, z) = rest.split_at_mut(n);
             for (j, ((a, b), z)) in a.iter_mut().zip(b).zip(z).enumerate() {
-                let moved: f64 = (0..3).map(|d| key[d] * (self.r[j][d] - r[j][d])).sum();
+                let moved: f64 = (0..3).map(|d| key[d] * shift[j][d]).sum();
                 let turns = moved - key[3] * df[j];
                 let (s, c) = (-TAU * turns.fract()).sin_cos();
                 let e = C32::new(c as f32, s as f32);
@@ -221,8 +257,14 @@ impl<'a> Block<'a> {
             for r in routes {
                 let src = &self.amp[(3 * r.src as usize + r.from as usize) * n..][..n];
                 let dst = &mut next[(3 * r.dst as usize + r.to as usize) * n..][..n];
-                let b = f64::from(r.b);
-                let weigh = |i: usize| (-b * self.adc[i]).exp() as f32;
+                let (b, bt) = (f64::from(r.b), r.bt.map(f64::from));
+                let weighted: Vec<f32> = match b > MIN_B {
+                    true => (0..n)
+                        .map(|i| (-self.weighting(i, b, &bt) * self.adc[i]).exp() as f32)
+                        .collect(),
+                    false => Vec::new(),
+                };
+                let weigh = |i: usize| weighted[i];
                 match (r.from as usize == Z, b > MIN_B) {
                     (true, false) => {
                         for ((o, v), d) in dst.iter_mut().zip(src).zip(&decay) {

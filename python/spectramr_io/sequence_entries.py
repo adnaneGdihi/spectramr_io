@@ -109,7 +109,10 @@ def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
     if t2_prime is not None:
         t2_prime = resolved(t2_prime.detach().contiguous()).numpy()
     coils = resolved(coils.detach().contiguous()).numpy()
-    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"])
+    warp = kw.get("warp")
+    if warp is not None:
+        warp = warp.numpy()
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp)
     total = _stacked(torch.from_numpy(out), kw)
     if kw["noise_seed"] is not None:
         _native.sequence_noise(plan, total.numpy(), std.tolist(), kw["noise_seed"], kw["threads"])
@@ -160,6 +163,7 @@ def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **k
         status,
         out,
         capacity,
+        kw.get("warp"),
     )
     if flags := int(status.item()):
         what = (

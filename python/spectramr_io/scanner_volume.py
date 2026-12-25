@@ -54,6 +54,16 @@ def _coils(scanner: Any, maps: Any, shape: tuple, matrix: tuple, threads: int | 
     return flat[:, None].expand(-1, shape[0], -1, -1)
 
 
+def _warp(bend: Any, where: Any, moves: Sequence[tuple[Any, Any]]) -> Any:
+    """``(pose * 9, cell)`` of ``bend`` where the cells at ``where`` ``(3, h, w)`` mm are in each
+    pose; the coils stay with the scanner, so their field follows the position."""
+    import torch
+
+    at = where.flatten(1)
+    seen = [at.new_tensor(r) @ at + at.new_tensor(d)[:, None] for r, d in moves] or [at]
+    return torch.cat([bend.block(p) for p in seen]).contiguous()
+
+
 def _play_stack(
     seq: PulseqSequence,
     layers: Sequence[Any],
@@ -97,16 +107,19 @@ def _play_stack(
         "eddy": [(a, t * 1e-3) for a, t in errors.eddy],
         "merge_per_m": errors.eddy_merge_per_m if any(a for a, _ in errors.eddy) else None,
     }
+    bend = errors.gradient_nonlinearity
+    bend = None if bend is None or bend.linear() else bend
     total, out = None, None
     shared: dict = {}
     states, dropped = 0, 0.0
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
         tensors = _object(maps, replace(scanner, b0_hz=b0[i], b1_scale=b1[i], errors=None))
         layer_coils = coils[:, i]
-        if moves:
+        if moves or bend:
             where = scanner_fields.positions(
                 tuple(pd.shape), matrix, maps.fov_mm, offset_mm=z, device=pd.device
             )
+        if moves:
             grid = (os, matrix, maps.fov_mm, *voxel_z)
             ri = torch.view_as_real(coils.resolve_conj().contiguous())
             seen_b0 = scanner_errors.moved_fields(b0[None], where, moves, grid)[:, 0]
@@ -124,6 +137,9 @@ def _play_stack(
             tensors[6] = seen_b1.flatten(0, 1).contiguous()
             layer_coils = layer_coils.flatten(0, 1)
         last = i == len(z_mm) - 1
+        warp = None
+        if bend:
+            warp = _warp(bend, where, moves)
         res = dispatch.op(
             PLAY,
             *tensors,
@@ -147,6 +163,7 @@ def _play_stack(
             pose_of_excitation=of_excitation or None,
             weight=weight,
             previous=total,
+            warp=warp,
             noise_std=noise_std_of,
             layers=pairs,
             shared=shared,
@@ -196,7 +213,8 @@ def play_slice(
     bins_of = None
     # A symmetric pulse flips the layers at +-z alike, and without a concomitant field they differ
     # in the kz phase alone: one run of the engine carries every such pair.
-    if scales is not None and not scanner.concomitant:
+    bend = errors.gradient_nonlinearity
+    if scales is not None and not scanner.concomitant and (bend is None or bend.linear()):
         symmetric = np.allclose(scales, scales[::-1], rtol=0.0, atol=1e-9)
         if symmetric and np.allclose(rel, -rel[::-1]):
             upper = rel > -0.25 * dz

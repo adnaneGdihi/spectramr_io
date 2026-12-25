@@ -42,6 +42,7 @@ pub fn play_layers(
     poses: &Poses,
     object: &Object<'_>,
     t2_prime_ms: Option<&[f32]>,
+    warp: Option<&[f32]>,
     coils: &[C32],
     layers: &[Layer],
     threads: usize,
@@ -53,7 +54,17 @@ pub fn play_layers(
             ..*grid
         };
         let p = layer.program(p);
-        let part = play_posed(&p, graph, &grid, poses, object, t2_prime_ms, coils, threads)?;
+        let part = play_posed(
+            &p,
+            graph,
+            &grid,
+            poses,
+            object,
+            t2_prime_ms,
+            warp,
+            coils,
+            threads,
+        )?;
         if out.is_empty() {
             out = part;
         } else {

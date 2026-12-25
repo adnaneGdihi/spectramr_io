@@ -46,7 +46,7 @@ pub fn rows_len(p: &Program, grid: &Grid, n_coils: usize) -> usize {
 /// The routes of one period as `sq_step` reads them, with their diffusion weightings: first the
 /// slots of the `states` next states that no route writes (`src` -1), then the routes, `from`
 /// flagged with 4 where an earlier route has written the slot.
-fn steps(routes: &[Route]) -> (Vec<[i32; 4]>, Vec<f32>) {
+fn steps(routes: &[Route]) -> (Vec<[i32; 4]>, Vec<f32>, Vec<[f32; 6]>) {
     let mut written = vec![false; 3 * next_states(routes)];
     let slot = |r: &Route| 3 * r.dst as usize + r.to as usize;
     let routed: Vec<[i32; 4]> = routes
@@ -66,9 +66,11 @@ fn steps(routes: &[Route]) -> (Vec<[i32; 4]>, Vec<f32>) {
         .map(|(i, _)| [-1, 0, (i / 3) as i32, (i % 3) as i32])
         .collect();
     let mut weight = vec![0.0; out.len()];
+    let mut tensor = vec![[0.0; 6]; out.len()];
     out.extend(routed);
     weight.extend(routes.iter().map(|r| r.b));
-    (out, weight)
+    tensor.extend(routes.iter().map(|r| r.bt));
+    (out, weight, tensor)
 }
 
 fn next_states(routes: &[Route]) -> usize {
@@ -87,6 +89,8 @@ pub struct Tables {
     /// `[src, from, dst, to]` of every period, and its diffusion weighting.
     pub routes: Vec<i32>,
     pub route_b: Vec<f32>,
+    /// The tensor of every route's weighting, `[xx, yy, zz, xy, xz, yz]`.
+    pub route_bt: Vec<f32>,
     /// `[kx, ky, kz, weight, t]` per sample of every coherence a readout sees.
     pub samples: Vec<f64>,
     pub place: Vec<f64>,
@@ -97,11 +101,12 @@ pub struct Tables {
 }
 
 pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
-    let (mut routes, mut route_b) = (Vec::new(), Vec::new());
+    let (mut routes, mut route_b, mut route_bt) = (Vec::new(), Vec::new(), Vec::new());
     for period in &g.routes {
-        let (r, b) = steps(period);
+        let (r, b, t) = steps(period);
         routes.extend(r.into_iter().flatten());
         route_b.extend(b);
+        route_bt.extend(t.into_iter().flatten());
     }
     let mut samples = Vec::new();
     for (r, seen) in p.readouts.iter().zip(&g.seen) {
@@ -121,6 +126,7 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
             .collect(),
         routes,
         route_b,
+        route_bt,
         samples,
         keys: g.keys.iter().flatten().flatten().copied().collect(),
         poses: if poses.poses.is_empty() {
@@ -158,6 +164,9 @@ pub struct Buffers {
     pub nodes: u64,
     pub routes: u64,
     pub route_b: u64,
+    pub route_bt: u64,
+    /// `(pose, 9, cell)` float32 of a nonlinear gradient, 0 for none.
+    pub warp: u64,
     pub samples: u64,
     pub place: u64,
     pub keys: u64,
@@ -263,6 +272,10 @@ fn run(
         true => 0,
         false => b.poses + (i * 96) as u64,
     };
+    let warp = |i: usize| match b.warp {
+        0 => Arg::P(0),
+        base => Arg::P(base + (i * 9 * cells * 4) as u64),
+    };
     let block = |base: u64, i: usize, size: usize| Arg::P(base + (i * cells * size) as u64);
     let cycles = |first: usize, end: usize, reset: bool, pose: usize| -> Result<()> {
         if grid.concomitant.is_none() && !reset {
@@ -301,6 +314,8 @@ fn run(
                     Arg::P(table(pose)),
                     Arg::P(table(next_pose)),
                     Arg::P(b.place),
+                    warp(pose),
+                    warp(next_pose),
                 ];
                 l.run("sq_pose", per_cell, BLOCK, &mut a)?;
             }
@@ -374,6 +389,13 @@ fn run(
                             Arg::D(FRAC_PI_2 - r.phase_rad),
                             Arg::P(b.place),
                             Arg::P(table(pose)),
+                            warp(pose),
+                            Arg::D(seen.bt[0]),
+                            Arg::D(seen.bt[1]),
+                            Arg::D(seen.bt[2]),
+                            Arg::D(seen.bt[3]),
+                            Arg::D(seen.bt[4]),
+                            Arg::D(seen.bt[5]),
                         ];
                         let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
                         l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;
@@ -416,6 +438,8 @@ fn run(
                 u(route + rows),
                 Arg::D(period.dt_s),
                 Arg::D(period.phase_rad),
+                Arg::P(b.route_bt),
+                warp(pose),
             ];
             l.run("sq_step", per_cell, BLOCK, &mut a)?;
             std::mem::swap(amp, &mut spare);

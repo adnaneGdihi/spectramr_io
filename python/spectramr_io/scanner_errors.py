@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.scanner_gradients import GradientNonlinearity
 
 __all__ = [
     "FAT_PPM",
@@ -47,7 +48,8 @@ class ScannerErrors:
     profile other than uniform is integrated in ``slice_bins`` bins over ``slice_extent`` slice
     thicknesses. ``fat_suppression`` is the share of the fat signal removed. With eddy currents
     each repetition leaves a slightly different gradient moment; coherences closer than
-    ``eddy_merge_per_m`` cycles/m are simulated as one."""
+    ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
+    encoding of each gradient axis (``scanner_gradients``)."""
 
     gradient_delay_us: tuple[float, float, float] = (0.0, 0.0, 0.0)
     eddy: tuple[tuple[float, float], ...] = ()
@@ -57,6 +59,7 @@ class ScannerErrors:
     slice_bins: int = 15
     slice_extent: float = 3.0
     eddy_merge_per_m: float = 0.05
+    gradient_nonlinearity: GradientNonlinearity | None = None
 
     def __post_init__(self) -> None:
         delay = tuple(float(v) for v in self.gradient_delay_us)
@@ -71,6 +74,9 @@ class ScannerErrors:
             )
         if self.motion is not None and not isinstance(self.motion, Motion):
             raise TypeError(f"motion must be a Motion, got {type(self.motion).__name__}")
+        g = self.gradient_nonlinearity
+        if g is not None and not isinstance(g, GradientNonlinearity):
+            raise TypeError(f"gradient_nonlinearity: expected a GradientNonlinearity, got {g!r}")
         if not 0.0 <= self.fat_suppression <= 1.0:
             raise ValueError(f"fat_suppression must be in [0, 1], got {self.fat_suppression}")
         if not isinstance(self.slice_bins, int) or self.slice_bins < 1:
@@ -93,6 +99,9 @@ class ScannerErrors:
             out.append("motion")
         if self.slice_profile != "uniform":
             out.append("slice_profile")
+        g = self.gradient_nonlinearity
+        if g is not None and not g.linear():
+            out.append("gradient_nonlinearity")
         return out
 
     def active(self) -> bool:

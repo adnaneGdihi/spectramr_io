@@ -143,13 +143,16 @@ pub fn play(
         &Poses::default(),
         object,
         t2_prime_ms,
+        None,
         coils,
         threads,
     )
 }
 
 /// [`play`] of an object that moves. `object.b0_hz`, `object.b1` and `coils` then hold the fields
-/// seen by the object's cells, one block per pose of `poses`.
+/// seen by the object's cells, one block per pose of `poses`. `warp` `(pose, 9, cell)` is a
+/// nonlinear gradient: the displacement (m) of the position each cell is encoded at, then the
+/// entries `[xx, yy, zz, 2xy, 2xz, 2yz]` of `J J^T` that weigh the b tensor.
 #[allow(clippy::too_many_arguments)]
 pub fn play_posed(
     p: &Program,
@@ -158,6 +161,7 @@ pub fn play_posed(
     poses: &Poses,
     object: &Object<'_>,
     t2_prime_ms: Option<&[f32]>,
+    warp: Option<&[f32]>,
     coils: &[C32],
     threads: usize,
 ) -> Result<Vec<C32>> {
@@ -177,10 +181,16 @@ pub fn play_posed(
             .iter()
             .any(|m| m.len() != count * cells)
         || t2_prime_ms.is_some_and(|m| m.len() != cells)
+        || warp.is_some_and(|m| m.len() != count * 9 * cells)
     {
         return Err(Error::Value(format!(
             "play: every map must hold {cells} cells"
         )));
+    }
+    if warp.is_some_and(|m| m.iter().any(|v| !v.is_finite())) {
+        return Err(Error::Value(
+            "play: the gradient nonlinearity is not finite".into(),
+        ));
     }
     if coils.is_empty() || !coils.len().is_multiple_of(count * cells) {
         return Err(Error::Value("play: coil maps must be (coil, y, x)".into()));
@@ -204,7 +214,7 @@ pub fn play_posed(
             for (u, out) in run.chunks_mut((nc * n).max(1)).enumerate() {
                 let y0 = units[first + u];
                 let rows = y0..(y0 + rows).min(h);
-                let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, rows)?;
+                let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, warp, rows)?;
                 if !b.is_empty() {
                     b.run(p, graph, grid, |block, i, phase| {
                         readout::add(p, graph, grid, block, i, phase, coils, out);
