@@ -10,6 +10,7 @@ The values are inputs; none of them is measured here and the result is SIMULATED
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -221,13 +222,53 @@ def profile_scales(seq: Any, profile: str, z_mm: Any) -> Any:
     pulses = _native.sequence_pulses(seq.native)
     out = np.ones((z.size, len(pulses)))
     selective = False
+    seen: dict = {}
     for i, pulse in enumerate(pulses):
         if method is None or pulse["gz"] == 0.0:
             continue
         if pulse["gz_spread"] > 0.01 * abs(pulse["gz"]):
             raise ValueError(f"slice_profile: the z gradient under RF pulse {i} is not constant")
-        out[:, i] = method(pulse, pulse["gz"] * z * 1e-3)
+        # A train repeats its pulses: one integration each, whatever their number.
+        key = (
+            pulse["gz"],
+            pulse["flip_deg"],
+            *(pulse[n].tobytes() for n in ("re", "im", "t_s", "dt_s")),
+        )
+        if key not in seen:
+            seen[key] = method(pulse, pulse["gz"] * z * 1e-3)
+        out[:, i] = seen[key]
         selective = True
     if method is not None and not selective:
         raise ValueError(f"slice_profile {profile!r}: no RF pulse of the sequence has a z gradient")
     return out
+
+
+def moved_fields(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid: tuple) -> Any:
+    """``field`` ``(n, L, h, w)`` as the cells at ``where`` ``(3, h, w)`` see it in each pose of
+    ``moves``: ``(P, n, h, w)``. ``grid`` is ``(os, matrix, fov_mm, os_z, nz, voxel_z_mm,
+    z0_mm)``."""
+    import numpy as np
+    import torch
+
+    def stacked(i: int) -> Any:
+        return torch.as_tensor(np.stack([m[i] for m in moves])).to(where.device, where.dtype)
+
+    at = torch.einsum("pab,bhw->pahw", stacked(0), where) + stacked(1)[:, :, None, None]
+    os, (ny, nx), fov, os_z, nz, dz, z0 = grid
+    depth, h, w = field.shape[-3:]
+
+    def unit(index: Any, n: int) -> Any:
+        return 2.0 * index / (n - 1) - 1.0 if n > 1 else index * 0.0
+
+    x = unit((at[:, 0] / fov[1] * nx + nx // 2 + 0.5) * os - 0.5, w)
+    y = unit((at[:, 1] / fov[0] * ny + ny // 2 + 0.5) * os - 0.5, h)
+    z = unit(((at[:, 2] - z0) / dz + nz // 2 + 0.5) * os_z - 0.5, depth)
+    points = torch.stack([x, y, z], dim=-1)[:, None].to(torch.float32)
+    out = torch.nn.functional.grid_sample(
+        field[None].expand(len(moves), -1, -1, -1, -1),
+        points,
+        mode="bilinear",
+        padding_mode="border",
+        align_corners=True,
+    )
+    return out[:, :, 0]

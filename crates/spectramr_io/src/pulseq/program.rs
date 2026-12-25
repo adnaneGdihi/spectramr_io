@@ -62,7 +62,7 @@ pub struct Period {
     pub readouts: std::ops::Range<usize>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Program {
     pub periods: Vec<Period>,
     pub readouts: Vec<Readout>,

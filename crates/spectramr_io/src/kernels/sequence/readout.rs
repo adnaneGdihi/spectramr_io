@@ -51,7 +51,18 @@ pub(super) fn add(
             r.q.iter()
                 .map(|q| std::array::from_fn(|a| seen.k[a] + q[a]))
                 .collect();
-        let weight: Vec<f32> = k.iter().map(|&k| grid.response(k) as f32).collect();
+        let half = grid.mirror_mm * 1e-3;
+        let weight: Vec<f32> = k
+            .iter()
+            .map(|&k| {
+                let both = if half > 0.0 {
+                    2.0 * (TAU * k[2] * half).cos()
+                } else {
+                    1.0
+                };
+                (grid.response(k) * both) as f32
+            })
+            .collect();
         // `k.(R r + d) = (R^T k).r + k.d`, so a moved object is still separable on its own grid.
         // Off the isocentre, a z moment that changes over the samples needs a phase per sample.
         let varies = z0 != 0.0 && k.iter().any(|v| v[2] != k[0][2]);

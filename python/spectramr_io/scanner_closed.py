@@ -1,0 +1,327 @@
+"""The closed form of a spoiled Cartesian acquisition: the magnetisation of every cell from the
+repetition's recursion, then a readout sum over x and one matrix transform each over y and z.
+
+Served: spin echo and spoiled gradient echo, one readout per excitation, constant flip angles,
+TE and TR, lines in any order, a 3-D matrix (``scan_volume``) or a 2-D slice with a slice profile
+(``scan``). Transverse magnetisation is assumed gone at the next excitation, so it agrees with the
+sequence engine as far as ``exp(-TR/T2)`` is small; anything else is refused by name. Gradient
+timing errors, motion and concomitant fields are not in it. The result is SIMULATED data.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import Any
+
+from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.scanner_sequence import echo_amplitude, read_cartesian, refuse
+from spectramr_io.tissue_maps import Slab
+
+__all__ = ["scan_slice", "scan_volume"]
+
+
+def _kspace(
+    a: dict,
+    layers: Sequence[Any],
+    fields: tuple[Any, Any, Any, Any],
+    *,
+    matrix: tuple[int, int],
+    z_mm: Sequence[float],
+    layer_mm: float,
+    weight: float,
+    scales: Any,
+    t2_prime: Any,
+    adc_known: bool,
+    ideal_spoiling: bool,
+) -> Any:
+    """``(coil, line, nx)``. ``fields`` is ``(coils (coil, L, h, w), b0, b1, ...)`` over the
+    layers. Layers that are one object (a slice profile's bins) are summed before the transform."""
+    import numpy as np
+    import torch
+
+    coils, b0, b1 = fields
+    device = coils.device
+    ny, nx = matrix
+    _, count, h, w = coils.shape
+    os = w // nx
+    fov = layers[0].fov_mm
+
+    def on(values: Any) -> Any:
+        return torch.as_tensor(np.asarray(values, dtype=np.float64), device=device)
+
+    def position(n_cells: int, n: int, length_mm: float) -> Any:
+        j = torch.arange(n_cells, dtype=torch.float64, device=device)
+        return ((j + 0.5) / os - n // 2 - 0.5) / n * length_mm * 1e-3
+
+    x, y = position(w, nx, fov[1]), position(h, ny, fov[0])
+    kx = on(a["kx"])
+    ky_of, iy = np.unique(np.round(a["ky"], 6), return_inverse=True)
+    kz_of, iz = np.unique(np.round(a["kz"], 6), return_inverse=True)
+    ky, kz = on(ky_of), on(kz_of)
+
+    def band(k: Any, cells: int, length_mm: float) -> Any:
+        return (k.abs() <= 0.5 * cells / (length_mm * 1e-3) * (1.0 + 1e-9)).double()
+
+    def phasor(turns: Any) -> Any:
+        angle = (-2.0 * math.pi * (turns - turns.round())).float()
+        return torch.polar(torch.ones_like(angle), angle)
+
+    ex = phasor(x[:, None] * kx) * band(kx, w, fov[1]).float()
+    ey = phasor(ky[:, None] * y) * band(ky, h, fov[0]).float()[:, None]
+    depth = torch.sinc(kz * layer_mm * 1e-3) * weight
+    ez = phasor(kz[:, None] * on(z_mm) * 1e-3) * depth.float()[:, None]
+    t, dephasing = on(a["t"]), on(a["dephasing"])
+
+    shared = all(m is layers[0] for m in layers)
+    out = None
+    for group in [range(count)] if shared else [[i] for i in range(count)]:
+        maps, i = layers[group[0]], group[0]
+        amp = torch.stack(
+            [echo_amplitude(a, maps, b1[j], scales[j], adc_known, ideal_spoiling) for j in group]
+        ).to(torch.complex64)
+        # The layers of a group share the readout sum, so their kz weights go in ahead of it; a
+        # layer on its own takes one readout sum, and its weights go on afterwards.
+        many = len(group) > 1
+        if many:
+            amp = torch.einsum("zl,lhw->zhw", ez[:, list(group)], amp)
+        occupied = maps.pd > 0
+        t2 = torch.where(occupied, maps.t2_ms, 1.0) * 1e-3
+        rate = t.float() / t2[..., None]
+        if t2_prime is not None:
+            rate = rate + dephasing.float().abs() / (t2_prime[i][..., None] * 1e-3)
+        f = b0[i] + maps.ppm * (42.577 * float(maps.field_t))
+        # exp(-rate - 2 pi i f tau) ex: a few hundred turns at most, which float32 holds to 1e-5.
+        angle = (-2.0 * math.pi) * (f[..., None] * dephasing.float())
+        time = torch.polar(torch.exp(-rate), angle) * ex
+        time = torch.where(occupied[..., None], time, 0.0)
+        # The readout sum of every row, (kz or 1, h, coil, nx).
+        coil = coils[:, i].permute(1, 0, 2)  # (h, coil, w)
+        g = torch.stack([torch.bmm(coil * z[:, None], time) for z in amp])
+        part = torch.einsum("yh,zhcn->zycn", ey, g)
+        if not many:
+            part = ez[:, i, None, None, None] * part
+        out = part if out is None else out + part
+    pick = out[torch.as_tensor(iz, device=device), torch.as_tensor(iy, device=device)]
+    turn = on(a["phase"])
+    pick = pick * torch.polar(torch.ones_like(turn), turn).to(torch.complex64)[:, None, None]
+    return pick.permute(1, 0, 2).contiguous() * (1.0 / (os * os * math.sqrt(ny * nx)))
+
+
+def _run(
+    seq: PulseqSequence,
+    layers: Sequence[Any],
+    scanner: Any,
+    *,
+    matrix: tuple[int, int],
+    z_mm: Sequence[float],
+    layer_mm: float,
+    voxel_mm: float,
+    weight: float,
+    scales: Any,
+    coils: Any,
+    noise: tuple[float, int],
+    noise_seed: int | None,
+    t2_prime_ms: Any,
+    threads: int | None,
+    ideal_spoiling: bool = False,
+) -> tuple[Any, dict, float]:
+    """``((coil, line, nx) k-space, what _read found, noise level of a sample)``."""
+    import torch
+
+    from spectramr_io.scanner_twin import _seed
+    from spectramr_io.scanner_volume import _layered
+
+    if not isinstance(seq, PulseqSequence):
+        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    if scanner.concomitant:
+        raise refuse("concomitant fields are not in it")
+    errors = scanner.errors or scanner_errors.ScannerErrors()
+    if names := [n for n in errors.beyond_scan() if n != "slice_profile"]:
+        raise refuse(f"it has no {', '.join(names)}")
+    first = layers[0]
+    if float(scanner.field_t) != float(first.field_t):
+        raise ValueError(
+            f"closed form: scanner.field_t {scanner.field_t} differs from maps.field_t {first.field_t}"
+        )
+    faded: dict[int, Any] = {}
+    for m in layers:
+        if id(m) not in faded:
+            faded[id(m)] = scanner_errors.fat_suppressed(m, errors.fat_suppression)
+    layers = [faded[id(m)] for m in layers]
+    pd = first.pd
+    shape = (len(layers), *pd.shape)
+    b0 = _layered("b0_hz", scanner.b0_hz, shape, pd.device)
+    b1 = _layered("b1_scale", scanner.b1_scale, shape, pd.device)
+    if t2_prime_ms is not None:
+        t2_prime_ms = _layered("t2_prime_ms", t2_prime_ms, shape, pd.device)
+    a = read_cartesian(seq, first.field_t, voxel_mm)
+    b_max, known = a["b"], bool(first.adc_known)
+    if b_max > 100.0 and not known:
+        raise ValueError(
+            f"closed form: b = {b_max:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
+        )
+    nx = len(a["kx"])
+    if pd.shape[1] % matrix[1] or nx != matrix[1]:
+        raise ValueError(f"closed form: {nx} readout samples do not match the matrix {matrix}")
+    if scales is None:
+        scales = [[1.0, 1.0]] * len(layers)
+    else:
+        pulses = _native.sequence_pulses(seq.native)
+        exc = next(i for i, p in enumerate(pulses) if p["excitation"])
+        ref = next((i for i, p in enumerate(pulses) if p["refocusing"]), exc)
+        scales = [[float(row[exc]), float(row[ref])] for row in scales]
+    kspace = _kspace(
+        a, layers, (coils, b0, b1), matrix=matrix, z_mm=z_mm, layer_mm=layer_mm, weight=weight,
+        scales=scales, t2_prime=t2_prime_ms, adc_known=known, ideal_spoiling=ideal_spoiling,
+    )  # fmt: skip
+    level, size = noise
+    gain = 1.0 / (level * math.sqrt(size * a["dwell"]))
+    if noise_seed is not None:
+        flat = kspace.flatten(1)
+        std = torch.full((flat.shape[1],), gain, dtype=torch.float32, device=flat.device)
+        flat = dispatch.op(
+            "scanner_twin:noise", flat, std, seed=_seed("noise_seed", noise_seed),
+            **({"threads": threads} if flat.device.type == "cpu" else {}),
+        )  # fmt: skip
+        kspace = flat.reshape(kspace.shape)
+    return kspace, a, gain
+
+
+def scan_volume(
+    seq: PulseqSequence,
+    layers: Sequence[Any],
+    scanner: Any,
+    *,
+    matrix: tuple[int, int, int],
+    slab_mm: float,
+    noise_seed: int | None,
+    t2_prime_ms: Any = None,
+    offset_mm: float = 0.0,
+    threads: int | None = None,
+    ideal_spoiling: bool = False,
+) -> Any:
+    """``play_volume`` in closed form: the same arguments, and a ``Played`` of the same samples.
+
+    The maps' device picks the backend; the transform is torch's. ``states`` and ``dropped`` are 0.
+    A sequence whose transverse magnetisation survives its TR is refused (a short-TR gradient echo);
+    ``ideal_spoiling=True`` gives it the signal of a perfectly spoiled one, which is not what a
+    played or measured sequence does.
+    """
+    import numpy as np
+
+    from spectramr_io.scanner_twin import Played, _convert
+    from spectramr_io.scanner_volume import _coils, _noise_std
+
+    if not isinstance(ideal_spoiling, bool):
+        raise TypeError(f"scan_volume: ideal_spoiling must be a bool, got {ideal_spoiling!r}")
+    layers = list(layers.layers if isinstance(layers, Slab) else layers)
+    nz, ny, nx = (int(n) for n in matrix)
+    if not layers or len(layers) % nz:
+        raise ValueError(
+            f"scan_volume: {len(layers)} layers are not a whole number per {nz} voxels"
+        )
+    first = layers[0]
+    for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
+        if len({getattr(m, name) for m in layers}) > 1:
+            raise ValueError(f"scan_volume: the layers differ in {name}")
+    dz = float(first.slice_mm)
+    if not math.isclose(dz * len(layers), float(slab_mm), rel_tol=1e-6):
+        raise ValueError(f"scan_volume: {len(layers)} layers of {dz} mm are not {slab_mm} mm")
+    per, voxel = len(layers) // nz, float(slab_mm) / nz
+    z = [offset_mm + ((i + 0.5) / per - nz // 2 - 0.5) * voxel for i in range(len(layers))]
+    errors = scanner.errors or scanner_errors.ScannerErrors()
+    scales = None
+    if errors.slice_profile != "uniform":
+        rel = [v - offset_mm for v in z]
+        scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
+    coils = _coils(scanner, first, (len(layers), *first.pd.shape), (ny, nx), threads)
+    kspace, a, std = _run(
+        seq, layers, scanner, matrix=(ny, nx), z_mm=z, layer_mm=dz, voxel_mm=voxel,
+        weight=dz / voxel / math.sqrt(nz), scales=scales, coils=coils,
+        noise=tuple(_noise_std(seq, first, scanner, (nz, ny, nx), voxel)),
+        noise_seed=noise_seed, t2_prime_ms=t2_prime_ms, threads=threads,
+        ideal_spoiling=ideal_spoiling,
+    )  # fmt: skip
+    readouts = len(a["phase"])
+    out = Played(
+        signal=kspace.flatten(1),
+        k=a["k"],
+        t_s=a["t_s"],
+        samples=[nx] * readouts,
+        noise_std=np.full(readouts, std),
+        states=0,
+        dropped=0.0,
+    )
+    return _convert(out, scanner)
+
+
+def _pixels_of(scanner: Any, maps: Any, matrix: tuple, os: int, threads: int | None) -> Any:
+    """The scanner's coils at the pixel centres, as ``Scan.coil_maps`` holds them."""
+    import torch
+
+    from spectramr_io.scanner_entries import _pixels
+    from spectramr_io.scanner_twin import _given_coils, _seed
+
+    if (given := _given_coils(scanner, maps.pd)) is not None:
+        return _pixels(given, os)
+    host = _native.scanner_coil_maps(
+        matrix, tuple(maps.pd.shape), int(scanner.n_coils),
+        _seed("coil_seed", scanner.coil_seed), False, threads,
+    )  # fmt: skip
+    return torch.from_numpy(host).to(maps.pd.device)
+
+
+def scan_slice(
+    seq: PulseqSequence,
+    maps: Any,
+    scanner: Any,
+    *,
+    noise_seed: int | None,
+    threads: int | None,
+) -> Any:
+    """``scan`` of one slice with a slice profile: the signal of the bins through the slice, summed
+    before the transform. Returns a ``Scan`` whose method is ``closed``."""
+    import numpy as np
+    import torch
+
+    from spectramr_io.scanner_twin import Scan, _convert
+    from spectramr_io.scanner_volume import _coils, _noise_std
+
+    errors = scanner.errors
+    events = seq.timeline()
+    nx = len(events[0].k) if events else 0
+    h, w = maps.pd.shape
+    if not nx or w % nx or h % (w // nx):
+        raise ValueError(f"closed form: the object grid {h} x {w} does not match {nx} samples")
+    os = w // nx
+    ny = h // os
+    width = float(maps.slice_mm) * errors.slice_extent
+    bins = errors.slice_bins
+    dz = width / bins
+    rel = (np.arange(bins) + 0.5) * dz - 0.5 * width
+    scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
+    coils = _coils(scanner, maps, (1, h, w), (ny, nx), threads)
+    kspace, a, std = _run(
+        seq, [maps] * bins, scanner, matrix=(ny, nx), z_mm=[float(v) for v in rel], layer_mm=dz, voxel_mm=float(maps.slice_mm),
+        weight=dz / float(maps.slice_mm), scales=scales,
+        coils=coils.expand(-1, bins, -1, -1),
+        noise=tuple(_noise_std(seq, maps, scanner, (ny, nx), float(maps.slice_mm))),
+        noise_seed=noise_seed, t2_prime_ms=None, threads=threads,
+    )  # fmt: skip
+    rows = np.rint(a["ky"] * float(maps.fov_mm[0]) * 1e-3).astype(np.int64) + ny // 2
+    pixel = _pixels_of(scanner, maps, (ny, nx), os, threads)
+    event = a["events"][a["reference"]]
+    out = Scan(
+        kspace=kspace,
+        line_index=torch.from_numpy(rows).to(maps.pd.device),
+        coil_maps=pixel,
+        te_ms=float(event.sample_times_s[nx // 2] - event.t_excitation_s) * 1e3,
+        tr_ms=a["tr"] * 1e3,
+        b_value=a["b"],
+        b_tensor=np.asarray(a["b_tensor"]),
+        noise_std=std,
+        method="closed",
+    )
+    return _convert(out, scanner)

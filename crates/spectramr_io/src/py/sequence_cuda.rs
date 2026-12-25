@@ -39,7 +39,7 @@ fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, rows, status, out))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -53,9 +53,12 @@ fn gpu_sequence_play(
     amp: &Bound<'_, PyAny>,
     next: &Bound<'_, PyAny>,
     cycles: &Bound<'_, PyAny>,
+    coef: &Bound<'_, PyAny>,
+    seen_state: &Bound<'_, PyAny>,
     rows: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
+    capacity: usize,
 ) -> PyResult<()> {
     let p = plan.get();
     let n = p.grid.cells.0 * p.grid.cells.1;
@@ -94,11 +97,14 @@ fn gpu_sequence_play(
             ptr(&t, name, device, dtype, len)
         }
     };
-    let routes: usize = p.graph.routes.iter().map(Vec::len).sum();
+    let routes = cuda::route_rows(&p.graph);
     let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
     let seen = p.program.readouts.iter().zip(&p.graph.seen);
     let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
     let amps = 3 * n * p.graph.states;
+    if capacity == 0 {
+        return Err(PyValueError::new_err("capacity must be 1 or more"));
+    }
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
@@ -114,9 +120,11 @@ fn gpu_sequence_play(
             4 * p.graph.keys.iter().map(Vec::len).sum::<usize>(),
         )?,
         poses: table("poses", "float64", 12 * count)?,
-        amp: ptr(amp, "amp", device, "complex64", amps)?,
+        amp: ptr(amp, "amp", device, "complex64", capacity * amps)?,
         next: ptr(next, "next", device, "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
+        coef: ptr(coef, "coef", device, "float32", 4 * capacity * n)?,
+        seen: ptr(seen_state, "seen_state", device, "complex64", n)?,
         rows: ptr(
             rows,
             "rows",
@@ -135,26 +143,30 @@ fn gpu_sequence_play(
     };
     py.detach(|| {
         let (prog, graph, grid) = (&p.program, &p.graph, &p.grid);
-        cuda::play(prog, graph, grid, &p.poses, (device, stream), n_coils, b)
+        let (poses, layers) = (&p.poses, p.layers.as_slice());
+        let frame = (device, stream);
+        cuda::play(
+            prog, graph, grid, poses, layers, frame, n_coils, capacity, b,
+        )
     })
     .map_err(err)
 }
 
+/// Adds the engine's noise draws to `out` `(coil, sample)`; `std` holds one level per sample.
 #[pyfunction]
 fn gpu_sequence_noise(
     py: Python<'_>,
-    plan: &Bound<'_, PySequencePlan>,
     device: i32,
     stream: u64,
     seed: u64,
     std: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    let p = &plan.get().program;
     let n_coils: usize = out.getattr("shape")?.get_item(0)?.extract()?;
-    let std = ptr(std, "noise levels", device, "float32", p.samples())?;
-    let out = ptr(out, "out", device, "complex64", n_coils * p.samples())?;
-    py.detach(|| cuda::noise(p, (device, stream), n_coils, seed, std, out))
+    let n: usize = out.getattr("shape")?.get_item(1)?.extract()?;
+    let std = ptr(std, "noise levels", device, "float32", n)?;
+    let out = ptr(out, "out", device, "complex64", n_coils * n)?;
+    py.detach(|| cuda::noise(n, (device, stream), n_coils, seed, std, out))
         .map_err(err)
 }
 

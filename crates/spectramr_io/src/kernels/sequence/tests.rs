@@ -17,6 +17,7 @@ fn grid(n: usize) -> Grid {
         field_t: 3.0,
         offset_mm: 0.0,
         concomitant: None,
+        mirror_mm: 0.0,
     }
 }
 
