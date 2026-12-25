@@ -7,6 +7,7 @@ use super::nifti::{Error, Header, Result, fmt_err};
 use super::nifti_data::gz_end;
 use super::nifti_ext;
 use super::nifti_gzip::{Stream, inflate_exact, inflate_into, isize_hint};
+use super::os::FileExt;
 use super::read_cache::{self, Block, BlockKey, FileId};
 use super::staged;
 use super::volume_gather::Pick;
@@ -14,7 +15,6 @@ use super::volume_select::Select;
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 /// An opened file, told apart by the gzip magic. With the reader cache on, a gzip file whose

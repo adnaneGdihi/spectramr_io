@@ -22,6 +22,7 @@ use super::body::{Body, Encoding, Span, Stored};
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::geometry::{Frame, affine, affine_attr};
+use super::os::FileExt;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
 use super::staged;
@@ -30,7 +31,6 @@ use super::volume_select::element_count;
 use flate2::read::MultiGzDecoder;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 pub const HEADER: usize = 256;

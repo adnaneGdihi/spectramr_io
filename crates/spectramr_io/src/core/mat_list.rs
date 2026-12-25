@@ -12,9 +12,9 @@ use super::hdf5::{self, Open};
 use super::hdf5_data::{self, Dim};
 use super::hdf5_list;
 use super::mat5::walk;
+use super::os::FileExt;
 use super::reader::Attr;
 use super::staged;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 pub struct Var {

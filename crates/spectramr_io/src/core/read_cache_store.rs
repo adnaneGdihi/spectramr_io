@@ -5,14 +5,14 @@
 
 use super::body::Encoding;
 use super::error::Result;
+use super::os;
 use super::read_cache_device_items::DeviceItems;
 use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
 use super::read_cache_plan::Plan;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{File, Metadata};
-use std::os::unix::fs::MetadataExt;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,25 +28,14 @@ pub struct FileId {
 }
 
 impl FileId {
-    pub fn of_meta(m: &Metadata) -> Self {
-        let ns = |s: i64, n: i64| i128::from(s) * 1_000_000_000 + i128::from(n);
-        FileId {
-            dev: m.dev(),
-            ino: m.ino(),
-            size: m.size(),
-            mtime_ns: ns(m.mtime(), m.mtime_nsec()),
-            ctime_ns: ns(m.ctime(), m.ctime_nsec()),
-        }
-    }
-
     /// The identity of the open descriptor (`fstat`), so it describes the bytes that are read; a
     /// node-local copy has its source's (`staged`).
     pub fn of(file: &File) -> Result<Self> {
-        Ok(super::staged::source_id(Self::of_meta(&file.metadata()?)))
+        Ok(super::staged::source_id(os::file_identity(file)?))
     }
 
     pub fn stat(path: &Path) -> Result<Self> {
-        Ok(Self::of_meta(&std::fs::metadata(path)?))
+        Ok(os::path_identity(path)?)
     }
 
     /// The identity as one text, equal exactly when the identities are equal.

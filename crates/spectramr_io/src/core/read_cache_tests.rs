@@ -73,6 +73,7 @@ fn a_new_version_of_a_path_drops_the_old_blocks() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_forked_child_never_serves_the_parents_blocks() {
     use super::read_cache::{decoded, lookup};

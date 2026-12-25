@@ -13,8 +13,8 @@
 //! or not a number is `None`. Nothing else of the XProtocol is parsed.
 
 use super::error::{Error, Result};
+use super::os::FileExt;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 /// A measurement's byte range in the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

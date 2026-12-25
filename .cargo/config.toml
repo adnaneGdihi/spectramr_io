@@ -2,5 +2,6 @@
 # x86-64-v2 (SSE4.2). Wider vectors (AVX2, AVX-512) are selected at run time by
 # `multiversion` inside each kernel -- never `target-cpu=native` here.
 # `make -C native develop-native` opts in locally, on this machine only.
-[build]
+# Only x86-64 has this CPU name; other architectures take their compiler default.
+[target.'cfg(target_arch = "x86_64")']
 rustflags = ["-C", "target-cpu=x86-64-v2"]

@@ -11,10 +11,10 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::npz;
+use super::os;
 use super::pt_read::PtTensor;
 use super::pt_source::Source;
 use super::staged;
-use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -36,28 +36,9 @@ impl Mapping {
         if len == 0 {
             return Err(Error::Value(format!("{} is empty", path.display())));
         }
-        // SAFETY: a fresh private read-only mapping of `len` bytes of an open file; checked below.
-        let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                len,
-                libc::PROT_READ,
-                libc::MAP_PRIVATE,
-                file.as_raw_fd(),
-                0,
-            )
-        };
-        if ptr == libc::MAP_FAILED {
-            return Err(Error::Io(format!(
-                "mmap {}: {}",
-                path.display(),
-                std::io::Error::last_os_error()
-            )));
-        }
-        Ok(Arc::new(Self {
-            ptr: ptr.cast(),
-            len,
-        }))
+        let ptr = os::map_readonly(&file, len)
+            .map_err(|e| Error::Io(format!("mmap {}: {e}", path.display())))?;
+        Ok(Arc::new(Self { ptr, len }))
     }
 }
 
@@ -70,8 +51,8 @@ impl Mapping {
 
 impl Drop for Mapping {
     fn drop(&mut self) {
-        // SAFETY: `ptr`/`len` are exactly what `mmap` returned and took; dropped once.
-        unsafe { libc::munmap(self.ptr.cast_mut().cast(), self.len) };
+        // SAFETY: `ptr`/`len` are exactly what `map_readonly` returned and took; dropped once.
+        unsafe { os::unmap(self.ptr, self.len) };
     }
 }
 

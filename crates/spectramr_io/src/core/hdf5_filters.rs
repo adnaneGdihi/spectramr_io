@@ -5,11 +5,11 @@
 use super::hdf5::Result;
 use super::hdf5::{Error, Plan};
 use super::limits::inflate_bound;
+use super::os::FileExt;
 use super::uninit::read_exact_at_par;
 use hdf5_reader::chunk_index::ChunkEntry;
 use std::cell::RefCell;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 use hdf5_reader::messages::filter_pipeline::{FILTER_DEFLATE, FILTER_SHUFFLE};
 

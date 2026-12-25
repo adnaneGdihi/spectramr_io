@@ -17,12 +17,12 @@ use super::error::{Error, Result};
 use super::f32_decode::decode;
 use super::gifti_spec::{Encoding, Spec, bad, spec};
 use super::limits::{inflate_bound, try_zeroed};
+use super::os::FileExt;
 use super::staged;
 use super::xml_scan::{Attrs, Event, Scanner};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::FileExt;
 use std::path::{Component, Path};
 
 pub struct Surface {

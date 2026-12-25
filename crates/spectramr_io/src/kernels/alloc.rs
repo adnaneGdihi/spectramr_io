@@ -9,6 +9,7 @@
 //! still end the process); this stops the aborts, not every out-of-memory.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::os;
 
 /// The error for `n` elements of `size` bytes that `op`'s `option` asked for.
 fn oom(op: &str, option: &str, n: usize, size: usize) -> Error {
@@ -21,22 +22,13 @@ fn oom(op: &str, option: &str, n: usize, size: usize) -> Error {
     ))
 }
 
-/// RAM plus swap of this machine, read once (`sysinfo`); `usize::MAX` when it cannot be read.
+/// RAM plus swap of this machine, read once; `usize::MAX` when it cannot be read.
 fn machine_bytes() -> usize {
     static BYTES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *BYTES.get_or_init(|| {
-        // SAFETY: an all-zero `sysinfo` is a valid value, and `sysinfo` writes only the struct
-        // it is given.
-        let (rc, s) = unsafe {
-            let mut s: libc::sysinfo = std::mem::zeroed();
-            (libc::sysinfo(&mut s), s)
-        };
-        if rc != 0 {
-            return usize::MAX;
-        }
-        let unit = u128::from(s.mem_unit.max(1));
-        let total = (u128::from(s.totalram) + u128::from(s.totalswap)) * unit;
-        usize::try_from(total).unwrap_or(usize::MAX)
+        os::memory_bytes()
+            .and_then(|total| usize::try_from(total).ok())
+            .unwrap_or(usize::MAX)
     })
 }
 

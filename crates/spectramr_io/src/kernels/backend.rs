@@ -4,7 +4,8 @@
 //! Two typed options, fixed once per process before the first kernel asks (as the thread count):
 //! - backend: `rust` (default), `mkl` (MKL must open, else every such kernel raises
 //!   `NativeMklUnavailable`; never the hand-written code instead) or `auto` (MKL when the build
-//!   has the `mkl` feature and the library opens, else Rust; what it chose and why is stamped).
+//!   has the `mkl` feature, the CPU is Intel and the library opens, else Rust; what it chose and
+//!   why is stamped).
 //! - cbwr: `avx2` (default; MKL's AVX2 code path and one FFT routing table on every node, so gen9
 //!   and gen10 agree bitwise) or `fastest` (`MKL_CBWR=AUTO`: MKL's widest path and the AVX-512
 //!   rows of the table, results may differ across node families).
@@ -143,10 +144,10 @@ pub fn selection() -> Result<&'static Selection> {
             Ok(()) => (Ok(true), "requested".to_owned()),
             Err(m) => (Err(m.clone()), m),
         },
-        Backend::Auto => match open() {
-            Ok(()) => (Ok(true), "auto: MKL opened".to_owned()),
-            Err(m) => (Ok(false), format!("auto: Rust, because {m}")),
-        },
+        Backend::Auto => {
+            let (mkl, reason) = auto(intel_cpu(), open);
+            (Ok(mkl), reason)
+        }
     };
     Ok(RESOLVED.get_or_init(|| Selection {
         requested,
@@ -154,6 +155,34 @@ pub fn selection() -> Result<&'static Selection> {
         mkl,
         reason,
     }))
+}
+
+/// What `auto` picks: the MKL routes (`fft::route`) were measured on Intel CPUs only, so another
+/// vendor's CPU runs Rust without opening MKL.
+fn auto(intel: bool, open: impl FnOnce() -> std::result::Result<(), String>) -> (bool, String) {
+    if !intel {
+        return (false, "auto: Rust, because this is not an Intel CPU".into());
+    }
+    match open() {
+        Ok(()) => (true, "auto: MKL opened".into()),
+        Err(m) => (false, format!("auto: Rust, because {m}")),
+    }
+}
+
+/// Whether CPUID names this processor `GenuineIntel`.
+fn intel_cpu() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        // `__cpuid` is `unsafe` at the crate's minimum Rust and safe on newer ones.
+        #[allow(unused_unsafe)]
+        // SAFETY: every x86_64 CPU has CPUID leaf 0.
+        let r = unsafe { std::arch::x86_64::__cpuid(0) };
+        [r.ebx, r.edx, r.ecx].map(u32::to_le_bytes) == [*b"Genu", *b"ineI", *b"ntel"]
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
 }
 
 thread_local! {
@@ -233,6 +262,14 @@ mod tests {
             assert!(Cbwr::parse(bad).is_err(), "{bad:?}");
         }
         assert!(set_backend("cuda", "avx2").is_err());
+    }
+
+    #[test]
+    fn auto_opens_mkl_on_intel_only() {
+        assert!(auto(true, || Ok(())).0);
+        assert!(!auto(true, || Err("absent".into())).0);
+        let (mkl, reason) = auto(false, || panic!("MKL opened off Intel"));
+        assert!(!mkl && reason.contains("not an Intel CPU"), "{reason}");
     }
 
     #[test]

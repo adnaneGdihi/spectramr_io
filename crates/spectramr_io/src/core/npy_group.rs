@@ -1,11 +1,11 @@
 //! Short runs of a raw array file (`.npy`, volume bodies) collected for one read of their span.
 
 use super::error::Result;
+use super::os::FileExt;
 use super::select_lines::Lines;
 use super::uninit;
 use std::fs::File;
 use std::mem::MaybeUninit;
-use std::os::unix::fs::FileExt;
 
 /// Largest span of one group read shared by short runs.
 pub(super) const WINDOW: usize = 64 << 10;

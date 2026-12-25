@@ -18,6 +18,7 @@ use super::dicom::{Error, Header, bad, header_in};
 use super::dicom_bytes::is_part10;
 use super::dicom_source::Source;
 use super::dicom_tags::err_at;
+use super::os;
 use super::read_cache::{self, FileId, MemoKey};
 use super::scoped_par;
 use std::collections::HashSet;
@@ -41,7 +42,8 @@ fn listing(dir: &Path) -> Res<(Vec<PathBuf>, u64, bool)> {
         }
         let m = std::fs::metadata(&p).map_err(|e| err_at(&p, e))?;
         if m.is_file() {
-            files.push((p, FileId::of_meta(&m)));
+            let id = os::listed_identity(&p, &m).map_err(|e| err_at(&p, e))?;
+            files.push((p, id));
         }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));

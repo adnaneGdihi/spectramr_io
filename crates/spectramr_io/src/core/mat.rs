@@ -21,10 +21,10 @@ use super::error::{Error, Result};
 use super::mat5::V5;
 use super::mat5_decode::decode;
 use super::mat73::V73;
+use super::os::FileExt;
 use super::reader::{Attrs, Layout, Reader};
 use super::select::Selector;
 use super::staged;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 pub enum MatSource {

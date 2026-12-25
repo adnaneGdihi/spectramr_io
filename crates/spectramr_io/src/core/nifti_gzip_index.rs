@@ -11,11 +11,11 @@
 //! A multi-member stream (the native writer's parallel output) is not indexed: `build` is `None`.
 
 use super::nifti::{Result, fmt_err};
+use super::os::FileExt;
 use super::read_cache::{self, FileId, MemoKey};
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
 /// Inflated bytes between checkpoints.

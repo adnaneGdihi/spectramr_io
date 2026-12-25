@@ -21,6 +21,16 @@ host side that yields batches and writes artifacts. Nothing here sits inside the
 pip install spectramr-io      # Linux x86-64, Python 3.12 or newer; CUDA support is included
 ```
 
+| Platform | State |
+|---|---|
+| Linux x86-64 | supported: built, tested and released |
+| Linux ARM (aarch64) | not yet supported: the release workflows build a wheel, tests have run only under emulation and some tests fail there |
+| macOS (Apple silicon), Windows x86-64 | type-checked only; nothing is built, run or released. `cpus=` raises |
+
+Results are reproducible on one architecture. Across architectures expect agreement within a
+tolerance, not bit equality: off x86-64 the kernels use other instructions, and NIfTI qform
+rotations are computed in float64 instead of x87 extended precision.
+
 It works without spectramr: the [Python guide](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/python-guide.md) goes from reading a
 file to a reconstruction and a training loop.
 
@@ -116,6 +126,7 @@ were combined, degraded and reconstructed with this library.
 | [datasets](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/datasets.md) | the dataset classes and the owner decisions |
 | [planespec](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/planespec.md) | the plan specification |
 | [MKL and CUDA](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mkl-and-cuda.md) | the opt-in `mkl` and `cuda` features |
+| [CPU portability](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/cpu-portability.md) | building for ARM, macOS and Windows, and what each still needs |
 | [releasing](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md) | the release steps: tag, Zenodo, PyPI |
 | [responsibility map](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/responsibility) | every source file mapped to a responsibility ID |
 

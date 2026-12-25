@@ -15,13 +15,13 @@
 //! there. A section that is not such a table is parsed whole, as the owner does.
 
 use super::error::{Error, Result};
+use super::os::FileExt;
 use super::py_parse::{is_ws, py_float, py_int};
 use super::reader::Attr;
 use super::staged;
 use super::twix_meas::{MAX_HEADER, named_buffer};
 use std::collections::HashMap;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 const ENTRY: u64 = 152;

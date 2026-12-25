@@ -11,6 +11,10 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_MKL").is_none() {
         return;
     }
+    let target = |k| std::env::var(k).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_ARCH") != "x86_64" || target("CARGO_CFG_TARGET_OS") != "linux" {
+        panic!("feature `mkl` is built for x86_64 Linux only");
+    }
     let root = std::env::var("MKLROOT").unwrap_or_default();
     if root.is_empty() {
         panic!("feature `mkl`: MKLROOT is unset; run `module load intel-oneapi/2025.1.0` first");

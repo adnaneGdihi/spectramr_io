@@ -14,6 +14,8 @@ fn quaternion_identity_and_invalid_norm() {
     assert_eq!((r[0][0], r[1][1]), (-1.0, -1.0));
 }
 
+// Off x86_64 `F80` is f64 (`nifti_x87`), so there is no extended precision to hold.
+#[cfg(target_arch = "x86_64")]
 #[test]
 fn x87_ops_round_in_extended_precision() {
     use super::super::super::nifti_x87::F80;

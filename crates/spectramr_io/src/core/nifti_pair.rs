@@ -21,9 +21,9 @@ use super::nifti_data::{Opened, Source, check_extent, plan};
 use super::nifti_ext;
 use super::nifti_gzip::Stream;
 use super::nifti_input::is_gzip;
+use super::os::FileExt;
 use super::staged;
 use super::volume_gather::Pick;
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 /// A `.hdr` file's size past which it is refused: a header and its extensions are kilobytes.

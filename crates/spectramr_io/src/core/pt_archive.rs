@@ -8,10 +8,10 @@
 
 use super::error::{Error, Result};
 use super::npz::{self, Bytes, Member};
+use super::os::FileExt;
 use super::pt_pickle::{self, MAX_PICKLE_BYTES};
 use super::pt_value::Val;
 use super::staged;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 pub struct Archive {

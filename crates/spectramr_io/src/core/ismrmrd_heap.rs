@@ -8,10 +8,10 @@
 
 use super::error::{Error, Result};
 use super::ismrmrd_head::VRef;
+use super::os::FileExt;
 use hdf5_reader::global_heap::GlobalHeapCollection;
 use hdf5_reader::io::Cursor;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 pub struct Heap<'a> {
     file: &'a File,
