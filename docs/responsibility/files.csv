@@ -161,7 +161,7 @@ crates/spectramr_io/src/backend/cuda/runtime/smfield.cu,22,cuda,impl,R-DEG-023;R
 crates/spectramr_io/src/backend/cuda/runtime/staging.rs,199,cuda,owner,R-CUDART-005,pinned staging leases
 crates/spectramr_io/src/backend/cuda/runtime/warp.cu,28,cuda,impl,R-KERN-025,"Atomics combined over a warp first when its lanes share one address (max, min, or, count)"
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,121,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.cu,241,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.cu,328,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/bssfp.cu,239,cuda,impl,R-SOLVERS-013,Kernel of the phase-cycled bSSFP fits; the arithmetic of `cpu_bssfp.rs` and `bssfp_planet.rs`
 crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-001,Strides and the chunked reduction every solver module shares
 crates/spectramr_io/src/backend/cuda/solvers/complex.cuh,7,cuda,impl,R-SOLVERS-013,"Complex products of double2 for the kernels of qmri, krylov, sparsity and the basis fits"
@@ -1045,7 +1045,8 @@ crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
 crates/spectramr_io/src/kernels/select/tests_extrema.rs,132,cpu,test-support,R-KERN-034,The one extremum rule (min_max_by_threads) against the rules it replaced
 crates/spectramr_io/src/kernels/select/tests_radix.rs,99,cpu,test-support,R-KERN-034,"The radix stats_at and the read-only stats_of against a full sort, on arrays past its 4096-element cut-off"
-crates/spectramr_io/src/kernels/sequence/mod.rs,260,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
+crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
+crates/spectramr_io/src/kernels/sequence/mod.rs,293,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/shift.rs,197,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
 crates/spectramr_io/src/kernels/simd.rs,144,cpu,impl,R-SOLVERS-001,A register type and the dispatch to the widest one
 crates/spectramr_io/src/kernels/simd_x86.rs,131,cpu,impl,R-SOLVERS-001,Its AVX2 and AVX-512 forms
@@ -2094,7 +2095,7 @@ pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spect
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
-python/spectramr_io/coverage.py,147,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
+python/spectramr_io/coverage.py,148,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
 python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."

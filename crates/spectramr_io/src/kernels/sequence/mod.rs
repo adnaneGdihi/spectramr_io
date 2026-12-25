@@ -19,6 +19,7 @@
 
 mod field;
 mod graph;
+mod layers;
 mod pose;
 mod propagate;
 mod readout;
@@ -27,7 +28,8 @@ mod readout;
 mod tests;
 
 pub use field::{B0Axis, concomitant_hz};
-pub use graph::{Graph, SAME_K, Seen, graph, graph_merging};
+pub use graph::{Graph, Route, SAME_K, Seen, graph, graph_layers, graph_merging};
+pub use layers::{Layer, combinable, play_layers};
 pub use pose::{Pose, Poses};
 
 use super::scanner_twin::{Object, check, position};
@@ -56,6 +58,9 @@ pub struct Grid {
     pub offset_mm: f64,
     /// Direction of the static field; `None` leaves the concomitant fields out.
     pub concomitant: Option<B0Axis>,
+    /// Above 0 the states stand for two layers this far on both sides of `offset_mm`, which share
+    /// them because their flip angles agree.
+    pub mirror_mm: f64,
 }
 
 impl Grid {
@@ -76,6 +81,14 @@ impl Grid {
         }
         if !self.offset_mm.is_finite() {
             return Err(Error::Value("play: slice offset must be finite".into()));
+        }
+        if !(self.mirror_mm >= 0.0 && self.mirror_mm.is_finite())
+            || (self.mirror_mm > 0.0 && self.concomitant.is_some())
+        {
+            return Err(Error::Value(
+                "play: mirrored layers need a distance of 0 or more and no concomitant field"
+                    .into(),
+            ));
         }
         Ok(())
     }
@@ -130,13 +143,16 @@ pub fn play(
         &Poses::default(),
         object,
         t2_prime_ms,
+        None,
         coils,
         threads,
     )
 }
 
 /// [`play`] of an object that moves. `object.b0_hz`, `object.b1` and `coils` then hold the fields
-/// seen by the object's cells, one block per pose of `poses`.
+/// seen by the object's cells, one block per pose of `poses`. `warp` `(pose, 9, cell)` is a
+/// nonlinear gradient: the displacement (m) of the position each cell is encoded at, then the
+/// entries `[xx, yy, zz, 2xy, 2xz, 2yz]` of `J J^T` that weigh the b tensor.
 #[allow(clippy::too_many_arguments)]
 pub fn play_posed(
     p: &Program,
@@ -145,6 +161,7 @@ pub fn play_posed(
     poses: &Poses,
     object: &Object<'_>,
     t2_prime_ms: Option<&[f32]>,
+    warp: Option<&[f32]>,
     coils: &[C32],
     threads: usize,
 ) -> Result<Vec<C32>> {
@@ -164,10 +181,16 @@ pub fn play_posed(
             .iter()
             .any(|m| m.len() != count * cells)
         || t2_prime_ms.is_some_and(|m| m.len() != cells)
+        || warp.is_some_and(|m| m.len() != count * 9 * cells)
     {
         return Err(Error::Value(format!(
             "play: every map must hold {cells} cells"
         )));
+    }
+    if warp.is_some_and(|m| m.iter().any(|v| !v.is_finite())) {
+        return Err(Error::Value(
+            "play: the gradient nonlinearity is not finite".into(),
+        ));
     }
     if coils.is_empty() || !coils.len().is_multiple_of(count * cells) {
         return Err(Error::Value("play: coil maps must be (coil, y, x)".into()));
@@ -191,7 +214,7 @@ pub fn play_posed(
             for (u, out) in run.chunks_mut((nc * n).max(1)).enumerate() {
                 let y0 = units[first + u];
                 let rows = y0..(y0 + rows).min(h);
-                let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, rows)?;
+                let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, warp, rows)?;
                 if !b.is_empty() {
                     b.run(p, graph, grid, |block, i, phase| {
                         readout::add(p, graph, grid, block, i, phase, coils, out);
@@ -223,23 +246,33 @@ pub fn add_noise(
     seed: u64,
     threads: usize,
 ) -> Result<()> {
-    let n = p.samples();
-    let nc = out.len() / n.max(1);
-    let stream = Stream::from_owner_seed(seed);
     let per: Vec<f32> = p
         .readouts
         .iter()
         .zip(std)
         .flat_map(|(r, s)| std::iter::repeat_n(*s as f32, r.t_s.len()))
         .collect();
-    if per.len() != n {
+    if per.len() != p.samples() {
         return Err(Error::Value("play: one noise level per readout".into()));
     }
+    add_sample_noise(out, &per, seed, threads)
+}
+
+/// [`add_noise`] of `out` `(coil, sample)` with one level per sample.
+pub fn add_sample_noise(out: &mut [C32], per: &[f32], seed: u64, threads: usize) -> Result<()> {
+    let n = per.len();
+    if n == 0 || !out.len().is_multiple_of(n) {
+        return Err(Error::Value(
+            "play: the samples and noise levels differ".into(),
+        ));
+    }
+    let nc = out.len() / n;
+    let stream = Stream::from_owner_seed(seed);
     scoped_par::try_for_each_run(out, n, threads.min(nc), |first, run| -> Result<()> {
         let mut z = vec![0f32; 2 * n];
         for (c, coil) in run.chunks_mut(n).enumerate() {
             stream.fill_normal_f32(2 * ((first + c) * n) as u64, &mut z)?;
-            for ((v, z), s) in coil.iter_mut().zip(z.as_chunks::<2>().0).zip(&per) {
+            for ((v, z), s) in coil.iter_mut().zip(z.as_chunks::<2>().0).zip(per) {
                 v.re += s * z[0];
                 v.im += s * z[1];
             }

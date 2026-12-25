@@ -216,7 +216,6 @@ def test_scan_refuses_what_its_closed_form_lacks_and_unknown_options_raise():
         (ScannerErrors(gradient_delay_us=(1, 0, 0)), "gradient_delay_us"),
         (ScannerErrors(eddy=((0.01, 1.0),)), "eddy"),
         (ScannerErrors(motion=moved), "motion"),
-        (ScannerErrors(slice_profile="bloch"), "slice_profile"),
     ):
         with pytest.raises(ValueError, match=name):
             scan(seq, maps, dataclasses.replace(HEAD, errors=errors), noise_seed=None)

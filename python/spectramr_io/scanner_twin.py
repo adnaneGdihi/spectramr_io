@@ -172,7 +172,9 @@ def scan(
 ) -> Scan:
     """Scan ``maps`` with ``seq`` on ``scanner``. ``noise_seed=None`` adds no noise. The maps'
     device picks the backend; nothing is copied to the host for a CUDA scan. A ``Slab`` is scanned
-    layer by layer and the signals averaged, with the noise of one acquisition."""
+    layer by layer and the signals averaged, with the noise of one acquisition. With a slice profile
+    in ``scanner.errors`` the scan is ``scanner_closed``'s: ``method`` must be ``auto``, and
+    spoiled gradient echoes are served too."""
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if scanner.concomitant:
@@ -180,6 +182,12 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
+    if scanner.errors is not None and scanner.errors.beyond_scan() == ["slice_profile"]:
+        if method != "auto":
+            raise ValueError(f"scan: with a slice profile method must be 'auto', got {method!r}")
+        from spectramr_io.scanner_closed import scan_slice
+
+        return scan_slice(seq, maps, scanner, noise_seed=noise_seed, threads=threads)
     if scanner.errors is not None:
         if names := scanner.errors.beyond_scan():
             raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")

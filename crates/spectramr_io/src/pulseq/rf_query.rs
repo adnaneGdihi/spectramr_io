@@ -15,6 +15,7 @@ const MAX_SAMPLES: usize = 4096;
 pub struct PulseShape {
     pub flip_deg: f64,
     pub excitation: bool,
+    pub refocusing: bool,
     /// Sample times from the effective rotation, seconds.
     pub t_s: Vec<f64>,
     /// Seconds each sample stands for.
@@ -86,6 +87,7 @@ pub fn pulses(s: &Sequence) -> Result<Vec<PulseShape>> {
         out.push(PulseShape {
             flip_deg: p.flip_deg,
             excitation: p.use_ == RfUse::Excitation,
+            refocusing: p.use_ == RfUse::Refocusing,
             t_s: t.iter().map(|t| t - center).collect(),
             dt_s: dt,
             re,

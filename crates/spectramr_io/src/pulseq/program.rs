@@ -43,6 +43,8 @@ pub struct Readout {
     /// `int q dt` and `4 pi^2 int |q|^2 dt` (s/mm^2) up to the middle sample.
     pub m1: [f64; 3],
     pub b: f64,
+    /// The tensor of `b`: `[xx, yy, zz, xy, xz, yz]`.
+    pub bt: [f64; 6],
     pub segments: Vec<Segment>,
 }
 
@@ -56,13 +58,14 @@ pub struct Period {
     pub q: [f64; 3],
     pub m1: [f64; 3],
     pub b: f64,
+    pub bt: [f64; 6],
     /// `[seconds, gx, gy, gz]` (Hz/m): the gradient's quadrature nodes in time order.
     pub nodes: Vec<[f64; 4]>,
     /// The readouts played in it.
     pub readouts: std::ops::Range<usize>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Program {
     pub periods: Vec<Period>,
     pub readouts: Vec<Readout>,
@@ -234,6 +237,10 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
         }
         let w = walk(&points, &axes, &[]);
         let trace = |j: usize| (0..3).map(|a| w.b[j][a][a]).sum::<f64>();
+        let tensor = |j: usize| {
+            let t = &w.b[j];
+            [t[0][0], t[1][1], t[2][2], t[0][1], t[0][2], t[1][2]]
+        };
         let index = |t: i64| points.partition_point(|&x| x < t);
         let mut list = Vec::new();
         let mut cut = 0;
@@ -270,6 +277,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
                 q: j.iter().map(|&j| w.k[j]).collect(),
                 m1: w.m1[mid],
                 b: trace(mid),
+                bt: tensor(mid),
                 segments: own,
             });
         }
@@ -282,6 +290,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
             q: w.k[z],
             m1: w.m1[z],
             b: trace(z),
+            bt: tensor(z),
             nodes: list,
             readouts: mine,
         });
