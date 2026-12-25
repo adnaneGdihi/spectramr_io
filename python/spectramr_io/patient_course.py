@@ -143,7 +143,7 @@ def _stroke(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[Tissu
     region = maps.lesion >= 0.5
     if not bool(region.any()):
         site = random_site(maps, seed, "white_matter", "cortical_grey")
-        g = torch.Generator().manual_seed(int(seed) + 1)
+        g = torch.Generator().manual_seed((int(seed) + 1) % 2**63)
         radius = 10.0 + 15.0 * float(torch.rand((), generator=g))
         nx = maps.pd.shape[1]
         side = torch.arange(nx, device=maps.pd.device) >= nx // 2
@@ -177,7 +177,7 @@ def _ms(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMap
     draws = torch.rand(count, 2, generator=g, dtype=torch.float64).tolist()
     lesions = []
     for k, (onset, size) in enumerate(draws):
-        lesion_seed = int(seed) * 1009 + k
+        lesion_seed = (int(seed) * 1009 + k) % 2**63
         site = random_site(maps, lesion_seed, "white_matter")
         lesions.append((0.0 if k == 0 else 365 * onset, 2.0 + 4.0 * size, site, lesion_seed))
     ratios = {

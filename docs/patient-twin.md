@@ -28,7 +28,8 @@ brain and 3 mm for the knee. All shape and folding ranges are assumptions.
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
-  cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false.
+  cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
+  unless `knee_adc` asks for the assumed values.
 
 ## Pathologies
 
@@ -94,6 +95,43 @@ names no source is an assumption.
 
 A `Slab` is refused: run the course on its layers.
 
+## Tensors and contrast uptake (`tissue_micro`)
+
+`diffusion_tensor(maps, seed)` gives a `(ny, nx, 3, 3)` tensor in the Pulseq axes with trace
+`3 adc`: eigenvalues `adc (1 + 2k, 1 - k, 1 - k)` with `k` per tissue (`ANISOTROPY`, assumptions; white
+matter 0.5, a fractional anisotropy of 0.71). The principal direction is a SYNTHETIC field that varies
+smoothly; it is not anatomy. `adc_along(tensor, b_tensor)` is `tr(B D) / tr(B)`, the map to put in
+`adc` before a scan with that b-tensor. Its mean over three orthogonal directions is the scalar ADC.
+The twins themselves stay scalar.
+
+`uptake(maps, minutes, dose)` shortens T1 and T2 by `r C_t` with the extended Tofts model and the
+biexponential plasma input of [44]. `PERMEABILITY` (Ktrans, v_e, v_p per tissue) and `RELAXIVITY`
+(gadoterate by field, of the order of [45], not re-read) are assumptions. Maps of a tumour rendered with
+`contrast_agent` are refused. Blood flow and perfusion are not modelled.
+
+## Volumes (`patient_volume`)
+
+`render_volume(spec, matrix=..., fov_mm=..., slices=..., slice_mm=..., field_t=..., device=...)` returns
+one `TissueMaps` per slice; slice `slices // 2` is at the reference height and equals `render_patient`
+bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from their centre; an
+infarct stays inside the tissues of its territory, so its area can be larger off centre where the
+centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
+`render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
+reaches 60 mm (brain) or 30 mm (knee) from the reference slice. Slices are point samples.
+
+### Knee ADC and the low-field knee
+
+A knee has no ADC map unless `PatientSpec(..., knee_adc=True)`: muscle 1.5, marrow 0.5, cartilage
+1.3, meniscus 1.1, fluid 2.8 (1e-3 mm^2/s), fat 0. All are **assumptions** (no source was read; water at
+37 C diffuses at about 3.0, an upper limit for joint fluid). A degenerated or lost cartilage takes the
+value of its host.
+
+A knee is rendered at 0.006 to 3 T. Below 3 T each tissue's T1 is the 3 T value times `(B0 / 3 T)^n`,
+with `n` = 0.4203 for muscle and 0.1743 for fat (Bottomley [35]), borrowed for cartilage and meniscus
+(muscle) and marrow (fat), and 0 for fluid (the borrowed exponents are assumptions). T2, PD and ADC are
+held. A lesion keeps its 3 T ratio to the host at every field, below 0.1 T too; none was measured there.
+No knee value was measured at low field.
+
 ## What the stages can show
 
 Acute stroke is mainly a diffusion change. At 3 h the b = 0 signal (TR 4000, TE 90 ms) is within
@@ -105,7 +143,7 @@ brightness at b = 1000 is T2 shine-through.
 
 ## Simplifications
 
-* ADC is a scalar: no white-matter anisotropy. No motion, flow or perfusion.
+* The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`. No motion, flow or perfusion.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No susceptibility, haemorrhage or calcium.
@@ -120,13 +158,13 @@ are used at every field. Each patient varies its tissue values by 4 percent (cli
 
 The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fluid; T1 and PD of
 all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
-contrast agent; fat and marrow at -3.4 ppm; ADC 0 where none is sourced (fat, knee tissues); no
+contrast agent; fat and marrow at -3.4 ppm; ADC 0 for fat; knee ADC (only with `knee_adc`); no
 signal from cortical bone and air; fat values away from 3 T; the 4 percent variation; every
 shape, size and folding range.
 
 ### Field strength
 
-A brain is rendered at 0.006 to 11.7 T, a knee at 3 T. `tissue_table(field_t)` lists T1 and T2 at one
+A brain is rendered at 0.006 to 11.7 T, a knee at 0.006 to 3 T (see below). `tissue_table(field_t)` lists T1 and T2 at one
 field, and `record["relaxation_status"]` gives the weakest status used.
 
 | T1 / T2 in ms | 0.05 T | 0.064 T | 1.5 T | 3 T | 7 T |
@@ -179,6 +217,8 @@ itself a secondary table.
 * [41] Spijkerman et al., MAGMA, 2018, doi: 10.1007/s10334-017-0659-3.
 * [42] Stupp et al., N. Engl. J. Med. 352(10):987-996, 2005, doi: 10.1056/NEJMoa043330.
 * [43] Rockne et al., J. Math. Biol. 58:561-578, 2009, doi: 10.1007/s00285-008-0219-6.
+* [44] Tofts and Kermode, Magn. Reson. Med. 17(2):357-367, 1991, doi: 10.1002/mrm.1910170208.
+* [45] Rohrer et al., Invest. Radiol. 40(11):715-724, 2005, doi: 10.1097/01.rli.0000184756.66360.d3.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

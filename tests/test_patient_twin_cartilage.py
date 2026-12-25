@@ -70,7 +70,9 @@ def test_severity_sets_depth_and_width():
 def test_knee_refusals():
     with pytest.raises(ValueError, match="needs a pixel of at most 0.7 mm"):
         render(spec(0), matrix=96)
-    with pytest.raises(ValueError, match="no cited values at 1.5 T"):
-        render(spec(0), field_t=1.5)
+    with pytest.raises(ValueError, match="no cited values at 7 T"):
+        render(spec(0), field_t=7.0)
+    with pytest.raises(ValueError, match="knee_adc is a knee option"):
+        render(pt.PatientSpec("brain", "healthy", 0, knee_adc=True))
     with pytest.raises(ValueError, match="belongs to anatomy 'knee', not 'brain'"):
         render(pt.PatientSpec("brain", "cartilage_damage", 0))

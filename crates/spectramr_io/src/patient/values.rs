@@ -2,7 +2,7 @@
 //! adc mm^2/s, ppm, label, lesion`, and the flat listing of the values behind it.
 
 use super::draw::{Block, Draws};
-use super::relaxation::relaxation;
+use super::relaxation::{knee, relaxation};
 use super::tissue::*;
 
 /// float32 per material.
@@ -13,6 +13,9 @@ pub struct Course {
     pub hours: f64,
     pub agent: bool,
     pub field_t: f64,
+    pub knee: bool,
+    /// A knee without `knee_adc` has no ADC map.
+    pub no_adc: bool,
 }
 
 /// One drawn factor per tissue and quantity: `1 + CV z`, `z` clipped to two deviations.
@@ -28,7 +31,8 @@ fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
 
 pub fn table(seed: u64, c: &Course) -> Vec<f32> {
     let (f, r1, r2) = factors(seed);
-    let normal: Vec<_> = (0..N_TISSUE).map(|t| relaxation(t, c.field_t)).collect();
+    let of = if c.knee { knee } else { relaxation };
+    let normal: Vec<_> = (0..N_TISSUE).map(|t| of(t, c.field_t)).collect();
     let mut out = Vec::with_capacity(N_STATE * N_TISSUE * COLS);
     for (i, state) in STATES.iter().enumerate() {
         for (tissue, base) in TISSUES.iter().enumerate() {
@@ -44,7 +48,10 @@ pub fn table(seed: u64, c: &Course) -> Vec<f32> {
                 t1 = 1000.0 / (1000.0 / t1 + AGENT_R1.0);
             }
             let pd = row.v[2].0 * f[h][2] * state.pd.0;
-            let adc = row.v[3].0 * f[h][3] * state.adc.0 * 1e-3;
+            let adc = match c.no_adc {
+                true => 0.0,
+                false => row.v[3].0 * f[h][3] * state.adc.0 * 1e-3,
+            };
             let label = if i == 0 { base.label } else { state.label };
             let lesion = f64::from(u8::from(i != 0));
             out.extend([t1, t2, pd, adc, row.v[4].0, f64::from(label), lesion].map(|v| v as f32));
@@ -72,6 +79,11 @@ pub fn listing_at(field: f64) -> Vec<Listed> {
             for (v, q) in relaxation(i, field).into_iter().zip(["t1", "t2"]) {
                 out.push((t.name, field, q, v.0, "ms", v.1.name(), v.2));
             }
+        }
+    }
+    for (i, t) in TISSUES.iter().enumerate().filter(|(_, t)| t.label >= 14) {
+        for (v, q) in knee(i, field).into_iter().zip(["t1", "t2"]) {
+            out.push((t.name, field, q, v.0, "ms", v.1.name(), v.2));
         }
     }
     let ratios = listing()

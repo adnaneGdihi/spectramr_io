@@ -28,6 +28,8 @@ class PatientSpec:
     hours: float | None = None
     territory: str | None = None
     contrast_agent: bool = False
+    #: Give a knee its ADC map (assumed values); without it a knee has none.
+    knee_adc: bool = False
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -65,15 +67,34 @@ def render_patient(
     Slices are 5 mm (brain) or 3 mm (knee) from the reference slice, in -2 to 2. ``matrix`` and
     ``fov_mm`` are a number or ``(y, x)``.
     """
+    return render_slice(
+        spec, matrix, fov_mm, field_t, oversample, device,
+        op="patient_twin.render_patient", slice_index=slice_index,
+    )  # fmt: skip
+
+
+def render_slice(
+    spec: PatientSpec,
+    matrix: int | tuple[int, int],
+    fov_mm: float | tuple[float, float],
+    field_t: float,
+    oversample: int,
+    device: Any,
+    *,
+    op: str,
+    slice_index: int = 0,
+    z_mm: float | None = None,
+) -> TissueMaps:
+    """One slice: at ``slice_index``, or, as a slice of a volume, at ``z_mm``."""
     import torch
 
-    dev = dispatch.device_of(device=device, op="patient_twin.render_patient")
+    dev = dispatch.device_of(device=device, op=op)
     ny, nx = _pair(matrix, int)
     fov = _pair(fov_mm, float)
     built = _native.patient_build(
         spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
         spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t), slice_index,
-        oversample,
+        oversample, z_mm, spec.knee_adc,
     )  # fmt: skip
     cells = built["cells"]
     maps = torch.empty((6, *cells), dtype=torch.float32, device=dev)

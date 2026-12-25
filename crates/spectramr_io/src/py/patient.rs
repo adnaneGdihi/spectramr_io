@@ -34,7 +34,7 @@ fn record<'py>(py: Python<'py>, r: &Record) -> PyResult<Bound<'py, PyDict>> {
 
 #[pyfunction]
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
-                    matrix, fov_mm, field_t, slice_index, oversample))]
+                    matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -51,6 +51,8 @@ fn patient_build<'py>(
     field_t: f64,
     slice_index: i32,
     oversample: usize,
+    z_mm: Option<f64>,
+    knee_adc: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -61,12 +63,14 @@ fn patient_build<'py>(
         hours,
         territory,
         contrast_agent,
+        knee_adc,
     };
     let req = Request {
         matrix,
         fov: fov_mm,
         field_t,
         slice_index,
+        z_mm,
         oversample,
     };
     let p = patient::build(&spec, &req).map_err(err)?;

@@ -11,6 +11,7 @@ fn request() -> Request {
         fov: (224.0, 224.0),
         field_t: 3.0,
         slice_index: 0,
+        z_mm: None,
         oversample: 2,
     }
 }

@@ -7,7 +7,7 @@ use super::tissue::*;
 
 /// The fields a brain is rendered at, T.
 pub const FIELDS: (f64, f64) = (0.006, 11.7);
-/// The one field with knee values, T.
+/// The field of the measured knee values, T; below it they are extrapolated.
 pub const KNEE_FIELD: f64 = 3.0;
 
 struct Curve {
@@ -100,6 +100,41 @@ pub fn relaxation(tissue: usize, field: f64) -> [V; 2] {
             d(power(l, (r.1 / l.1).ln() / (r.0 / l.0).ln()), l.2)
         }
     })
+}
+
+/// Exponent of the field in a knee tissue's T1: Bottomley 1984 for muscle and adipose tissue,
+/// borrowed from them or from fluid (flat) for the rest.
+fn knee_exponent(tissue: u8) -> (f64, Status) {
+    match tissue {
+        MUSCLE => (0.4203, Status::Extrapolated),
+        FAT => (0.1743, Status::Extrapolated),
+        MARROW => (0.1743, Status::Assumption),
+        FLUID => (0.0, Status::Assumption),
+        _ => (0.4203, Status::Assumption),
+    }
+}
+
+/// `[T1, T2]` of a knee tissue at `field`: the 3 T T1 times `(field / 3)^n`, T2 held.
+pub fn knee(tissue: usize, field: f64) -> [V; 2] {
+    let t = &TISSUES[tissue];
+    if field == KNEE_FIELD {
+        return [t.v[0], t.v[1]];
+    }
+    let (n, status) = knee_exponent(u8::try_from(tissue).unwrap_or(0));
+    let reference = match status {
+        Status::Assumption => "",
+        _ => "Bottomley 1984",
+    };
+    let t1 = t.v[0].0 * (field / KNEE_FIELD).powf(n);
+    [V(t1, status, reference), a(t.v[1].0)]
+}
+
+/// [`status`], or that of the knee's values.
+pub fn status_of(of_knee: bool, field: f64) -> Status {
+    if !of_knee || field == KNEE_FIELD {
+        return status(field);
+    }
+    Status::Assumption
 }
 
 /// The weakest status of the brain values at `field`, for the record of a patient.

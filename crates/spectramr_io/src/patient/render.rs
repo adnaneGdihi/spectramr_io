@@ -50,6 +50,25 @@ impl Grid {
     }
 }
 
+/// The height of the slice `req` asks for, mm.
+pub fn slice_z(req: &Request, slice_mm: f64, limit: f64) -> Result<f64> {
+    if let Some(z) = req.z_mm {
+        if !(z.is_finite() && z.abs() <= limit) || req.slice_index != 0 {
+            return Err(Error::Value(format!(
+                "patient_twin: a volume reaches {limit} mm from the reference slice, got {z} mm"
+            )));
+        }
+        return Ok(z);
+    }
+    if !(-2..=2).contains(&req.slice_index) {
+        return Err(Error::Value(format!(
+            "patient_twin: slice_index must be in -2..=2, got {}",
+            req.slice_index
+        )));
+    }
+    Ok(f64::from(req.slice_index) * slice_mm)
+}
+
 /// The maps of one slice: `t1, t2, pd, adc, ppm, lesion` in `maps` (six planes) and `labels`.
 pub fn render(
     scene: &Scene,

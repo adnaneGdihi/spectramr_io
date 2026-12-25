@@ -136,8 +136,8 @@ const fn t(
     }
 }
 
-const fn knee(t1: V, t2: V, pd: V, ppm: f64) -> [V; 5] {
-    [t1, t2, pd, a(0.0), a(ppm)]
+const fn knee(t1: V, t2: V, pd: V, adc: f64, ppm: f64) -> [V; 5] {
+    [t1, t2, pd, a(adc), a(ppm)]
 }
 
 const PAZ: &str = "Pazahr 2023";
@@ -168,35 +168,41 @@ pub const TISSUES: [Tissue; N_TISSUE] = [
     t(
         "muscle",
         14,
-        knee(s(1256.0, PAZ), s(29.0, PAZ), s(1.0, "BrainWeb"), 0.0),
+        knee(s(1256.0, PAZ), s(29.0, PAZ), s(1.0, "BrainWeb"), 1.5, 0.0),
         None,
         DRY,
     ),
     t(
         "marrow",
         15,
-        knee(s(381.0, PAZ), s(52.0, PAZ), a(1.0), -3.4),
+        knee(s(381.0, PAZ), s(52.0, PAZ), a(1.0), 0.5, -3.4),
         None,
         DRY,
     ),
     t(
         "cartilage",
         16,
-        knee(s(1016.0, PAZ), s(39.0, PAZ), a(0.8), 0.0),
+        knee(s(1016.0, PAZ), s(39.0, PAZ), a(0.8), 1.3, 0.0),
         None,
         DRY,
     ),
     t(
         "meniscus",
         17,
-        knee(d(803.0, "Mittal 2019"), d(21.8, "Mittal 2019"), a(0.7), 0.0),
+        knee(
+            d(803.0, "Mittal 2019"),
+            d(21.8, "Mittal 2019"),
+            a(0.7),
+            1.1,
+            0.0,
+        ),
         None,
         DRY,
     ),
     t(
         "fluid",
         18,
-        knee(s(2565.0, PAZ), s(653.0, PAZ), a(1.0), 0.0),
+        knee(s(2565.0, PAZ), s(653.0, PAZ), a(1.0), 2.8, 0.0),
         None,
         DRY,
     ),

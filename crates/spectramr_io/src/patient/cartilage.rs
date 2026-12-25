@@ -69,6 +69,11 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         let mid = (deg + ctx.draws.range(-8.0, 8.0)).to_radians();
         // Across the slice the defect is as wide as it is long; slice 0 cuts its middle.
         let cut = ctx.z.abs() <= width / 2.0;
+        // In a volume the defect is round: its arc shrinks away from the middle.
+        let chord = match ctx.volume {
+            true => width * (1.0 - (2.0 * ctx.z / width).powi(2)).max(0.0).sqrt(),
+            false => width,
+        };
         let (c, t, inner, outer, lost) = if on_femur {
             (femur, tf, rf, rf + tf, (rf + tf * (1.0 - depth), rf + tf))
         } else {
@@ -76,8 +81,8 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         };
         if cut {
             for (state, tissue, (a, b), arc) in [
-                (DEGENERATE, None, (inner, outer), width + 2.0 * MARGIN),
-                (LOST, Some(FLUID), lost, width),
+                (DEGENERATE, None, (inner, outer), chord + 2.0 * MARGIN),
+                (LOST, Some(FLUID), lost, chord),
             ] {
                 let cons = band(c, a, b, mid, arc);
                 ctx.scene.push(Prim {

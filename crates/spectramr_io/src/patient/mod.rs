@@ -33,6 +33,8 @@ pub struct Spec {
     pub hours: Option<f64>,
     pub territory: Option<String>,
     pub contrast_agent: bool,
+    /// Give a knee its (assumed) ADC map.
+    pub knee_adc: bool,
 }
 
 /// The acquisition grid: `matrix` and `fov` are `(y, x)`, `fov` in mm.
@@ -42,6 +44,8 @@ pub struct Request {
     pub fov: (f64, f64),
     pub field_t: f64,
     pub slice_index: i32,
+    /// A slice of a volume at this height, mm, in place of `slice_index`.
+    pub z_mm: Option<f64>,
     pub oversample: usize,
 }
 
@@ -64,6 +68,8 @@ struct Anatomy {
     /// The lowest and highest field with values, T.
     fields: (f64, f64),
     slice_mm: f64,
+    /// How far from the reference slice a volume may reach, mm.
+    z_limit: f64,
     adc_known: bool,
     build: fn(&mut Draws, &mut Scene, &mut Record, f64) -> Anat,
 }
@@ -73,13 +79,15 @@ const ANATOMIES: [Anatomy; 2] = [
         name: "brain",
         fields: relaxation::FIELDS,
         slice_mm: 5.0,
+        z_limit: 60.0,
         adc_known: true,
         build: |d, s, r, _| Anat::Brain(brain::build(d, s, r)),
     },
     Anatomy {
         name: "knee",
-        fields: (relaxation::KNEE_FIELD, relaxation::KNEE_FIELD),
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
         slice_mm: 3.0,
+        z_limit: 30.0,
         adc_known: false,
         build: |d, s, r, z| Anat::Knee(knee::build(d, s, r, z)),
     },
@@ -94,6 +102,8 @@ pub struct Ctx<'a> {
     pub draws: Draws,
     pub record: &'a mut Record,
     pub course: values::Course,
+    /// The slice belongs to a volume: lesions are bodies with an extent in z.
+    pub volume: bool,
 }
 
 struct Pathology {
@@ -211,6 +221,12 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
             p.name
         ));
     }
+    if spec.knee_adc && a.name != "knee" {
+        return refuse(format!(
+            "knee_adc is a knee option; anatomy is '{}'",
+            a.name
+        ));
+    }
     if let Some(s) = spec.severity {
         if p.name == "healthy" {
             return refuse("severity has no meaning for a healthy patient".into());
@@ -230,12 +246,6 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             a.name, req.field_t, a.fields.0, a.fields.1
         ));
     }
-    if !(-2..=2).contains(&req.slice_index) {
-        return refuse(format!(
-            "slice_index must be in -2..=2, got {}",
-            req.slice_index
-        ));
-    }
     let (ny, nx) = req.matrix;
     let (fy, fx) = req.fov;
     if ny == 0 || nx == 0 || req.oversample == 0 || !(fy > 0.0 && fx > 0.0) {
@@ -248,14 +258,15 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             p.name, p.max_pixel_mm
         ));
     }
-    let z = f64::from(req.slice_index) * a.slice_mm;
+    let z = render::slice_z(req, a.slice_mm, a.z_limit)?;
     let mut record = Record::new();
     put(&mut record, "simulated", Rec::S("SIMULATED".into()));
     put(&mut record, "anatomy", Rec::S(a.name.into()));
     put(&mut record, "pathology", Rec::S(p.name.into()));
     put(&mut record, "seed", Rec::I(spec.seed as i64));
     put(&mut record, "slice_z_mm", Rec::F(z));
-    let known = relaxation::status(req.field_t).name();
+    let knee = a.name == "knee";
+    let known = relaxation::status_of(knee, req.field_t).name();
     put(&mut record, "relaxation_status", Rec::S(known.into()));
     let mut scene = Scene::default();
     let anat = (a.build)(
@@ -275,7 +286,10 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             hours: 0.0,
             agent: false,
             field_t: req.field_t,
+            knee,
+            no_adc: knee && !spec.knee_adc,
         },
+        volume: req.z_mm.is_some(),
     };
     (p.apply)(&mut ctx)?;
     let course = ctx.course;
@@ -286,7 +300,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         table,
         grid,
         record,
-        adc_known: a.adc_known,
+        adc_known: a.adc_known || spec.knee_adc,
         slice_mm: a.slice_mm,
     })
 }
