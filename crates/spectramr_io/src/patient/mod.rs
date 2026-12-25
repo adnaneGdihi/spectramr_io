@@ -4,6 +4,7 @@
 //! [`render`] or the CUDA kernel samples it on a slice grid.
 
 pub mod brain;
+mod cartilage;
 pub mod draw;
 pub mod knee;
 mod ms;
@@ -102,7 +103,7 @@ struct Pathology {
     apply: fn(&mut Ctx) -> Result<()>,
 }
 
-const PATHOLOGIES: [Pathology; 4] = [
+const PATHOLOGIES: [Pathology; 5] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -130,6 +131,13 @@ const PATHOLOGIES: [Pathology; 4] = [
         stages: &[],
         max_pixel_mm: f64::INFINITY,
         apply: tumour::apply,
+    },
+    Pathology {
+        name: "cartilage_damage",
+        anatomy: "knee",
+        stages: &[],
+        max_pixel_mm: 0.7,
+        apply: cartilage::apply,
     },
 ];
 
