@@ -6,6 +6,7 @@
 //! the caller choose that or a plain in-place write, for a caller that publishes itself.
 
 use super::error::{Error, Result};
+use super::os;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -43,25 +44,15 @@ pub fn split_suffix(name: &str) -> (&str, &str) {
 }
 
 fn host() -> String {
-    let mut buf = [0u8; 256];
-    // SAFETY: `buf` is writable for its length; gethostname NUL-terminates within it or fails.
-    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let name = if rc == 0 { &buf[..end] } else { b"host" };
-    let name = String::from_utf8_lossy(name);
+    let name = os::host_name().unwrap_or_else(|| b"host".to_vec());
+    let name = String::from_utf8_lossy(&name);
     name.split('.').next().unwrap_or("host").to_owned()
 }
 
 fn token() -> Result<String> {
     let mut b = [0u8; 16];
-    // SAFETY: `b` is writable for its length.
-    let n = unsafe { libc::getrandom(b.as_mut_ptr().cast(), b.len(), 0) };
-    if n != b.len() as isize {
-        return Err(Error::Io(format!(
-            "getrandom for the temp name failed: {}",
-            io::Error::last_os_error()
-        )));
-    }
+    os::random_bytes(&mut b)
+        .map_err(|e| Error::Io(format!("getrandom for the temp name failed: {e}")))?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 

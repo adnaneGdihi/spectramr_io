@@ -5,6 +5,7 @@ use super::dtype::{DType, as_bytes};
 use super::hdf5_open;
 use super::hdf5_writer::{Dataset, Storage, write};
 use super::read_cache_store::FileId;
+#[cfg(unix)]
 use super::scoped_par::tests::in_forked_child;
 use super::staged::{self, open, register, source_id, stats};
 use super::strided::View;
@@ -170,6 +171,7 @@ fn every_open_is_counted_as_a_copy_or_a_source() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+#[cfg(unix)]
 /// Forks while another thread registers copies without pause: no child inherits the table's lock
 /// held, and each one reads through the table and registers.
 #[test]

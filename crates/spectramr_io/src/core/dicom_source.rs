@@ -6,12 +6,12 @@
 use super::dicom::{Error, bad};
 use super::dicom_bytes::Framing;
 use super::dicom_tags::err_at;
+use super::os::FileExt;
 use super::staged;
 use super::uninit;
 use std::fmt;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

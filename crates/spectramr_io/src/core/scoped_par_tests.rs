@@ -149,6 +149,7 @@ fn concurrent_callers_share_the_team() {
     hs.into_iter().for_each(|h| h.join().unwrap());
 }
 
+#[cfg(unix)]
 /// Runs `child` in a forked child (killed by SIGALRM after 20 s, so a hang fails instead of
 /// blocking) and returns its exit status; the child leaves through `_exit`.
 pub(crate) fn in_forked_child(child: impl FnOnce() -> bool) -> i32 {
@@ -172,6 +173,7 @@ pub(crate) fn in_forked_child(child: impl FnOnce() -> bool) -> i32 {
     libc::WEXITSTATUS(status)
 }
 
+#[cfg(unix)]
 /// A kernel call in a child forked after the parent used the team: the child builds its own team.
 #[test]
 fn a_forked_child_runs_parallel_calls_on_its_own_team() {
@@ -193,6 +195,7 @@ fn a_forked_child_runs_parallel_calls_on_its_own_team() {
     assert_eq!(status, 0, "the child's parallel call failed");
 }
 
+#[cfg(target_os = "linux")]
 /// CPU ticks (user + system) of this process's team threads, from `/proc/self/task/*/stat`.
 fn team_ticks() -> (usize, u64) {
     let mut threads_ticks = (0, 0);
@@ -213,6 +216,7 @@ fn team_ticks() -> (usize, u64) {
     threads_ticks
 }
 
+#[cfg(target_os = "linux")]
 /// Idle team threads park: over half a second they burn at most a couple of clock ticks.
 /// Measured in a forked child, so no other test's calls keep the team busy.
 #[test]
@@ -251,6 +255,7 @@ fn mxcsr(set: Option<u32>) -> u32 {
     v
 }
 
+#[cfg(unix)]
 /// Workers spawned under the default mode follow a caller that later sets flush-to-zero, and go
 /// back when it clears it: every index sees the caller's mode, as a per-call thread would.
 #[cfg(target_arch = "x86_64")]
@@ -271,6 +276,7 @@ fn team_tasks_run_under_the_callers_float_mode() {
     assert_eq!(status, 0);
 }
 
+#[cfg(unix)]
 /// A forked child obeys the `RAYON_NUM_THREADS` it was given over the count its parent chose,
 /// keeps that count when it was given none, and may choose its own again.
 #[test]

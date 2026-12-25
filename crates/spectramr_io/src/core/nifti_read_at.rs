@@ -4,8 +4,8 @@
 use super::error::{Error, Result};
 use super::nifti_data::{Opened, Source};
 use super::nifti_gzip::Stream;
+use super::os::FileExt;
 use std::io::ErrorKind;
-use std::os::unix::fs::FileExt;
 
 impl Opened {
     /// Fills `buf` from byte `at`; `false` when the file ends first.

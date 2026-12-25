@@ -1,4 +1,4 @@
-//! Read-ahead hints: `posix_fadvise(WILLNEED)` on the stored bytes a later read will touch, so the
+//! Read-ahead hints (`os::advise_willneed`) on the stored bytes a later read will touch, so the
 //! kernel (or the NFS client) starts fetching them while the caller does other work. A hint moves no
 //! data into the caller and changes no value; it only warms the page cache. The loader, which knows
 //! the access order, issues it for the next scheduled miss.
@@ -10,11 +10,11 @@ use super::error::{Error, Result};
 use super::hdf5::Layout;
 use super::hdf5_prefetch::{chunk_box, grid};
 use super::hdf5_source::Hdf5Source;
+use super::os;
 use super::reader::Reader;
 use super::select::Selector;
 use super::staged;
 use std::fs::File;
-use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
 /// The kernel cuts one hint to the larger of the device's read-ahead and I/O sizes and still
@@ -30,30 +30,21 @@ fn pieces(off: u64, len: u64) -> impl Iterator<Item = (u64, u64)> {
 fn willneed(f: &File, off: u64, len: u64) -> Result<()> {
     if off
         .checked_add(len)
-        .is_none_or(|end| libc::off_t::try_from(end).is_err())
+        .is_none_or(|end| i64::try_from(end).is_err())
     {
         return Err(Error::Value(
             "advised range exceeds the file offset range".into(),
         ));
     }
     for (o, l) in pieces(off, len) {
-        // SAFETY: a plain syscall on an open descriptor; it reads no memory of ours.
-        let rc = unsafe {
-            libc::posix_fadvise(
-                f.as_raw_fd(),
-                o as libc::off_t,
-                l as libc::off_t,
-                libc::POSIX_FADV_WILLNEED,
-            )
-        };
-        if rc != 0 {
-            return Err(Error::Io(format!(
-                "posix_fadvise: {}",
-                std::io::Error::from_raw_os_error(rc)
-            )));
-        }
+        os::advise_willneed(f, o, l).map_err(|e| Error::Io(format!("posix_fadvise: {e}")))?;
     }
     Ok(())
+}
+
+/// Zero where the system takes no hint, so the count never claims one.
+fn hinted(bytes: u64) -> u64 {
+    if os::HAS_WILLNEED { bytes } else { 0 }
 }
 
 /// Keeps a window of hints ahead of a reader that hops forward through `file`, whose short reads
@@ -91,7 +82,7 @@ pub fn advise_file(path: &Path) -> Result<u64> {
     let f = staged::open(path)?;
     let len = f.metadata()?.len();
     willneed(&f, 0, len)?;
-    Ok(len)
+    Ok(hinted(len))
 }
 
 /// Hints the stored bytes of the box `sel` of an HDF5 dataset; returns the bytes hinted.
@@ -135,7 +126,7 @@ pub fn advise_hdf5(path: &Path, sel: &Selector) -> Result<u64> {
     for &(a, n) in &merged {
         willneed(file, a, n)?;
     }
-    Ok(merged.iter().map(|r| r.1).sum())
+    Ok(hinted(merged.iter().map(|r| r.1).sum()))
 }
 
 #[cfg(test)]

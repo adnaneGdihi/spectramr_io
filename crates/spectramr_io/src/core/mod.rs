@@ -140,6 +140,7 @@ mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
 pub mod orientation;
+pub mod os;
 pub mod pil_resize;
 pub mod png_luma;
 pub mod png_read;

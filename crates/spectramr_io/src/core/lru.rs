@@ -162,6 +162,7 @@ fn lookup<K: PartialEq, T: Any + Send + Sync>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::super::scoped_par::tests::in_forked_child;
     use super::*;
     use std::sync::mpsc;
@@ -199,6 +200,7 @@ mod tests {
         assert_eq!(C.len(), 1);
     }
 
+    #[cfg(unix)]
     /// A lock that waited would hang the child, which has no thread to release it, until SIGALRM.
     #[test]
     fn a_child_forked_while_the_lock_is_held_makes_the_value() {

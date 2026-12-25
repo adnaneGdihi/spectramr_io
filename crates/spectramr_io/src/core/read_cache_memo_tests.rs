@@ -101,6 +101,7 @@ fn the_least_recently_used_memo_makes_room() {
     assert_eq!(m.stats.oversize, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_forked_child_starts_with_no_memo() {
     memo(key("fork"), 8, || Ok(1u8)).unwrap();

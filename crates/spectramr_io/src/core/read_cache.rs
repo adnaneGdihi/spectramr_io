@@ -79,10 +79,10 @@ extern "C" fn child() {
 /// before it takes its lock, `scoped_par` before it fixes a count.
 pub(super) fn hook_fork() -> bool {
     ATFORK.call_once(|| {
-        // SAFETY: the handlers only lock, clear and unlock `STATE` and the hint lock; registering
-        // them has no other precondition. A failed registration leaves the pid checks as guards.
-        let rc = unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
-        HOOKED.store(rc == 0, Ordering::Release);
+        // The handlers only lock, clear and unlock `STATE` and the hint lock. A failed
+        // registration leaves the pid checks as guards.
+        let hooked = super::os::at_fork(prepare, parent, child);
+        HOOKED.store(hooked, Ordering::Release);
     });
     HOOKED.load(Ordering::Acquire)
 }

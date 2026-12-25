@@ -41,6 +41,30 @@ jobs:
       - run: pip install ruff
       - run: ruff check .
 
+  cross-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-unknown-linux-gnu, zig: aarch64-linux-gnu }
+          - { target: aarch64-apple-darwin, zig: aarch64-macos }
+          - { target: x86_64-pc-windows-gnu, zig: x86_64-windows-gnu }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cross-${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ziglang==0.17.1
+      - run: ci/cross_check.sh ${{ matrix.target }} ${{ matrix.zig }}
+
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -62,6 +86,18 @@ jobs:
           unzip -q nvrtc/*.whl -d nvrtc
           echo "SPECTRAMR_NVRTC=$PWD/nvrtc/nvidia/cuda_nvrtc/lib/libnvrtc.so.12" >> "$GITHUB_ENV"
       - run: cargo test --profile gate --features parity,cuda
+
+  # The pure-Rust core on real ARM hardware, without the `cuda` or Python layers.
+  rust-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test-arm
+      - run: cargo test --profile gate --no-default-features
 
   python:
     runs-on: ubuntu-latest

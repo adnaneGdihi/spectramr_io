@@ -5,6 +5,7 @@ use super::super::super::core::dtype::DType;
 use super::espirit_disk::{Disk, FORMAT, HEADER};
 use super::tests_espirit_disk::{SHAPE, counts, disk_only, files, kspace, run, scratch, stage};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -67,6 +68,7 @@ fn threads_on_one_key_agree_and_leave_one_whole_file() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unusable_directory_raises_when_the_cache_is_built() {
     assert!(Disk::new(Path::new("maps")).is_err(), "relative");
@@ -84,6 +86,7 @@ fn an_unusable_directory_raises_when_the_cache_is_built() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_that_fails_later_keeps_the_maps_and_stops_writing() {
     let dir = scratch("full");

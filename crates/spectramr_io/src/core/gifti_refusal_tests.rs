@@ -98,15 +98,18 @@ fn external_paths_cannot_leave_the_directory() {
         let e = read_gifti(&p).err().expect(name).to_string();
         assert!(e.contains("relative path"), "{name}: {e}");
     }
-    std::os::unix::fs::symlink(d.join("secret.bin"), inner.join("link.bin")).unwrap();
-    let p = write(&inner, &format!("{a} ExternalFileName=\"link.bin\""), "");
-    assert!(
-        read_gifti(&p)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("outside")
-    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(d.join("secret.bin"), inner.join("link.bin")).unwrap();
+        let p = write(&inner, &format!("{a} ExternalFileName=\"link.bin\""), "");
+        assert!(
+            read_gifti(&p)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("outside")
+        );
+    }
     let p = write(&inner, &format!("{a} ExternalFileName=\"nope.bin\""), "");
     assert!(read_gifti(&p).is_err());
 }

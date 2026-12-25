@@ -14,10 +14,9 @@
 //! covered.
 
 use super::error::Result;
+use super::os::{self, FileExt, RawFile};
 use super::read_cache_store::FileId;
 use std::fs::File;
-use std::os::fd::{FromRawFd, RawFd};
-use std::os::unix::fs::FileExt;
 
 /// How recent a file's last change may be for its identity to be ambiguous.
 pub const RACY_NS: i128 = 2_000_000_000;
@@ -59,8 +58,8 @@ pub fn fingerprint(file: &File, at: u64, len: u64) -> Result<u64> {
 
 /// [`fingerprint`] through a borrowed descriptor, for a caller whose `File` is mutably borrowed
 /// by the decode it races with.
-pub fn fingerprint_fd(fd: RawFd, at: u64, len: u64) -> Result<u64> {
-    // SAFETY: the caller's `File` owns `fd` and outlives this call; `ManuallyDrop` never closes it.
-    let f = std::mem::ManuallyDrop::new(unsafe { File::from_raw_fd(fd) });
+pub fn fingerprint_fd(fd: RawFile, at: u64, len: u64) -> Result<u64> {
+    // SAFETY: the caller's `File` owns `fd` and outlives this call.
+    let f = unsafe { os::borrow_raw(fd) };
     fingerprint(&f, at, len)
 }

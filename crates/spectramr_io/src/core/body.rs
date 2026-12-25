@@ -14,13 +14,13 @@
 
 use super::convert::swap_in_place;
 use super::error::{Error, Result};
+use super::os::{self, FileExt};
 use super::read_cache::{self, BlockKey, BodyKey, FileId};
 use super::volume_gather::Picked;
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use std::borrow::Borrow;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
 
 /// DEFLATE expands at most 1032:1, so a declared size above that cannot be a valid stream.
 const DEFLATE_MAX_RATIO: u64 = 1032;
@@ -187,7 +187,7 @@ impl Body {
                 raw_len,
             };
             let key = BlockKey::Body(FileId::of(&file)?, key);
-            let (fd, at) = (std::os::fd::AsRawFd::as_raw_fd(&file), stored.start);
+            let (fd, at) = (os::raw_file(&file), stored.start);
             let fp = move || read_cache::fingerprint_fd(fd, at, packed);
             let every = Picked::all(stored.total);
             let block = read_cache::decoded(key, &fp, || {

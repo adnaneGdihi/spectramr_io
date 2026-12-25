@@ -5,6 +5,7 @@
 //! The child keeps the pooled descriptors: they are plain memory, and freeing them inside the
 //! handler would call into MKL.
 
+use super::super::super::core::os;
 use super::dft::{POOL, Pool};
 use std::cell::RefCell;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -32,13 +33,11 @@ extern "C" fn release() {
 
 /// The lock to open the library under, with the fork handlers registered first.
 pub(super) fn opening() -> Result<MutexGuard<'static, ()>, String> {
-    static RC: OnceLock<i32> = OnceLock::new();
-    // SAFETY: the handlers only lock and unlock the two mutexes above.
-    let rc = RC.get_or_init(|| unsafe {
-        libc::pthread_atfork(Some(prepare), Some(release), Some(release))
-    });
-    match rc {
-        0 => Ok(OPENING.lock().unwrap_or_else(PoisonError::into_inner)),
-        rc => Err(format!("pthread_atfork failed ({rc})")),
+    static HOOKED: OnceLock<bool> = OnceLock::new();
+    // The handlers only lock and unlock the two mutexes above.
+    if *HOOKED.get_or_init(|| os::at_fork(prepare, release, release)) {
+        Ok(OPENING.lock().unwrap_or_else(PoisonError::into_inner))
+    } else {
+        Err("pthread_atfork failed".into())
     }
 }

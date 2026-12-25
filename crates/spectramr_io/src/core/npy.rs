@@ -26,13 +26,13 @@ use super::error::{Error, Result};
 use super::npy_read::read_selection;
 use super::npz::{self, Member};
 use super::npz_stream::Stream;
+use super::os::FileExt;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
 use super::staged;
 use super::uninit;
 use std::fs::File;
 use std::mem::MaybeUninit;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 const MAGIC: &[u8] = b"\x93NUMPY";

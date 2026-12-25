@@ -2,6 +2,7 @@
 //! survives a panicking job and is rebuilt in a forked child.
 
 use super::read_cache_ahead::{flush, hold_lock_for_test, stats, submit};
+#[cfg(unix)]
 use super::scoped_par::tests::in_forked_child;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -57,6 +58,7 @@ fn flush_waits_for_every_earlier_hint() {
     );
 }
 
+#[cfg(unix)]
 /// A fork while another thread holds the hint lock: the child must not inherit it held.
 #[test]
 fn a_child_forked_while_the_hint_lock_is_held_can_submit() {

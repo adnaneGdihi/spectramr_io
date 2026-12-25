@@ -82,16 +82,23 @@ jobs:
 
   wheel:
     needs: verify
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64, runner: ubuntu-latest }
+          - { target: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       # `cuda` comes from [tool.maturin] features in pyproject.toml; `features` above only adds to it.
-      # abi3-py312: one wheel covers every CPython >= 3.12. The portable x86-64-v2 baseline comes
-      # from .cargo/config.toml (AVX2/AVX-512 are chosen at run time), so this is x86_64 only.
+      # abi3-py312: one wheel per architecture covers every CPython >= 3.12. The x86-64-v2 baseline
+      # comes from .cargo/config.toml (AVX2/AVX-512 are chosen at run time). Each wheel is built and
+      # checked on its own architecture.
       - uses: PyO3/maturin-action@v1
         with:
-          target: x86_64
+          target: ${{ matrix.target }}
           manylinux: "2_28"
           command: build
           args: --release --out dist ${{ github.event_name == 'workflow_dispatch' && inputs.features != '' && format('--features {0}', inputs.features) || '' }}
@@ -101,7 +108,7 @@ jobs:
         run: pipx run twine check --strict dist/*
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel
+          name: wheel-${{ matrix.target }}
           path: dist/*.whl
           if-no-files-found: error
 

@@ -15,10 +15,15 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64, runner: ubuntu-latest }
+          - { target: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     outputs:
-      version: ${{ steps.stamp.outputs.version }}
+      # Every leg computes the same value from the same commit and run number.
       is_dev_head: ${{ steps.head.outputs.is_dev_head }}
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +55,7 @@ jobs:
           PY
       - uses: PyO3/maturin-action@v1
         with:
-          target: x86_64
+          target: ${{ matrix.target }}
           manylinux: "2_28"
           command: build
           args: --release --out dist
@@ -60,7 +65,7 @@ jobs:
         run: pipx run twine check --strict dist/*
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel
+          name: wheel-${{ matrix.target }}
           path: dist/*.whl
           if-no-files-found: error
 

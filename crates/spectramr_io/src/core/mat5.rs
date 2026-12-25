@@ -15,10 +15,10 @@ use super::mat5_convert::mi_size;
 use super::mat5_decode::Part;
 use super::mat5_matrix::{Matrix, matrix};
 use super::mat5_stream::{Bytes, MI_COMPRESSED, MI_MATRIX, tag};
+use super::os::FileExt;
 use super::reader::{Attr, Attrs, Layout, Order, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 const MX_STRUCT: u8 = 2;
 

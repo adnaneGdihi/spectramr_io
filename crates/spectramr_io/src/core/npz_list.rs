@@ -38,12 +38,12 @@ fn row(file: &File, m: &npz::Member) -> Result<Row> {
         Bytes::Stored(f, offset) => {
             let mut magic = [0u8; 6];
             let n = m.size.min(6) as usize;
-            std::os::unix::fs::FileExt::read_exact_at(&f, &mut magic[..n], offset)?;
+            super::os::FileExt::read_exact_at(&f, &mut magic[..n], offset)?;
             if &magic[..n] != b"\x93NUMPY" {
                 return none();
             }
             let mut pre = vec![0u8; m.size.min(12) as usize];
-            std::os::unix::fs::FileExt::read_exact_at(&f, &mut pre, offset)?;
+            super::os::FileExt::read_exact_at(&f, &mut pre, offset)?;
             let end = bounded(&pre)?;
             if end as u64 > m.size {
                 return Err(Error::Value(format!(
@@ -52,7 +52,7 @@ fn row(file: &File, m: &npz::Member) -> Result<Row> {
                 )));
             }
             let mut head = vec![0u8; end];
-            std::os::unix::fs::FileExt::read_exact_at(&f, &mut head, offset)?;
+            super::os::FileExt::read_exact_at(&f, &mut head, offset)?;
             head
         }
         Bytes::Deflated(mut st) => {

@@ -9,14 +9,13 @@
 //! (`py_json.rs`); each entry is the float32 value written as the double Python's `tolist()` gives.
 
 use super::error::{Error, Result};
+use super::os;
 use super::publish::{publish, put};
 use super::py_json::{Value, float_repr, parse, string};
 use num_complex::Complex;
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub const FILENAME: &str = "noise_covariance.json";
@@ -283,26 +282,13 @@ pub fn read(root: &Path, h: &Header) -> StoreResult<Groups> {
     }
 }
 
-/// An exclusive `flock` on `path`, held until the file is dropped.
+/// An exclusive lock (`flock` on unix) on `path`, held until the file is dropped.
 fn lock(path: &Path) -> Result<File> {
-    let f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)
+    let f = os::open_private(path)
         .map_err(|e| Error::Io(format!("cannot open {}: {e}", path.display())))?;
-    loop {
-        // SAFETY: `f` owns a valid descriptor for the call.
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            return Ok(f);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(Error::Io(format!("cannot lock {}: {e}", path.display())));
-        }
-    }
+    os::lock_exclusive(&f)
+        .map_err(|e| Error::Io(format!("cannot lock {}: {e}", path.display())))?;
+    Ok(f)
 }
 
 /// Merges `new` into the store under `root` (a group given again replaces the stored one) and

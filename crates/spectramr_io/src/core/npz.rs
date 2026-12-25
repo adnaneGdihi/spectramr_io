@@ -6,8 +6,8 @@ use super::error::{Error, Result};
 use super::le::{u16_at, u32_at, u64_at};
 use super::limits::inflate_bound;
 use super::npz_stream::Stream;
+use super::os::FileExt;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 /// Zip record signatures, read here and written by `npz_writer.rs`.

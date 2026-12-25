@@ -13,6 +13,7 @@
 //!   which name files and hold no descriptor.
 
 use super::error::{Error, Result};
+use super::os;
 use super::read_cache;
 use super::read_cache_store::FileId;
 use std::cell::RefCell;
@@ -110,7 +111,7 @@ pub fn register(source: &Path, at: &Path, taken: FileId) -> Result<()> {
             at.display()
         )));
     }
-    let copy = FileId::of_meta(&std::fs::metadata(at)?);
+    let copy = FileId::stat(at)?;
     if copy.size != taken.size {
         return Err(Error::Value(format!(
             "{} holds {} of the {} bytes of {}",
@@ -162,10 +163,9 @@ fn copy_of(path: &Path) -> Option<File> {
         drop_entry(path, &STALE);
         return None;
     }
-    let opened = File::open(&entry.at).ok().filter(|f| {
-        f.metadata()
-            .is_ok_and(|m| same_copy(&FileId::of_meta(&m), &entry.copy))
-    });
+    let opened = File::open(&entry.at)
+        .ok()
+        .filter(|f| os::file_identity(f).is_ok_and(|id| same_copy(&id, &entry.copy)));
     match opened {
         Some(_) => SERVED.fetch_add(1, Ordering::Relaxed),
         None => {

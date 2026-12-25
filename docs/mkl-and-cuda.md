@@ -12,6 +12,11 @@ the hand-written path's, so the result is still independent of the thread count;
 the hand-written Gram by the summation order inside a leaf (worst measured relative error in the
 PR, bound `4e-15` in `kernels/mkl/tests.rs`).
 
+The feature builds for x86_64 Linux only. The routes were measured on Intel CPUs, so backend
+`auto` runs Rust on any other vendor without opening MKL (the reason is in the provenance);
+`mkl` still asks for it. To decide a vendor backend on an AMD machine, run `make vendor-bench`
+(`profile/_vendor_libs.py`), which also times an AOCL library given by path. No AMD machine has run it.
+
 ```bash
 module load intel-oneapi/2025.1.0          # MKLROOT; without it the feature is a build error
 maturin build --release --features mkl --out target/wheels
