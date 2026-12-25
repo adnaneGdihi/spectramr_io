@@ -77,3 +77,46 @@ def test_scan_uses_the_coil_maps_it_is_given():
     with pytest.raises(ValueError, match="shape"):
         few = ScannerCondition(3.0, 3, coil_seed=None, coil_maps=given)
         scan(seq, maps, few, noise_seed=None)
+
+
+def test_the_dielectric_wavelength_and_the_transmit_null():
+    k = sf.wavenumber(3.0, eps_r=63.0, sigma_s_m=0.0)
+    want = 299792458.0 / (42.576e6 * 3.0 * math.sqrt(63.0))
+    assert abs(2 * math.pi / k.real / want - 1) < 1e-6 and k.imag == 0
+    assert 0.29 < want < 0.31
+    assert sf.wavenumber(7.0).imag < 0 and 2 * math.pi / sf.wavenumber(7.0).real < 0.15
+    # |J0(k r)| is zero at k r = 2.404826, and 1 on the axis.
+    null = 2.404826 / sf.wavenumber(7.0, eps_r=52.0, sigma_s_m=0.0).real * 1e3
+    where = torch.tensor([[[0.0, null, 0.0]], [[0.0, 0.0, 0.0]], [[0.0] * 3]], dtype=torch.float64)
+    _, b1 = sf.dielectric_maps(where, 2, field_t=7.0, seed=0, eps_r=52.0, sigma_s_m=0.0)
+    assert float(b1[0, 0]) == pytest.approx(1.0, abs=1e-6)
+    assert float(b1[0, 1]) < 1e-3
+    with pytest.raises(ValueError, match="above 1.5"):
+        sf.dielectric_maps(where, 2, field_t=1.5, seed=0)
+
+
+def test_the_dielectric_coils_become_the_quasi_static_wires_at_low_field():
+    where = sf.positions((12, 12), (12, 12), (160.0, 160.0))
+    rho, radius = 130.0, 100.0
+    pairs = [(0.3 + 0.5, 0.3 - 0.5), (2.4 + 0.5, 2.4 - 0.5)]
+    low = sf._receive(where, complex(1e-4, 0.0), pairs, rho * 1e-3, radius * 1e-3)
+    big = 10_000.0
+    fields = []
+    for first, second in pairs:
+        total = 0.0
+        for angle, sign in ((first, 1.0), (second, -1.0)):
+            c, s = math.cos(angle), math.sin(angle)
+            # A loop so large that the arc through the array is a wire along z.
+            centre = ((rho + big) * c, (rho + big) * s, 0.0)
+            loop = sf.Loop(centre, (-s * sign, c * sign, 0.0), big)
+            total = total + sf.loop_field(where, loop, segments=40_000)
+        fields.append(torch.complex(total[0], -total[1]))
+    want = torch.stack(fields)
+    # One complex scale: the sense of the current and the units are free.
+    inside = torch.hypot(where[0], where[1]) < radius
+    a, b = low[:, inside].flatten(), want[:, inside].flatten().to(torch.complex128)
+    scale = torch.vdot(a, b) / torch.vdot(a, a)
+    assert float((a * scale - b).norm() / b.norm()) < 0.03
+    assert float(
+        sf._series(torch.full((1, 1), 1e-4, dtype=torch.complex128), 1).abs()
+    ) == pytest.approx(1.0)
