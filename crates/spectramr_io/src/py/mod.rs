@@ -78,6 +78,9 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod nufft;
+mod patient;
+#[cfg(feature = "cuda")]
+mod patient_cuda;
 mod percentile;
 mod plane;
 mod plane_spec;
@@ -200,6 +203,9 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
+    patient::register(m)?;
+    #[cfg(feature = "cuda")]
+    patient_cuda::register(m)?;
     nex::register(m)?;
     nex_files::register(m)?;
     nifti::register(m)?;
