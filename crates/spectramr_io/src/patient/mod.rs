@@ -5,6 +5,7 @@
 
 pub mod brain;
 pub mod draw;
+mod ms;
 pub mod render;
 pub mod shape;
 pub mod states;
@@ -88,13 +89,22 @@ struct Pathology {
     apply: fn(&mut Ctx) -> Result<()>,
 }
 
-const PATHOLOGIES: [Pathology; 1] = [Pathology {
-    name: "healthy",
-    anatomy: "",
-    stages: &[],
-    max_pixel_mm: f64::INFINITY,
-    apply: |_| Ok(()),
-}];
+const PATHOLOGIES: [Pathology; 2] = [
+    Pathology {
+        name: "healthy",
+        anatomy: "",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        apply: |_| Ok(()),
+    },
+    Pathology {
+        name: "multiple_sclerosis",
+        anatomy: "brain",
+        stages: &[],
+        max_pixel_mm: 2.0,
+        apply: ms::apply,
+    },
+];
 
 /// Every valid `(anatomy, pathology, stage)`.
 pub fn list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
