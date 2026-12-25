@@ -1,0 +1,107 @@
+# Patient twin (`spectramr_io.patient_twin`)
+
+Seeded virtual patients as tissue maps of one slice. **Every patient is SIMULATED.** The maps
+support no diagnostic claim and are not a model of any person or population.
+
+```python
+from spectramr_io import patient_twin as pt
+
+spec = pt.PatientSpec("brain", "stroke", seed=3, stage="acute", hours=3.0, territory="MCA")
+maps = pt.render_patient(spec, matrix=128, fov_mm=224, field_t=3.0, device="cpu")
+pt.list_patients()   # the valid (anatomy, pathology, stage) triples
+pt.tissue_table()    # every value with its status and reference
+```
+
+`maps` is a `spectramr_io.tissue_maps.TissueMaps`: `t1_ms`, `t2_ms`, `pd`, `adc` (mm^2/s),
+`ppm`, `labels`, `lesion`, on `matrix * oversample` cells per axis, `(y, x)`. Cell `j` is centred
+at `(j + 0.5) d/oversample - (N/2 + 0.5) d` for pixel size `d`. `record` holds everything drawn.
+One spec gives identical bits on one device. A CUDA device samples in a CUDA kernel; folded
+boundaries may differ from the CPU by the last bit of `sin`, `cos`, `atan2` and `pow`.
+
+## Anatomies
+
+Both are analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the
+brain and 3 mm for the knee. All shape and folding ranges are assumptions.
+
+* **brain** (3.0 and 1.5 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
+  cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
+  brainstem behind the thalami (drawn on every slice, more superior than in a real head).
+* **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
+  per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
+  cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false.
+
+## Pathologies
+
+| Pathology | Anatomy | Features | `severity` sets |
+|---|---|---|---|
+| `multiple_sclerosis` | brain | 3 to 20 ovoid lesions, 3 to 15 mm, periventricular (perpendicular to the ventricle), juxtacortical, infratentorial [33]; lesion 0 is on slice 0 | count and size |
+| `stroke` | brain | one of ACA, MCA, PCA, vertebrobasilar, one side; acute (0 to 9 h), subacute, chronic | size |
+| `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect; `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
+| `cartilage_damage` | knee | 1 to 3 focal defects filled with fluid, degenerated cartilage around and below | depth (fraction of thickness) and width (4 to 20 mm) |
+
+Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
+anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
+strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
+`multiple_sclerosis`.
+
+## What the stages can show
+
+Acute stroke is mainly a diffusion change. At 3 h the b = 0 signal (TR 4000, TE 90 ms) is within
+about 12 percent of the mirrored tissue: without diffusion weighting it is nearly invisible. This
+holds only for early lesions. At 9 h the ratio is about 1.17, and [29] reports 1.63 within 12 h;
+the sources disagree and the twin follows the T2 slope of [26]. Subacute and chronic lesions are
+bright at b = 0; subacute ADC is near normal (pseudonormal) and chronic ADC is raised, so their
+brightness at b = 1000 is T2 shine-through.
+
+## Simplifications
+
+* ADC is a scalar: no white-matter anisotropy. No motion, flow or perfusion.
+* Territories are sectors bounded by straight lines, not the arterial atlas [12].
+* A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
+* Enhancement exists only as a change of T1. No susceptibility, haemorrhage or calcium.
+* Maps are point samples of the object grid; there is no slice profile.
+
+## Values
+
+`tissue_table()` is the list, with one status per value: **source** (read in the named reference),
+**derived** (computed here from one) or **assumption** (no source found). Lesion values are ratios
+to the normal tissue of the same study, applied to the patient's host value. The 3 T lesion ratios
+are used at 1.5 T. Each patient varies its tissue values by 4 percent (clipped at two deviations).
+
+The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fluid; T1 and PD of
+all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
+contrast agent; fat and marrow at -3.4 ppm; ADC 0 where none is sourced (fat, knee tissues); no
+signal from cortical bone and air; CSF and fat values at 1.5 T; the 4 percent variation; every
+shape, size and folding range.
+
+Weakest entries: the subacute T2 ratio is derived from signal at about 30 days at 1.5 T; the
+indexed abstract of [14] prints its two T2 values against conflicting tissue names, and the
+assignment already used by this library is kept; [19] was read in a secondary table and [20] is
+itself a secondary table.
+
+## References
+
+* [12] C.-F. Liu et al., Sci. Data, 2023, doi: 10.1038/s41597-022-01923-0.
+* [14] Wansapura et al., J. Magn. Reson. Imag. 9(4):531-538, 1999.
+* [15] Helenius et al., AJNR 23(2):194-199, 2002.
+* [16] Rooney et al., Magn. Reson. Med. 57(2):308-318, 2007, doi: 10.1002/mrm.21122.
+* [17] Hopkins et al., Magn. Reson. Med. 3(2):303-311, 1986, doi: 10.1002/mrm.1910030214.
+* [18] Wright et al., MAGMA 21:121-130, 2008, doi: 10.1007/s10334-008-0104-8.
+* [19] Stanisz et al., Magn. Reson. Med. 54(3):507-512, 2005, doi: 10.1002/mrm.20605.
+* [20] Pazahr et al., Invest. Radiol. 58(1):88-98, 2023, doi: 10.1097/RLI.0000000000000896.
+* [21] Mittal et al., Pol. J. Radiol. 84:e549-e564, 2019, doi: 10.5114/pjr.2019.91375.
+* [24] Hagiwara et al., AJNR 38(2):237-242, 2017, doi: 10.3174/ajnr.A4977.
+* [25] John et al., Front. Neurosci. 18:1384073, 2024, doi: 10.3389/fnins.2024.1384073.
+* [26] Damion et al., Phys. Med. Biol. 64(9):095016, 2019, doi: 10.1088/1361-6560/ab1442.
+* [27] Schlaug et al., Neurology 49(1):113, 1997, doi: 10.1212/WNL.49.1.113.
+* [28] Lansberg et al., AJNR 22(4):637-644, 2001.
+* [29] Srivastava et al., J. Med. Phys. 33(4):162-170, 2008, doi: 10.4103/0971-6203.44479.
+* [30] Pirkl et al., Neuroradiology 63(11):1831-1851, 2021, doi: 10.1007/s00234-021-02703-0.
+* [31] Durand-Munoz et al., Insights Imaging 10(1):36, 2019, doi: 10.1186/s13244-019-0724-8.
+* [32] Koller et al., J. Clin. Med. 9(4):1202, 2020, doi: 10.3390/jcm9041202.
+* [33] Filippi et al., Brain, 2019, doi: 10.1093/brain/awz144.
+* BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
+  (no field strength stated).
+
+Reference numbers follow the project's ideation list. The geometry and code are original; no
+phantom, atlas or third-party code is included.
