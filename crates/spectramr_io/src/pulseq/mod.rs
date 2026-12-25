@@ -1,0 +1,31 @@
+//! Pulseq `.seq` text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.):
+//! reader, timeline (k-space, b-value, echo and repetition times from the played events) and a
+//! spin-echo writer. Written from the specification; no Pulseq code is copied.
+
+mod design;
+mod emit;
+mod events;
+mod ext;
+mod lines;
+mod md5;
+mod parse;
+mod played;
+mod protocol;
+mod shapes;
+mod timeline;
+mod walk;
+mod wave;
+mod write;
+
+#[cfg(test)]
+mod tests;
+
+pub use events::{Adc, Block, Grad, Rf, RfUse};
+pub use md5::md5_hex;
+pub use parse::{Sequence, Signature, read};
+pub use protocol::{Axis, SpinEchoProtocol};
+pub use timeline::{AdcEvent, Excitation, Timeline, timeline};
+pub use write::write_spin_echo;
+
+/// Proton gyromagnetic ratio of the Pulseq toolboxes, Hz/T.
+pub const GAMMA_HZ_PER_T: f64 = 42.576e6;
