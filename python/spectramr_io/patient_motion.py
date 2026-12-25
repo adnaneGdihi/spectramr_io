@@ -6,7 +6,8 @@ to the next, and every cell has the magnetisation it would have had it always be
 the memory a moving spin keeps between excitations is lost. With transverse coherences spoiled in
 every repetition the two agree for a rigid shift, which ``Motion`` simulates exactly.
 
-Blood does not flow and no gradient encodes velocity. Everything is SIMULATED; periods and the
+No spin flows and no gradient encodes velocity; ``blood_outflow`` darkens the blood of a spin echo
+instead. Everything is SIMULATED; periods and the
 shape of the contraction are assumptions. The breathing trace is that of ``respiratory_motion``.
 """
 
@@ -22,7 +23,15 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["Breathing", "Heartbeat", "Physiology", "draw_physiology", "phases", "play_moving"]
+__all__ = [
+    "Breathing",
+    "Heartbeat",
+    "Physiology",
+    "blood_outflow",
+    "draw_physiology",
+    "phases",
+    "play_moving",
+]
 
 #: Shares of the RR interval: end-systole, and the end of the early filling after it.
 END_SYSTOLE, FILLED = 0.35, 0.60
@@ -161,6 +170,37 @@ def play_moving(
         empty = replace(layers[0], pd=layers[0].pd.new_zeros(layers[0].pd.shape))
         signal = signal + scanner_twin.play(seq, empty, exact, noise_seed=noise_seed, **play).signal
     return scanner_twin._convert(replace(last, signal=signal), scanner)
+
+
+def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = None) -> Any:
+    """``maps`` with the blood that still gives a spin echo: what stays in the slice from the
+    excitation to the last refocusing pulse, ``span_ms`` later.
+
+    Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
+    one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
+    assumption). Not modelled: inflow of fresh blood, flow in the slice, flow during the readout, the
+    beat. The record holds the velocity and the share.
+    """
+    import torch
+
+    from spectramr_io.tissue_maps import Slab, slab
+
+    if not span_ms >= 0 or (velocity_cm_s is not None and not velocity_cm_s >= 0):
+        raise ValueError(
+            f"blood_outflow needs span_ms and velocity >= 0, got {span_ms, velocity_cm_s}"
+        )
+    if isinstance(maps, Slab):
+        parts = [blood_outflow(m, span_ms, velocity_cm_s=velocity_cm_s) for m in maps.layers]
+        return slab(parts)
+    if velocity_cm_s is None:
+        g = torch.Generator().manual_seed(int(maps.record["seed"]))
+        velocity_cm_s = 10.0 + 20.0 * float(torch.rand(1, generator=g, dtype=torch.float64))
+    kept = max(0.0, 1.0 - velocity_cm_s * 1e-2 * span_ms / float(maps.slice_mm))
+    blood = maps.labels == maps.label_names.index("blood")
+    flow = {"velocity_cm_s": velocity_cm_s, "kept": kept}
+    return replace(
+        maps, pd=torch.where(blood, maps.pd * kept, maps.pd), record={**maps.record, "blood": flow}
+    )
 
 
 def _index(chosen: Any, like: Any) -> Any:

@@ -146,3 +146,26 @@ def test_a_slab_is_the_mean_of_its_layers(seq):
 def test_impossible_physiology_is_refused(build, message):
     with pytest.raises(ValueError, match=message):
         build()
+
+
+def test_blood_that_leaves_the_slice_gives_no_spin_echo():
+    m = patient()
+    blood = m.labels == m.label_names.index("blood")
+    # 10 cm/s for 30 ms is 3 mm of a slice of 8 mm.
+    part = pm.blood_outflow(m, 30.0, velocity_cm_s=10.0)
+    assert torch.allclose(part.pd[blood], m.pd[blood] * 5 / 8)
+    assert torch.equal(part.pd[~blood], m.pd[~blood]) and torch.equal(part.t2_ms, m.t2_ms)
+    assert not pm.blood_outflow(m, 100.0, velocity_cm_s=10.0).pd[blood].any()
+    drawn = pm.blood_outflow(m, 30.0).record["blood"]
+    assert 10 <= drawn["velocity_cm_s"] <= 30 and drawn == pm.blood_outflow(m, 30.0).record["blood"]
+    with pytest.raises(ValueError, match="span_ms"):
+        pm.blood_outflow(m, -1.0)
+
+
+def test_the_vessels_of_a_fatty_liver_lose_their_blood_too():
+    spec = pt.PatientSpec("abdomen", "fatty_liver", 1)
+    slab = pt.render_patient(spec, matrix=N, fov_mm=FOV, field_t=3.0)
+    dark = pm.blood_outflow(slab, 60.0, velocity_cm_s=20.0)
+    blood = slab.labels == slab.label_names.index("blood")
+    assert blood.any() and len(dark.layers) == 2 and dark.slice_mm == slab.slice_mm
+    assert not any(m.pd[blood].any() for m in dark.layers)

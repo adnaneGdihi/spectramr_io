@@ -74,7 +74,12 @@ each phase and takes the samples of every excitation from the phase at its time.
 phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
 echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
-playing the wait. Blood does not flow, and there is no real-time or navigator gating.
+playing the wait. Blood does not flow while it is scanned, and there is no real-time or navigator gating.
+
+Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
+span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
+last refocusing pulse and one plug velocity per patient of 10 to 30 cm/s (an assumption). Without that
+call blood is as bright as its long T2 makes it. Inflow in gradient echoes is not modelled.
 
 ## Gas (`patient_susceptibility`)
 
@@ -208,7 +213,7 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`. No flowing spins.
+  `tissue_flow`. No flowing spins; `patient_motion.blood_outflow` only darkens the blood of a spin echo.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No haemorrhage or calcium.
