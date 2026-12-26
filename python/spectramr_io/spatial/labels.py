@@ -92,12 +92,12 @@ def fuse_labels(
             raise ValueError(f"{len(images)} images for {len(labels)} label volumes")
         measure = local_correlation(scaled(target.float()), radius)
         weights = [measure(scaled(image.float()))[0] + 1e-6 for image in images]
-    values = _check_labels(stack, "labels")
+    _check_labels(stack, "labels")
     best = torch.zeros(stack.shape[1:], device=stack.device)
     out = torch.zeros(stack.shape[1:], dtype=stack.dtype, device=stack.device)
-    for value in values:
-        votes = sum((one == value) * w for one, w in zip(stack, weights, strict=True))
-        out = torch.where(votes > best, value, out)
+    for mine in stack:  # only a label that some atlas has at a voxel can win there
+        votes = sum((one == mine) * w for one, w in zip(stack, weights, strict=True))
+        out = torch.where((votes > best) | ((votes == best) & (mine < out)), mine, out)
         best = torch.maximum(best, votes)
     return out
 
