@@ -1,0 +1,20 @@
+path,loc,backend,role,ids,summary
+python/spectramr_io/spatial/__init__.py,44,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
+python/spectramr_io/spatial/brain.py,192,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
+python/spectramr_io/spatial/deformable.py,133,py,owner,R-SPATIAL-004,"Demons displacement, intensity matching and Jacobian"
+python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
+python/spectramr_io/spatial/mask_tools.py,167,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
+python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
+python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
+python/spectramr_io/spatial/resample.py,63,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
+python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
+python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
+python/spectramr_io/diffusion/kurtosis.py,152,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
+python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
+python/spectramr_io/diffusion/sphere.py,58,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
+python/spectramr_io/diffusion/table.py,69,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
+python/spectramr_io/diffusion/csd.py,153,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
+python/spectramr_io/diffusion/peaks.py,56,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
+python/spectramr_io/diffusion/tracking.py,264,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
+python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
+python/spectramr_io/diffusion/noddi.py,164,py,owner,R-SPATIAL-013,NODDI model and fit.

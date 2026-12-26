@@ -42,6 +42,9 @@ impl CudaSpace {
             LmModel::Tofts => "ft_lm_tofts",
             LmModel::ToftsNoVp => "ft_lm_tofts2",
             LmModel::Gamma => "ft_lm_gamma",
+            LmModel::Buxton => "ft_lm_buxton",
+            LmModel::Wassr => "ft_lm_wassr",
+            LmModel::CestLorentzians => "ft_lm_cest",
         };
         self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
     }

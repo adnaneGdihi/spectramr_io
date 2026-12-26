@@ -4,6 +4,21 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `spectramr_io.diffusion.kurtosis`: diffusion kurtosis maps (MD, FA, MK, AK, RK). CPU and CUDA. See
+  `docs/diffusion.md`.
+- `spectramr_io.diffusion`: `fibre_response`, `csd` (constrained spherical deconvolution) and `peaks`.
+  CPU and CUDA.
+- `spectramr_io.diffusion`: deterministic (`track`) and probabilistic (`track_fod`) streamlines and
+  `write_tck`. CPU and CUDA; the writer is host only.
+- `spectramr_io.diffusion.noddi`: NODDI maps (intracellular fraction, orientation dispersion, free
+  water). CPU and CUDA.
+- Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
+  `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
+  Levenberg-Marquardt engine now holds up to 8 parameters.
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
