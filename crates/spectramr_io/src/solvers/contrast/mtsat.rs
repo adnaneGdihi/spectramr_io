@@ -43,7 +43,7 @@ pub static META: SolverMeta = SolverMeta {
 
 fn refuse(s: &Shape, _: &Params) -> Result<()> {
     let (g, coils) = (s.coils.grid, s.coils.coils);
-    let b1 = s.array("b1").map(|d| &d[d.len() - 2..]);
+    let b1 = s.plane_of("b1");
     if g.frames != 3
         || coils != 1
         || s.array("flip_angle") != Some(&[3])
@@ -98,9 +98,6 @@ pub fn run<S: crate::solvers::Backend>(
         len: 6,
     };
     let table = s.table(6, table.as_deref())?;
-    let mut planes = s.vector(job.planes() * g.plane())?;
     let aux = i.real("b1").map(|b| b.0);
-    s.formula(&job, &table, aux, i.y.kspace()?, &mut planes)?;
-    s.unstack(g.plane(), &planes, out)?;
-    rec.done(s)
+    solve(s, &job, &table, aux, i.y.kspace()?, (g, out), rec)
 }

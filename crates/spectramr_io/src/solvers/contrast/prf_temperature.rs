@@ -83,8 +83,5 @@ pub fn run<S: crate::solvers::Backend>(
         len: 1,
     };
     let table = s.table(1, Some(&[scale]))?;
-    let mut planes = s.vector(job.planes() * g.plane())?;
-    s.formula(&job, &table, None, i.y.kspace()?, &mut planes)?;
-    s.unstack(g.plane(), &planes, out)?;
-    rec.done(s)
+    solve(s, &job, &table, None, i.y.kspace()?, (g, out), rec)
 }

@@ -72,7 +72,7 @@ pub static META: SolverMeta = SolverMeta {
 fn refuse(s: &Shape, _: &Params) -> Result<()> {
     axis_len("cest_asym", s, "offsets", 4)?;
     let g = s.coils.grid;
-    let shift = s.array("shift").map(|d| &d[d.len() - 2..]);
+    let shift = s.plane_of("shift");
     if shift.is_some_and(|d| d != [g.h, g.w]) {
         return Err(Error::Value(format!(
             "cest_asym: needs shift of ({}, {}); got {shift:?}",
@@ -120,9 +120,6 @@ pub fn run<S: crate::solvers::Backend>(
         len: 3 + 2 * e,
     };
     let table = s.table(job.len, table.as_deref())?;
-    let mut planes = s.vector(job.planes() * g.plane())?;
     let aux = i.real("shift").map(|b| b.0);
-    s.formula(&job, &table, aux, i.y.kspace()?, &mut planes)?;
-    s.unstack(g.plane(), &planes, out)?;
-    rec.done(s)
+    solve(s, &job, &table, aux, i.y.kspace()?, (g, out), rec)
 }
