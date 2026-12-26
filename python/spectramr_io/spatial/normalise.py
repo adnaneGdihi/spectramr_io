@@ -3,6 +3,7 @@ deformation, with the template as the fixed image."""
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,7 +21,8 @@ from spectramr_io.spatial.sampling import sample, to_index, voxel_points
 
 __all__ = ["Normalisation", "to_template"]
 
-_MARGIN = 5.0  # mm about the template mask in which the images are compared
+_MARGIN = 5.0  # mm about the template mask in which the deformation's force acts
+_BRAIN_ML = (600.0, 2200.0)  # outside this a mask is unlikely to be a human brain past infancy
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,16 @@ def _inverse(matrix: np.ndarray, displacement: Any, template_grid: Grid, scan_gr
     return torch.einsum("ab,bxyz->axyz", turn, sample(back, at)[0])
 
 
+def _check_volume(mask: Any, grid: Grid, what: str) -> None:
+    ml = float(mask.sum()) * abs(np.linalg.det(grid.matrix[:3, :3])) / 1000
+    if not _BRAIN_ML[0] <= ml <= _BRAIN_ML[1]:
+        warnings.warn(
+            f"{what} holds {ml:.0f} mL, outside {_BRAIN_ML[0]:.0f} to {_BRAIN_ML[1]:.0f} mL for a "
+            "brain: look at the mask, the registration and the overlap depend on it",
+            stacklevel=3,
+        )
+
+
 def to_template(
     scan: Any,
     scan_grid: Grid,
@@ -94,8 +106,9 @@ def to_template(
     """Registers ``scan`` to ``template``, two real volumes ``(X, Y, Z)`` of heads on one device;
     their contrasts and people may differ.
 
-    With ``template_mask`` alone the images are compared only near it. With ``scan_mask`` too, both
-    are cut to their brains first (brain to brain) and the overlap of the masks is reported.
+    With ``template_mask`` the deformation and the correlations are limited to near it. With
+    ``scan_mask`` too, both images are cut to their brains first (brain to brain) and the overlap of
+    the masks is reported. A mask whose volume is implausible for a brain draws a warning.
     ``iterations``, ``smoothing_mm`` and ``radius`` go to ``register_deformable``. Lesions are not
     modelled: a region with no counterpart in the template is deformed like any other.
     """
@@ -109,14 +122,17 @@ def to_template(
     if template_mask is not None:
         template_grid.check(template_mask.float(), "template_mask", one=True)
         template_mask = template_mask > 0.5
+        _check_volume(template_mask, template_grid, "template_mask")
         near = grow(template_mask, template_grid.spacing, _MARGIN)
     if scan_mask is not None:
         scan_grid.check(scan_mask.float(), "scan_mask", one=True)
+        _check_volume(scan_mask > 0.5, scan_grid, "scan_mask")
         fixed, moving = fixed * template_mask, moving * (scan_mask > 0.5)
 
     pair = (fixed, template_grid, moving, scan_grid)
-    rigid = register(*pair, fixed_mask=near)
-    affine = register(*pair, kind="affine", initial=rigid.matrix, fixed_mask=near)
+    # No mask here: an affine compared only about the mask stretched a real brain by up to 18 %.
+    rigid = register(*pair)
+    affine = register(*pair, kind="affine", initial=rigid.matrix)
     matrix = affine.matrix
     field = register_deformable(
         *pair, matrix, metric="local_correlation", iterations=iterations,

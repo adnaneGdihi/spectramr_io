@@ -91,8 +91,10 @@ table = spatial.region_statistics(labels, scan_grid, t1_map)  # volume_mm3, mean
 ```
 
 `to_template` runs rigid, affine and local-correlation registration with the template fixed. With
-`template_mask` alone the images are compared only within 5 mm of it; with `scan_mask` too, both are
-cut to their brains first. It reports the mean squared local correlation after the affine and after
+`template_mask` the deformation acts, and the correlations are taken, within 5 mm of it; with
+`scan_mask` too, both images are cut to their brains first. Give both masks when you can: whole heads
+also differ in face, neck and field of view, which the affine then has to fit. A mask outside 600 to
+2200 mL draws a warning, since the result depends on it; check each mask by eye. It reports the mean squared local correlation after the affine and after
 the deformation, the Dice overlap of the masks when both are given, and the smallest Jacobian. None
 of these shows that a label landed on the right structure: look at the result.
 

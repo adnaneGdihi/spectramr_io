@@ -89,6 +89,11 @@ def test_brain_to_brain_reports_overlap_and_repeats(where) -> None:
     again = spatial.to_template(scan, scan_grid, template, TEMPLATE, **masks)
     assert torch.equal(got.displacement, again.displacement)
     assert torch.equal(got.inverse_displacement, again.inverse_displacement)
+    with pytest.warns(UserWarning, match="template_mask holds"):
+        spatial.to_template(
+            scan, scan_grid, template, TEMPLATE, template_mask=template > 0.01,
+            iterations=(0, 0, 0),
+        )  # fmt: skip
     with pytest.raises(ValueError, match="template_mask"):
         spatial.to_template(scan, scan_grid, template, TEMPLATE, scan_mask=scan_mask)
 

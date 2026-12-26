@@ -173,10 +173,10 @@ def register_deformable(
     )  # fmt: skip
 
 
-def invert_displacement(displacement: Any, grid: Grid, *, iterations: int = 30) -> Any:
+def invert_displacement(displacement: Any, grid: Grid, *, iterations: int = 50) -> Any:
     """The displacement ``v`` on ``grid`` with ``(y + v(y)) + d(y + v(y)) = y``, by the fixed point
-    ``v(y) = -d(y + v(y))`` (Chen et al., Medical Physics 2008). It converges where ``d`` changes by
-    less than one mm per mm."""
+    ``v(y) = -d(y + v(y))`` (Chen et al., Medical Physics 2008), each step taken half way, which
+    also converges where ``d`` stretches by more than one mm per mm."""
     grid.check(displacement, "displacement")
     if displacement.ndim != 4 or displacement.shape[0] != 3:
         raise ValueError(f"displacement must be (3, X, Y, Z), got {tuple(displacement.shape)}")
@@ -187,7 +187,7 @@ def invert_displacement(displacement: Any, grid: Grid, *, iterations: int = 30) 
     y = voxel_points(grid, d, c)
     out = -d
     for _ in range(iterations):
-        out = -sample(d, to_index(y + out.movedim(0, -1), grid, np.eye(4), c))[0]
+        out = (out - sample(d, to_index(y + out.movedim(0, -1), grid, np.eye(4), c))[0]) / 2
     return out
 
 
