@@ -144,10 +144,18 @@ pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
 /// The plane classes that run their owner's Python by design (a sidecar read, the logger, a
 /// user callable, a torch step with a device form of its own), each with the options a config may
 /// give it (none where the config gives none).
-pub const PYTHON_STEPS: [(&str, &[&str]); 5] = [
+pub const PYTHON_STEPS: [(&str, &[&str]); 7] = [
+    (
+        "BrainExtraction",
+        &["image", "threshold", "smoothness", "iterations"],
+    ),
     ("Lambda", &[]),
     ("LoadAcquisitionMetadata", &[]),
     ("LoadDWIMetadata", &[]),
+    (
+        "RegisterToReference",
+        &["reference", "moving", "kind", "metric", "interpolation"],
+    ),
     (
         "TargetScanner",
         &[
