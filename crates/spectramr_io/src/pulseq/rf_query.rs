@@ -4,7 +4,7 @@
 use super::events::RfUse;
 use super::lines::bad;
 use super::parse::Sequence;
-use super::played::{events, ps};
+use super::played::{Pulse, events, ps};
 use crate::core::error::Result;
 use std::f64::consts::TAU;
 
@@ -26,6 +26,13 @@ pub struct PulseShape {
     /// Mean z gradient (Hz/m) under the pulse, and its largest departure from the mean.
     pub gz: f64,
     pub gz_spread: f64,
+}
+
+/// Whether each RF pulse excites and whether it refocuses, in play order: [`pulses`] without the
+/// waveforms.
+pub fn roles(s: &Sequence) -> Result<Vec<(bool, bool)>> {
+    let role = |p: &Pulse| (p.use_ == RfUse::Excitation, p.use_ == RfUse::Refocusing);
+    Ok(events(s)?.pulses.iter().map(role).collect())
 }
 
 pub fn pulses(s: &Sequence) -> Result<Vec<PulseShape>> {

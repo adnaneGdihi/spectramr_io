@@ -1055,8 +1055,10 @@ crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
 crates/spectramr_io/src/kernels/select/tests_extrema.rs,132,cpu,test-support,R-KERN-034,The one extremum rule (min_max_by_threads) against the rules it replaced
 crates/spectramr_io/src/kernels/select/tests_radix.rs,99,cpu,test-support,R-KERN-034,"The radix stats_at and the read-only stats_of against a full sort, on arrays past its 4096-element cut-off"
+crates/spectramr_io/src/kernels/sequence/amps.rs,118,cpu,impl,R-TWIN-002,The amplitudes of the states over the reference tissues while the graph is built
 crates/spectramr_io/src/kernels/sequence/field.rs,43,cpu,impl,R-TWIN-002,The field magnitude under a gradient
 crates/spectramr_io/src/kernels/sequence/graph.rs,319,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph/tests.rs,250,cpu,test-support,R-TWIN-002,The state graph against a plain builder to the bit
 crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
 crates/spectramr_io/src/kernels/sequence/mod.rs,295,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,65,cpu,impl,R-TWIN-002,Rigid motion

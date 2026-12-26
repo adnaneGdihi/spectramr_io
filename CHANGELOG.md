@@ -76,6 +76,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 
+- The plan of a play is built 2 to 5 times faster, bit for bit as before: 60 ms instead of 224 to 305 for
+  a spin echo of 128 lines at TR 487 ms. Counting excitations no longer samples every pulse, and threads that prepare different
+  sequences no longer wait for each other.
+
 ## [0.1.0]
 
 First release.

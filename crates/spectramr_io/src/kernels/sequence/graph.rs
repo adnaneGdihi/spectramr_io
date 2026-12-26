@@ -1,10 +1,11 @@
 //! The states of a program, common to every cell: which coherence goes where in each period, and
 //! which ones a readout sees. Built once on the host by following reference tissues.
 
-use super::{C64, Grid, Turns};
+use super::amps::{Block, Hop, NONE, Turn, carry, rotate, sizes};
+use super::{Grid, Turns};
 use crate::core::error::{Error, Result};
-use crate::pulseq::{Period, Program};
-use std::collections::HashMap;
+use crate::core::fxhash::FxMap;
+use crate::pulseq::{Period, Program, Readout};
 use std::f64::consts::PI;
 
 /// `[T1 s, T2 s, B1 scale]` of the cells that decide which states matter: fluid and brain over
@@ -17,7 +18,7 @@ pub const REFERENCES: [[f64; 3]; 6] = [
     [0.5, 0.1, 1.0],
     [0.5, 0.1, 1.3],
 ];
-const NR: usize = REFERENCES.len();
+pub(super) const NR: usize = REFERENCES.len();
 
 /// States one period may hold.
 const MAX_STATES: usize = 4096;
@@ -69,29 +70,6 @@ pub struct Graph {
     pub merged: f64,
 }
 
-/// One triple per reference tissue and flip profile.
-type Amp = Vec<[C64; 3]>;
-
-#[derive(Clone)]
-struct State {
-    k: [f64; 3],
-    tau: f64,
-    amp: Amp,
-}
-
-/// The rotation of `(F_K, F_-K, Z_K)` by flip `a` about phase `p`.
-fn rotate(v: [C64; 3], a: f64, p: f64) -> [C64; 3] {
-    let (s, c) = a.sin_cos();
-    let (c2, s2) = (0.5 * (1.0 + c), 0.5 * (1.0 - c));
-    let e = C64::from_polar(1.0, p);
-    let i = C64::new(0.0, 1.0);
-    [
-        v[A] * c2 + e * e * v[B].conj() * s2 - i * e * v[Z] * s,
-        v[B] * c2 + e * e * v[A].conj() * s2 - i * e * v[Z].conj() * s,
-        v[Z] * c - i * 0.5 * s * (e.conj() * v[A] - e * v[B].conj()),
-    ]
-}
-
 /// `4 pi^2 int |K + q|^2 dt` in s/mm^2 from the moments of `q`.
 pub(super) fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     let k2: f64 = k.iter().map(|v| v * v).sum();
@@ -122,30 +100,21 @@ fn key(k: [f64; 3], tau: f64, unit_k: f64) -> [i64; 4] {
     ]
 }
 
-fn largest(a: &Amp, slot: usize) -> f64 {
-    a.iter().map(|v| v[slot].norm()).fold(0.0, f64::max)
-}
-
+/// The states of the next period.
 struct Next {
-    states: Vec<State>,
-    index: HashMap<[i64; 4], usize>,
+    /// `[kx, ky, kz, tau]`.
+    keys: Vec<[f64; 4]>,
+    index: FxMap<[i64; 4], usize>,
     unit_k: f64,
-    rows: usize,
 }
 
 impl Next {
-    fn new(unit_k: f64, rows: usize) -> Self {
-        let zero = State {
-            k: [0.0; 3],
-            tau: 0.0,
-            amp: vec![[C64::default(); 3]; rows],
-        };
-        Next {
-            states: vec![zero],
-            index: HashMap::from([([0; 4], 0)]),
-            unit_k,
-            rows,
-        }
+    /// Holds the state at 0 alone.
+    fn clear(&mut self) {
+        self.keys.clear();
+        self.keys.push([0.0; 4]);
+        self.index.clear();
+        self.index.insert([0; 4], 0);
     }
 
     /// The state and slot that hold the coherence at `(k, tau)`.
@@ -157,59 +126,103 @@ impl Next {
         } else {
             (id.map(|v| -v), k.map(|v| -v), -tau, B)
         };
-        let n = self.states.len();
+        let n = self.keys.len();
         let at = *self.index.entry(id).or_insert(n);
         if at == n {
-            self.states.push(State {
-                k,
-                tau,
-                amp: vec![[C64::default(); 3]; self.rows],
-            });
+            self.keys.push([k[0], k[1], k[2], tau]);
         }
         (at, slot)
     }
+
+    /// The states that `now` turns into over `p`, and the way there of every coherence that is not 0.
+    fn advance(&mut self, now: &[[f64; 4]], size: &[[f64; 3]], p: &Period, hops: &mut Vec<Hop>) {
+        self.clear();
+        hops.clear();
+        for (src, (at, size)) in now.iter().zip(size).enumerate() {
+            for from in [A, B, Z] {
+                if (src == 0 && from == B) || size[from] == 0.0 {
+                    continue;
+                }
+                let (k, tau) = signed(at, from);
+                let (dst, to) = if from == Z {
+                    let (dst, to) = self.slot(k, tau);
+                    debug_assert_eq!(to, A);
+                    (dst, Z)
+                } else {
+                    self.slot(std::array::from_fn(|a| k[a] + p.q[a]), tau + p.dt_s)
+                };
+                hops.push(Hop { src, from, dst, to });
+            }
+        }
+    }
 }
 
-fn advance(now: &[State], p: &Period, unit_k: f64, rows: usize) -> (Next, Vec<Route>) {
-    let mut next = Next::new(unit_k, rows);
-    let mut routes = Vec::with_capacity(3 * now.len());
-    for (s, st) in now.iter().enumerate() {
-        for from in [A, B, Z] {
-            if (s == 0 && from == B) || largest(&st.amp, from) == 0.0 {
+/// `k` and `tau` of the coherence `slot` of the state at `key`.
+fn signed(key: &[f64; 4], slot: usize) -> ([f64; 3], f64) {
+    let [x, y, z, tau] = if slot == B { key.map(|v| -v) } else { *key };
+    ([x, y, z], tau)
+}
+
+/// The diffusion weighting of what `hop` carries over `p`, to the state `dst` of those that stay.
+fn route(hop: &Hop, dst: u32, now: &[[f64; 4]], p: &Period) -> Route {
+    let (k, _) = signed(&now[hop.src], hop.from);
+    let (m1, b, bt) = match hop.from {
+        Z => ([0.0; 3], 0.0, [0.0; 6]),
+        _ => (p.m1, p.b, p.bt),
+    };
+    Route {
+        src: hop.src as u32,
+        from: hop.from as u8,
+        dst,
+        to: hop.to as u8,
+        b: b_value(k, p.dt_s, m1, b) as f32,
+        bt: b_tensor(k, p.dt_s, m1, bt).map(|v| v as f32),
+    }
+}
+
+/// The coherences of the states `keys` whose amplitude (`size`) times a cell's response is above
+/// `floor` at some sample of `r`.
+fn seen(
+    r: &Readout,
+    grid: &Grid,
+    turns: Turns,
+    keys: &[[f64; 4]],
+    size: &[[f64; 3]],
+    floor: f64,
+) -> Vec<Seen> {
+    // A response is largest in the middle of the plane, so where kz stays that may settle a run.
+    let runs: Vec<&[[f64; 3]]> = r.q.chunk_by(|a, b| a[2] == b[2]).collect();
+    let mut out = Vec::new();
+    for (s, (key, size)) in keys.iter().zip(size).enumerate() {
+        for from in [A, B] {
+            // No response is above 1.
+            if (s == 0 && from == B) || size[from] <= floor {
                 continue;
             }
-            let sign = if from == B { -1.0 } else { 1.0 };
-            let k = st.k.map(|v| v * sign);
-            let (dst, to, b, bt) = if from == Z {
-                let (d, to) = next.slot(k, st.tau);
-                debug_assert_eq!(to, A);
-                let bt = b_tensor(k, p.dt_s, [0.0; 3], [0.0; 6]);
-                (d, Z, b_value(k, p.dt_s, [0.0; 3], 0.0), bt)
-            } else {
-                let q = std::array::from_fn(|a| k[a] + p.q[a]);
-                let (d, to) = next.slot(q, st.tau * sign + p.dt_s);
-                let bt = b_tensor(k, p.dt_s, p.m1, p.bt);
-                (d, to, b_value(k, p.dt_s, p.m1, p.b), bt)
+            let (k, tau) = signed(key, from);
+            let above = |q: [f64; 3]| {
+                let at = std::array::from_fn(|a| k[a] + q[a]);
+                size[from] * turns.response(grid, at) > floor
             };
-            for (r, amp) in st.amp.iter().enumerate() {
-                let [t1, t2, _] = REFERENCES[r % NR];
-                let e = (-p.dt_s / if from == Z { t1 } else { t2 }).exp();
-                next.states[dst].amp[r][to] += amp[from] * e;
+            if !runs
+                .iter()
+                .any(|run| above([-k[0], -k[1], run[0][2]]) && run.iter().any(|q| above(*q)))
+            {
+                continue;
             }
-            routes.push(Route {
-                src: s as u32,
+            let t = r.t_s[r.t_s.len() / 2];
+            out.push(Seen {
+                state: s as u32,
                 from: from as u8,
-                dst: dst as u32,
-                to: to as u8,
-                b: b as f32,
-                bt: bt.map(|v| v as f32),
+                k,
+                own: k,
+                tau,
+                b: b_value(k, t, r.m1, r.b),
+                bt: b_tensor(k, t, r.m1, r.bt),
             });
         }
     }
-    for (r, amp) in next.states[0].amp.iter_mut().enumerate() {
-        amp[Z] += 1.0 - (-p.dt_s / REFERENCES[r % NR][0]).exp();
-    }
-    (next, routes)
+    out
 }
 
 pub fn graph(p: &Program, grid: &Grid, min_amplitude: f64) -> Result<Graph> {
@@ -245,84 +258,73 @@ pub fn graph_layers(
         )));
     }
     let mut out = Graph::default();
-    let rows = NR * flips.len().max(1);
-    let mut now = Next::new(unit_k, rows).states;
-    for a in &mut now[0].amp {
-        a[Z] = C64::new(1.0, 0.0);
-    }
+    let floor = min_amplitude.max(1e-12);
+    // Blocks per state: one for every layer.
+    let n = flips.len().max(1);
+    let mut next = Next {
+        keys: Vec::new(),
+        index: FxMap::default(),
+        unit_k,
+    };
+    let mut now = vec![[0.0; 4]];
+    let mut amp = vec![NONE; n];
+    amp.iter_mut().for_each(|b| b[2 * Z] = [1.0; NR]);
+    let (mut after, mut hops, mut size) = (Vec::<Block>::new(), Vec::new(), Vec::new());
     for (i, period) in p.periods.iter().enumerate() {
-        let key = |s: &State| [s.k[0], s.k[1], s.k[2], s.tau];
-        out.keys.push(now.iter().map(key).collect());
-        for st in &mut now {
-            for (r, a) in st.amp.iter_mut().enumerate() {
-                let scale = flips.get(r / NR).map_or(1.0, |f| f[i]);
-                let flip = period.flip_deg * scale * REFERENCES[r % NR][2];
-                *a = rotate(*a, flip.to_radians(), period.phase_rad);
-            }
-        }
+        let turned: Vec<Turn> = (0..n)
+            .map(|l| Turn::new(period.flip_deg * flips.get(l).map_or(1.0, |f| f[i])))
+            .collect();
+        rotate(&mut amp, &turned, period.phase_rad);
+        sizes(&amp, n, &mut size);
         for r in &p.readouts[period.readouts.clone()] {
-            let mut seen = Vec::new();
-            for (s, st) in now.iter().enumerate() {
-                for (from, sign) in [(A, 1.0), (B, -1.0)] {
-                    if s == 0 && from == B {
-                        continue;
-                    }
-                    let k: [f64; 3] = st.k.map(|v| v * sign);
-                    let weight =
-                        r.q.iter()
-                            .map(|q| turns.response(grid, std::array::from_fn(|a| k[a] + q[a])))
-                            .fold(0.0, f64::max);
-                    if largest(&st.amp, from) * weight <= min_amplitude.max(1e-12) {
-                        continue;
-                    }
-                    let t = r.t_s[r.t_s.len() / 2];
-                    seen.push(Seen {
-                        state: s as u32,
-                        from: from as u8,
-                        k,
-                        own: k,
-                        tau: st.tau * sign,
-                        b: b_value(k, t, r.m1, r.b),
-                        bt: b_tensor(k, t, r.m1, r.bt),
-                    });
-                }
-            }
-            out.seen.push(seen);
+            out.seen.push(seen(r, grid, turns, &now, &size, floor));
         }
         out.states = out.states.max(now.len());
-        let (next, mut routes) = advance(&now, period, unit_k, rows);
+        next.advance(&now, &size, period, &mut hops);
+        after.clear();
+        after.resize(next.keys.len() * n, NONE);
+        let decay = [0, 1].map(|t| REFERENCES.map(|row| (-period.dt_s / row[t]).exp()));
+        carry(&amp, &mut after, &hops, &decay, n);
+        for block in &mut after[..n] {
+            for (z, e) in block[2 * Z].iter_mut().zip(&decay[0]) {
+                *z += 1.0 - e;
+            }
+        }
         // Drop the weak states and renumber the rest.
-        let mut new = vec![u32::MAX; next.states.len()];
-        now = Vec::with_capacity(next.states.len());
-        for (j, st) in next.states.into_iter().enumerate() {
-            let size = [A, B, Z]
-                .map(|v| largest(&st.amp, v))
-                .into_iter()
-                .fold(0.0, f64::max);
+        sizes(&after, n, &mut size);
+        let mut new = vec![u32::MAX; next.keys.len()];
+        let mut kept = Vec::with_capacity(next.keys.len());
+        for (j, size) in size.iter().enumerate() {
+            let size = size.iter().fold(0.0, |m, v| f64::max(m, *v));
             if j == 0 || size > min_amplitude {
-                new[j] = now.len() as u32;
-                now.push(st);
+                new[j] = kept.len() as u32;
+                after.copy_within(j * n..(j + 1) * n, kept.len() * n);
+                kept.push(next.keys[j]);
             } else {
                 out.dropped = out.dropped.max(size);
             }
         }
-        if now.len() > MAX_STATES {
+        after.truncate(kept.len() * n);
+        if kept.len() > MAX_STATES {
             return Err(Error::Value(format!(
                 "play: {} states are needed after RF pulse {i}, more than {MAX_STATES}; raise min_amplitude",
-                now.len()
+                kept.len()
             )));
         }
-        routes.retain(|r| new[r.dst as usize] != u32::MAX);
-        for r in &mut routes {
-            r.dst = new[r.dst as usize];
-        }
-        // The zero state is its own mirror: both slots hold F_0.
-        for a in &mut now[0].amp {
-            a[B] = a[A];
-        }
+        let stays = hops.iter().filter(|h| new[h.dst] != u32::MAX);
+        let routes = stays.map(|h| route(h, new[h.dst], &now, period)).collect();
         out.routes.push(routes);
+        // The zero state is its own mirror: both slots hold F_0.
+        for b in &mut after[..n] {
+            (b[2 * B], b[2 * B + 1]) = (b[2 * A], b[2 * A + 1]);
+        }
+        out.keys.push(std::mem::replace(&mut now, kept));
+        std::mem::swap(&mut amp, &mut after);
     }
     out.states = out.states.max(now.len());
     let readouts: Vec<_> = p.periods.iter().map(|p| p.readouts.clone()).collect();
     Ok(super::live::pruned(out, &readouts))
 }
+
+#[cfg(test)]
+mod tests;

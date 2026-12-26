@@ -17,6 +17,7 @@
 //! in [`Poses`] and a slice profile in the caller's stack of layers. Not modelled: RF pulse
 //! duration, magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow.
 
+mod amps;
 mod field;
 mod graph;
 mod lanes;

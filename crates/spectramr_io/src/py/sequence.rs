@@ -4,7 +4,7 @@
 use super::super::core::error::Error;
 use super::super::kernels::scanner_twin::{Object, seeded};
 use super::super::kernels::sequence::{self as engine, B0Axis, Graph, Grid, Pose, Poses};
-use super::super::pulseq::{Gradients, Program, Readout, program, program_with, pulses};
+use super::super::pulseq::{Gradients, Program, Readout, program, program_with, pulses, roles};
 use super::plane::{err, threads_of};
 use super::pulseq::PySeq;
 use super::{c_slice, c_slice_mut};
@@ -281,6 +281,13 @@ fn sequence_periods<'py>(
     Ok((periods, readouts))
 }
 
+/// `(excitation, refocusing)` of every RF pulse of `seq` in play order.
+#[pyfunction]
+fn sequence_pulse_roles(py: Python<'_>, seq: &Bound<'_, PySeq>) -> PyResult<Vec<(bool, bool)>> {
+    let seq = &seq.get().seq;
+    py.detach(|| roles(seq)).map_err(err)
+}
+
 /// Every RF pulse of `seq` with its samples and the z gradient under it.
 #[pyfunction]
 fn sequence_pulses<'py>(
@@ -458,5 +465,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sequence_sample_noise, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_periods, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulses, m)?)?;
+    m.add_function(wrap_pyfunction!(sequence_pulse_roles, m)?)?;
     m.add_function(wrap_pyfunction!(scanner_coil_maps, m)?)
 }

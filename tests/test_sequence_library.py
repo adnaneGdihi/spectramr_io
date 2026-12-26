@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 import torch
 from _twin_helpers import image, uniform_maps
+from spectramr_io import _native
+from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
@@ -156,3 +158,13 @@ def test_a_kept_placement_is_not_changed_by_its_caller():
     mask.zero_()
     again, kept = played_kspace(signal, code, (N, N), FOV)
     assert torch.equal(first, again) and kept.all()
+
+
+@pytest.mark.parametrize("family", sorted(OPTIONS))
+def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
+    native = read_pulseq(written(family).encode()).native
+    pulses = _native.sequence_pulses(native)
+    roles = _native.sequence_pulse_roles(native)
+    assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
+    refocused = {"spin_echo", "fast_spin_echo", "inversion_recovery"}
+    assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)

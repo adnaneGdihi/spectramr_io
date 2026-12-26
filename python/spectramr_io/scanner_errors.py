@@ -134,8 +134,8 @@ def _moving(motion: Motion | None) -> bool:
 
 def excitations(seq: Any) -> int:
     """The number of excitations of ``seq``, which is the ``T`` a ``Motion`` needs."""
-    count = lambda: sum(p["excitation"] for p in _native.sequence_pulses(seq.native))  # noqa: E731
-    return _EXCITATIONS.of(seq.native, None, count)
+    roles = _native.sequence_pulse_roles
+    return _EXCITATIONS.of(seq.native, None, lambda: sum(e for e, _ in roles(seq.native)))
 
 
 def rotation(rotation_deg: Any) -> Any:
