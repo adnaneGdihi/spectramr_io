@@ -140,7 +140,7 @@ impl Reader for Pfile {
             ("frames".into(), int(h.frames)),
             (
                 "sample_time_us".into(),
-                Attr::from((bandwidth > 0.0).then(|| 1e6 / bandwidth)),
+                Attr::from((bandwidth > 0.0).then_some(1e6 / bandwidth)),
             ),
             ("line_order".into(), "acquisition".into()),
             ("kspace_encode_step_1".into(), per_line(&|l| l % h.frames)),
