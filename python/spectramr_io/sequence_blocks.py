@@ -128,8 +128,9 @@ class Writer:
         self._blocks.append((us, rf, grad, adc))
         self.time += us
 
-    def pulse(self, flip_deg: float, phase_deg: float, use: str) -> None:
-        """A slice-selective pulse; ``use`` is ``e``, ``r`` or ``i`` of the file format."""
+    def pulse(self, flip_deg: float, phase_deg: float, use: str, *, select: bool = True) -> None:
+        """A slice-selective pulse; ``use`` is ``e``, ``r`` or ``i`` of the file format. Without
+        ``select`` it has no gradient and takes the same time."""
         area = sum(self._sinc) * 1e-6
         rf = self._id(
             self._rf,
@@ -137,7 +138,8 @@ class Writer:
             f"{math.radians(phase_deg % 360)!r} {use}",
         )
         trap = f"{self.select!r} {self.rise} {self.rf_us} {self.rise} 0"
-        self._add(self.rf_us + 2 * self.rise, rf, (0, 0, self._id(self._trap, trap)))
+        gz = self._id(self._trap, trap) if select else 0
+        self._add(self.rf_us + 2 * self.rise, rf, (0, 0, gz))
 
     def move(self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
         """The moments ``x, y, z`` in ``us``, each with the shortest ramps that reach it."""

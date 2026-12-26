@@ -16,7 +16,7 @@ import numpy as np
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
 
-__all__ = ["Encoding", "encode", "is_cartesian", "played_kspace"]
+__all__ = ["Encoding", "encode", "is_cartesian", "played_kspace", "volume_kspace"]
 
 #: Grid steps a sample of a Cartesian sequence may lie off its grid point.
 OFF_GRID = 0.02
@@ -52,10 +52,10 @@ def encode(source: str | bytes) -> Encoding:
     if not events:
         raise ValueError("the sequence reads no sample")
     k = np.concatenate([e.k for e in events])
-    nearest = [float(np.square(e.k[:, :2]).sum(1).min()) for e in events]
+    nearest = [float(np.square(e.k).sum(1).min()) for e in events]
     # The first of the readouts that cross the centre equally closely.
     central = events[int(np.argmin(np.asarray(nearest) > min(nearest) + 1e-6))]
-    sample = int(np.square(central.k[:, :2]).sum(1).argmin())
+    sample = int(np.square(central.k).sum(1).argmin())
     shots = np.bincount([e.repetition for e in events])
     return Encoding(
         sequence=seq,
@@ -153,3 +153,15 @@ def _placed(
     sampled = torch.zeros(ny * nx, dtype=torch.bool, device=device)
     sampled[index] = True
     return index, sampled.unflatten(0, (ny, nx))
+
+
+def volume_kspace(signal: Any, k: np.ndarray, matrix: tuple[int, int, int]) -> Any:
+    """``(coil, nz, ny, nx)`` of the ``(coil, sample)`` signal of a fully sampled 3-D Cartesian
+    acquisition read along x, whatever order its lines were played in; ``k`` as ``Played.k``."""
+    import torch
+
+    if len(k) != int(np.prod(matrix)) or signal.shape[1] != len(k):
+        raise ValueError(f"{len(k)} samples do not fill the matrix {matrix}")
+    order = np.lexsort(np.round(k, 3).T)  # by kz, then ky, then kx
+    index = torch.from_numpy(order).to(signal.device)
+    return signal[:, index].unflatten(1, tuple(matrix))

@@ -186,8 +186,9 @@ the same for a 2-D spin echo with a `slice_profile`, the bins summed before the 
 It assumes that no transverse magnetisation reaches the next excitation. A sequence where more than
 `exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True` gives it the perfectly spoiled
 signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
-(add dummies), echo trains, preparation pulses, several readouts and non-Cartesian lines are refused
-by name.
+(add dummies), preparation pulses (but the inversion of a fast spin echo), several readouts and
+non-Cartesian lines are refused by name. Errors, motion and concomitant fields of a fast spin echo
+are refused too.
 
 | Against the engine | Difference (relative L2) |
 |---|---|
@@ -243,6 +244,53 @@ At 3 T the concomitant phase is as small as the tolerance, so a third of it is e
 of a sequence with eddy currents takes about 1 s more, on the host. The engine needs minutes for such a
 volume (above).
 
+### Fast spin echo
+
+`scan_volume` also serves a CPMG train (`scanner_closed_echo`): per cell, an extended phase graph
+of the excitation and every refocusing angle, scaled by `b1_scale`, with stimulated echoes, T1 and
+T2 decay over the train, an optional inversion, and the steady state of the repetition. Each
+`(ky, kz)` line takes the amplitude of the echo that read it, so the blurring of the T2 decay is in
+the image. Longitudinal dephasing orders above zero do not carry over to the next repetition.
+`b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
+breathing or beating patient (`scan_moving_volume`) apply. Refused by name: rigid motion, gradient
+delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fields, all of which
+`play_volume` serves. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
+partition.
+
+The default view order of `sequence_library`'s train: lines are ranked by their distance from the centre of
+k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train` groups of one line
+per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
+neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
+
+`view_order` (3-D only) picks the order: `radial`, the one above and the default, or `linear`,
+which ranks the lines by signed `ky` (ties by `kz`) so that the echo number rises with `ky` and wraps
+once. `radial` alternates echoes before and after `te_ms`, so with `te_ms` mid-train its T2 filter
+steps up and down near the centre of k-space and leaves ripple in flat regions, which `linear`
+reduces several fold. Filter alone, flat ellipsoid on 128 x 128 x 32, T2 80 ms, 150 degrees, 16
+echoes of 8 ms (standard deviation over mean in the core, radial / linear): `te_ms` 32: 2.5 % /
+0.6 %; 64: 5.5 % / 0.5 %; 96: 4.2 % / 0.7 %; 16 (second echo): 0.6 % / 0.9 %; 120: 1.9 % / 2.0 %.
+What `linear` costs: the filter is one-sided along `ky`, so the complex image gets a quadrature part
+(3 to 12 % of the real part there, under 1 % with `radial`) that a magnitude image folds into edges
+along `ky`; the wrap is a step at high `ky`; and `te_ms` cannot be the first or last echo, where the
+wrap would fall on the centre (refused). Use `radial` for a `te_ms` near either end of the train.
+Both orders agree with `play_volume`. The 2-D train of the family reads radially only.
+
+The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
+
+Against `play_volume` on a 48 x 48 x 8 slab (V100, 2 coils, B0, B1 0.7 to 1.3, T2 60 to 110 ms,
+TR 3 s, 16 echoes of 8 ms; relative L2 of k-space, of the root-sum-of-squares image):
+
+| Train | k-space | image |
+|---|---|---|
+| 180 degrees | 5.8e-4 | 4.8e-4 |
+| 150 degrees | 5.8e-4 | 4.3e-4 |
+| variable, 90 to 130 degrees | 1.1e-3 | 1.0e-3 |
+| 150 degrees, non-selective | 7.8e-4 | 5.7e-4 |
+| 150 degrees, TI 2 s, TR 6 s | 6.1e-4 | 4.7e-4 |
+
+The long-T2 case (fluid at TR a few seconds) needs `ideal_spoiling=True` and is not covered by the
+table.
+
 ## Dielectric shading above 1.5 T: SYNTHETIC
 
 `scanner_fields.dielectric_maps(where, n_coils, field_t=..., seed=...)` returns `(coil_maps,
@@ -264,11 +312,14 @@ common family, which `play` and Pulseq interpreters read:
 | `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled. `partitions` makes it 3-D, `slice_mm` then the slab |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
-| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg`, `ti_ms`, `dummies` |
+| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
 option a family does not have is refused, and so is a timing the gradients cannot play.
+A variable angle train is a list the caller chooses; no schedule is designed here. A 3-D file's
+samples go on their grid with `sequence_encoding.volume_kspace`.
+
 `sequence_encoding.encode(text)` gives the k-space of each sample and the TE, TR, TI, flip angle and
 echo train of any file. `played_kspace` places the samples of a Cartesian one on their grid.
 

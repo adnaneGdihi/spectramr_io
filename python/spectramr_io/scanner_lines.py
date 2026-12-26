@@ -43,7 +43,8 @@ def kept_lines(a: dict, lines: Sequence[int] | None) -> dict:
     pick, count, nx = np.asarray(lines, dtype=np.int64), len(a["ky"]), len(a["kx"])
     if pick.ndim != 1 or not pick.size or pick.min() < 0 or pick.max() >= count:
         raise ValueError(f"scan_volume: lines must be indices of the {count} readouts")
-    out = {**a, **{n: a[n][pick] for n in ("ky", "kz", "phase", "readouts", "excitations")}}
+    per_line = ("ky", "kz", "phase", "readouts", "excitations", "echo")
+    out = {**a, **{n: a[n][pick] for n in per_line if n in a}}
     for name in ("k", "t_s"):
         rows = a[name].reshape(count, nx, *a[name].shape[1:])[pick]
         out[name] = rows.reshape(-1, *a[name].shape[1:])

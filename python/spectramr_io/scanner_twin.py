@@ -227,7 +227,7 @@ def scan(
     if scanner.errors is not None and scanner.errors.beyond_scan() == ["slice_profile"]:
         if method != "auto":
             raise ValueError(f"scan: with a slice profile method must be 'auto', got {method!r}")
-        from spectramr_io.scanner_closed import scan_slice
+        from spectramr_io.scanner_closed_slice import scan_slice
 
         return scan_slice(seq, maps, scanner, noise_seed=noise_seed, threads=threads)
     if scanner.errors is not None:
