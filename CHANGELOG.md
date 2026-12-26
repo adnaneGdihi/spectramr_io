@@ -67,6 +67,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
   states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
   object that turns, and the cost of a smaller one.
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
+  (`unring`), CPU and CUDA. See `docs/cleanup.md`.
 
 ## [0.1.0]
 

@@ -59,6 +59,12 @@ NO_THREADS = {
     "scanner_twin:play",
     "patient_twin:grow",
     "patient_twin:render",
+    "spatial:register",
+    "spatial:deform",
+    "spatial:mask",
+    "spatial:brain",
+    "cleanup:n4",
+    "cleanup:unring",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 

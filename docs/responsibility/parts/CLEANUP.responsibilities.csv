@@ -1,0 +1,3 @@
+id,area,name,definition,keywords,canonical_file,status,notes
+R-CLEANUP-001,CLEANUP,N4 bias field correction,"Estimates and divides out the multiplicative bias field of a magnitude volume by histogram sharpening and a B-spline fit; does not simulate fields.",n4;bias field;inhomogeneity;N3;B-spline,python/spectramr_io/cleanup/n4.py,owned,torch on either device
+R-CLEANUP-002,CLEANUP,Gibbs ringing removal,"Removes truncation ringing in plane by local subvoxel shifts; not valid after partial Fourier or interpolation.",unring;gibbs;ringing;Kellner;subvoxel,python/spectramr_io/cleanup/gibbs.py,owned,torch on either device

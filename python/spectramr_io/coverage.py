@@ -30,9 +30,15 @@ from spectramr_io import (
     transform_entries,
     window_entries,
 )
+from spectramr_io.cleanup.gibbs import UNRING, unring_run
+from spectramr_io.cleanup.n4 import N4, n4_run
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
+from spectramr_io.spatial.brain import BRAIN, brain_run
+from spectramr_io.spatial.deformable import DEFORM, deform_run
+from spectramr_io.spatial.mask_tools import MASK, mask_run
+from spectramr_io.spatial.register import REGISTER, register_run
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -135,6 +141,14 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": sequence_entries.play_cuda,
     },
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
+    # Spatial preparation (``spectramr_io.spatial``): one torch implementation on either device.
+    REGISTER: {"cpu": register_run, "cuda": register_run},
+    DEFORM: {"cpu": deform_run, "cuda": deform_run},
+    MASK: {"cpu": mask_run, "cuda": mask_run},
+    BRAIN: {"cpu": brain_run, "cuda": brain_run},
+    # Image clean-up (``spectramr_io.cleanup``): likewise.
+    N4: {"cpu": n4_run, "cuda": n4_run},
+    UNRING: {"cpu": unring_run, "cuda": unring_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.
