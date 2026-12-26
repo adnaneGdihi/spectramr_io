@@ -1,0 +1,116 @@
+r"""The ``phase_contrast`` family: ``gradient_echo`` with a velocity-encoding gradient pair.
+
+One file is one encoding. A pair of lobes of opposite area after the excitation changes the first
+moment ``M1 = int g t dt`` of an axis and no other moment. A spin of velocity ``v`` gathers
+``-2 pi v M1`` (``blood_flow.echo_moments``), so two files whose moments differ by ``-1 / (2 venc)``
+differ in phase by ``pi v / venc``:
+
+* ``venc_reference="compensated"``: the lobes of ``venc_state="reference"`` null ``M1`` of all three
+  axes at the echo of the central line (of a line off the centre, ``y`` keeps the moment of its
+  phase encoding); ``"encoded"`` does the same and adds ``-1 / (2 venc)`` on ``venc_axis``.
+* ``venc_reference="opposite"``: ``+1 / (4 venc)`` (reference) and ``-1 / (4 venc)`` (encoded) are
+  added on ``venc_axis``; nothing is compensated.
+
+The moments are those of the played gradients, and the lobes are the shortest that every encoding
+of the same settings fits in, so all files share their timing.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from spectramr_io.pulseq import read_pulseq
+from spectramr_io.sequence_blocks import RASTER, Geometry, Writer, up
+from spectramr_io.sequence_library import _family, _gradient_echo
+
+__all__: list[str] = []
+
+_AXES = "xyz"
+
+
+def _trial(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
+    """``M1`` (cycles s / m) at the central echo with the lobes' time left empty."""
+    from spectramr_io.blood_flow import echo_moments
+
+    w = Writer(Geometry(**{**g.__dict__, "matrix": (2, g.matrix[1])}))
+    w.after_excitation = lambda: w.wait(2 * lobe_us, "venc_cm_s")
+    _gradient_echo(w, dummies=0, **timing)
+    return echo_moments(read_pulseq(w.text("trial").encode()), 3.0)[0][1]
+
+
+def _added(moment: np.ndarray, venc: float, axis: int, reference: str) -> dict[str, np.ndarray]:
+    """The moment each state's lobes add, ``venc`` in m/s."""
+    one = np.zeros(3)
+    one[axis] = 1.0
+    if reference == "opposite":
+        return {"reference": one / (4 * venc), "encoded": -one / (4 * venc)}
+    return {"reference": -moment, "encoded": -moment - one / (2 * venc)}
+
+
+def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timing: dict) -> tuple:
+    """``(time of one lobe in us, areas of the first lobe in cycles/m)``."""
+    probe = Writer(g)
+
+    def plan(us: int) -> np.ndarray | None:
+        moment = _trial(g, us, timing)
+        # Every encoding must fit, so that all files have one timing: the largest of any axis.
+        worst = max(
+            np.abs(v).max() for a in range(3) for v in _added(moment, venc, a, reference).values()
+        )
+        area = worst / (us * 1e-6)
+        if abs(probe._trapezoid(us, area)[1]) > probe.grad:
+            return None
+        # M1 of lobes of area A and -A, `us` apart, is -A * us.
+        return -_added(moment, venc, axis, reference)[state] / (us * 1e-6)
+
+    low, us = 0, 100
+    while (areas := plan(us)) is None:
+        low, us = us, up(us * 1.5)
+    while us - low > RASTER:
+        mid = up((low + us) / 2)
+        mid = mid if mid < us else us - RASTER
+        if (at := plan(mid)) is None:
+            low = mid
+        else:
+            us, areas = mid, at
+    return us, areas
+
+
+@_family
+def _phase_contrast(
+    w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, venc_cm_s: float,
+    venc_axis: str = "z", venc_state: str = "encoded", venc_reference: str = "compensated",
+    dummies: int | None = None, rf_spoil_deg: float = 117.0,
+) -> None:  # fmt: skip
+    """A spoiled gradient echo of one slice with velocity encoding (``sequence_flow``)."""
+    if not (math.isfinite(venc_cm_s) and venc_cm_s > 0):
+        raise ValueError(f"venc_cm_s must be positive, got {venc_cm_s}")
+    for name, value, known in (
+        ("venc_axis", venc_axis, tuple(_AXES)),
+        ("venc_state", venc_state, ("reference", "encoded")),
+        ("venc_reference", venc_reference, ("compensated", "opposite")),
+    ):
+        if value not in known:
+            raise ValueError(f"unknown {name} {value!r}; known: {list(known)}")
+    timing = {"tr_ms": tr_ms, "te_ms": te_ms, "flip_deg": flip_deg, "rf_spoil_deg": rf_spoil_deg}
+    try:
+        us, areas = _lobes(
+            w.g, venc_cm_s * 1e-2, _AXES.index(venc_axis), venc_state, venc_reference, timing
+        )
+    except ValueError as err:
+        if "te_ms" not in str(err) and "venc_cm_s" not in str(err):
+            raise
+        raise ValueError(
+            f"venc_cm_s {venc_cm_s:g} is not reachable within te_ms {te_ms:g} and "
+            f"{w.g.max_grad_mt_m:g} mT/m, {w.g.max_slew_t_m_s:g} T/m/s: raise venc_cm_s or te_ms"
+        ) from err
+
+    def lobes() -> None:
+        for sign in (1.0, -1.0):
+            x, y, z = (sign * areas).tolist()
+            w.move(us, "venc_cm_s", x=x, y=y, z=z)
+
+    w.after_excitation = lobes
+    _gradient_echo(w, dummies=dummies, **timing)
