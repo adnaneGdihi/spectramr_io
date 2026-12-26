@@ -65,9 +65,19 @@ def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timi
         # M1 of lobes of area A and -A, `us` apart, is -A * us.
         return -_added(moment, venc, axis, reference)[state] / (us * 1e-6)
 
-    low, us = 0, 100
-    while (areas := plan(us)) is None:
-        low, us = us, up(us * 1.5)
+    low, high, us = 0, None, 100
+    while True:
+        try:
+            areas = plan(us)
+        except ValueError:  # the lobes this long do not fit into te_ms
+            high = us
+        else:
+            if areas is not None:
+                break
+            low = us
+        us = up(us * 1.5) if high is None else up((low + high) / 2)
+        if high is not None and us >= high:
+            raise ValueError("venc_cm_s: no lobe time fits both the gradients and te_ms")
     while us - low > RASTER:
         mid = up((low + us) / 2)
         mid = mid if mid < us else us - RASTER

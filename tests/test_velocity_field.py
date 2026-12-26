@@ -88,6 +88,21 @@ def test_the_moving_cells_are_the_direct_sum(device):
     assert np.abs(got.signal.cpu().numpy()[0] - static).max() > 0.05 * top, "the flow shows"
 
 
+def test_a_uniform_field_is_the_scalar_plug_flow():
+    """One velocity for all blood: phase and inflow of ``BloodFlow`` and of the field agree."""
+    seq, maps = sequence(), patient()
+    blood = maps.labels == maps.label_names.index("blood")
+    v = torch.zeros((3, *maps.pd.shape))
+    v[2][blood] = 40.0
+    scalar = BloodFlow(40.0, 40.0, profile="plug")
+    want = played(seq, replace(maps, flow=scalar)).signal
+    got = played(seq, replace(maps, flow=VelocityField(v))).signal
+    still = played(seq, maps).signal
+    top = float((want - still).abs().max())
+    assert top > 0
+    assert float((got - want).abs().max()) < 1e-3 * top
+
+
 def test_a_field_of_rest_and_flow_off_are_bit_identical():
     seq, maps = sequence(), patient()
     still = played(seq, maps)
