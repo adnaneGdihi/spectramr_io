@@ -165,7 +165,7 @@ def test_the_closed_train_is_the_played_train(device, options):
 def test_a_field_spread_fades_a_train_only_between_its_echoes(device):
     seq, stack, at = written(refocus_deg=150.0), layers(device), scanner(device)
     spread = torch.zeros((3, 2 * N, 2 * N), device=device)
-    spread[2] = 60.0
+    spread[2] = 2000.0
     faded = dataclasses.replace(at, b0_spread_hz=spread)
     got = scan_volume(seq, stack, faded, **KW).signal.cpu()
     want = play_volume(seq, stack, faded, min_amplitude=1e-4, **KW).signal.cpu()
