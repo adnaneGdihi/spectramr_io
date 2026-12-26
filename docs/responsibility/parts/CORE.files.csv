@@ -6,6 +6,13 @@ crates/spectramr_io/src/core/advise.rs,170,cpu,owner,R-CORE-018,posix_fadvise WI
 crates/spectramr_io/src/core/base64.rs,69,cpu,impl,R-CORE-107,Strict base64 decoder for GIFTI Data text
 crates/spectramr_io/src/core/base64_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the base64 decoder
 crates/spectramr_io/src/core/body.rs,297,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
+crates/spectramr_io/src/core/bruker.rs,132,cpu,owner,R-CORE-142,Bruker fid and rawdata Reader
+crates/spectramr_io/src/core/bruker_attrs.rs,185,cpu,impl,R-CORE-142,The record of a Bruker raw read
+crates/spectramr_io/src/core/bruker_geometry.rs,151,cpu,impl,R-CORE-143,LPS affine of 2dseq frames from visu_pars
+crates/spectramr_io/src/core/bruker_image.rs,261,cpu,owner,R-CORE-143,Bruker 2dseq Reader
+crates/spectramr_io/src/core/bruker_layout.rs,291,cpu,impl,R-CORE-142,"Number type, channels, padding and count of the stored scans"
+crates/spectramr_io/src/core/bruker_order.rs,194,cpu,impl,R-CORE-142,"Phase encoding, object and repetition of each scan"
+crates/spectramr_io/src/core/bruker_tests.rs,107,cpu,test-support,R-CORE-142,Bruker raw reader tests
 crates/spectramr_io/src/core/cast_kernel.rs,248,cpu,owner,R-CORE-008,The one typed element cast with numpy rounding and clip
 crates/spectramr_io/src/core/cfl.rs,207,cpu,owner,R-CORE-069,BART cfl/hdr column-major complex64 reader
 crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit tests of the cfl reader
@@ -81,6 +88,9 @@ crates/spectramr_io/src/core/ismrmrd_heap.rs,133,cpu,impl,R-CORE-059,Variable-le
 crates/spectramr_io/src/core/ismrmrd_matrix.rs,158,cpu,impl,R-CORE-060,Encoded and recon matrix from first XML encoding
 crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisitions of one slice
 crates/spectramr_io/src/core/ismrmrd_xml.rs,285,cpu,owner,R-CORE-060,XML header scalar scanner
+crates/spectramr_io/src/core/jcampdx.rs,191,cpu,owner,R-CORE-140,ParaVision parameter file: records and typed getters
+crates/spectramr_io/src/core/jcampdx_tests.rs,79,cpu,test-support,R-CORE-140,JCAMP-DX parser tests
+crates/spectramr_io/src/core/jcampdx_values.rs,136,cpu,impl,R-CORE-140,"Words, strings, structs and runs of one JCAMP-DX value"
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
 crates/spectramr_io/src/core/limits.rs,47,shared,owner,R-CORE-012,Allocation bounds from file length
 crates/spectramr_io/src/core/m4raw_split.rs,175,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
@@ -147,6 +157,7 @@ crates/spectramr_io/src/core/orientation.rs,205,cpu,owner,R-CORE-021,nibabel ori
 crates/spectramr_io/src/core/orientation_tests.rs,145,cpu,test-support,R-CORE-021,Orientation tests
 crates/spectramr_io/src/core/pil_resize.rs,210,cpu,owner,R-CORE-083,Pillow thumbnail reproduced
 crates/spectramr_io/src/core/pil_resize_tests.rs,62,cpu,test-support,R-CORE-083,Thumbnail tests
+crates/spectramr_io/src/core/plane_stack.rs,161,cpu,owner,R-CORE-144,"Planes with their own slope and intercept, under a selection"
 crates/spectramr_io/src/core/png_luma.rs,249,cpu,owner,R-CORE-082,PNG to Pillow L
 crates/spectramr_io/src/core/png_read.rs,187,cpu,owner,R-CORE-081,PNG Reader
 crates/spectramr_io/src/core/png_writer.rs,91,cpu,owner,R-CORE-084,Lossless PNG encoder
@@ -174,6 +185,7 @@ crates/spectramr_io/src/core/py_float.rs,122,shared,owner,R-CORE-094,Python floa
 crates/spectramr_io/src/core/py_json.rs,326,shared,owner,R-CORE-095,Python json dumps and strict loads
 crates/spectramr_io/src/core/py_parse.rs,44,shared,owner,R-CORE-093,"Python float, int, isspace parsing"
 crates/spectramr_io/src/core/pyrepr.rs,44,cpu,owner,R-CORE-108,Python repr of a str
+crates/spectramr_io/src/core/raw_vectors.rs,119,cpu,owner,R-CORE-141,Batched parallel read of complex vectors at given offsets
 crates/spectramr_io/src/core/read_cache.rs,318,cpu,owner,R-CORE-014,Per-process reader cache block LRU
 crates/spectramr_io/src/core/read_cache_ahead.rs,179,cpu,impl,R-CORE-018,Schedule-driven read-ahead hint thread
 crates/spectramr_io/src/core/read_cache_ahead_tests.rs,110,cpu,test-support,R-CORE-018,Hint thread tests
@@ -229,5 +241,7 @@ crates/spectramr_io/src/core/webp_writer_tests.rs,81,cpu,test-support,R-CORE-085
 crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-aware forward XML tag scanner
 crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
 crates/spectramr_io/src/lib.rs,27,shared,glue,R-CORE-101,Crate root and PyO3 module registration
+crates/spectramr_io/src/py/bruker.rs,63,py,shim,R-CORE-142;R-CORE-143,Python shims of the Bruker readers
 crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
 crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/
+python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests

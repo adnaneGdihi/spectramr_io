@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Bruker ParaVision: `read_bruker` (`fid`, `rawdata.job0`) and `read_bruker_2dseq` (images with their
+  slope, offset and LPS affine); `load` recognises the files and the experiment folder. No scanner raw
+  file was available to test on. See `docs/vendor-raw.md`.
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.

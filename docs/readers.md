@@ -1,5 +1,7 @@
 # File readers
 
+Raw data of vendors other than Siemens: [vendor-raw](vendor-raw.md).
+
 Every reader against the library it replaces: what is bit-exact, what is bounded, what is refused, and the throughput.
 
 ## Reader cache (`data.caching.strategy`, default on for chunked compressed HDF5)

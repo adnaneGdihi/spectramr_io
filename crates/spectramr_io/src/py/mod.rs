@@ -7,6 +7,7 @@ mod area;
 mod area_cuda;
 mod arith;
 mod bart;
+mod bruker;
 mod buffer;
 mod classes;
 #[cfg(feature = "cuda")]
@@ -228,6 +229,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     twix::register(m)?;
     pt::register(m)?;
     bart::register(m)?;
+    bruker::register(m)?;
     mat::register(m)?;
     read_cache::register(m)?;
     read_cache_device::register(m)?;

@@ -48,6 +48,8 @@ _READERS: dict[str, tuple[str, str | None]] = {
     "png": ("read_png", None),
     "jpeg": ("read_jpeg", None),
     "twix": ("read_twix", "key"),
+    "bruker": ("read_bruker", "key"),
+    "bruker_2dseq": ("read_bruker_2dseq", None),
 }
 # Longest suffix first. `.h5` is HDF5; an ISMRMRD file has the same suffix, so ask for it by name.
 _SUFFIXES: dict[str, str] = {
@@ -87,12 +89,27 @@ FORMATS_READ: tuple[str, ...] = tuple(_READERS)
 FORMATS_WRITE: tuple[str, ...] = ("nifti", "npy", "npz", "png", "webp")
 
 
+def _paravision(p: str) -> str | None:
+    """The format of a Bruker ParaVision path: its files have fixed names and no suffix."""
+    if os.path.isdir(p):
+        return "bruker" if os.path.isfile(os.path.join(p, "acqp")) else None
+    name = os.path.basename(p)
+    if name == "2dseq":
+        return "bruker_2dseq"
+    return "bruker" if name == "fid" or name.startswith("rawdata.job") else None
+
+
 def detect_format(path: str | os.PathLike[str], *, writing: bool = False) -> str:
-    """The format a path's suffix names; a directory is a DICOM series. Raises on anything else."""
+    """The format a path's suffix names. A directory is a DICOM series, or a Bruker experiment when
+    it holds an ``acqp`` file; ``fid``, ``rawdata.job0`` and ``2dseq`` are Bruker files. Raises on
+    anything else."""
     p = os.fspath(path)
     table = _WRITE_SUFFIXES if writing else _SUFFIXES
-    if not writing and os.path.isdir(p):
-        return "dicom"
+    if not writing:
+        if fmt := _paravision(p):
+            return fmt
+        if os.path.isdir(p):
+            return "dicom"
     low = p.lower()
     for suffix, fmt in table.items():
         if low.endswith(suffix):
@@ -115,7 +132,8 @@ def load(
 
     ``format`` overrides the suffix (one of :data:`FORMATS_READ`). ``key`` names the member of a
     container: an ``.npz`` array, an HDF5 dataset, an ISMRMRD group, a ``.mat`` variable, a
-    ``.pt`` entry or a TWIX measurement; formats without members raise on it. ``selector`` is a
+    ``.pt`` entry, a TWIX measurement or a raw file of a Bruker experiment;
+    formats without members raise on it. ``selector`` is a
     NumPy basic index applied while reading, so a slice reads only its bytes. ``options`` go to
     the per-format reader unchanged (``dtype`` for NIfTI, ``float_dtype`` for DICOM, ...).
     """
