@@ -91,6 +91,9 @@ impl PySequencePlan {
         d.set_item("held", self.graph.held)?;
         d.set_item("combinable", engine::combinable(&self.program, &self.grid))?;
         d.set_item("dropped", self.graph.dropped)?;
+        if self.poses.turns() != engine::Turns::None {
+            d.set_item("merged", self.graph.merged)?;
+        }
         // The diffusion weighting of the least weighted coherence of each readout.
         let least = |s: &Vec<engine::Seen>| s.iter().map(|s| s.b).fold(f64::INFINITY, f64::min);
         let b: Vec<f64> = self
