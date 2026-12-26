@@ -27,6 +27,7 @@ from spectramr_io.tissue_ops import (
     blur,
     displace,
     fill,
+    refuse_several,
     spacing,
     stack,
     tissue_mask,
@@ -286,6 +287,7 @@ def course(
     if not days or days != sorted(days) or not all(math.isfinite(d) and d >= 0 for d in days):
         raise ValueError(f"course: days must be finite, ascending and not negative, got {days}")
     volume, restore = stack(maps, "course")
+    refuse_several(volume, "course")
     states = build(volume, days, items, seed)
     out = []
     for day, state in zip(days, states, strict=True):
