@@ -77,7 +77,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `spectramr_io.spatial`: deformable registration across contrasts and between people
   (`register_deformable(metric="local_correlation")`), `invert_displacement`, `to_template` (rigid, affine,
   deformable, both directions and quality measures), `transfer_labels`, `fuse_labels` and
-  `region_statistics`; `register` takes `fixed_mask`. CPU and CUDA. No lesion handling; research use.
+  `region_statistics`. CPU and CUDA. No lesion handling; research use.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 
 ## [0.1.0]

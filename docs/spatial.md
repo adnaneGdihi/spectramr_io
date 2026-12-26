@@ -92,16 +92,20 @@ table = spatial.region_statistics(labels, scan_grid, t1_map)  # volume_mm3, mean
 
 `to_template` runs rigid, affine and local-correlation registration with the template fixed. With
 `template_mask` the deformation acts, and the correlations are taken, within 5 mm of it; with
-`scan_mask` too, both images are cut to their brains first. Give both masks when you can: whole heads
-also differ in face, neck and field of view, which the affine then has to fit. A mask outside 600 to
-2200 mL draws a warning, since the result depends on it; check each mask by eye. It reports the mean squared local correlation after the affine and after
-the deformation, the Dice overlap of the masks when both are given, and the smallest Jacobian. None
-of these shows that a label landed on the right structure: look at the result.
+`scan_mask` too, both images are cut to their brains first. A mask outside 600 to 2200 mL draws a
+warning, since the result depends on it; check each mask by eye. It reports the mean squared local
+correlation after the affine and after the deformation, the Dice overlap of the masks when both are
+given, and the smallest Jacobian. None of these shows that a label landed on the right structure: look at the result.
 
 `transfer_labels` (which `labels_to_scan` calls) resamples each label's indicator linearly and takes
 the largest, or takes the `nearest` voxel. `fuse_labels` merges several atlases carried to one grid
 by majority, or weighted by each atlas image's local correlation with the target (a simple form of
 locally weighted voting, Artaechevarria et al., IEEE TMI 2009).
+
+**Give both masks when you can.** On one pair of real heads (two people, T1 and FLAIR) the brain
+overlap was 0.96 after the affine and 0.99 after the deformation with both masks. With the template
+mask alone it was 0.92 and 0.93: whole heads also differ in face, neck and field of view, which the
+affine then has to fit, and the deformation did not close the difference.
 
 **Lesions are not handled.** A tumour, resection or large infarct has no counterpart in a healthy
 template and is deformed like any tissue; labels near it are not to be trusted.
