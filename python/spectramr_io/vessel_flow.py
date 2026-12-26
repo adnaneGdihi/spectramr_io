@@ -1,0 +1,254 @@
+"""Velocity fields for the vessels and chambers of the patient twin. SIMULATED: every speed, shape
+of the waveform, direction and vessel position here is an ASSUMPTION, none of them measured.
+
+:func:`vessel_velocity` finds the connected regions of blood in the maps, names each by its place in
+the anatomy and fills it with a profile across the lumen (from the distance to the wall), a
+direction and a waveform over the beat (``VelocityField.record`` states what was used).
+:func:`add_cerebral_vessels` labels a few large vessels in a brain, which has none of its own.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any
+
+from spectramr_io.patient_motion import END_SYSTOLE, Heartbeat
+from spectramr_io.velocity_field import VelocityField
+
+__all__ = ["VESSELS", "Jet", "Vessel", "add_cerebral_vessels", "vessel_velocity", "waveform"]
+
+#: Share of a beat that is systole.
+_SYSTOLE = END_SYSTOLE
+
+
+@dataclass(frozen=True)
+class Vessel:
+    """Peak speeds on the axis in systole and diastole (cm/s), the direction ``(x, y, z)`` and the
+    shape of the beat: ``pulse`` (a half sine over diastole's level in systole) or ``pump`` (out in
+    systole, back in diastole: a chamber)."""
+
+    systolic_cm_s: float
+    diastolic_cm_s: float
+    direction: tuple[float, float, float]
+    shape: str = "pulse"
+
+
+#: ASSUMPTIONS, by the name a region gets.
+VESSELS = {
+    "aorta": Vessel(100.0, 15.0, (0, 0, -1)),
+    "vena_cava": Vessel(30.0, 20.0, (0, 0, 1)),
+    "liver_vein": Vessel(20.0, 18.0, (0, 0, 1)),
+    "left_ventricle": Vessel(80.0, 50.0, (0, 0, 1), "pump"),
+    "right_ventricle": Vessel(60.0, 40.0, (0, 0, 1), "pump"),
+    "middle_cerebral_left": Vessel(80.0, 35.0, (1, 0, 0)),
+    "middle_cerebral_right": Vessel(80.0, 35.0, (-1, 0, 0)),
+    "anterior_cerebral": Vessel(60.0, 25.0, (0, 0, 1)),
+    "sagittal_sinus": Vessel(20.0, 15.0, (0, 0, -1)),
+}
+
+
+@dataclass(frozen=True)
+class Jet:
+    """A stenosis of ``vessel``: the flow passes a core of radius ``(1 - narrowing) R`` about the
+    axis and rests between it and the wall (the slow region). ``peak_cm_s`` is the systolic speed
+    on the axis; None: that of the vessel over ``(1 - narrowing)^2`` (the same volume flow). The
+    lumen of the maps is not narrowed."""
+
+    vessel: str
+    narrowing: float
+    peak_cm_s: float | None = None
+
+    def __post_init__(self) -> None:
+        if not 0 < self.narrowing < 0.95:
+            raise ValueError(f"Jet narrowing must be in (0, 0.95), got {self.narrowing}")
+        if self.peak_cm_s is not None and not self.peak_cm_s > 0:
+            raise ValueError(f"Jet peak_cm_s must be positive, got {self.peak_cm_s}")
+
+
+def waveform(vessel: Vessel, share: float) -> float:
+    """The speed on the axis in cm/s at ``share`` of the beat; negative: against the direction."""
+    if share < _SYSTOLE:
+        bump = math.sin(math.pi * share / _SYSTOLE)
+        if vessel.shape == "pump":
+            return vessel.systolic_cm_s * bump
+        return vessel.diastolic_cm_s + (vessel.systolic_cm_s - vessel.diastolic_cm_s) * bump
+    if vessel.shape == "pump":
+        return -vessel.diastolic_cm_s * math.sin(math.pi * (share - _SYSTOLE) / (1 - _SYSTOLE))
+    return vessel.diastolic_cm_s
+
+
+def _cell_mm(maps: Any) -> tuple[float, float]:
+    return tuple(
+        maps.fov_mm[a] / (maps.pd.shape[a] // maps.oversample) / maps.oversample for a in (0, 1)
+    )
+
+
+def _positions(maps: Any) -> tuple[Any, Any]:
+    """``(y, x)`` in mm of every cell centre."""
+    import torch
+
+    axes = []
+    for a, d in enumerate(_cell_mm(maps)):
+        n, pixel = maps.pd.shape[a], d * maps.oversample
+        low = -(n // maps.oversample // 2 + 0.5) * pixel
+        axes.append(low + (torch.arange(n, device=maps.pd.device, dtype=torch.float64) + 0.5) * d)
+    return tuple(torch.meshgrid(*axes, indexing="ij"))
+
+
+def _regions(mask: Any) -> list[Any]:
+    """The 8-connected regions of ``mask``."""
+    import torch
+    from torch.nn import functional as F
+
+    ids = torch.arange(1, mask.numel() + 1, device=mask.device, dtype=torch.float32)
+    ids = ids.reshape(1, 1, *mask.shape) * mask
+    while True:
+        spread = F.max_pool2d(ids, 3, 1, 1) * mask
+        if torch.equal(spread, ids):
+            break
+        ids = spread
+    ids = ids[0, 0]
+    return [ids == i for i in torch.unique(ids) if i > 0]
+
+
+def _wall_share(region: Any, maps: Any) -> Any:
+    """Per cell of ``region`` its distance to the wall over the largest one, ``(n,)``."""
+    import torch
+    from torch.nn import functional as F
+
+    grown = F.max_pool2d(region[None, None].float(), 3, 1, 1)[0, 0] > 0
+    wall = grown & ~region
+    size = torch.tensor(_cell_mm(maps), device=region.device, dtype=torch.float32)
+    inside, outside = region.nonzero() * size, wall.nonzero() * size
+    if not outside.numel():
+        raise ValueError("vessel_velocity: a blood region has no wall")
+    far = torch.cdist(inside, outside).amin(dim=1) - size.min() / 2
+    return far / far.max()
+
+
+def _name(maps: Any, region: Any, y: Any, x: Any) -> str:
+    cy, cx = float(y[region].mean()), float(x[region].mean())
+    near = lambda px, py: math.hypot(cx - px, cy - py)  # noqa: E731
+    anatomy, record = maps.record.get("anatomy"), maps.record
+    if anatomy == "heart":
+        if near(24.0, 56.0) < 8.0:
+            return "aorta"
+        lv = record["lv_centre_mm"]
+        return (
+            "left_ventricle" if near(lv[0], lv[1]) < record["lv_radii_mm"][0] else "right_ventricle"
+        )
+    if anatomy == "abdomen":
+        if near(9.0, 18.0) < 8.0:
+            return "aorta"
+        return "vena_cava" if near(-15.0, 20.0) < 8.0 else "liver_vein"
+    if anatomy == "brain" and "cerebral_vessels" in record:
+        placed = record["cerebral_vessels"]
+        return min(placed, key=lambda n: near(placed[n][0], placed[n][1]))
+    raise ValueError(
+        f"vessel_velocity: no named vessels in anatomy {anatomy!r}; a brain needs "
+        "add_cerebral_vessels first"
+    )
+
+
+def add_cerebral_vessels(maps: Any) -> Any:
+    """``maps`` of a brain with four large vessels labelled blood, with the blood values of the
+    heart at the same field. Their positions ``(x, y)`` and radii are ASSUMPTIONS."""
+    import torch
+
+    from spectramr_io import patient_twin as pt
+
+    if maps.record.get("anatomy") != "brain":
+        raise ValueError("add_cerebral_vessels needs a brain")
+    ax, ay, _ = maps.record["pial_semi_axes_mm"]
+    placed = {
+        "middle_cerebral_left": (0.68 * ax, -7.0, 2.5),
+        "middle_cerebral_right": (-0.68 * ax, -7.0, 2.5),
+        "anterior_cerebral": (0.0, -0.45 * ay, 2.0),
+        "sagittal_sinus": (0.0, ay - 2.0, 4.5),
+    }
+    heart = pt.render_patient(
+        pt.PatientSpec("heart", "healthy", 0, tissue_cv=0.0),
+        matrix=128, fov_mm=400.0, field_t=maps.field_t,
+    )  # fmt: skip
+    code = heart.label_names.index("blood")
+    cell = (heart.labels == code).nonzero()[0]
+    values = {n: getattr(heart, n)[cell[0], cell[1]].item() for n in _BLOOD_MAPS}
+    y, x = _positions(maps)
+    mask = torch.zeros_like(maps.labels, dtype=torch.bool)
+    for px, py, radius in placed.values():
+        mask |= (x - px) ** 2 + (y - py) ** 2 <= radius**2
+    painted = {
+        n: torch.where(mask, torch.full_like(getattr(maps, n), v), getattr(maps, n))
+        for n, v in values.items()
+    }
+    labels = torch.where(mask, torch.full_like(maps.labels, code), maps.labels)
+    lesion = torch.where(mask, torch.zeros_like(maps.lesion), maps.lesion)
+    record = maps.record | {
+        "cerebral_vessels": {n: [px, py, r] for n, (px, py, r) in placed.items()},
+        "cerebral_vessels_status": "assumption",
+    }
+    return replace(maps, **painted, labels=labels, lesion=lesion, record=record)
+
+
+_BLOOD_MAPS = ("t1_ms", "t2_ms", "pd", "adc", "ppm")
+
+
+def vessel_velocity(
+    maps: Any,
+    *,
+    frames: int = 16,
+    profile: str = "laminar",
+    speeds: Mapping[str, Vessel] | None = None,
+    jet: Jet | None = None,
+    heartbeat: Heartbeat | None = None,
+    inflow: bool = True,
+) -> VelocityField:
+    """The velocity of the blood of ``maps``, ``frames`` frames over a beat, on their device.
+    ``profile`` is ``laminar`` (``1 - (r/R)^2`` of the axis speed) or ``plug``. ``speeds`` replaces
+    entries of :data:`VESSELS`. Use ``dataclasses.replace(maps, flow=...)``; ``.record`` states what was used."""
+    import torch
+
+    if profile not in ("laminar", "plug"):
+        raise ValueError(f"vessel_velocity: profile {profile!r} is not 'laminar' or 'plug'")
+    if not isinstance(frames, int) or frames < 1:
+        raise ValueError(f"vessel_velocity: frames must be a positive int, got {frames!r}")
+    if unknown := sorted(set(speeds or {}) - set(VESSELS)):
+        raise ValueError(f"vessel_velocity: unknown vessels {unknown}; known: {sorted(VESSELS)}")
+    table = VESSELS | dict(speeds or {})
+    blood = maps.labels == maps.label_names.index("blood")
+    y, x = _positions(maps)
+    regions = _regions(blood)
+    names = [_name(maps, r, y, x) for r in regions]
+    if not names:
+        raise ValueError("vessel_velocity: the maps hold no blood")
+    if jet is not None and jet.vessel not in names:
+        raise ValueError(f"vessel_velocity: no {jet.vessel!r} here; found {sorted(set(names))}")
+    out = torch.zeros((frames, 3, *maps.pd.shape), dtype=torch.float32, device=maps.pd.device)
+    shares = [(i + 0.5) / frames for i in range(frames)]
+    for region, name in zip(regions, names, strict=True):
+        vessel = table[name]
+        depth = _wall_share(region, maps)
+        r = 1.0 - depth
+        gain = torch.ones_like(depth) if profile == "plug" else 1.0 - r**2
+        if jet is not None and jet.vessel == name:
+            core = 1.0 - jet.narrowing
+            own = waveform(vessel, _SYSTOLE / 2)
+            peak = jet.peak_cm_s or own / core**2
+            inside = r <= core
+            gain = torch.ones_like(depth) if profile == "plug" else 1.0 - (r / core) ** 2
+            gain = torch.where(inside, gain * (peak / own), torch.zeros_like(gain))
+        axis = torch.tensor(vessel.direction, dtype=torch.float32, device=out.device)
+        axis = axis / axis.norm()
+        beat = torch.tensor(
+            [waveform(vessel, s) for s in shares], dtype=torch.float32, device=out.device
+        )
+        out[:, :, region] = beat[:, None, None] * axis[None, :, None] * gain.float()[None, None]
+    used = {
+        n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in names
+    }
+    record = {"status": "assumption", "profile": profile, "vessels": used}
+    if jet is not None:
+        record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
+    return VelocityField(out, heartbeat=heartbeat, inflow=inflow, record=record)

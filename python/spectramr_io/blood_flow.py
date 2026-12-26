@@ -239,6 +239,12 @@ def flowing(
     """``run(seq, maps, scanner, noise_seed=...)`` of ``maps`` with flowing blood: the object at
     rest with the noise, plus the change of the blood, which is run alone. ``name`` is the field of
     the result that holds the samples. The converter comes after."""
+    if not isinstance(maps.flow, BloodFlow):
+        from spectramr_io.velocity_field import VelocityField, flowing_field
+
+        if not isinstance(maps.flow, VelocityField):
+            raise TypeError(f"maps.flow must be a BloodFlow or a VelocityField, got {maps.flow!r}")
+        return flowing_field(run, seq, maps, scanner, noise_seed, name)
     from spectramr_io.scanner_twin import _convert
 
     exact = replace(scanner, digitiser=None)
