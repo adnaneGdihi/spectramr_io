@@ -92,7 +92,9 @@ pub fn turned(
                         .iter()
                         .map(|q| grid.response(std::array::from_fn(|a| own[a] + q[a])).abs())
                         .fold(0.0, f64::max);
-                    if f64::from(sizes[place][slot]) * weight <= min_amplitude.max(1e-12) {
+                    let size = f64::from(sizes[place][slot]) * weight;
+                    if size <= min_amplitude.max(1e-12) {
+                        out.dropped = out.dropped.max(size);
                         continue;
                     }
                     seen.push(Seen {
@@ -127,7 +129,8 @@ pub fn turned(
             decay: decay.each_ref().map(|d| most(d)),
             adc: 0.0,
         };
-        let (after, _) = places.advance(g, i, &step, &bounds, &reach, w, &mut hops)?;
+        let (after, wrong) = places.advance(g, i, &step, &bounds, &reach, w, &mut hops)?;
+        out.merged = out.merged.max(wrong);
         next.clear();
         next.resize(6 * w * after.len(), 0.0);
         carry(&amp, &mut next, &hops, &decay, &adc);
