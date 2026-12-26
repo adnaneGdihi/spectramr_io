@@ -9,7 +9,7 @@ fn every_name() -> impl Iterator<Item = &'static str> {
         .map(|r| r.name)
         .chain(ALIASES.map(|(a, _)| a))
         .chain(TREES)
-        .chain(PYTHON_STEPS)
+        .chain(PYTHON_STEPS.map(|s| s.0))
 }
 
 #[test]

@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
+from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.tissue_maps import Slab
 
@@ -80,7 +81,7 @@ def _play_stack(
     t2_prime_ms: Any,
     min_amplitude: float,
     threads: int | None,
-    coil_at: Any,
+    coils: Any,
     pairs: Any = None,
     readouts: list[bool] | None = None,
 ) -> Any:
@@ -100,7 +101,6 @@ def _play_stack(
     b1 = _layered("b1_scale", scanner.b1_scale, shape, pd.device)
     if t2_prime_ms is not None:
         t2_prime_ms = _layered("t2_prime_ms", t2_prime_ms, shape, pd.device)
-    coils = coil_at
     moves, of_excitation = scanner_errors.poses(errors.motion, seq)
     os = pd.shape[1] // matrix[1]
     gradients = {
@@ -138,9 +138,6 @@ def _play_stack(
             tensors[6] = seen_b1.flatten(0, 1).contiguous()
             layer_coils = layer_coils.flatten(0, 1)
         last = i == len(z_mm) - 1
-        warp = None
-        if bend:
-            warp = _warp(bend, where, moves)
         res = dispatch.op(
             PLAY,
             *tensors,
@@ -164,7 +161,7 @@ def _play_stack(
             pose_of_excitation=of_excitation or None,
             weight=weight,
             previous=total,
-            warp=warp,
+            warp=_warp(bend, where, moves) if bend else None,
             noise_std=noise_std_of,
             layers=pairs,
             readouts=readouts,
@@ -246,7 +243,7 @@ def play_slice(
         t2_prime_ms=t2_prime_ms,
         min_amplitude=min_amplitude,
         threads=threads,
-        coil_at=coils.expand(-1, one, -1, -1),
+        coils=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
         readouts=readouts,
     )
@@ -276,6 +273,8 @@ def slab_layout(
     layers, nz = list(layers.layers if isinstance(layers, Slab) else layers), matrix[0]
     if not layers or len(layers) % nz:
         raise ValueError(f"volume: {len(layers)} layers are not a whole number per {nz} voxels")
+    for m in layers:
+        require_contrast(m, seq)
     first = layers[0]
     for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
         if len({getattr(m, name) for m in layers}) > 1:
@@ -342,7 +341,7 @@ def play_volume(
         t2_prime_ms=t2_prime_ms,
         min_amplitude=min_amplitude,
         threads=threads,
-        coil_at=_coils(scanner, first, shape, (ny, nx), threads),
+        coils=_coils(scanner, first, shape, (ny, nx), threads),
         readouts=_taken(seq, lines, noise_seed),
     )
     return out if lines is None else _only(out, lines, scanner)
