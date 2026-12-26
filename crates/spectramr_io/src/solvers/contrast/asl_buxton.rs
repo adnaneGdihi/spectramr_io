@@ -56,7 +56,7 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     axis_len("asl_buxton", s, "delay", 3)?;
     alpha(p)?;
     let g = s.coils.grid;
-    let m0 = s.array("m0").map(|d| &d[d.len() - 2..]);
+    let m0 = s.plane_of("m0");
     if m0 != Some(&[g.h, g.w]) || g.frames > MAX_ROWS {
         return Err(Error::Value(format!(
             "asl_buxton: needs m0 of ({}, {}) and E <= {MAX_ROWS}; got m0 {m0:?}, E = {}",
