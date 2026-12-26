@@ -1,3 +1,4 @@
+use super::super::dtype::DType;
 use super::super::reader::Attr;
 use super::*;
 use std::fs;

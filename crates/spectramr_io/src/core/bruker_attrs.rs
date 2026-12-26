@@ -6,34 +6,22 @@ use super::bruker::Bruker;
 use super::bruker_order::{Line, Order};
 use super::dtype::DType;
 use super::error::Result;
-use super::reader::{Attr, Attrs};
+use super::reader::{Attr, Attrs, index_attr, line_array};
 
-fn list<T>(v: Option<Vec<T>>, f: impl Fn(T) -> Attr) -> Attr {
-    v.map_or(Attr::None, |v| Attr::Tuple(v.into_iter().map(f).collect()))
-}
-
-fn int(v: Option<i64>) -> Attr {
-    v.map_or(Attr::None, Attr::Int)
-}
-
-fn text(v: Option<String>) -> Attr {
-    v.map_or(Attr::None, Attr::Str)
+/// A list as a tuple, `None` when absent.
+pub(super) fn list<T: Into<Attr>>(v: Option<Vec<T>>) -> Attr {
+    v.map_or(Attr::None, |v| {
+        Attr::Tuple(v.into_iter().map(Into::into).collect())
+    })
 }
 
 fn u32s(lines: &[Line], f: impl Fn(&Line) -> u32) -> Attr {
-    let b = lines.iter().flat_map(|l| f(l).to_ne_bytes()).collect();
-    Attr::Array(DType::U32, vec![lines.len()], b)
+    line_array(DType::U32, lines.iter().map(f), u32::to_ne_bytes)
 }
 
 fn i64s(lines: &[Line], f: impl Fn(&Line) -> Option<i64>) -> Attr {
     let v: Option<Vec<i64>> = lines.iter().map(f).collect();
-    match v {
-        Some(v) => {
-            let b = v.iter().flat_map(|k| k.to_ne_bytes()).collect();
-            Attr::Array(DType::I64, vec![v.len()], b)
-        }
-        None => Attr::None,
-    }
+    v.map_or(Attr::None, |v| line_array(DType::I64, v, i64::to_ne_bytes))
 }
 
 const COUNTERS: [&str; 9] = [
@@ -50,7 +38,7 @@ const COUNTERS: [&str; 9] = [
 
 /// The per-line arrays, each `None` when the order of the scans is not known.
 fn counters(src: &Bruker, order: &Order) -> Result<[Attr; 9]> {
-    let lines = order.counters(src.dims[0].indices())?;
+    let lines = order.counters(src.picked.dims[0].indices())?;
     let (objects, slices) = (src.exp.count("NI", 1)?, src.exp.count("NSLICES", 1)?);
     // `ACQ_obj_order` numbers slices, or the echoes of one slice; a mixture is left to the caller.
     let known = order.has_object_order() || objects == 1;
@@ -90,10 +78,6 @@ pub fn attrs(src: &Bruker) -> Result<Attrs> {
     let fov = method.floats("PVM_Fov")?;
     let at = |v: &Option<Vec<f64>>, k: usize| v.as_ref().and_then(|v| v.get(k).copied());
     let matrix = method.ints("PVM_Matrix")?;
-    let index: Vec<u8> = src.dims[0]
-        .indices()
-        .flat_map(|l| (l as i64).to_ne_bytes())
-        .collect();
     let mut out: Attrs = vec![
         ("source_format".into(), "bruker".into()),
         ("format".into(), src.name.as_str().into()),
@@ -106,32 +90,29 @@ pub fn attrs(src: &Bruker) -> Result<Attrs> {
         ("n_kept".into(), Attr::Int(s.count as i64)),
         (
             "software_version".into(),
-            text(acqp.string("ACQ_sw_version")?),
+            Attr::from(acqp.string("ACQ_sw_version")?),
         ),
-        ("method".into(), text(acqp.string("ACQ_method")?)),
-        ("pulse_program".into(), text(acqp.string("PULPROG")?)),
-        ("encoding_dimensions".into(), int(acqp.int("ACQ_dim")?)),
+        ("method".into(), Attr::from(acqp.string("ACQ_method")?)),
+        ("pulse_program".into(), Attr::from(acqp.string("PULPROG")?)),
         (
-            "encoded_matrix".into(),
-            list(method.ints("PVM_EncMatrix")?, Attr::Int),
+            "encoding_dimensions".into(),
+            Attr::from(acqp.int("ACQ_dim")?),
         ),
+        ("encoded_matrix".into(), list(method.ints("PVM_EncMatrix")?)),
         (
             "base_resolution".into(),
-            int(matrix.as_ref().and_then(|m| m.first().copied())),
+            Attr::from(matrix.as_ref().and_then(|m| m.first().copied())),
         ),
-        ("recon_matrix".into(), list(matrix, Attr::Int)),
+        ("recon_matrix".into(), list(matrix)),
         ("readout_fov_mm".into(), Attr::from(at(&fov, 0))),
         ("phase_fov_mm".into(), Attr::from(at(&fov, 1))),
-        ("recon_fov_mm".into(), list(fov, Attr::Float)),
+        ("recon_fov_mm".into(), list(fov)),
         (
             "tr_us".into(),
             us(at(&acqp.floats("ACQ_repetition_time")?, 0)),
         ),
         ("te_us".into(), us(at(&acqp.floats("ACQ_echo_time")?, 0))),
-        (
-            "echo_times_ms".into(),
-            list(acqp.floats("ACQ_echo_time")?, Attr::Float),
-        ),
+        ("echo_times_ms".into(), list(acqp.floats("ACQ_echo_time")?)),
         ("flip_deg".into(), Attr::from(acqp.float("ACQ_flip_angle")?)),
         (
             "transmitter_frequency_mhz".into(),
@@ -147,28 +128,25 @@ pub fn attrs(src: &Bruker) -> Result<Attrs> {
         ),
         (
             "patient_position".into(),
-            text(acqp.string("ACQ_patient_pos")?),
+            Attr::from(acqp.string("ACQ_patient_pos")?),
         ),
-        ("slices".into(), int(acqp.int("NSLICES")?)),
-        ("objects".into(), int(acqp.int("NI")?)),
-        ("repetitions".into(), int(acqp.int("NR")?)),
-        ("averages".into(), int(acqp.int("NA")?)),
+        ("slices".into(), Attr::from(acqp.int("NSLICES")?)),
+        ("objects".into(), Attr::from(acqp.int("NI")?)),
+        ("repetitions".into(), Attr::from(acqp.int("NR")?)),
+        ("averages".into(), Attr::from(acqp.int("NA")?)),
         (
             "echo_train_length".into(),
-            int(acqp.int("ACQ_phase_factor")?),
+            Attr::from(acqp.int("ACQ_phase_factor")?),
         ),
         (
             "slice_offset_mm".into(),
-            list(acqp.floats("ACQ_slice_offset")?, Attr::Float),
+            list(acqp.floats("ACQ_slice_offset")?),
         ),
         (
             "slice_thickness_mm".into(),
             Attr::from(acqp.float("ACQ_slice_thick")?),
         ),
-        (
-            "imaging_line_index".into(),
-            Attr::Array(DType::I64, vec![src.dims[0].count], index),
-        ),
+        ("imaging_line_index".into(), index_attr(&src.picked.dims[0])),
         (
             "line_order".into(),
             src.order.as_ref().map_or(Attr::None, |o| o.source.into()),
