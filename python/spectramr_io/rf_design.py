@@ -86,12 +86,11 @@ def _interpolated(
 ) -> np.ndarray:
     """The polynomial through ``(nodes, values)`` at ``x``, ``w`` its barycentric weights."""
     gap = x[:, None] - nodes[None]
-    hit = gap == 0
-    terms = w / np.where(hit, 1.0, gap)
     with np.errstate(divide="ignore", invalid="ignore"):  # the exchange then fails by name
+        terms = w / gap
         out = terms @ values / terms.sum(1)
-    row, col = np.nonzero(hit)
-    out[row] = values[col]
+    for i in np.flatnonzero(~np.isfinite(out)):  # on a node the terms are infinite
+        out[i] = values[gap[i] == 0][0] if (gap[i] == 0).any() else out[i]
     return out
 
 
