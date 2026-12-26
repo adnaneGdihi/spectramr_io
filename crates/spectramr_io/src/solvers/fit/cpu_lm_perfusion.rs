@@ -3,7 +3,7 @@
 
 use super::super::space::C32;
 use super::cpu::{PIVOT, accumulate, dot, factor, substitute};
-use super::cpu_lm::{Carry, Model, Normal, Theta};
+use super::cpu_lm::{Carry, Model, Normal, Theta, wide};
 use super::jobs::{GAMMA_STARTS, MAX_LM, MAX_P, MAX_ROWS};
 use crate::kernels::math::powpos::{exp_f64, ln_f64};
 
@@ -66,7 +66,7 @@ impl<const VP: bool> Model for Tofts<'_, VP> {
                 rhs[j] += x[j] * z[k];
             }
         }
-        *theta = [0.002, 0.2, if VP { 0.05 } else { 0.0 }, 0.0];
+        *theta = wide([0.002, 0.2, if VP { 0.05 } else { 0.0 }, 0.0]);
         let Some(d) = factor(&mut n, p, PIVOT) else {
             return false;
         };
@@ -76,7 +76,7 @@ impl<const VP: bool> Model for Tofts<'_, VP> {
         if !(kep > 0.0 && ktrans.is_finite() && vp.is_finite()) {
             return false;
         }
-        *theta = [ktrans, ktrans / kep, vp, 0.0];
+        *theta = wide([ktrans, ktrans / kep, vp, 0.0]);
         true
     }
 
@@ -93,28 +93,28 @@ impl<const VP: bool> Model for Tofts<'_, VP> {
         let first = self.cp[0] * (-kep * t).exp();
         let conv = self.dt * (carry[0] - 0.5 * first - 0.5 * cp);
         let slope = self.dt * (carry[1] + 0.5 * t * first);
-        jac[0] = [
+        jac[0] = wide([
             conv + kep * slope,
             -kep * kep * slope,
             if VP { cp } else { 0.0 },
             0.0,
-        ];
+        ]);
         [ktrans * conv + vp * cp, 0.0]
     }
 
     /// `ktrans`, `ve`, `vp`, `kep`.
     fn maps(&self, th: &Theta, _: f64, maps: &mut Theta) {
-        *maps = [th[0], th[1], if VP { th[2] } else { 0.0 }, th[0] / th[1]];
+        *maps = wide([th[0], th[1], if VP { th[2] } else { 0.0 }, th[0] / th[1]]);
     }
 
     fn variances(&self, th: &Theta, cov: &[[f64; MAX_P]; MAX_LM], _: f64, var: &mut Theta) {
         let (a, b) = (1.0 / th[1], -th[0] / (th[1] * th[1]));
-        *var = [
+        *var = wide([
             cov[0][0],
             cov[1][1],
             if VP { cov[2][2] } else { 0.0 },
             a * a * cov[0][0] + 2.0 * a * b * cov[1][0] + b * b * cov[1][1],
-        ];
+        ]);
     }
 }
 
@@ -144,7 +144,7 @@ impl Gamma<'_> {
     /// vectorises; all 0 up to `t0`.
     #[inline(always)]
     fn curve(&self, th: &Theta, t: f64) -> (f64, Theta) {
-        let [peak, t0, alpha, beta] = *th;
+        let [peak, t0, alpha, beta, ..] = *th;
         let (tau, since) = (alpha * beta, t - t0);
         let on = since > 1e-300 * tau;
         let d = if on { since } else { tau };
@@ -153,12 +153,12 @@ impl Gamma<'_> {
         let exp = exp_f64((alpha * (1.0 + log - u)).max(-700.0));
         let unit = if on { exp } else { 0.0 };
         let f = peak * unit;
-        let jac = [
+        let jac = wide([
             unit,
             f * (1.0 / beta - alpha / d),
             f * log,
             f * (d - tau) / (beta * beta),
-        ];
+        ]);
         (f, jac)
     }
 }
@@ -215,10 +215,10 @@ impl Model for Gamma<'_> {
         best.sort_by(|a, b| b.0.total_cmp(&a.0));
         let of = |(score, i): (f64, usize)| {
             let a = row(i);
-            [score / a[3], a[0], a[1], a[2]]
+            wide([score / a[3], a[0], a[1], a[2]])
         };
         if best[0].0 <= 0.0 {
-            *theta = [1.0, self.t[0], 3.0, dt];
+            *theta = wide([1.0, self.t[0], 3.0, dt]);
             self.others = [*theta; GAMMA_STARTS - 1];
             return false;
         }
@@ -260,15 +260,15 @@ impl Model for Gamma<'_> {
 
     /// `amplitude` of `A d^alpha e^(-d / beta)`, `t0`, `alpha`, `beta`.
     fn maps(&self, th: &Theta, scale: f64, maps: &mut Theta) {
-        let [peak, t0, alpha, beta] = *th;
+        let [peak, t0, alpha, beta, ..] = *th;
         let amplitude = scale * peak * (alpha * (1.0 - (alpha * beta).ln())).exp();
-        *maps = [amplitude, t0, alpha, beta];
+        *maps = wide([amplitude, t0, alpha, beta]);
     }
 
     fn variances(&self, th: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta) {
         let mut maps = [0.0; MAX_LM];
         self.maps(th, scale, &mut maps);
-        let [peak, _, alpha, beta] = *th;
+        let [peak, _, alpha, beta, ..] = *th;
         let g = [1.0 / peak, 0.0, -(alpha * beta).ln(), -alpha / beta];
         let mut a = 0.0;
         for j in 0..4 {
@@ -276,6 +276,6 @@ impl Model for Gamma<'_> {
                 a += g[j] * g[l] * cov[j.max(l)][j.min(l)];
             }
         }
-        *var = [maps[0] * maps[0] * a, cov[1][1], cov[2][2], cov[3][3]];
+        *var = wide([maps[0] * maps[0] * a, cov[1][1], cov[2][2], cov[3][3]]);
     }
 }

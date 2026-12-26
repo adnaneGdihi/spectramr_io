@@ -3,8 +3,9 @@
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::cpu::{PIVOT, factor, substitute};
+use super::cpu_lm_contrast::{Buxton, Lorentzians};
 use super::cpu_lm_ivim::Ivim;
-pub use super::cpu_lm_model::{Carry, Model, Normal, Theta};
+pub use super::cpu_lm_model::{Carry, Model, Normal, Theta, wide};
 use super::cpu_lm_models::{R2StarB0, Vfa};
 use super::cpu_lm_perfusion::{Gamma, Tofts};
 use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_LM, MAX_P, MAX_ROWS, reason};
@@ -259,6 +260,19 @@ fn each<M: Model>(
     })
 }
 
+/// The Lorentzian model of the table's constants.
+fn lines<const POOLS: usize>(consts: &[f64], e: usize) -> Lorentzians<'_, POOLS> {
+    let (n0, n) = (consts[3] as usize, consts[4] as usize);
+    let (references, rest) = consts[5..].split_at(e);
+    let (spectrum, offsets) = rest.split_at(e);
+    Lorentzians {
+        centres: [consts[0], consts[1], consts[2]],
+        references: &references[..n0],
+        spectrum: &spectrum[..n],
+        offsets: &offsets[..n],
+    }
+}
+
 pub fn run(
     s: &CpuSpace,
     job: &Lm,
@@ -292,5 +306,20 @@ pub fn run(
         LmModel::Tofts => each(s, job, &Tofts::<true>::new(consts), bounds, data, out),
         LmModel::ToftsNoVp => each(s, job, &Tofts::<false>::new(consts), bounds, data, out),
         LmModel::Gamma => each(s, job, &Gamma::new(&consts[1..], job.e), bounds, data, out),
+        LmModel::Buxton => {
+            let model = Buxton {
+                pasl: consts[0] != 0.0,
+                tau: consts[1],
+                t1_blood: consts[2],
+                t1_tissue: consts[3],
+                gain: consts[4],
+                delta_max: consts[5],
+                delays: &consts[6..],
+                m0: 0.0,
+            };
+            each(s, job, &model, bounds, data, out)
+        }
+        LmModel::Wassr => each(s, job, &lines::<1>(consts, job.e), bounds, data, out),
+        LmModel::CestLorentzians => each(s, job, &lines::<3>(consts, job.e), bounds, data, out),
     }
 }

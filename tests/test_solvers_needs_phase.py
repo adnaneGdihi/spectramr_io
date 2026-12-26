@@ -179,6 +179,37 @@ CALLS = {
         {"tr": 8.0, "flip_angle": 30.0, **SIGMA},
     ),
 }
+SPECTRUM = np.array([-300.0, -6.0, -4.0, -3.5, -2.0, -1.0, 0.0, 1.0, 2.0, 3.5, 4.0, 6.0])
+LINES = 1 - sum(a / (1 + (SPECTRUM - c) ** 2) for a, c in ((0.8, 0.0), (0.1, 3.5), (0.1, -3.5)))
+ZSERIES = np.multiply.outer(np.where(SPECTRUM < -100, 1.0, LINES), 1 + RAMP)
+ASL = {"labelling": "pcasl", "tau": 1.8, "t1_blood": 1.65}
+CALLS |= {
+    "asl_cbf": lambda: (
+        turned(np.stack([1 + RAMP, RAMP])),
+        {"label": [1.0, -1.0], "m0": 2 + RAMP},
+        {"delay": 1.8, **ASL},
+    ),
+    "asl_buxton": lambda: (
+        # pCASL after arrival with the tissue's T1 1.3 s, at a flow that varies by voxel.
+        turned(np.stack([0.01 * RAMP * np.exp(-(d + 1.8 - 0.3 - 1.8) / 1.3) for d in (0.5, 1.0, 1.5, 2.0)])),
+        {"delay": [0.5, 1.0, 1.5, 2.0], "m0": 2 + RAMP},
+        ASL,
+    ),
+    "mtr": lambda: (turned(np.stack([2 + RAMP, 1 + RAMP])), {}, {}),
+    "mtsat": lambda: (
+        turned(np.stack([1 + RAMP, 2 + RAMP, 0.5 + RAMP])),
+        {"flip_angle": [6.0, 20.0, 6.0], "tr": [25.0, 18.0, 25.0]},
+        {},
+    ),
+    "cest_asym": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {"offset": 3.5}),
+    "wassr": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {}),
+    "cest_lorentzian": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {}),
+    "prf_temperature": lambda: (
+        coils(echoes([2.0, 4.0, 6.0])),
+        {},
+        {"te": 10.0, "b0": 3.0},
+    ),
+}
 CALLS["ivim_lm"], CALLS["t1_vfa_lm"] = CALLS["ivim_segmented"], CALLS["t1_vfa"]
 CALLS["tofts_lm"], CALLS["mrf_match_svd"] = CALLS["tofts_linear"], CALLS["mrf_match"]
 EXTRA = {"mrf_match_svd": {"rank": 8}}

@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
+  `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
+  Levenberg-Marquardt engine now holds up to 8 parameters.
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.

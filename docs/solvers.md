@@ -1420,6 +1420,50 @@ On 32 x 32 voxels of 1024 samples with six signals, `quest` takes 63 ms on a P10
 threads of its host, 2.0 s on one), 0.51 s with `subtract_background` (0.60 s, 3.5 s), and
 `spectrum_basis_fit` 0.24 s (0.55 s, 3.6 s). The poles of the background are found on the host.
 
+## Contrast preparation: ASL, magnetisation transfer, CEST, temperature
+
+Rows of the voxelwise kind: a series `(..., E, H, W)` (coil images `(..., E, C, H, W)` for the
+temperature), one value per pixel, NaN and `valid = 0` where it fails. The closed forms run as one
+kernel per backend (`solvers/contrast`); `asl_buxton`, `wassr` and `cest_lorentzian` are models of
+the Levenberg-Marquardt engine above.
+
+| method | what | arrays, options | outputs |
+|---|---|---|---|
+| `asl_cbf` | single-delay CBF, pCASL/CASL and PASL (Alsop et al., Magn Reson Med 73:102, 2015) | `label (E,)` 1 control, -1 label; `m0 (H, W)`; `labelling`, `delay`, `tau`, `t1_blood`, `alpha`, `partition`, `m0_tr` | `cbf` ml/100g/min |
+| `asl_buxton` | multi-delay CBF and arrival time (Buxton et al., Magn Reson Med 40:383, 1998) | `delay (E,)`, `m0`; as above, `t1_tissue` | `cbf`, `att` s |
+| `mtr` | `100 (S0 - Smt) / S0` of `[S0, Smt]` | | `mtr` % |
+| `mtsat` | MT saturation of PD, T1, MT images (Helms et al., Magn Reson Med 60:1396, 2008) | `flip_angle (3,)` deg, `tr (3,)` ms, `b1` optional | `mtsat` %, `r1` 1/s, `amplitude` |
+| `wassr` | water line of a saturation shift referencing scan (Kim et al., Magn Reson Med 61:1441, 2009) | `offsets (E,)` ppm; `ref_ppm` | `shift`, `depth`, `width` |
+| `cest_asym` | `Z(-d) - Z(+d)` shifted by the water line | `offsets`, `shift (H, W)` optional; `offset` | `mtr_asym`, `z_positive`, `z_negative` |
+| `cest_lorentzian` | water, amide (+3.5 ppm) and NOE (-3.5 ppm) lines (Zaiss et al., J Magn Reson 211:149, 2011) | `offsets`; `amide_ppm`, `noe_ppm` | shift and three amplitudes and widths |
+| `prf_temperature` | temperature from the proton resonance frequency shift (Ishihara et al., Magn Reson Med 34:814, 1995) | `te` ms, `b0` T, `alpha` ppm/degC | `temperature (E, H, W)` degC |
+
+ASL: `delay` is the PLD (pCASL) or the TI (PASL), `tau` the label duration or QUIPSS II's `TI1`, both
+in seconds; `alpha = 0` takes the consensus 0.85 or 0.98. `m0` is the proton density image of the
+tissue; with `m0_tr` it is corrected for incomplete recovery with `t1_tissue`. `asl_cbf` checked
+against the formula in float64 and against the CBF the patient twin's `asl_pair` put in (the same
+model, so it checks the arithmetic, not the physiology). `asl_buxton` checked against the model
+integrated as a convolution and against SciPy; it has one bolus, no dispersion, no exchange and no
+arterial (macrovascular) signal, and its per-delay SNR on real data is low: read `att_var`.
+
+`mtsat` inverts the small-angle signal equation exactly; on the Ernst equation at flip angles of 6
+and 20 degrees it is within 3 % of the planted saturation. It has no `B1` correction of the MT
+pulse itself, only of the flip angles.
+
+CEST: images at `|offset| >= ref_ppm` (100) are the `S0` references. `cest_asym` interpolates
+linearly, so sample densely around `d`. `cest_lorentzian` fits the water shift with the lines, so it
+needs no WASSR map; a voxel without any pool signal leaves its width undetermined and can end on a
+bound (invalid). The amplitudes of pools may be slightly negative (noise about no pool).
+
+`prf_temperature` adds the coil-summed phase steps between successive frames (a step must stay
+below pi) and gives the change against frame 0, with `alpha = -0.01` ppm/degC and phase growing as
+`+2 pi f t`; change the sign of `alpha` if the scanner's phase grows the other way. Fat gives no
+temperature. Drift of the field is removed afterwards by
+`spectramr_io.thermometry.correct_drift(temperature, reference, order=1)`, a polynomial over
+unheated tissue.
+
+None of these rows has been run on a real ASL, MT, CEST or thermometry scan: no such data is at hand.
+
 ## Reconstruction with the dictionary (MRF)
 
 | method | takes | returns | proof |

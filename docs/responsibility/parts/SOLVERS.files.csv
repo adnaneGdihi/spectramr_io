@@ -484,3 +484,18 @@ tests/test_solvers_krylov_cuda.py,138,py,test-support,R-SOLVERS-007,CUDA against
 tests/test_solvers_krylov_stops.py,115,py,test-support,R-SOLVERS-007,the residual the relaxed and split ADMM and spdhg_tv_sense report and a diverging vdamp against float64
 tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
+crates/spectramr_io/src/backend/cuda/solvers/contrast.cu,98,cuda,impl,R-SOLVERS-028,The closed forms on the device.
+crates/spectramr_io/src/backend/cuda/solvers/contrast.rs,71,cuda,impl,R-SOLVERS-028,Launches `ct_formula`.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm_contrast.cu,171,cuda,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models on the device.
+crates/spectramr_io/src/solvers/contrast/asl_buxton.rs,125,cpu,impl,R-SOLVERS-028,`asl_buxton`: the general kinetic model.
+crates/spectramr_io/src/solvers/contrast/asl_cbf.rs,185,cpu,impl,R-SOLVERS-028,`asl_cbf`: the consensus formula.
+crates/spectramr_io/src/solvers/contrast/cest_asym.rs,128,cpu,impl,R-SOLVERS-028,`cest_asym` and the split of offsets into references and spectrum.
+crates/spectramr_io/src/solvers/contrast/cest_lorentzian.rs,167,cpu,impl,R-SOLVERS-028,`cest_lorentzian` and the shared Lorentzian run.
+crates/spectramr_io/src/solvers/contrast/cpu.rs,132,cpu,impl,R-SOLVERS-028,The closed forms on the host.
+crates/spectramr_io/src/solvers/contrast/mod.rs,86,cpu,owner,R-SOLVERS-028,"The lane: `Ops::formula`, the job and the row list."
+crates/spectramr_io/src/solvers/contrast/mtr.rs,60,cpu,impl,R-SOLVERS-028,`mtr`.
+crates/spectramr_io/src/solvers/contrast/mtsat.rs,99,cpu,impl,R-SOLVERS-028,`mtsat` (Helms).
+crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,90,cpu,impl,R-SOLVERS-028,`prf_temperature`.
+crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
+crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
+python/spectramr_io/thermometry.py,40,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
