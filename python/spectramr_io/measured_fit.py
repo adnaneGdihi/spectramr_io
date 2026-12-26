@@ -24,8 +24,7 @@ from spectramr_io.tissue_maps import TissueMaps
 __all__ = ["FittedObject", "determinable", "fit_contrasts"]
 
 _RANGE = {"t1_ms": (50.0, 6000.0), "t2_ms": (5.0, 3000.0)}  # default ranges, ms
-_GRID = 96
-_STEPS = 40
+_GRID, _STEPS = 96, 40
 #: Starting bands of the first fitted time. A second solution within ``_TIE`` of the best misfit
 #: (squared noise units) whose times differ by ``_APART`` in ln T makes a voxel ambiguous.
 _STARTS = 6
@@ -36,9 +35,9 @@ _APART = 0.02
 @dataclass(frozen=True)
 class FittedObject:
     """``maps`` at the images' field. ``undetermined`` (bool) marks background and the voxels the
-    contrasts cannot determine; ``ambiguous`` those of them where two different solutions fit. ``t1_std_ms``, ``t2_std_ms``, ``pd_std`` are Cramer-Rao bounds,
-    ``inf`` where undetermined and ``nan`` for an assumed parameter. ``residual`` is the sum of the
-    squared misfit in noise units."""
+    contrasts cannot determine, ``ambiguous`` those of them where two solutions fit. The ``std``
+    fields are Cramer-Rao bounds, ``inf`` where undetermined and ``nan`` for an assumed parameter.
+    ``residual`` is the sum of the squared misfit in noise units."""
 
     maps: TissueMaps
     undetermined: Any
@@ -164,6 +163,7 @@ def fit_contrasts(
     ranges: Mapping[str, tuple[float, float]] | None = None,
     foreground: Any = None,
     max_relative_std: float = 0.5,
+    max_misfit: float = 9.0,
     unit: float | None = None,
 ) -> FittedObject:
     """Fit ``images`` ``(y, x)``, one per contrast and registered to each other, at ``field_t``.
@@ -172,7 +172,8 @@ def fit_contrasts(
     the rest is refused by name. ``ranges`` narrows where ``t1_ms`` or ``t2_ms`` are looked for,
     which is an assumption that can remove a second solution. ``foreground`` defaults to the voxels five times above the noise
     in some image. A voxel is undetermined where a bound exceeds ``max_relative_std`` of its value,
-    or the solution lies on the edge of the range. ``unit`` defaults to the 99th percentile of the
+    the solution lies on the edge of the range, or the model does not explain the data: a mean
+    squared misfit per contrast above ``max_misfit`` (noise units). ``unit`` defaults to the 99th percentile of the
     density of the determined voxels, assumed to be CSF's 1.
     """
     import torch
@@ -240,12 +241,10 @@ def fit_contrasts(
         low, high = limits[name]
         edge |= (t[name] <= low * 1.001) | (t[name] >= high * 0.999)
     bad = ~head | ambiguous | ~regular | edge | (rho <= 0)
-    bad |= (relative > max_relative_std).any(-1)
+    bad |= (relative > max_relative_std).any(-1) | (misfit > max_misfit * len(values))
 
-    def measured(v: Any) -> Any:
-        return torch.where(bad, math.nan, v)
-
-    scale = _unit("fit_contrasts", unit, lambda: measured(rho).flatten().nanquantile(0.99))
+    of_determined = lambda: torch.where(bad, math.nan, rho).flatten().nanquantile(0.99)  # noqa: E731
+    scale = _unit("fit_contrasts", unit, of_determined)
 
     def bound(name: str) -> Any:
         if name not in times:
@@ -268,6 +267,7 @@ def fit_contrasts(
         "contrasts": [c.__dict__.copy() for c in protocols],
         "field_t": float(field_t),
         "max_relative_std": float(max_relative_std),
+        "max_misfit": float(max_misfit),
         "ranges_ms": {n: [float(v) for v in limits[n]] for n in limits},
     }
     pd = torch.where(head, rho.clamp_min(0) / scale, 0.0).float()

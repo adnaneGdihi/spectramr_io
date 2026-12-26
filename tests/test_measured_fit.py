@@ -114,3 +114,11 @@ def test_refusals() -> None:
         determinable([Contrast("spin_echo", 3000, 80, b_value=800)], 0.3)
     with pytest.raises(ValueError, match="ranges"):
         fit_contrasts(images, SPIN, field_t=0.3, noise_std=1.0, ranges={"t3_ms": (1, 2)}, **KW)
+
+
+def test_data_the_model_cannot_explain_are_undetermined() -> None:
+    images, known = _case(SPIN[::2])
+    wrong = known["t1_ms"].clone()
+    images[1] = images[1] * 20  # more signal at the long TE than any T2 in range allows
+    fit = _fit(images, SPIN[::2], 1e-2, assume={"t1_ms": wrong})
+    assert fit.undetermined.all()

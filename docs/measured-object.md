@@ -59,7 +59,8 @@ parameters it has to fit undetermined; `assume=` takes a known or assumed T1 or 
 noise per component of each image and returns Cramer-Rao bounds, a misfit map and two masks:
 
 - `undetermined`: background, a bound above `max_relative_std`, a solution on the edge of the range,
-  or `ambiguous`.
+  `ambiguous`, or a mean squared misfit per contrast above `max_misfit` (noise units): the model
+  does not explain the data, as happens with real tissue or an assumed value that is wrong.
 - `ambiguous`: two different solutions fit equally well. This is common with few contrasts. For a
   spin echo of TR 500 / TE 18.4 ms, one of 5500 / 128 ms and an inversion recovery of 7500 / 98 ms,
   TI 1655 ms (the protocols of a 0.3 T brain set), more than half of random T1 in 300 to 1800 ms and
