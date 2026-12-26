@@ -52,6 +52,7 @@ _READERS: dict[str, tuple[str, str | None]] = {
     "bruker_2dseq": ("read_bruker_2dseq", None),
     "philips": ("read_philips", "key"),
     "parrec": ("read_parrec", None),
+    "ge": ("read_ge", None),
 }
 # Longest suffix first. `.h5` is HDF5; an ISMRMRD file has the same suffix, so ask for it by name.
 _SUFFIXES: dict[str, str] = {
@@ -81,6 +82,7 @@ _SUFFIXES: dict[str, str] = {
     ".data": "philips",
     ".par": "parrec",
     ".rec": "parrec",
+    ".7": "ge",
 }
 _WRITE_SUFFIXES: dict[str, str] = {
     ".nii.gz": "nifti",

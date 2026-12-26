@@ -9,6 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   file was available to test on. See `docs/vendor-raw.md`.
 - Philips: `read_philips` (`.list`/`.data` raw exports) and `read_parrec` (PAR/REC images, V4 to V4.2). No
   raw export was available to test on; `.raw`/`.lab` files are refused.
+- GE: `read_ge` reads P-files of header revisions 24 to 31 whose offsets are published; every other revision
+  and ScanArchive is refused by name. No P-file was available to test on.
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.

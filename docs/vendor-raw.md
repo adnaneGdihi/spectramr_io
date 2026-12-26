@@ -99,3 +99,25 @@ file and the others with random pixels. Not compared: a header with three orient
 a larger file, which is refused. One difference: the
 `index in REC file` of each row places the image, where nibabel takes the order of the rows. Header layout and
 rotation convention: [nibabel](https://nipy.org/nibabel/) `parrec.py` (MIT).
+
+## GE
+
+`read_ge(path, selector=None)` and `read_ge_into` read the frames of a P-file (`P12345.7`) as complex64
+`[line, channel, sample]`.
+
+GE publishes no description of its raw files. The place of each header field changes with the revision
+number at the start of the file, so only the revisions whose offsets are published under a permissive
+licence are read: 24.000, 25.001 to 25.004, 26.000 to 26.002, 27.000, 27.001, 28.000, 28.002, 28.003,
+29.1, 30.0, 30.1 and 31.0. Every other one is refused by its number, and so are files of several passes or
+receiver groups. ScanArchive files need GE's own library. For all of these, convert the scan to ISMRMRD
+with GE's tools.
+
+A receiver holds its slices, a slice its echoes, an echo one baseline frame (left out) and the
+phase-encoding frames. The size of the file must be exactly what the header implies; a field read at a wrong
+offset therefore raises. The file does not say which phase encoding a frame holds: the pulse sequence
+decides. `kspace_encode_step_1` is the frame number, `slice` the slice slot, `contrast` the echo, and matrix and field of
+view are not reported.
+
+Sources: the header field lists of the Vespa project as distributed with
+[spec2nii](https://github.com/wtclarke/spec2nii) (BSD), and the data order of `loadpfile.m` in
+[toppe](https://github.com/toppeMRI/toppe) (MIT).

@@ -42,6 +42,8 @@ crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
 crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
+crates/spectramr_io/src/core/ge.rs,168,cpu,owner,R-CORE-147,GE P-file Reader
+crates/spectramr_io/src/core/ge_header.rs,151,cpu,impl,R-CORE-147,P-file header fields by revision
 crates/spectramr_io/src/core/geometry.rs,42,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gifti.rs,237,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
 crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
@@ -247,8 +249,10 @@ crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-awar
 crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
 crates/spectramr_io/src/lib.rs,27,shared,glue,R-CORE-101,Crate root and PyO3 module registration
 crates/spectramr_io/src/py/bruker.rs,63,py,shim,R-CORE-142;R-CORE-143,Python shims of the Bruker readers
+crates/spectramr_io/src/py/ge.rs,37,py,shim,R-CORE-147,Python shim of the P-file reader
 crates/spectramr_io/src/py/philips.rs,67,py,shim,R-CORE-145;R-CORE-146,Python shims of the Philips readers
 crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
 crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
+python/spectramr_io/testing/ge.py,93,py,test-support,R-CORE-147,Synthetic P-files for tests
 python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests
