@@ -114,7 +114,7 @@ with GE's tools.
 
 A receiver holds its slices, a slice its echoes, an echo one baseline frame (left out) and the
 phase-encoding frames. The size of the file must be exactly what the header implies; a field read at a wrong
-offset therefore raises. The file does not say which phase encoding a frame holds: the pulse sequence
+offset therefore raises in most cases. The file does not say which phase encoding a frame holds: the pulse sequence
 decides. `kspace_encode_step_1` is the frame number, `slice` the slice slot, `contrast` the echo, and matrix and field of
 view are not reported.
 
