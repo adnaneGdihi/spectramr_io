@@ -54,13 +54,14 @@ def _weights(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.bincount(nearest, minlength=len(_STEPS)) / _SPHERE, lengths
 
 
-def _surface(mask: Any, edges: np.ndarray) -> float:
+def _surface(mask: Any, edges: np.ndarray, share: tuple[np.ndarray, np.ndarray]) -> float:
     """Crofton's formula: the surface from the number of times lattice lines in 13 directions cross
-    it (Ohser and Muecklich, Statistical Analysis of Microstructures, 2000)."""
+    it (Ohser and Muecklich, Statistical Analysis of Microstructures, 2000). ``share`` is
+    :func:`_weights` of ``edges``."""
     import torch
 
     padded = torch.nn.functional.pad(mask, (1, 1, 1, 1, 1, 1))
-    weights, lengths = _weights(edges)
+    weights, lengths = share
     crossings = []
     for step in _STEPS:
         here = tuple(
@@ -74,7 +75,7 @@ def _surface(mask: Any, edges: np.ndarray) -> float:
     return float(2 * abs(np.linalg.det(edges)) * (weights * counts / lengths).sum())
 
 
-def _one(mask: Any, affine: np.ndarray) -> Organ:
+def _one(mask: Any, affine: np.ndarray, share: tuple[np.ndarray, np.ndarray]) -> Organ:
     import torch
 
     edges = affine[:3, :3]
@@ -98,7 +99,7 @@ def _one(mask: Any, affine: np.ndarray) -> Organ:
     return Organ(
         voxels=n,
         volume_ml=n * float(abs(np.linalg.det(edges))) / 1000,
-        surface_mm2=_surface(box, edges),
+        surface_mm2=_surface(box, edges, share),
         centroid_mm=tuple(float(v) for v in centre.cpu().numpy() + affine[:3, 3]),
         extents_mm=widths(np.eye(3)),
         principal_mm=widths(axes),
@@ -116,10 +117,11 @@ def organ_measures(
     m = check_labels(labels, affine, 3)
     if ids is None:
         ids = [int(v) for v in torch.unique(labels).tolist() if v != 0]
+    share = _weights(m[:3, :3])
     out = {}
     for label in ids:
         mask = labels == label
         if not bool(mask.any()):
             raise ValueError(f"label {label} is not in the map")
-        out[int(label)] = _one(mask, m)
+        out[int(label)] = _one(mask, m, share)
     return out
