@@ -1,4 +1,4 @@
-"""The blocks of a Cartesian Pulseq file: slice-selective pulses, trapezoids and readouts on the
+"""The blocks of a Pulseq file: slice-selective pulses, gradients and readouts on the
 10 us raster within the gradient limits, rendered as signed 1.5.0 text.
 
 Areas are gradient moments in cycles/m, times in us. ``x`` is the readout, ``y`` the phase-encode and
@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-__all__ = ["Geometry", "Writer"]
+__all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "until"]
 
 RASTER = 10
+#: Ids of the shapes after the two of the sinc pulse.
+_FIRST_SHAPE = 2
 GAMMA_HZ_PER_T = 42.576e6
 #: Time-bandwidth product of the Hamming-windowed sinc pulses, as in ``write_spin_echo``.
 TBW = 4.0
@@ -61,7 +64,9 @@ class Writer:
         self.time = 0
         self._blocks: list[tuple[int, int, tuple[int, int, int], int]] = []
         self._rf: list[str] = []
-        self._trap: list[str] = []
+        #: Trapezoids and sampled gradients share their ids.
+        self._grads: list[tuple[str, str]] = []
+        self._shapes: list[tuple[float, ...]] = []
         self._adc: list[str] = []
         self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
         self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
@@ -124,6 +129,9 @@ class Writer:
             table.append(row)
         return table.index(row) + 1
 
+    def _trap(self, row: str) -> int:
+        return self._id(self._grads, ("TRAP", row))
+
     def _add(self, us: int, rf: int = 0, grad: tuple = (0, 0, 0), adc: int = 0) -> None:
         self._blocks.append((us, rf, grad, adc))
         self.time += us
@@ -138,7 +146,7 @@ class Writer:
             f"{math.radians(phase_deg % 360)!r} {use}",
         )
         trap = f"{self.select!r} {self.rise} {self.rf_us} {self.rise} 0"
-        gz = self._id(self._trap, trap) if select else 0
+        gz = self._trap(trap) if select else 0
         self._add(self.rf_us + 2 * self.rise, rf, (0, 0, gz))
 
     def move(self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
@@ -154,7 +162,7 @@ class Writer:
                     f"{what}: {us} us are too short for a moment of {area:.0f} cycles/m on {axis} "
                     f"within {self.g.max_grad_mt_m:g} mT/m and {self.g.max_slew_t_m_s:g} T/m/s"
                 )
-            ids.append(self._id(self._trap, f"{amp!r} {ramp} {us - 2 * ramp} {ramp} 0"))
+            ids.append(self._trap(f"{amp!r} {ramp} {us - 2 * ramp} {ramp} 0"))
         if us > 0:
             self._add(us, 0, tuple(ids))
 
@@ -178,17 +186,65 @@ class Writer:
         if us:
             self._add(us)
 
-    def read(self, *, sign: int = 1, phase_deg: float = 0.0, sampled: bool = True) -> None:
-        """One line; ``sampled=False`` plays the gradient without the ADC."""
-        trap = f"{sign * self.read_amp!r} {self.read_rise} {self.read_flat} {self.read_rise} 0"
-        adc = 0
-        if sampled:
-            row = (
-                f"{self.g.matrix[1]} {round(self.g.dwell_us * 1e3)} {self.read_delay} 0 0 0 "
-                f"{math.radians(phase_deg % 360)!r} 0"
-            )
-            adc = self._id(self._adc, row)
-        self._add(self.read_us, 0, (self._id(self._trap, trap), 0, 0), adc)
+    def read(
+        self, *, sign: int = 1, phase_deg: float = 0.0, sampled: bool = True, angle: float = 0.0
+    ) -> None:
+        """One line through the centre, ``angle`` radians from x towards y; ``sampled=False`` plays
+        the gradient without the ADC."""
+        adc = self._adc_id(self.g.matrix[1], self.read_delay, phase_deg) if sampled else 0
+        grad = self._turned(sign * self.read_amp, angle, self.read_rise, self.read_flat)
+        self._add(self.read_us, 0, grad, adc)
+
+    def _turned(self, amp: float, angle: float, rise: int, flat: int) -> tuple[int, int, int]:
+        """The ids of one in-plane trapezoid at ``angle``."""
+        ids = []
+        for c in (math.cos(angle), math.sin(angle)):
+            row = f"{amp * c!r} {rise} {flat} {rise} 0"
+            ids.append(self._trap(row) if abs(c) > 1e-12 else 0)
+        return (ids[0], ids[1], 0)
+
+    def _adc_id(self, samples: int, delay_us: int, phase_deg: float) -> int:
+        row = (
+            f"{samples} {round(self.g.dwell_us * 1e3)} {delay_us} 0 0 0 "
+            f"{math.radians(phase_deg % 360)!r} 0"
+        )
+        return self._id(self._adc, row)
+
+    def ray(
+        self, angle: float, samples: int, flat: int, *, phase_deg: float = 0.0, sampled: bool = True
+    ) -> None:
+        """A readout from the k-space centre outwards, sampled from the start of its ramp."""
+        adc = self._adc_id(samples, 0, phase_deg) if sampled else 0
+        grad = self._turned(self.read_amp, angle, self.read_rise, flat)
+        self._add(2 * self.read_rise + flat, 0, grad, adc)
+
+    def arbitrary(
+        self, gx: Sequence[float], gy: Sequence[float], samples: int = 0, *, phase_deg: float = 0.0
+    ) -> None:
+        """In-plane waveforms in Hz/m at the raster edges ``0, 10, 20 ...`` us, linear between them,
+        from 0 to 0; ``samples`` > 0 reads from the start."""
+        if len(gx) != len(gy) or len(gx) < 2 or any((gx[0], gx[-1], gy[0], gy[-1])):
+            raise ValueError("gx and gy must have one length from 2 and begin and end at 0")
+        ends = range(1, len(gx))
+        step = max(math.hypot(gx[i] - gx[i - 1], gy[i] - gy[i - 1]) for i in ends)
+        top = max(map(math.hypot, gx, gy))
+        if top > self.grad * (1 + 1e-9) or step > self.slew * RASTER * (1 + 1e-9):
+            raise ValueError("the waveform exceeds max_grad_mt_m or max_slew_t_m_s")
+        times = self._id(self._shapes, tuple(range(len(gx)))) + _FIRST_SHAPE
+        ids = []
+        for wave in (gx, gy):
+            amp = max(abs(float(v)) for v in wave)
+            if amp == 0.0:
+                ids.append(0)
+                continue
+            shape = self._id(self._shapes, tuple(float(v) / amp for v in wave)) + _FIRST_SHAPE
+            row = f"{amp!r} 0.0 0.0 {shape} {times} 0"
+            ids.append(self._id(self._grads, ("GRADIENTS", row)))
+        us = (len(gx) - 1) * RASTER
+        if samples * self.g.dwell_us > us + 1e-9:
+            raise ValueError(f"{samples} samples do not fit a waveform of {us} us")
+        adc = self._adc_id(samples, 0, phase_deg) if samples else 0
+        self._add(us, 0, (ids[0], ids[1], 0), adc)
 
     def ky(self, row: int) -> float:
         return (row - self.g.matrix[0] // 2) * 1e3 / self.g.fov_mm[0]
@@ -204,12 +260,36 @@ class Writer:
             f"{i} {us // RASTER} {rf} {x} {y} {z} {adc} 0"
             for i, (us, rf, (x, y, z), adc) in enumerate(self._blocks, 1)
         ]
-        for title, table in (("RF", self._rf), ("TRAP", self._trap), ("ADC", self._adc)):
-            out += ["", f"[{title}]", *(f"{i} {row}" for i, row in enumerate(table, 1))]
+        out += ["", "[RF]", *(f"{i} {row}" for i, row in enumerate(self._rf, 1))]
+        for title in ("GRADIENTS", "TRAP"):
+            rows = [f"{i} {row}" for i, (kind, row) in enumerate(self._grads, 1) if kind == title]
+            if rows or title == "TRAP":
+                out += ["", f"[{title}]", *rows]
+        out += ["", "[ADC]", *(f"{i} {row}" for i, row in enumerate(self._adc, 1))]
         out += ["", "[SHAPES]", ""]
         shapes = ([abs(v) for v in self._sinc], [0.5 if v < 0 else 0.0 for v in self._sinc])
-        for i, shape in enumerate(shapes, 1):
+        for i, shape in enumerate((*shapes, *self._shapes), 1):
             out += [f"shape_id {i}", f"num_samples {len(shape)}", *map(repr, shape), ""]
         body = "\n".join(out) + "\n"
         digest = hashlib.md5(body.encode(), usedforsecurity=False).hexdigest()
         return f"{body}\n[SIGNATURE]\nType md5\nHash {digest}\n"
+
+
+def dummy_count(given: int | None, tr_ms: float) -> int:
+    """``given`` dummy repetitions, or as many as last 3 s."""
+    if given is None:
+        return math.ceil(3000.0 / tr_ms)
+    if isinstance(given, bool) or not isinstance(given, int) or given < 0:
+        raise ValueError(f"dummies must be a whole number from 0, got {given!r}")
+    return given
+
+
+def flip_angle(name: str, deg: float, most: float = 180.0) -> float:
+    if not 0 < deg <= most:
+        raise ValueError(f"{name} must be in (0, {most:g}] degrees, got {deg}")
+    return float(deg)
+
+
+def until(w: Writer, start: int, us: int, what: str) -> None:
+    """Waits until ``us`` after ``start``."""
+    w.wait(start + us - w.time, what)

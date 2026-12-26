@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Sequence families `radial` (uniform or golden angle, optional half spokes) and `spiral`
+  (time-optimal Archimedean interleaves), written with arbitrary gradient shapes. See
+  `docs/scanner-twin.md`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
