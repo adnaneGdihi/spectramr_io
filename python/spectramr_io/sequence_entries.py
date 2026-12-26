@@ -5,6 +5,8 @@ and the one device-to-host read is the flag of the maps' check."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -32,6 +34,22 @@ _PLANNED = (
     "noise_crossover_t", "adc_known", "noise_std", *_EXTRA,
 )  # fmt: skip
 _PLANS = Kept(16)
+
+
+@contextmanager
+def _room_for(info: dict, cells: int, copies: int) -> Iterator[None]:
+    """Names what a play asked for when the device has no room for its tables or its amplitudes,
+    which are allocated before anything is launched."""
+    import torch
+
+    try:
+        yield
+    except torch.cuda.OutOfMemoryError as e:
+        size = copies * 3 * 8 * info["held"] * cells / 2**30
+        raise ValueError(
+            f"play: {info['held']} states of {cells} cells need {size:.1f} GiB for their amplitudes, "
+            "more than the device has free; raise min_amplitude, or play an object that turns less often"
+        ) from e
 
 
 def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
@@ -68,7 +86,9 @@ def _prepared(shape: Any, device: Any, kw: dict) -> tuple[Any, dict, Any, dict]:
     def make() -> tuple[Any, dict, Any, dict]:
         plan, info, std = _plan(shape, kw)
         tables = _native.gpu_sequence_tables(plan)
-        return plan, info, std, {k: torch.from_numpy(v).to(device) for k, v in tables.items()}
+        with _room_for(info, shape[0] * shape[1], 2):
+            tables = {k: torch.from_numpy(v).to(device) for k, v in tables.items()}
+        return plan, info, std, tables
 
     key = (tuple(shape), str(device), *(frozen(kw.get(name)) for name in _PLANNED))
     plan, info, std, tables = _PLANS.of(kw["native_seq"], key, make)
@@ -90,6 +110,8 @@ def _result(samples: Any, info: dict, std: np.ndarray) -> dict:
     out = {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
     if "k_nominal" in info:
         out["k"], out["k_played"] = info["k_nominal"], info["k"]
+    if "merged" in info:
+        out["merged"] = info["merged"]
     # The plan is kept, so its arrays are not handed out.
     return {k: v.copy() if isinstance(v, np.ndarray) else v for k, v in out.items()}
 
@@ -146,8 +168,9 @@ def play_cuda(
     capacity = 1
     if layers and info["combinable"]:
         capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["held"]) - 1))
-    amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
-    scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
+    with _room_for(info, cells, capacity + 1):
+        amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
+        scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)
     coef = torch.empty((capacity, cells, 4), dtype=torch.float32, device=device)
     seen = torch.empty(cells, dtype=torch.complex64, device=device)

@@ -294,12 +294,16 @@ class Played:
     """The samples of every readout in play order. ``signal`` is ``(coil, sample)`` complex64 on
     the maps' device. ``k`` ``(sample, 3)`` in cycles/m and ``t_s`` ``(sample,)`` count from the
     last RF pulse, ``samples`` is the length of each readout and ``noise_std`` its noise level.
-    ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out.
-    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did.
-    Of ``method="tissues"``: ``merged``, the largest amplitude (of the equilibrium) that motion or
-    gradient errors set apart and that is played in one place, times the radians between the two,
-    and ``fit_error``, the error of the fit alone: what the few images that stand for the cells may put
-    a checked sample off, over the largest. It is no bound on the play: ``merged``, the states below
+    ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out. For
+    ``method="cells"`` with a rotation, ``states`` counts the ways through the poses that are kept
+    apart, at the excitation that has the most, and only of coherences that some readout sees: it can
+    be below the count of the object at rest. ``k`` stays the sequence's under gradient errors and
+    ``k_played`` is what the scanner did. ``merged`` is the largest amplitude (of the equilibrium)
+    that errors set apart and that is played in one place, times what that puts wrong (radians, for
+    ``"tissues"``); None for ``"cells"`` without a rotation. Many add up in a sample.
+    ``fit_error``, of ``"tissues"``, is the error of the fit alone: what the few images that stand for
+    the cells may put a checked sample off, over the largest of the play, so it says little about a
+    readout much weaker than that. It is no bound on the play: ``merged``, the states below
     ``min_amplitude``, the samples not checked and the model itself are not in it."""
 
     signal: Any

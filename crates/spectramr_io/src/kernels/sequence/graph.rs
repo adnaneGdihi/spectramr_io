@@ -63,8 +63,10 @@ pub struct Graph {
     /// Largest state count of any period, and of the states that lead to a readout, which are kept.
     pub states: usize,
     pub held: usize,
-    /// Largest reference amplitude that was dropped anywhere.
+    /// Largest reference amplitude that was dropped anywhere, and of a turning object the largest
+    /// that one way through the poses put wrong by standing in for another.
     pub dropped: f64,
+    pub merged: f64,
 }
 
 /// One triple per reference tissue and flip profile.

@@ -49,15 +49,14 @@ def resample_to(
             default=default,
         )
     else:
-        # The device kernels fill with zero only, so another value is moved to zero and back.
-        shift = float(default) if image.device.type == "cuda" else 0.0
+        # The CUDA kernels fill with zero only, so any other fill is moved to zero and back.
+        fill = float(default)
         out = dispatch.op(
             "resample:grid",
-            flat - shift if shift else flat,
+            flat - fill if fill else flat,
             src_grid=grid.floats(),
             dst_grid=reference.floats(matrix),
             interpolation=interpolation,
-            default=float(default) - shift,
         )
-        out = out + shift if shift else out
+        out = out + fill if fill else out
     return out.reshape(*image.shape[:-3], *reference.size)
