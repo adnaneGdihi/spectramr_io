@@ -279,6 +279,11 @@ def test_prf_temperature_and_drift(solve):
     temp = torch.from_numpy(out["temperature"])
     fixed = thermometry.correct_drift(temp, reference)
     assert float((fixed - torch.from_numpy(heat).float()).abs().max()) < 0.05
+    temp[2, 0, 3] = torch.nan
+    kept = torch.isfinite(temp)
+    gap = thermometry.correct_drift(temp, reference)
+    assert (torch.isnan(gap) == ~kept).all()
+    assert float((gap - fixed)[kept].abs().max()) < 1e-3
     noisy = y + 0.01 * (rng.standard_normal(y.shape) + 1j * rng.standard_normal(y.shape))
     out = solve("prf_temperature", noisy.astype(np.complex64), {}, te=te, b0=b0)
     assert np.abs(out["temperature"] - heat - drift).std() < 1.0
@@ -288,6 +293,6 @@ def test_prf_temperature_and_drift(solve):
 def test_drift_refusals(device):
     t = torch.zeros(2, 4, 4, device=device)
     with pytest.raises(ValueError, match="order"):
-        thermometry.correct_drift(t, torch.ones(4, 4, device=device), order=3)
-    with pytest.raises(ValueError, match="fewer reference"):
+        thermometry.correct_drift(t, torch.ones(4, 4, device=device), order=4)
+    with pytest.raises(ValueError, match="mask"):
         thermometry.correct_drift(t, torch.zeros(4, 4, device=device))
