@@ -78,12 +78,16 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod nufft;
+mod patient;
+#[cfg(feature = "cuda")]
+mod patient_cuda;
 mod percentile;
 mod plane;
 mod plane_spec;
 mod precision;
 mod probe;
 mod pt;
+mod pulseq;
 mod read;
 mod read_cache;
 mod read_cache_device;
@@ -98,6 +102,12 @@ mod resample_cuda;
 mod rng;
 mod runtime;
 mod sample;
+mod scanner_twin;
+#[cfg(feature = "cuda")]
+mod scanner_twin_cuda;
+mod sequence;
+#[cfg(feature = "cuda")]
+mod sequence_cuda;
 mod shift_store;
 #[cfg(feature = "parity")]
 mod solver_probe;
@@ -196,6 +206,9 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
+    patient::register(m)?;
+    #[cfg(feature = "cuda")]
+    patient_cuda::register(m)?;
     nex::register(m)?;
     nex_files::register(m)?;
     nifti::register(m)?;
@@ -275,6 +288,13 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     degrade_twin_cuda::register(m)?;
     collate::register(m)?;
+    pulseq::register(m)?;
+    scanner_twin::register(m)?;
+    sequence::register(m)?;
+    #[cfg(feature = "cuda")]
+    scanner_twin_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    sequence_cuda::register(m)?;
     solvers::register(m)?;
     solver_steps::register(m)?;
     #[cfg(feature = "parity")]

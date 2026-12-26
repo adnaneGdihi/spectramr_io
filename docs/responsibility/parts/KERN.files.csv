@@ -115,7 +115,7 @@ crates/spectramr_io/src/kernels/mkl/tests.rs,182,cpu,test-support,R-KERN-002,Uni
 crates/spectramr_io/src/kernels/mkl/tests_dft.rs,176,cpu,test-support,R-KERN-001,"MKL DFTI centred FFTs (mkl::dft, called directly so every shape is covered) against the in-crate transform, their independence from..."
 crates/spectramr_io/src/kernels/mkl/tests_eigh.rs,104,cpu,test-support,R-KERN-003,"MKL zheevr against the hand-written Eigh, at measured tolerances."
 crates/spectramr_io/src/kernels/mkl/tests_mix.rs,222,cpu,test-support,R-KERN-005,"MKL cgemm/zgemm mixing against the hand-written tiles, at measured tolerances, and its independence from threads, layout and buffer..."
-crates/spectramr_io/src/kernels/mod.rs,35,cpu,glue,R-KERN-055,Declares the kernel modules of the data plane
+crates/spectramr_io/src/kernels/mod.rs,37,cpu,glue,R-KERN-055,Declares the kernel modules of the data plane
 crates/spectramr_io/src/kernels/norm/map.rs,295,cpu,impl,R-KERN-036,The one elementwise normalization pass
 crates/spectramr_io/src/kernels/norm/mod.rs,226,cpu,owner,R-KERN-036,Intensity and k-space normalization
 crates/spectramr_io/src/kernels/norm/scale.rs,129,cpu,owner,R-KERN-037,"The k-space scale of KSpaceNormalizationSpec.compute_scale, by scale_domain"

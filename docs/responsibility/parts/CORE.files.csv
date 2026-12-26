@@ -228,6 +228,6 @@ crates/spectramr_io/src/core/webp_writer.rs,100,cpu,owner,R-CORE-085,WebP encode
 crates/spectramr_io/src/core/webp_writer_tests.rs,81,cpu,test-support,R-CORE-085,WebP writer tests
 crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-aware forward XML tag scanner
 crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
-crates/spectramr_io/src/lib.rs,25,shared,glue,R-CORE-101,Crate root and PyO3 module registration
+crates/spectramr_io/src/lib.rs,27,shared,glue,R-CORE-101,Crate root and PyO3 module registration
 crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
 crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/

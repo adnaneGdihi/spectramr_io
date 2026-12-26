@@ -1,0 +1,200 @@
+"""The entries of the ``scanner_twin:play`` op of ``coverage.TENSOR_OPS``: the seven object maps
+in, the samples and the played trajectory out. The state graph depends on the sequence only and is
+built on the host for both devices. On CUDA its tables are uploaded, the maps are never read back,
+and the one device-to-host read is the flag of the maps' check."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from spectramr_io import _native
+from spectramr_io._kept import Kept, frozen
+from spectramr_io.dispatch import resolved
+
+#: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
+#: than that costs a pass of its own.
+_LAYER_BYTES = 6 << 30
+#: What ``scanner_errors`` and ``scanner_volume`` add to a plan.
+_EXTRA = (
+    "gradient_delay_s",
+    "eddy",
+    "flip_scale",
+    "poses",
+    "pose_of_excitation",
+    "merge_per_m",
+    "layers",
+)
+#: Everything a plan and its noise level depend on besides the sequence and the offset.
+_PLANNED = (
+    "matrix", "fov_mm", "slice_mm", "field_t", "concomitant", "min_amplitude", "snr0",
+    "noise_crossover_t", "adc_known", "noise_std", *_EXTRA,
+)  # fmt: skip
+_PLANS = Kept(16)
+
+
+def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
+    plan = _native.sequence_plan(
+        kw["native_seq"], tuple(shape), kw["matrix"], kw["fov_mm"], kw["slice_mm"], kw["field_t"],
+        kw["offset_mm"], kw["concomitant"], kw["min_amplitude"],
+        **{name: kw[name] for name in _EXTRA if kw.get(name) is not None},
+    )  # fmt: skip
+    info = plan.info()
+    if info["b_max"] > 100.0 and not kw["adc_known"]:
+        raise ValueError(
+            f"play: b = {info['b_max']:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
+        )
+    # scan()'s level for an acquisition of the full matrix at each readout's dwell.
+    ny, nx = kw["matrix"]
+    voxel = kw["fov_mm"][0] / ny * kw["fov_mm"][1] / nx * kw["slice_mm"]
+    gain = _native.scanner_snr_gain(kw["field_t"], kw["noise_crossover_t"])
+    count, level = ny * nx, kw["snr0"] * gain * voxel
+    if kw.get("noise_std") is not None:
+        level, count = kw["noise_std"]  # the voxel and matrix of a whole stack
+    seconds = count * np.asarray(info["dwell_s"])
+    return plan, info, 1.0 / (level * np.sqrt(seconds))
+
+
+def _prepared(shape: Any, device: Any, kw: dict) -> tuple[Any, dict, Any, dict]:
+    """``(plan, info, noise std, device tables)``, kept between plays. Plays of one sequence that
+    differ in their offset only, as the layers of a stack do, share one plan: the state graph does
+    not depend on it, and only the offset of ``place`` changes."""
+    import torch
+
+    def make() -> tuple[Any, dict, Any, dict]:
+        plan, info, std = _plan(shape, kw)
+        tables = _native.gpu_sequence_tables(plan)
+        return plan, info, std, {k: torch.from_numpy(v).to(device) for k, v in tables.items()}
+
+    key = (tuple(shape), str(device), *(frozen(kw.get(name)) for name in _PLANNED))
+    plan, info, std, tables = _PLANS.of(kw["native_seq"], key, make)
+    place = tables["place"].clone()
+    place[6] = kw["offset_mm"] * 1e-3
+    return plan, info, std, {**tables, "place": place}
+
+
+def _diffusion(maps: Any, kw: dict) -> list[Any]:
+    """The maps with an unknown ADC read as 0, as ``scan`` does."""
+    maps = list(maps)
+    if not kw["adc_known"]:
+        maps[3] = maps[3].new_zeros(maps[3].shape)
+    return maps
+
+
+def _result(samples: Any, info: dict, std: np.ndarray) -> dict:
+    keys = ("k", "t_s", "samples", "states", "dropped")
+    out = {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
+    if "k_nominal" in info:
+        out["k"], out["k_played"] = info["k_nominal"], info["k"]
+    # The plan is kept, so its arrays are not handed out.
+    return {k: v.copy() if isinstance(v, np.ndarray) else v for k, v in out.items()}
+
+
+def _stacked(out: Any, kw: dict) -> Any:
+    """``out`` as its layer's share, added to the layers before it."""
+    if kw.get("weight", 1.0) != 1.0:
+        out *= kw["weight"]
+    if kw.get("previous") is not None:
+        out += kw["previous"]
+    return out
+
+
+def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
+    import torch
+
+    maps = _diffusion(maps, kw)
+    arrays = [resolved(t.detach().contiguous()).numpy() for t in maps]
+    plan, info, std = _plan(arrays[0].shape, kw)
+    n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
+    out = np.empty((n_coils, len(info["t_s"])), dtype=np.complex64)
+    if t2_prime is not None:
+        t2_prime = resolved(t2_prime.detach().contiguous()).numpy()
+    coils = resolved(coils.detach().contiguous()).numpy()
+    warp = kw.get("warp")
+    if warp is not None:
+        warp = warp.numpy()
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp)
+    total = _stacked(torch.from_numpy(out), kw)
+    if kw["noise_seed"] is not None:
+        _native.sequence_noise(plan, total.numpy(), std.tolist(), kw["noise_seed"], kw["threads"])
+    return _result(total, info, std)
+
+
+def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **kw: Any) -> dict:
+    import torch
+
+    from spectramr_io import gpu
+
+    gpu.init()
+    maps = [resolved(t.detach().contiguous()) for t in _diffusion(maps, kw)]
+    device, cells = maps[0].device, maps[0].numel()
+    plan, info, std, tables = _prepared(maps[0].shape, device, kw)
+    coils = resolved(coils.detach().contiguous())
+    if t2_prime is not None:
+        t2_prime = resolved(t2_prime.detach().contiguous())
+    shape = (info["states"], 3, cells)
+    layers = len(kw.get("layers") or ())
+    capacity = 1
+    if layers and info["combinable"]:
+        capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["states"]) - 1))
+    amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
+    scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
+    cycles = torch.zeros(cells, dtype=torch.float64, device=device)
+    coef = torch.empty((capacity, cells, 4), dtype=torch.float32, device=device)
+    seen = torch.empty(cells, dtype=torch.complex64, device=device)
+    n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
+    rows = _native.gpu_sequence_rows(plan, n_coils)
+    rows = torch.empty(rows, dtype=torch.complex128, device=device)
+    status = torch.zeros(1, dtype=torch.int32, device=device)
+    size = (n_coils, len(info["t_s"]))
+    out = torch.zeros(size, dtype=torch.complex64, device=device)
+    _native.gpu_sequence_play(
+        plan,
+        *frame,
+        maps,
+        t2_prime,
+        coils,
+        tables,
+        amp,
+        scratch,
+        cycles,
+        coef,
+        seen,
+        rows,
+        status,
+        out,
+        capacity,
+        kw.get("warp"),
+    )
+    if flags := int(status.item()):
+        what = (
+            "a non-finite value or a negative pd" if flags & 1
+            else "pd > 0 but t1_ms or t2_ms <= 0" if flags & 2
+            else "a t2_prime_ms that is not positive"
+        )  # fmt: skip
+        raise ValueError(f"play: a cell holds {what}")
+    out = _stacked(out, kw)
+    if kw["noise_seed"] is not None:
+        per = np.repeat(std, info["samples"]).astype(np.float32)
+        level = torch.from_numpy(per).to(device)
+        _native.gpu_sequence_noise(*frame, kw["noise_seed"], level, out)
+    return _result(out, info, std)
+
+
+def noise_cpu(samples: Any, std: Any, *, seed: int, threads: int | None = None) -> Any:
+    """``samples`` ``(coil, sample)`` plus the engine's noise draws of ``seed``, in place."""
+    out = samples.numpy()
+    _native.sequence_sample_noise(out, std.numpy(), seed, threads)
+    return samples
+
+
+def noise_cuda(
+    samples: Any, std: Any, *, seed: int, frame: tuple[int, int], threads: None = None
+) -> Any:
+    """:func:`noise_cpu` on the device; the dispatch refuses ``threads``."""
+    from spectramr_io import gpu
+
+    gpu.init()
+    _native.gpu_sequence_noise(*frame, seed, std, samples)
+    return samples

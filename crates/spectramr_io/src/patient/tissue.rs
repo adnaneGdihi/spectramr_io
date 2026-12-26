@@ -1,0 +1,245 @@
+//! The tissue and lesion values of the patient twin, each with its status: read in the named
+//! source, derived from it here, or an assumption with no source found. T1 and T2 in ms, ADC in
+//! mm^2/s, PD relative to CSF, ppm the chemical shift. References are listed in
+//! `docs/patient-twin.md`.
+
+use super::body::{BODY, N_BODY};
+pub use super::states::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Source,
+    Derived,
+    /// A measured value carried outside the measured fields.
+    Extrapolated,
+    Assumption,
+}
+
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Source => "source",
+            Status::Derived => "derived",
+            Status::Extrapolated => "extrapolated",
+            Status::Assumption => "assumption",
+        }
+    }
+}
+
+/// A value with its status and reference (empty for an assumption).
+#[derive(Clone, Copy, Debug)]
+pub struct V(pub f64, pub Status, pub &'static str);
+
+pub(super) const fn s(v: f64, r: &'static str) -> V {
+    V(v, Status::Source, r)
+}
+pub(super) const fn d(v: f64, r: &'static str) -> V {
+    V(v, Status::Derived, r)
+}
+pub(super) const fn a(v: f64) -> V {
+    V(v, Status::Assumption, "")
+}
+
+/// The label names, indexed by the label value; one list for every anatomy.
+pub const LABELS: [&str; 37] = [
+    "background",
+    "fat",
+    "bone",
+    "csf",
+    "cortical_grey",
+    "deep_grey",
+    "white_matter",
+    "ventricle",
+    "cerebellum_brainstem",
+    "ms_lesion",
+    "stroke",
+    "tumour_rim",
+    "tumour_core",
+    "oedema",
+    "muscle",
+    "marrow",
+    "cartilage",
+    "meniscus",
+    "fluid",
+    "cartilage_damage",
+    "blood",
+    "myocardium",
+    "lung",
+    "liver",
+    "spleen",
+    "renal_cortex",
+    "renal_medulla",
+    "gas",
+    "bowel",
+    "prostate_peripheral",
+    "prostate_transition",
+    "urine",
+    "infarct",
+    "infarct_oedema",
+    "liver_lesion",
+    "fatty_liver",
+    "prostate_cancer",
+];
+
+#[derive(Clone, Copy)]
+pub struct Tissue {
+    pub name: &'static str,
+    pub label: u8,
+    /// 3 T: T1, T2, PD, ADC (1e-3 mm^2/s), chemical shift (ppm).
+    pub v: [V; 5],
+    /// 1.5 T T1 and T2 where a source gives them.
+    pub low: Option<[V; 2]>,
+    /// ms of T2 per hour of acute stroke, 0 for tissue a stroke does not reach.
+    pub acute_slope: V,
+}
+
+pub const BACKGROUND: u8 = 0;
+pub const FAT: u8 = 1;
+pub const BONE: u8 = 2;
+pub const CSF: u8 = 3;
+pub const CORTEX: u8 = 4;
+pub const DEEP: u8 = 5;
+pub const WHITE: u8 = 6;
+pub const VENTRICLE: u8 = 7;
+pub const CB_GREY: u8 = 8;
+pub const CB_WHITE: u8 = 9;
+pub const MUSCLE: u8 = 10;
+pub const MARROW: u8 = 11;
+pub const CARTILAGE: u8 = 12;
+pub const MENISCUS: u8 = 13;
+pub const FLUID: u8 = 14;
+/// The tissues of the brain and the knee, whose draws come first.
+pub const N_FIRST: usize = 15;
+pub const N_TISSUE: usize = N_FIRST + N_BODY;
+
+/// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
+const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
+const CSF_V: [V; 5] = [
+    s(4300.0, "Rooney 2007; Hopkins 1986"),
+    s(2000.0, "Hopkins 1986, at 0.6 T and below"),
+    s(1.0, "BrainWeb"),
+    a(3.0),
+    a(0.0),
+];
+const GREY_V: [V; 5] = [
+    s(1331.0, "Wansapura 1999"),
+    s(110.0, "Wansapura 1999"),
+    s(0.86, "BrainWeb"),
+    s(0.89, "Helenius 2002, at 1.5 T"),
+    a(0.0),
+];
+const WHITE_V: [V; 5] = [
+    s(832.0, "Wansapura 1999"),
+    s(79.6, "Wansapura 1999"),
+    s(0.77, "BrainWeb"),
+    s(0.70, "Helenius 2002, at 1.5 T"),
+    a(0.0),
+];
+const GREY_LOW: [V; 2] = [s(1197.0, "Wright 2008"), s(95.0, "Stanisz 2005, in vitro")];
+const WHITE_LOW: [V; 2] = [s(646.0, "Wright 2008"), s(72.0, "Stanisz 2005, in vitro")];
+const DRY: V = a(0.0);
+const GREY_SLOPE: V = s(1.50, "Damion 2019");
+const WHITE_SLOPE: V = s(1.40, "Damion 2019");
+
+const fn t(
+    name: &'static str,
+    label: u8,
+    v: [V; 5],
+    low: Option<[V; 2]>,
+    acute_slope: V,
+) -> Tissue {
+    Tissue {
+        name,
+        label,
+        v,
+        low,
+        acute_slope,
+    }
+}
+
+const fn knee(t1: V, t2: V, pd: V, adc: f64, ppm: f64) -> [V; 5] {
+    [t1, t2, pd, a(adc), a(ppm)]
+}
+
+const PAZ: &str = "Pazahr 2023";
+
+/// The rows of `super::body` follow, so an index never changes.
+pub const TISSUES: [Tissue; N_TISSUE] = {
+    let mut all = [FIRST[0]; N_TISSUE];
+    let mut i = 0;
+    while i < N_TISSUE {
+        all[i] = if i < N_FIRST {
+            FIRST[i]
+        } else {
+            BODY[i - N_FIRST]
+        };
+        i += 1;
+    }
+    all
+};
+
+const FIRST: [Tissue; N_FIRST] = [
+    t("background", 0, VOID, None, DRY),
+    t(
+        "fat",
+        1,
+        [
+            s(404.0, PAZ),
+            s(48.0, PAZ),
+            s(1.0, "BrainWeb"),
+            a(0.0),
+            a(-3.4),
+        ],
+        None,
+        DRY,
+    ),
+    t("cortical_bone", 2, VOID, None, DRY),
+    t("csf", 3, CSF_V, None, DRY),
+    t("cortical_grey", 4, GREY_V, Some(GREY_LOW), GREY_SLOPE),
+    t("deep_grey", 5, GREY_V, Some(GREY_LOW), GREY_SLOPE),
+    t("white_matter", 6, WHITE_V, Some(WHITE_LOW), WHITE_SLOPE),
+    t("ventricle", 7, CSF_V, None, DRY),
+    t("cerebellar_grey", 8, GREY_V, Some(GREY_LOW), GREY_SLOPE),
+    t("cerebellar_white", 8, WHITE_V, Some(WHITE_LOW), WHITE_SLOPE),
+    t(
+        "muscle",
+        14,
+        knee(s(1256.0, PAZ), s(29.0, PAZ), s(1.0, "BrainWeb"), 1.5, 0.0),
+        None,
+        DRY,
+    ),
+    t(
+        "marrow",
+        15,
+        knee(s(381.0, PAZ), s(52.0, PAZ), a(1.0), 0.5, -3.4),
+        None,
+        DRY,
+    ),
+    t(
+        "cartilage",
+        16,
+        knee(s(1016.0, PAZ), s(39.0, PAZ), a(0.8), 1.3, 0.0),
+        None,
+        DRY,
+    ),
+    t(
+        "meniscus",
+        17,
+        knee(
+            d(803.0, "Mittal 2019"),
+            d(21.8, "Mittal 2019"),
+            a(0.7),
+            1.1,
+            0.0,
+        ),
+        None,
+        DRY,
+    ),
+    t(
+        "fluid",
+        18,
+        knee(s(2565.0, PAZ), s(653.0, PAZ), a(1.0), 2.8, 0.0),
+        None,
+        DRY,
+    ),
+];

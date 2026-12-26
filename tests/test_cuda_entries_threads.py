@@ -47,13 +47,19 @@ CASES = {
     "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
+    "scanner_twin:noise": ((X, torch.zeros(4)), {"seed": 0}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
 }
 #: Ops whose entries take no ``threads`` at all.
-NO_THREADS = {"reorient", "window:weight"} | {
-    f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")
-}
+NO_THREADS = {
+    "reorient",
+    "window:weight",
+    "scanner_twin:scan",
+    "scanner_twin:play",
+    "patient_twin:grow",
+    "patient_twin:render",
+} | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 
 @pytest.fixture

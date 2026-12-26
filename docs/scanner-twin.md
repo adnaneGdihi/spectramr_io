@@ -1,0 +1,244 @@
+# Scanner twin
+
+`spectramr_io.pulseq` reads Pulseq `.seq` files (1.4.x and 1.5.x text) and writes a Cartesian spin
+echo with an optional diffusion pair. `spectramr_io.scanner_twin.scan` plays such a sequence through
+tissue maps and returns k-space. The result is SIMULATED data and supports no statement about a real
+scanner or patient.
+
+```python
+from spectramr_io.pulseq import SpinEchoProtocol, read_pulseq, write_spin_echo
+from spectramr_io.scanner_twin import ScannerCondition, scan
+
+text = write_spin_echo(SpinEchoProtocol(tr_ms=4000, te_ms=90, matrix=(128, 128), fov_mm=(224, 224),
+                                        slice_mm=5, dwell_us=20, lines=range(128), b_value=1000))
+result = scan(read_pulseq(text.encode()), maps, ScannerCondition(3.0, 4, coil_seed=0), noise_seed=1)
+```
+
+`maps` is any object with `t1_ms`, `t2_ms`, `pd`, `adc`, `ppm` (float32 tensors on the object grid,
+a whole multiple of the image matrix), `adc_known`, `field_t`, `fov_mm` and `slice_mm`. Their device
+picks the CPU or the CUDA path.
+
+## Model
+
+Hard pulses at the RF centres with flip angles scaled by B1, ideal crushers, no transverse
+magnetisation left at the next excitation. For line `l`,
+`S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)`. The noise standard deviation per coil,
+sample and component is `1 / (snr0 g V sqrt(T_acq))`, `V` the voxel volume in mm^3 and `T_acq`
+the sampled time of the full matrix in s. `g` is the SNR over that at 3 T: signal grows as `B^2`, body
+noise as `B` and coil noise as `B^(1/4)` (Hoult and Lauterbur 1979), so SNR goes as `B^(7/4)` where the
+coil dominates and as `B` where the body does. They are equal at `noise_crossover_t`, 0.5 T by default;
+published values lie between 0.25 and 1 T and depend on the coil. The default `snr0` is an assumption.
+
+Do not carry the 3 T default down to low field: at 47 mT it gives an SNR about 20 to 40 times below that
+of a real head coil. `snr0_field_t` names the field `snr0` was measured at. On nine people scanned at
+46.6 mT (Zenodo 19661402, one coil, 3-D fast spin echo) `snr0` is 0.6 to 1.3 at that field, with a
+range of 0.4 to 2.3 over people and contrasts; it rests on literature T1, T2 and proton density.
+Another 47 mT scanner, with a phantom, gave about 0.1: measure your own.
+Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
+
+Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
+fields; `play` has them (below), and `scan` refuses them by name. Not modelled by either:
+magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
+
+## Thick slices
+
+`tissue_maps.slab(layers)` makes one thick slice of several thin ones. `scan` images each layer and
+averages the signals, as a voxel does, with the noise of one acquisition. The slab's own maps are the
+averages with PD as weight, which is not the same: an ADC read from the averaged signals lies below the
+averaged ADC wherever fluid is in the voxel. `play` takes the layers one at a time.
+
+## The converter
+
+`ScannerCondition(digitiser=Digitiser(bits=16, fill=0.8, oversampling=1))` rounds and clips the noisy
+samples as the receiver's analogue-to-digital converter. The gain is common to the coils and puts the
+largest component of the scan at `fill` of the full scale; above 1 it clips. Averaging `oversampling`
+conversions divides the step by its square root where the noise spans at least half a step; below that,
+averaging gains nothing. `result.digitised` holds the full scale, the step, the noise in steps
+and the share clipped. Not modelled: converter nonlinearity, clock jitter, a gain per coil.
+
+## Any sequence: `play`
+
+`scan` is the closed form of one spin echo. `play` takes any text `.seq`: gradient echo, inversion
+recovery, fast spin echo, echo planar, balanced or fingerprinting trains.
+
+```python
+from spectramr_io import scanner_fields as sf
+from spectramr_io.scanner_twin import ScannerCondition, play
+
+where = sf.positions(cells=(256, 256), matrix=(128, 128), fov_mm=(224.0, 224.0))
+scanner = ScannerCondition(
+    0.05, 1, coil_seed=None,
+    coil_maps=sf.coil_maps(where, [sf.solenoid(20, length_mm=220, radius_mm=130)],
+                           field_t=0.05, b0_axis="x"),
+    b0_hz=sf.b0_harmonics(where, {"x2-y2": 400.0, "z2": 250.0}, radius_mm=100.0),
+    b0_axis="x", concomitant=True)
+out = play(read_pulseq("tse.seq"), maps, scanner, matrix=(128, 128), noise_seed=1)
+```
+
+It is an extended phase graph. A state carries the gradient moment `(kx, ky, kz)` and the net
+dephasing time, so gradients, off-resonance and T2' follow from one rule, and each coherence has its
+own diffusion weighting. `out.signal` is `(coil, sample)` in play order with the trajectory `out.k`;
+nothing is assumed Cartesian. States below `min_amplitude` are left out and `out.dropped` reports
+the largest of them.
+
+| Input | Where |
+|---|---|
+| B0 strength and direction | `field_t`, `b0_axis` (`"z"` in a solenoid, `"x"` or `"y"` across the bore) |
+| B0 inhomogeneity | `b0_hz`, a number or a map; `scanner_fields.b0_harmonics` makes one |
+| B1+ | `b1_scale`, a number or a map |
+| B1- | `coil_maps`, or `coil_seed`; `scanner_fields.coil_maps` makes them from wire loops |
+| Concomitant fields | `concomitant=True`: the exact field magnitude, without expansion in 1 / B0 |
+| T2* | `t2_prime_ms`, a map |
+| Gradients, pulses, readouts | the `.seq` file |
+
+Limits:
+
+* A pulse is one rotation at its centre. A frequency offset, an adiabatic or a multiband pulse is
+  refused by name, so fat saturation pulses and slice shifts are not available.
+* Without `slice_profile` the slice is excited uniformly; a crusher that is not a whole number of
+  turns across it leaks as the sinc of a box.
+* `scanner_fields.coil_maps` is quasi-static and refuses fields above 1.5 T. Pass the maps of an
+  electromagnetic solver there, or the synthetic `dielectric_maps`.
+* Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
+  when it changes during a readout.
+* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil
+  coupling.
+
+Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
+for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
+
+The engine is tested against the sum of single spins on random pulse trains, the library's fast
+spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a
+translation, the scan of rotated maps, single spins carried across changes of pose, `gamma G`
+times a delay, the analytic trajectory of one eddy term, the profile of a rectangular pulse and,
+for volumes, a float64 sum over the cells.
+
+Time on one V100 (128 x 128, 4 coils, 256 x 256 cells), relative to the same scan without errors:
+
+| Effect | gradient echo | fast spin echo (8 echoes) | echo planar |
+|---|---|---|---|
+| none | 0.22 s | 1.6 s | 0.10 s |
+| gradient delay, fat suppression | 1.0 | 1.0 | 1.0 |
+| motion, a pose per excitation | 1.3 | 1.0 | 1.1 |
+| eddy currents (1 %, 1 ms) | 1.4 | see below | 1.1 |
+
+On a V100 (128 x 128, 4 coils; slice-selective gradient echo 0.41 s), a `bloch` slice profile of
+15 bins costs 3.6 s (8.8 times) and of 9 bins 3.5 s: bins on both sides of the centre share their
+amplitudes and all are summed before one readout, so the cost is that of the propagation. A volume
+costs its layers times one layer (128 x 128 x 32 gradient echo by `play_volume`: 430 s). Eight
+dielectric coil maps on 256 x 256 cells take 0.03 s.
+
+A long echo train with eddy currents needs more than the 4096 states of the phase graph at the
+default settings and is refused. With `min_amplitude=1e-3` it plays at 1.4 times the plain scan's
+default-setting time (`eddy_merge_per_m=1.0`) or 1.7 times (0.5), against 0.4 for the same settings
+without errors.
+
+## Scanner errors
+
+`ScannerCondition(errors=ScannerErrors(...))` adds what the reconstruction does not know. `play`
+and `play_volume` return the nominal trajectory in `k` (and the played one in `k_played`), so a
+reconstruction on `k` shows the error as an artefact. All values are inputs and assumptions; none
+is measured here.
+
+```python
+from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+
+t = excitations(seq)                       # one pose per excitation
+errors = ScannerErrors(
+    gradient_delay_us=(2.0, 1.0, 0.0),     # x, y, z against RF and ADC
+    eddy=((0.01, 1.0),),                   # (amplitude, tau in ms)
+    motion=Motion(translation_mm, rotation_deg),   # (t, 3) each
+    slice_profile="bloch",                 # "uniform", "small_tip" or "bloch"
+    fat_suppression=0.9,
+    gradient_nonlinearity=GradientNonlinearity(x={"x3-3xy2": 2.0}, radius_mm=100.0))
+```
+
+| Error | Model | Assumed or left out |
+|---|---|---|
+| Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
+| Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
+| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
+| Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
+| Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
+| Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
+
+In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
+A pose change and gradient errors make the phase graph larger. `scan` serves fat suppression only.
+
+## Volumes: `play_volume`
+
+`scanner_volume.play_volume(seq, layers, scanner, matrix=(nz, ny, nx), slab_mm=..., noise_seed=...)`
+plays a sequence whose z gradients encode through a stack of tissue maps. `layers` run along z, a
+whole number per voxel; `b0_hz`, `b1_scale` and `t2_prime_ms` may be `(L, h, w)` and `coil_maps`
+`(coil, L, h, w)`. Each layer is one run of the engine at its z, with the sinc of its thickness
+along kz; layers do not interact. The result is scaled for an orthonormal 3-D transform. Tissue
+is uniform in z within a layer, and the slab is excited uniformly unless a `slice_profile` is set.
+
+## Closed form of a spoiled acquisition
+
+`scanner_closed.scan_volume` takes the arguments of `play_volume` for a Cartesian spin echo or
+gradient echo with one readout per excitation: the magnetisation of each cell from the recursion of
+its repetition, then a readout sum over x and one matrix transform each over y and z. `scan` uses
+the same for a 2-D spin echo with a `slice_profile`, the bins summed before the transform.
+
+It assumes that no transverse magnetisation reaches the next excitation. A sequence where more than
+`exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True` gives it the perfectly spoiled
+signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
+(add dummies), echo trains, preparation pulses, several readouts, non-Cartesian lines, motion, eddy
+currents, gradient delay and concomitant fields are refused by name.
+
+| Against the engine | Difference (relative L2) |
+|---|---|
+| gradient echo volume, TR 60 s | below 1e-4 |
+| `exp(-TR/T2)` up to 0.1 (TR 500 ms, T2 up to 200 ms) | up to 2.5e-3 |
+| spin echo with a 45-bin `bloch` profile | below 5e-3 (15 engine bins: 4e-2) |
+
+On a V100 the closed form of a 128 x 128 x 32 volume with 4 coils takes 0.7 s, and `scan` of a
+2-D spin echo with 15 bins 0.35 s (`play`: 0.77 s).
+
+## Dielectric shading above 1.5 T: SYNTHETIC
+
+`scanner_fields.dielectric_maps(where, n_coils, field_t=..., seed=...)` returns `(coil_maps,
+b1_scale)`. It is **not a full-wave solution**: an infinite homogeneous lossy cylinder about z with
+B0 along z, the ideal birdcage mode `|J0(k r)|` for transmit, and for receive pairs of axial
+conductors expanded in the modes `J_m(k r)`. No surface reflections, tissue layers, shields, coil
+resonance or variation along z. `k` follows from a mean brain permittivity and conductivity
+(`BRAIN_DIELECTRIC`, status assumption). It reproduces the wavelength, central transmit
+brightening and, as `k` goes to 0, the field of the bare wires.
+
+## Writing sequences
+
+`spectramr_io.sequence_library.write_sequence(family, **options)` writes a signed 1.5.0 file of a
+common family, which `play` and Pulseq interpreters read:
+
+| Family | Options besides the geometry |
+| --- | --- |
+| `spin_echo` | those of `SpinEchoProtocol` |
+| `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled. `partitions` makes it 3-D, `slice_mm` then the slab |
+| `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
+| `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
+| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg`, `ti_ms`, `dummies` |
+| `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
+
+The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
+option a family does not have is refused, and so is a timing the gradients cannot play.
+`sequence_encoding.encode(text)` gives the k-space of each sample and the TE, TR, TI, flip angle and
+echo train of any file. `played_kspace` places the samples of a Cartesian one on their grid.
+
+```python
+from spectramr_io.sequence_encoding import encode, played_kspace
+from spectramr_io.sequence_library import write_sequence
+
+flair = write_sequence(
+    "fast_spin_echo", matrix=(128, 128), fov_mm=(224.0, 224.0), slice_mm=5.0,
+    tr_ms=9000, te_ms=80, ti_ms=2300, echo_train=16, echo_spacing_ms=10,
+)
+code = encode(flair)
+out = play(code.sequence, maps, scanner, matrix=(128, 128), noise_seed=1)
+kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
+```
+
+## Sources
+
+The reader and writer were written from the Pulseq file format specification (CC BY 4.0). pypulseq
+(MIT) is used only as a reference in one test; no code was copied from it.
