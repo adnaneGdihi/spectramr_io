@@ -1,0 +1,183 @@
+"""A played sequence by tissue: the states of the engine once per tissue, the cells summed by a
+non-uniform transform.
+
+The coherences of a cell depend on its T1, T2, ADC and flip angle alone, so an object of a few tissues
+(at most ``MAX_TISSUES``) needs the state graph once for each, on the host. A readout then samples
+the Fourier transform of a few weighted images, ``scanner_factor.skeleton`` rows of what the readouts
+see of the cells, wherever gradient errors and motion put its samples. The states and what is left out
+of them are those of ``play`` for the sequence as written; the expansion leaves ``TOLERANCE``.
+Refused by name: concomitant fields, nonlinear gradients, more tissues. The result is SIMULATED data.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import Any
+
+from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io._kept import Kept, frozen
+from spectramr_io.scanner_tissue_fit import Cells, Seen, refuse
+from spectramr_io.scanner_tissue_sum import add
+from spectramr_io.sequence_entries import noise_levels
+
+__all__ = ["MAX_TISSUES", "play_stack_tissues"]
+
+#: Tissues one play may hold: above it the engine's own sum over the cells is the better one.
+MAX_TISSUES = 64
+_PLANS = Kept(16)
+
+
+def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
+    """``(index of the occupied cells, tissue of each, (5, T) table on the host, occupied values)``."""
+    import torch
+
+    flat = {n: torch.stack([getattr(m, n) for m in layers]).flatten() for n in
+            ("t1_ms", "t2_ms", "pd", "adc", "ppm")}  # fmt: skip
+    if not bool(
+        torch.stack([v.isfinite().all() for v in flat.values()]).all() & (flat["pd"] >= 0).all()
+    ):
+        raise ValueError("play: a cell holds a non-finite value or a negative pd")
+    index = torch.nonzero(flat["pd"] > 0).flatten()
+    maps = {n: v[index] for n, v in flat.items()}
+    adc = maps["adc"] if layers[0].adc_known else torch.zeros_like(maps["adc"])
+    rows = torch.stack([maps["t1_ms"], maps["t2_ms"], adc, b1.flatten()[index]])
+    kinds, kind = torch.unique(rows, dim=1, return_inverse=True)
+    if kinds.shape[1] > MAX_TISSUES:
+        raise refuse(f"the object has {kinds.shape[1]} tissues, more than {MAX_TISSUES}")
+    mass = torch.bincount(kind, weights=maps["pd"].double(), minlength=kinds.shape[1])
+    table = torch.cat([kinds.double(), mass[None]]).cpu().numpy()
+    if not (table[:2] > 0).all():
+        raise ValueError("play: a cell holds pd > 0 but t1_ms or t2_ms <= 0")
+    table[:2] *= 1e-3
+    return index, kind, table, maps
+
+
+def _planned(seq: Any, layer_mm: float, min_amplitude: float, pairs: Any, **grid: Any) -> tuple:
+    """``(plan, info)`` of the sequence as written, kept: errors and motion are not in it."""
+    pairs = pairs or None
+
+    def make() -> tuple[Any, dict]:
+        plan = _native.sequence_plan(
+            seq.native, slice_mm=layer_mm, offset_mm=0.0, concomitant=None,
+            min_amplitude=min_amplitude, layers=pairs, **grid,
+        )  # fmt: skip
+        return plan, plan.info()
+
+    key = (
+        float(layer_mm),
+        float(min_amplitude),
+        frozen(pairs),
+        *(frozen(v) for v in grid.values()),
+    )
+    return _PLANS.of(seq.native, key, make)
+
+
+def play_stack_tissues(
+    seq: Any, layers: Sequence[Any], scanner: Any, *, matrix: tuple[int, int], z_mm: Sequence[float],
+    layer_mm: float, weight: float, scales: Any, voxel_z: tuple[int, int, float, float],
+    noise_std_of: Any, noise_seed: int | None, t2_prime_ms: Any, min_amplitude: float,
+    threads: int | None, coils: Any, pairs: Any = None, readouts: list[bool] | None = None,
+) -> Any:  # fmt: skip
+    """``scanner_volume._play_stack`` by tissue: the same arguments and result."""
+    import numpy as np
+    import torch
+
+    from spectramr_io.scanner_fields import positions
+    from spectramr_io.scanner_twin import Played, _convert, _seed, _spread
+    from spectramr_io.scanner_volume import _layered
+
+    errors = scanner.errors or scanner_errors.ScannerErrors()
+    bend = errors.gradient_nonlinearity
+    if scanner.concomitant or (bend is not None and not bend.linear()):
+        raise refuse("concomitant fields and nonlinear gradients are not in it")
+    if scales is not None:
+        raise refuse("a slice profile that is not symmetric, or that of a slab, is not in it")
+    first = layers[0]
+    if float(scanner.field_t) != float(first.field_t):
+        raise ValueError(
+            f"play: scanner.field_t {scanner.field_t} is not maps.field_t {first.field_t}"
+        )
+    layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
+    device = first.pd.device
+    shape = (len(layers), *first.pd.shape)
+    b0, b1 = (_layered(n, getattr(scanner, n), shape, device) for n in ("b0_hz", "b1_scale"))
+    index, kind, table, maps = _tissues(layers, b1)
+    fov, (ny, nx), os = tuple(float(v) for v in first.fov_mm), matrix, shape[2] // matrix[1]
+    grid = {"matrix": (ny, nx), "fov_mm": fov, "field_t": float(first.field_t)}
+    plan, info = _planned(seq, layer_mm, min_amplitude, pairs, cells=shape[1:], **grid)
+    if info["b_max"] > 100.0 and not first.adc_known:
+        raise ValueError(
+            f"play: b = {info['b_max']:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
+        )
+    samples = info["samples"]
+    if len(set(samples)) != 1:
+        raise refuse("readouts of different length are not in it")
+    moves, of_excitation = scanner_errors.poses(errors.motion, seq)
+    if moves and bool(b1.amax() > b1.amin()):
+        raise refuse("a B1 map that a moving object passes through is not in it")
+    delay = [v * 1e-6 for v in errors.gradient_delay_us]
+    eddy = [(a, t * 1e-3) for a, t in errors.eddy if a]
+    std = noise_levels(info["dwell_s"], {
+        **grid, "slice_mm": layer_mm, "noise_std": noise_std_of, "snr0": scanner.snr0_at_3t,
+        "noise_crossover_t": float(scanner.noise_crossover_t),
+    })  # fmt: skip
+    count, k_played = len(samples), info["k"].copy() if any(delay) or eddy else None
+    out = coils.new_zeros((len(coils), count, samples[0]))
+    if index.numel():
+        where = positions(shape[1:], matrix, fov, device=device)[:, None].repeat(1, shape[0], 1, 1)
+        where[2] = where.new_tensor(z_mm)[:, None, None]
+        prime = None if t2_prime_ms is None else _layered("t2_prime_ms", t2_prime_ms, shape, device)
+        if prime is not None and not bool((prime > 0).all()):
+            raise ValueError("play: a cell holds a t2_prime_ms that is not positive")
+        spread = _spread(scanner, first.pd, shape[0])
+        if spread is not None:
+            spread = spread[:, None].expand(3, *shape) if spread.ndim == 3 else spread
+            spread = spread.flatten(1)[:, index].double()
+        cells = Cells(
+            where.flatten(1)[:, index], maps["pd"], maps["t2_ms"].double() * 1e-3,
+            maps["ppm"].double() * (42.577 * float(first.field_t)),
+            None if prime is None else prime.flatten()[index].double() * 1e-3, spread, kind, index,
+        )  # fmt: skip
+        poses = None
+        if moves:
+            poses = tuple(
+                torch.as_tensor(np.stack([m[i] for m in moves]), device=device) for i in (0, 1)
+            )
+        seen = Seen(coils, b0, poses, (os, matrix, fov, *voxel_z))
+        got = _native.sequence_tissues(
+            plan, seq.native, table, delay, eddy, seen.reach(cells),
+            [[*r.reshape(-1), *(d * 1e-3)] for r, d in moves] or None, of_excitation or None,
+        )  # fmt: skip
+        k_played = None if k_played is None else got["q"].reshape(-1, 3)
+        pose = np.asarray(of_excitation or [0])[
+            info["excitation"] if moves else np.zeros(count, int)
+        ]
+        step = [v * 1e-3 for v in (layer_mm, fov[0] / shape[1], fov[1] / shape[2])]
+        centre = (-z_mm[0] / layer_mm, *((n // 2 + 0.5) * os - 0.5 for n in matrix))
+        add(
+            out,
+            got,
+            info["t_s"].reshape(count, -1),
+            pose,
+            seen,
+            cells,
+            b0,
+            step,
+            centre,
+            shape,
+            readouts,
+        )
+        out *= weight / (os * os * math.sqrt(ny * nx))
+    signal = out.flatten(1)
+    if noise_seed is not None:
+        level = np.repeat(std, samples).astype(np.float32)
+        signal = dispatch.op(
+            "scanner_twin:noise", signal, torch.from_numpy(level).to(device),
+            seed=_seed("noise_seed", noise_seed), threads=threads,
+        )  # fmt: skip
+    played = Played(
+        signal=signal, k=info["k"].copy(), t_s=info["t_s"].copy(), samples=list(samples),
+        noise_std=std, states=info["states"], dropped=info["dropped"], k_played=k_played,
+    )  # fmt: skip
+    return _convert(played, scanner)

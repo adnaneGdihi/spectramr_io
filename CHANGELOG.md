@@ -34,6 +34,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `scan_volume` serves CPMG echo trains in closed form (extended phase graph). `encode` finds the
   centre sample of a 3-D file over all three axes. New: `sequence_encoding.volume_kspace`.
 
+- `play` and `play_volume` take `method="tissues"`: the phase graph once per tissue and a non-uniform
+  transform over the cells, about 12 times faster for a patient of a few tissues with gradient errors and
+  motion (`docs/scanner-twin.md` states the bounds). The default, `"cells"`, is unchanged, and no longer
+  propagates states that no readout sees.
+- `nufft_3d` interpolates about 8 times faster on CUDA; samples differ from before by up to 1e-7 of the
+  largest.
+
 ## [0.1.0]
 
 First release.

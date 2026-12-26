@@ -320,6 +320,7 @@ def play(
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
     readouts: list[bool] | None = None,
+    method: str = "cells",
     threads: int | None = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
@@ -329,6 +330,10 @@ def play(
     ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
     that stay below ``min_amplitude`` of the equilibrium magnetisation are left out. ``readouts``, one
     bool per readout, names those to sample; the noise-free samples of the others are 0.
+
+    ``method="cells"`` follows the states in every cell. ``"tissues"`` follows them once per distinct
+    tissue and sums the cells by a non-uniform transform (``scanner_tissue``): far cheaper for a
+    patient of a few tissues, equal up to the errors stated there, and refused where it does not serve.
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -340,16 +345,16 @@ def play(
 
         run = partial(
             play, matrix=matrix, t2_prime_ms=t2_prime_ms, offset_mm=offset_mm,
-            min_amplitude=min_amplitude, readouts=readouts, threads=threads,
+            min_amplitude=min_amplitude, readouts=readouts, method=method, threads=threads,
         )  # fmt: skip
         return flowing(run, seq, maps, scanner, noise_seed, "signal")
-    if scanner.errors is not None and scanner.errors.active():
+    if method != "cells" or (scanner.errors is not None and scanner.errors.active()):
         from spectramr_io.scanner_volume import play_slice
 
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
-            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads,
+            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads, method=method,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]

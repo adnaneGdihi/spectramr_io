@@ -108,6 +108,33 @@ Limits:
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
 
+### `method="tissues"`: a patient of a few tissues
+
+`play(..., method="tissues")` and `play_volume(..., method="tissues")` follow the states once per
+distinct tissue (T1, T2, ADC and flip angle, at most 64) instead of in every cell. The amplitudes come
+from the phase graph on the host; the cells are then summed by a non-uniform transform of a few
+images that span what the readouts see (decay, off-resonance and coils), so gradient errors and motion
+move the samples of that transform and nothing else. The samples are those of the default
+`method="cells"` within these limits:
+
+* The expansion is fitted to `3e-5` and checked on other cells, coherences and samples; it grows until
+  the worst coherence is within `1e-3` of the largest one, or the play is refused.
+* Coherences that motion or gradient errors set apart are kept apart until an amplitude would be put
+  wrong by `2e-6` of the equilibrium.
+* Gradient moments are in closed form. The default cuts an eddy-current waveform into linear pieces, so
+  the two differ more at large b: up to `9e-4` of the largest sample at b = 1000 s/mm^2, which a finer cut of `"cells"` takes to
+  `6e-5`.
+
+Largest difference over the largest sample, 128 x 128, 4 coils, V100: `4e-5` without errors and `2e-4`
+with delay, eddy currents and a movement, for spin and gradient echo, inversion recovery, fast spin
+echo and echo planar. There `"cells"` itself moves by `1.5e-4` with `eddy_merge_per_m` and by `5e-5` with
+`min_amplitude`. With a pose per excitation at a short TR the difference reaches `8e-4`, and
+`"cells"` is faster. Five contrasts of a head with errors, TR 500 to 4000 ms, take 0.75 s where
+`"cells"` takes 9.4 s; plays of several contrasts may run in threads, with the same samples.
+
+Concomitant fields, nonlinear gradients, a slice profile that is not symmetric about the slice, a B1 map
+under a moving object and more than 64 tissues (a graded B1 map gives one per cell) are refused by name.
+
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a
 translation, the scan of rotated maps, single spins carried across changes of pose, `gamma G`
