@@ -418,6 +418,10 @@ out = play(code.sequence, maps, scanner, matrix=(128, 128), noise_seed=1)
 kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 ```
 
+## Functional experiments
+
+Repeated scans of an activating brain (BOLD): [functional-twin.md](functional-twin.md).
+
 ## Sources
 
 The reader and writer were written from the Pulseq file format specification (CC BY 4.0). pypulseq

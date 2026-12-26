@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Functional twin: BOLD task and resting-state experiments on the simulated brain
+  (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
+  `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
 - Patient twin: several diseases in one patient (`PatientSpec.also`, `patient_twin.Disease`,
   `disease_masks`). `course` and `with_tumour` refuse such maps.
 - Patient twin: `PatientSpec.tissue_cv` sets the between-patient spread of T1, T2, PD and ADC (0.04
