@@ -9,3 +9,4 @@ python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolut
 python/spectramr_io/spatial/resample.py,63,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
 python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
+python/spectramr_io/elastography.py,172,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."

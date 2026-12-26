@@ -2284,3 +2284,4 @@ crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,90,cpu,impl,R-SOLVER
 crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
 crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
 python/spectramr_io/thermometry.py,40,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
+python/spectramr_io/elastography.py,172,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
