@@ -4,10 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
-- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
-  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
-  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
-- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- Functional twin: BOLD task and resting-state experiments on the simulated brain
+  (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
+  `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
 - Patient twin: several diseases in one patient (`PatientSpec.also`, `patient_twin.Disease`,
   `disease_masks`). `course` and `with_tumour` refuse such maps.
 - Patient twin: `PatientSpec.tissue_cv` sets the between-patient spread of T1, T2, PD and ADC (0.04
@@ -68,6 +67,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
   states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
   object that turns, and the cost of a smaller one.
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 
 ## [0.1.0]
 
