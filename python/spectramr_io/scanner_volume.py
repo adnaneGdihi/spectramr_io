@@ -82,6 +82,7 @@ def _play_stack(
     threads: int | None,
     coil_at: Any,
     pairs: Any = None,
+    readouts: list[bool] | None = None,
 ) -> Any:
     """``voxel_z`` is ``(layers per voxel, nz, voxel_mm, centre_mm)`` of the stack's grid.
     ``pairs`` are ``(flip scales, mm)`` bins that the engine carries itself: they differ from the
@@ -165,6 +166,7 @@ def _play_stack(
             warp=warp,
             noise_std=noise_std_of,
             layers=pairs,
+            readouts=readouts,
             **gradients,
         )
         total, out = res["signal"], res
@@ -183,6 +185,7 @@ def play_slice(
     t2_prime_ms: Any,
     offset_mm: float,
     min_amplitude: float,
+    readouts: list[bool] | None,
     threads: int | None,
 ) -> Any:
     """``play`` of one slice under ``scanner.errors``."""
@@ -243,6 +246,7 @@ def play_slice(
         threads=threads,
         coil_at=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
+        readouts=readouts,
     )
 
 

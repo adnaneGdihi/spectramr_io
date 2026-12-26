@@ -163,8 +163,9 @@ def play_moving(
         total = None
         if rest is not None and not state.any():
             layers, last, total = layers[:1], rest, rest.signal
+        taken = (which.reshape(-1) == i).tolist()
         for layer in layers if total is None else ():
-            last = scanner_twin.play(seq, layer, exact, noise_seed=None, **play)
+            last = scanner_twin.play(seq, layer, exact, noise_seed=None, readouts=taken, **play)
             total = last.signal if total is None else total + last.signal
         if signal is None:
             signal = total.new_zeros(total.shape)

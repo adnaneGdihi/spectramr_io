@@ -8,6 +8,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   Faster slice profiles in the sequence engine. With the new options off, 8 of 18 reference cases
   differ from before by up to 1e-7 (max abs/max) in float32.
 - `ScannerErrors.gradient_nonlinearity`: nonlinear gradient coils in `play` and `play_volume`.
+- `play(readouts=...)` samples some readouts only, bit for bit those of the whole play; `play_moving`
+  uses it.
 - `sequence_library`: `gradient_echo` takes `partitions` for a 3-D acquisition.
 
 ## [0.1.0]

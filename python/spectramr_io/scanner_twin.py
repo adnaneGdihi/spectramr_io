@@ -288,6 +288,7 @@ def play(
     t2_prime_ms: Any = None,
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
+    readouts: list[bool] | None = None,
     threads: int | None = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
@@ -295,7 +296,8 @@ def play(
     The signal is referred to the receiver phase: an excitation and an ADC of equal phase give a
     real positive free induction decay. ``t2_prime_ms`` (a map) adds reversible dephasing.
     ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
-    that stay below ``min_amplitude`` of the equilibrium magnetisation are left out.
+    that stay below ``min_amplitude`` of the equilibrium magnetisation are left out. ``readouts``, one
+    bool per readout, names those to sample; the noise-free samples of the others are 0.
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -307,7 +309,7 @@ def play(
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
-            min_amplitude=float(min_amplitude), threads=threads,
+            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]
@@ -332,6 +334,7 @@ def play(
         snr0=scanner.snr0_at_3t,
         noise_crossover_t=float(scanner.noise_crossover_t),
         noise_seed=_seed("noise_seed", noise_seed),
+        readouts=readouts,
         threads=threads,
     )
     return _convert(Played(**out), scanner)
