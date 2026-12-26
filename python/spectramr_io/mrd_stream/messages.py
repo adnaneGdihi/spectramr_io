@@ -81,8 +81,9 @@ def acquisition(data: np.ndarray, traj: np.ndarray | None = None, **fields: obje
     head["version"], head["number_of_samples"], head["active_channels"] = 1, ns, nc
     head["available_channels"], head["center_sample"] = nc, ns // 2
     head["trajectory_dimensions"] = traj.shape[1]
-    for c in range(nc):
-        head["channel_mask"][c // 64] |= np.uint64(1 << (c % 64))
+    if nc > 1024:
+        raise IndexError(f"acquisition data has {nc} channels; the channel mask holds 1024")
+    head["channel_mask"] = np.packbits(np.arange(1024) < nc, bitorder="little").view("<u8")
     _set(head, fields)
     return Acquisition(head, data, traj)
 

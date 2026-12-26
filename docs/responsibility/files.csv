@@ -535,7 +535,7 @@ crates/spectramr_io/src/core/hdf5_writer_tests.rs,194,cpu,test-support,R-CORE-05
 crates/spectramr_io/src/core/ismrmrd.rs,248,cpu,owner,R-CORE-058,ISMRMRD acquisitions as a Reader
 crates/spectramr_io/src/core/ismrmrd_attrs.rs,146,cpu,owner,R-CORE-062,Per-acquisition header arrays and XML scalars record
 crates/spectramr_io/src/core/ismrmrd_bound.rs,131,cpu,owner,R-CORE-063,Header-table allocation bound judged by stored bytes
-crates/spectramr_io/src/core/ismrmrd_flags.rs,148,cpu,owner,R-CORE-061,Imaging acquisition flag logic and row checks
+crates/spectramr_io/src/core/ismrmrd_flags.rs,157,cpu,owner,R-CORE-061,Imaging acquisition flag logic and row checks
 crates/spectramr_io/src/core/ismrmrd_head.rs,271,cpu,owner,R-CORE-059,Acquisition table compound located by field name
 crates/spectramr_io/src/core/ismrmrd_header.rs,143,cpu,owner,R-CORE-110,ISMRMRD XML header as a dict of scalars
 crates/spectramr_io/src/core/ismrmrd_heap.rs,133,cpu,impl,R-CORE-059,Variable-length payloads from HDF5 global heap
@@ -1284,7 +1284,7 @@ crates/spectramr_io/src/py/fft.rs,278,py,shim,R-KERN-001,"Python bindings of `ke
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
 crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: SimpleITK's 18 floats (size, origin, spacing, direction), checked into the kernels' `Grid`."
 crates/spectramr_io/src/py/header.rs,123,py,shim,R-CORE-021,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
-crates/spectramr_io/src/py/ismrmrd.rs,94,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
+crates/spectramr_io/src/py/ismrmrd.rs,104,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 crates/spectramr_io/src/py/kernels_conv.rs,127,py,owner,R-PYAPI-029,"Python bindings of `kernels/conv` (scipy.ndimage semantics): C-contiguous float32/float64 arrays borrowed in, the caller's array out..."
 crates/spectramr_io/src/py/kernels_resample.rs,381,py,owner,R-PYAPI-028,"Python bindings of `kernels/interp`: SimpleITK-semantics resampling of `(C, X, Y, Z)` C-contiguous arrays (borrowed) into caller-own..."
 crates/spectramr_io/src/py/kernels_select.rs,227,py,owner,R-PYAPI-030,Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and borrowed; top-k and argsort write caller-own...
@@ -2271,7 +2271,7 @@ tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
 python/spectramr_io/mrd_stream/__init__.py,45,py,glue,R-PYAPI-098,Re-exports of the MRD streaming package.
 python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
-python/spectramr_io/mrd_stream/messages.py,167,py,impl,R-PYAPI-098,Message records and their encoding.
+python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
 python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
-python/spectramr_io/mrd_stream/session.py,223,py,owner,R-PYAPI-098,TCP server and client.
-python/spectramr_io/mrd_stream/grid.py,146,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
+python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
+python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.

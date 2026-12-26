@@ -7,13 +7,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from spectramr_io._native import ismrmrd_header
+from spectramr_io._native import ismrmrd_flags, ismrmrd_header
 from spectramr_io.mrd_stream import messages as m
 
-# Flag numbers of the non-imaging categories, as in core/ismrmrd_flags.rs (a test compares them).
-SKIPPED_FLAGS = (19, 20, 23, 24, 26, 27, 28, 29, 30, 31)
-CALIBRATION, CALIBRATION_AND_IMAGING, REVERSED = 20, 21, 22
-COMPRESSED_FLAGS = (53, 54, 55, 56)
 COUNTERS = ("slice", "contrast", "phase", "repetition", "set", "average")
 
 
@@ -31,16 +27,8 @@ class Grid:
     fov_mm: tuple[float, float, float]
 
 
-def _has(flags: int, number: int) -> bool:
-    return bool(flags >> (number - 1) & 1)
-
-
 def is_imaging(head: np.ndarray) -> bool:
-    flags = int(head["flags"])
-    return not any(
-        _has(flags, f) and not (f == CALIBRATION and _has(flags, CALIBRATION_AND_IMAGING))
-        for f in SKIPPED_FLAGS
-    )
+    return ismrmrd_flags(int(head["flags"]))[0]
 
 
 def _need(fields: dict, name: str) -> object:
@@ -78,8 +66,7 @@ def cartesian_grids(
         h = acq.head
         if not is_imaging(h):
             continue
-        flags = int(h["flags"])
-        if _has(flags, REVERSED) or any(_has(flags, f) for f in COMPRESSED_FLAGS):
+        if ismrmrd_flags(int(h["flags"]))[1]:
             raise ValueError(f"acquisition {i}: reversed or compressed readouts are not gridded")
         if int(h["encoding_space_ref"]) != 0 or int(h["idx"]["kspace_encode_step_2"]) != 0:
             raise ValueError(f"acquisition {i}: only the first encoding space, in 2-D, is gridded")

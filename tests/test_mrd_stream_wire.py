@@ -1,18 +1,15 @@
 """Byte layout against ``ismrmrd.h``, and truncated, oversized, hostile and stalled input."""
 
 import io
-import re
 import socket
 import struct
 import time
-from pathlib import Path
 
 import numpy as np
 import pytest
 import spectramr_io.mrd_stream as mrd
+from spectramr_io._native import ismrmrd_flags
 from spectramr_io.mrd_stream import grid, layout
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _samples():
@@ -153,8 +150,12 @@ def test_a_stream_without_close_raises():
             list(channel.data())
 
 
-def test_skipped_flags_match_the_reader():
-    rust = (ROOT / "crates/spectramr_io/src/core/ismrmrd_flags.rs").read_text()
-    body = rust.split("CATEGORIES")[1].split("];")[0]
-    assert tuple(map(int, re.findall(r'", (\d+)\)', body))) == grid.SKIPPED_FLAGS
-    assert "[53, 54, 55, 56]" in rust and grid.COMPRESSED_FLAGS == (53, 54, 55, 56)
+def test_every_flag_bit():
+    skipped = {19, 20, 23, 24, 26, 27, 28, 29, 30, 31}
+    head = np.zeros((), layout.ACQUISITION_DT)
+    for flag in range(1, 65):
+        head["flags"] = 1 << (flag - 1)
+        assert grid.is_imaging(head) == (flag not in skipped), flag
+        assert ismrmrd_flags(int(head["flags"]))[1] == (flag in {22, 53, 54, 55, 56}), flag
+        head["flags"] |= 1 << 20  # parallel calibration and imaging keeps flag 20 only
+        assert grid.is_imaging(head) == (flag == 20 or flag not in skipped), flag

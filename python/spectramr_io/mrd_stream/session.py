@@ -71,7 +71,10 @@ class Channel:
         return self._decoder.read()
 
     def send(self, msg: m.Message) -> None:
-        for part in m.encode(msg):
+        parts = m.encode(msg)
+        if sum(map(len, parts)) < 1 << 20:  # one packet run; a large image is not copied again
+            parts = [b"".join(parts)]
+        for part in parts:
             self.sock.settimeout(self.limits.message_timeout_s)
             self.sock.sendall(part)
 

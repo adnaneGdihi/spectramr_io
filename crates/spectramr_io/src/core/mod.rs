@@ -74,7 +74,7 @@ mod hdf5_writer_meta;
 pub mod ismrmrd;
 mod ismrmrd_attrs;
 mod ismrmrd_bound;
-mod ismrmrd_flags;
+pub(crate) mod ismrmrd_flags;
 mod ismrmrd_head;
 pub(super) mod ismrmrd_header;
 mod ismrmrd_heap;
