@@ -2,6 +2,7 @@
 the file's own samples, and a phantom played by the twin and gridded back. SIMULATED data."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -203,6 +204,7 @@ def test_pypulseq_reads_the_same_trajectory(name, tmp_path):
 def test_cuda_plays_them_as_the_cpu_does(name):
     maps, _ = phantom(1)
     _, want = played(written(name), maps)
-    _, got = played(written(name), Maps(*(m.cuda() for m in maps.arrays())))
+    moved = {n: getattr(maps, n).cuda() for n in ("t1_ms", "t2_ms", "pd", "adc", "ppm")}
+    _, got = played(written(name), replace(maps, **moved))
     assert got.device.type == "cuda"
     torch.testing.assert_close(got.cpu(), want, atol=1e-4 * want.abs().max().item(), rtol=0.0)
