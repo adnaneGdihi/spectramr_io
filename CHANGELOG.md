@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
 - `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
 - `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both
   engines; `patient_susceptibility.intravoxel_spread`, `patient_b0_spread` and `patient_b0(offset_mm=)`.

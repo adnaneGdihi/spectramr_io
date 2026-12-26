@@ -142,12 +142,25 @@ pub use table::STAGES;
 pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
 
 /// The plane classes that run their owner's Python by design (a sidecar read, the logger, a
-/// user callable).
-pub const PYTHON_STEPS: [&str; 4] = [
-    "Lambda",
-    "LoadAcquisitionMetadata",
-    "LoadDWIMetadata",
-    "_ValDebugStats",
+/// user callable, a torch step with a device form of its own), each with the options a config may
+/// give it (none where the config gives none).
+pub const PYTHON_STEPS: [(&str, &[&str]); 5] = [
+    ("Lambda", &[]),
+    ("LoadAcquisitionMetadata", &[]),
+    ("LoadDWIMetadata", &[]),
+    (
+        "TargetScanner",
+        &[
+            "protocol",
+            "tissue_contrast",
+            "slice_mm",
+            "apodization",
+            "noise_scale",
+            "voxel_spacing_mm",
+            "run_seed",
+        ],
+    ),
+    ("_ValDebugStats", &[]),
 ];
 
 /// The registry names experiment YAML gives a transform, each served by its class's row. They

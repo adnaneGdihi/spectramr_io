@@ -161,10 +161,11 @@ pub fn plane_table() -> Vec<Row> {
     for name in TREES {
         out.push(served("stage", name, None));
     }
-    for name in PYTHON_STEPS {
+    for (name, options) in PYTHON_STEPS {
+        let listed = (!options.is_empty()).then(|| owned(options));
         out.push(Row {
             status: Status::PythonStep,
-            ..served("stage", name, None)
+            ..served("stage", name, listed)
         });
     }
     for name in FORMATS {
