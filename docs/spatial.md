@@ -78,8 +78,12 @@ needs no trained network.
 - `threshold` (0.5) is BET's fractional intensity: smaller gives a larger mask.
 - `smoothness` (2) bends the surface less than the paper's 1, whose mask changed by up to 3 % (Dice 0.97)
   when the start moved by 1e-7. At 2 the smallest Dice was 0.992, so CPU and CUDA masks are close but not equal.
-- It was looked at on two 3 T T1 volumes, where it follows the brain with small leaks below it.
-- **At 64 mT it is not reliable**: on one person's T1 the surface ran into the neck. When a 3 T scan of the
-  person exists, mask that one, register it, and carry the mask over with
+- `height_mm` (150) treats what lies further below the top of the head as air. Without it the surface ran
+  down the neck on a 3 T head resampled to 1.5 mm (2395 mL; 1528 mL with it, 1443 mL at 1 mm) and on a
+  64 mT T1. Raise it for a very tall head, or if the lowest part of the cerebellum is cut.
+- It was looked at on seven volumes of two people. Two 3 T contrasts of one person agree at Dice 0.96.
+- **At 64 mT it is less reliable.** Against the 3 T mask of the same person the Dice was 0.93 (T1), 0.90 (T2)
+  and only 0.77 for a T2 with 5 mm slices, where the surface leaves the skull at the top. When a 3 T scan
+  exists, mask that one, register it, and carry the mask over with
   `resample_to(mask.float(), ..., interpolation="nearest") > 0.5`.
 - It does not test whether the surface crosses itself, and has no correction for a brightness gradient.
