@@ -11,7 +11,7 @@ from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["echo_amplitude", "read_cartesian", "refuse"]
+__all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady"]
 
 #: Fewest turns across a voxel of the slice axis that the net moment of a repetition must make.
 MIN_TURNS = 1.5
@@ -140,21 +140,24 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
         "b": float(b[centre]),
         "b_tensor": events[order[centre]].b_tensor,
         "centre": centre,
+        # Of each line, its readout of the sequence and its excitation.
+        "readouts": np.asarray(order),
+        "excitations": np.asarray([i for i, rep in enumerate(reps) if rep["read"]]),
         "events": events,
         "reference": order[centre],
     }
 
 
 def echo_amplitude(
-    a: dict, maps: Any, b1: Any, scale: Any, adc_known: bool, ideal_spoiling: bool
+    a: dict, maps: Any, b1: Any, scale: Any, adc_known: bool, ideal_spoiling: bool, checks: list
 ) -> Any:
-    """The echo amplitude of every cell of one layer, ``(h, w)`` float32, steady state."""
+    """The echo amplitude of every cell of one layer, ``(h, w)`` float32, steady state. What may
+    refuse it goes to ``checks``, which ``refuse_unsteady`` reads from the device once per scan."""
     import torch
 
     t1 = maps.t1_ms.double() * 1e-3
     occupied = maps.pd > 0
-    if bool((occupied & ~((maps.t1_ms > 0) & (maps.t2_ms > 0))).any()):
-        raise ValueError("closed form: a cell has pd > 0 but t1_ms or t2_ms <= 0")
+    broken = (occupied & ~((maps.t1_ms > 0) & (maps.t2_ms > 0))).any()
     t1 = torch.where(occupied, t1, torch.ones_like(t1))
     angle = torch.deg2rad(a["flip"] * b1.double() * scale[0])
     if a["spin_echo"]:
@@ -170,23 +173,34 @@ def echo_amplitude(
     mz = h / (1.0 - g)
     away = (1.0 - mz).abs() * g.abs() ** a["first"] / mz.abs().clamp_min(1e-12)
     away = torch.where(occupied, away, torch.zeros_like(away)).max()
-    if not float(away) <= MAX_TRANSIENT:
-        raise refuse(
-            f"the first line is {float(away):.1e} from the steady state (at most "
-            f"{MAX_TRANSIENT:.0e}): the transient is not served, add dummy repetitions"
-        )
+    left = torch.zeros_like(away)
     if not ideal_spoiling:
         t2 = torch.where(occupied, maps.t2_ms.double() * 1e-3, torch.ones_like(t1))
         rest = a["tr"] - (a["tau"] if a["spin_echo"] else 0.0)
-        left = float(torch.where(occupied, torch.exp(-rest / t2), 0.0).max())
-        if left > MAX_SURVIVAL:
-            raise refuse(
-                f"{left:.2f} of the transverse magnetisation survives to the next excitation (at "
-                f"most {MAX_SURVIVAL}); ideal_spoiling=True takes the signal as if none did"
-            )
+        left = torch.where(occupied, torch.exp(-rest / t2), 0.0).max()
+    checks.append(torch.stack([broken.double(), away, left]))
     s = maps.pd.double() * mz * torch.sin(angle)
     if a["spin_echo"]:
         s = s * 0.5 * (1.0 - turn)
     if adc_known and a["b"] > 0:
         s = s * torch.exp(-a["b"] * maps.adc.double())
     return torch.where(occupied, s, torch.zeros_like(s)).float()
+
+
+def refuse_unsteady(checks: list) -> None:
+    """Raises on what ``echo_amplitude`` found that the steady state does not serve."""
+    import torch
+
+    broken, away, left = torch.stack(checks).amax(0).tolist()
+    if broken:
+        raise ValueError("closed form: a cell has pd > 0 but t1_ms or t2_ms <= 0")
+    if not away <= MAX_TRANSIENT:
+        raise refuse(
+            f"the first line is {away:.1e} from the steady state (at most "
+            f"{MAX_TRANSIENT:.0e}): the transient is not served, add dummy repetitions"
+        )
+    if left > MAX_SURVIVAL:
+        raise refuse(
+            f"{left:.2f} of the transverse magnetisation survives to the next excitation (at "
+            f"most {MAX_SURVIVAL}); ideal_spoiling=True takes the signal as if none did"
+        )

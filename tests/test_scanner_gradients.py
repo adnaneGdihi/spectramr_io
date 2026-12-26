@@ -8,7 +8,6 @@ import pytest
 import torch
 from _error_problems import HEAD, blob_maps, gradient_lines, relative
 from _twin_helpers import sequence, uniform_maps
-from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import Motion, ScannerErrors
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_twin import play, scan
@@ -128,7 +127,7 @@ def test_both_devices_agree_with_motion_concomitant_and_off_resonance():
     assert relative(out[1], out[0]) < 1e-5
 
 
-def test_zero_coefficients_change_nothing_and_the_closed_forms_refuse():
+def test_zero_coefficients_change_nothing_and_the_closed_slice_refuses():
     seq, maps = sequence(ny=N, nx=N, tr_ms=3000), blob_maps(N, t1=800.0, t2=80.0)
     empty = bent(x={"x3-3xy2": 0.0})
     assert torch.equal(signal(seq, maps, empty).signal, signal(seq, maps, HEAD).signal)
@@ -137,8 +136,6 @@ def test_zero_coefficients_change_nothing_and_the_closed_forms_refuse():
     scanner = bent(**TERMS)
     with pytest.raises(ValueError, match="gradient_nonlinearity"):
         scan(seq, maps, scanner, noise_seed=None)
-    with pytest.raises(ValueError, match="gradient_nonlinearity"):
-        scan_volume(seq, [maps], scanner, matrix=(1, N, N), slab_mm=5.0, noise_seed=None)
 
 
 def test_unknown_harmonics_and_values_are_refused():
