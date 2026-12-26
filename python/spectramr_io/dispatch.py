@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 #: device type -> launcher(name, batch, items, **kwargs); only CUDA is built.
@@ -238,16 +239,12 @@ def device_type(batch: Mapping[str, Any], op: str = "apply") -> str:
     return device_of(*ts, op=op).type
 
 
-_op_modules: tuple[Any, Any, Any] | None = None
-
-
-def _load_op_modules() -> tuple[Any, Any, Any]:
-    global _op_modules
+@cache
+def _op_modules() -> tuple[Any, Any, Any]:
     import spectramr_io
     from spectramr_io import coverage, gpu
 
-    _op_modules = (spectramr_io, coverage, gpu)
-    return _op_modules
+    return spectramr_io, coverage, gpu
 
 
 def op(
@@ -264,7 +261,7 @@ def op(
     ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without the CUDA backend,
     raises naming the op: nothing is copied to the host.
     """
-    spectramr_io, coverage, gpu = _op_modules or _load_op_modules()
+    spectramr_io, coverage, gpu = _op_modules()
     table = coverage.TENSOR_OPS
     if name not in table:
         raise KeyError(f"unknown op {name!r}; the table lists {sorted(table)}")

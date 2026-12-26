@@ -139,7 +139,6 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
         "first": next(i for i, rep in enumerate(reps) if rep["read"]),
         "b": float(b[centre]),
         "b_tensor": events[order[centre]].b_tensor,
-        "centre": centre,
         # Of each line, its readout of the sequence and its excitation.
         "readouts": np.asarray(order),
         "excitations": np.asarray([i for i, rep in enumerate(reps) if rep["read"]]),

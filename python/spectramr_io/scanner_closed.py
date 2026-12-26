@@ -26,7 +26,7 @@ __all__ = ["noisy", "scan_volume"]
 def _kspace(
     a: dict,
     layers: Sequence[Any],
-    fields: tuple[Any, Any, Any, Any],
+    fields: tuple[Any, Any, Any],
     *,
     matrix: tuple[int, int],
     z_mm: Sequence[float],
@@ -40,8 +40,9 @@ def _kspace(
     amplitude: Any = None,
 ) -> Any:
     """``(coil, line, nx)``. Of an echo train ``amplitude(i, maps, b1)`` gives layer ``i``'s
-    ``(echo, h, w)``, and ``a["echo"]`` the echo of every line. ``fields`` is ``(coils (coil, L, h, w), b0, b1, ...)`` over the
-    layers. Layers that are one object (a slice profile's bins) are summed before the transform."""
+    ``(echo, h, w)``, and ``a["echo"]`` the echo of every line. ``fields`` is
+    ``(coils (coil, L, h, w), b0, b1)`` over the layers. Layers that are one object (a slice
+    profile's bins) are summed before the transform."""
     import numpy as np
     import torch
 
