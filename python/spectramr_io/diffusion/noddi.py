@@ -81,7 +81,8 @@ def noddi(signal: Any, bvals: Any, bvecs: Any) -> dict[str, Any]:
     """Maps of a series ``signal (E, *spatial)`` with ``b = 0`` volumes and at least two shells.
 
     Returns ``vic`` (intracellular fraction of the tissue), ``odi`` (orientation dispersion, 0 to
-    1), ``kappa``, ``viso`` (free water fraction), ``s0``, ``direction (3, ...)``, ``residual``
+    1), ``kappa``, ``viso`` (free water fraction), ``s0``, ``direction (3, ...)`` (frame of the
+    ``bvecs``), ``residual``
     (RMS of S/S0) and ``valid``. Intrinsic diffusivities are fixed at the paper's in vivo values."""
     from spectramr_io import dispatch
 

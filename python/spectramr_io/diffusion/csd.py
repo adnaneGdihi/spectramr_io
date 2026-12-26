@@ -88,7 +88,7 @@ def csd(
     threshold: float = 0.1, iterations: int = 50,
 ) -> Any:  # fmt: skip
     """The fibre orientation distribution of a single-shell series as even harmonic coefficients
-    ``(n, *spatial)``: ``||A f - s||^2 + penalty^2 ||B f where the amplitude is below threshold
+    ``(n, *spatial)``, in the frame of the ``bvecs`` (LPS for tracking): ``||A f - s||^2 + penalty^2 ||B f where the amplitude is below threshold
     of the first estimate's mean||^2``, ``penalty`` relative to the size of ``A``, iterated until
     the penalised directions stop changing. ``response`` is :func:`fibre_response`'s, with the same
     ``lmax``; more coefficients than directions are determined only by the constraint."""

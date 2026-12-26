@@ -2284,12 +2284,12 @@ crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,90,cpu,impl,R-SOLVER
 crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
 crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
 python/spectramr_io/thermometry.py,40,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
-python/spectramr_io/diffusion/kurtosis.py,146,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
-python/spectramr_io/diffusion/__init__.py,5,py,glue,R-SPATIAL-010,Exports.
+python/spectramr_io/diffusion/kurtosis.py,152,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
+python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
 python/spectramr_io/diffusion/sphere.py,58,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
-python/spectramr_io/diffusion/table.py,43,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
-python/spectramr_io/diffusion/csd.py,151,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
+python/spectramr_io/diffusion/table.py,69,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
+python/spectramr_io/diffusion/csd.py,153,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
 python/spectramr_io/diffusion/peaks.py,56,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
-python/spectramr_io/diffusion/tracking.py,258,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
+python/spectramr_io/diffusion/tracking.py,264,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
 python/spectramr_io/diffusion/noddi.py,164,py,owner,R-SPATIAL-013,NODDI model and fit.

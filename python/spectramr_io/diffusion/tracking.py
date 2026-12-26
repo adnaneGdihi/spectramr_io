@@ -2,12 +2,15 @@
 (probabilistic: the direction of each step is drawn in proportion to the distribution inside the
 turning cone, as iFOD1 of Tournier, Calamante & Connelly, Proc. ISMRM 2010, p. 1670).
 
-Positions are voxel indices. Directions are along the voxel axes (the frame of the ``bvecs``)."""
+Positions are voxel indices. Directions are in LPS patient axes, the frame of ``spatial.Grid``:
+peaks and distributions come from ``bvecs`` given in LPS (``fsl_to_lps`` converts FSL's)."""
 
 from __future__ import annotations
 
 import math
 from typing import Any
+
+import numpy as np
 
 from spectramr_io.diffusion.sphere import degrees_orders, harmonics, hemisphere
 from spectramr_io.spatial.grid import Grid
@@ -22,7 +25,8 @@ def track(
     peaks: Any, seeds: Any, grid: Grid, *, step: float | None = None, max_angle: float = 45.0,
     cutoff: float = 0.1, mask: Any = None, min_length: float = 0.0, max_length: float = 250.0,
 ) -> tuple[Any, Any]:  # fmt: skip
-    """Deterministic streamlines through ``peaks (count, 3, X, Y, Z)`` from ``seeds (N, 3)``.
+    """Deterministic streamlines through ``peaks (count, 3, X, Y, Z)``, vectors in LPS, from
+    ``seeds (N, 3)`` voxel indices.
 
     Each step follows, at the eight voxels around the point, the peak closest to the current
     direction, weighted trilinearly; it stops outside the volume or ``mask``, where no peak above
@@ -43,8 +47,8 @@ def track_fod(
     max_angle: float = 45.0, cutoff: float = 0.1, mask: Any = None, min_length: float = 0.0,
     max_length: float = 250.0,
 ) -> tuple[Any, Any]:  # fmt: skip
-    """Probabilistic streamlines through harmonic coefficients ``fod (n, X, Y, Z)`` as
-    :func:`~spectramr_io.diffusion.csd` returns them; ``seed`` fixes the draws, the same on CPU
+    """Probabilistic streamlines through harmonic coefficients ``fod (n, X, Y, Z)`` in LPS, as
+    :func:`~spectramr_io.diffusion.csd` returns them from LPS ``bvecs``; ``seed`` fixes the draws, the same on CPU
     and CUDA up to the rounding of each backend. Otherwise as :func:`track`; repeat a seed point
     for more streamlines from it."""
     from spectramr_io import dispatch
@@ -73,7 +77,7 @@ def _corners(at: Any, size: Any) -> tuple[Any, Any]:
 
 
 def _walk(
-    choose: Any, start: Any, first: Any, inside: Any, delta: Any, steps: int
+    choose: Any, start: Any, first: Any, inside: Any, to_index: Any, steps: int
 ) -> tuple[Any, Any]:
     """Follow ``choose(points, directions, step index)`` from ``start (W, 3)``: the points visited
     ``(W, steps, 3)`` after the start and how many of them are valid."""
@@ -91,7 +95,7 @@ def _walk(
         if found is None:
             break
         new, ok = found
-        q = p + new * delta
+        q = p + new @ to_index.T  # LPS direction to a step in voxel indices
         alive = alive & ok & inside(q)
         p = torch.where(alive[:, None], q, p)
         v = torch.where(alive[:, None], new, v)
@@ -122,7 +126,9 @@ def _streamlines(
     if points.dim() != 2 or points.shape[1] != 3 or len(points) == 0:
         raise ValueError(f"{op}: seeds must be (N, 3) voxel indices")
     size = torch.tensor(grid.size, device=device)
-    spacing = torch.tensor(grid.spacing, dtype=torch.float32, device=device)
+    to_index = torch.tensor(
+        step * np.linalg.inv(grid.matrix[:3, :3]), dtype=torch.float32, device=device
+    )
     keep = None
     if mask is not None:
         if tuple(mask.shape) != grid.size or mask.device != device:
@@ -144,7 +150,7 @@ def _streamlines(
         halves = []
         for half, sign in enumerate((1.0, -1.0)):
             choose = chooser(begin, half, len(here))
-            halves.append(_walk(choose, here, sign * first, inside, step / spacing, steps))
+            halves.append(_walk(choose, here, sign * first, inside, to_index, steps))
         (fwd, nf), (back, nb) = halves
         nb = torch.minimum(nb, steps - nf)  # max_length bounds the whole streamline
         line = torch.cat([back.flip(1), here[:, None], fwd], 1)

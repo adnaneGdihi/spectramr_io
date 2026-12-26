@@ -35,7 +35,8 @@ def _monomials(d: Any) -> tuple[Any, Any]:
 def kurtosis(
     signal: Any, bvals: Any, bvecs: Any, *, reweight: int = 2, floor: float = 1e-4
 ) -> dict[str, Any]:
-    """Maps of a series ``signal (E, *spatial)`` with ``bvals`` (s/mm^2) and ``bvecs (E, 3)``.
+    """Maps of a series ``signal (E, *spatial)`` with ``bvals`` (s/mm^2) and ``bvecs (E, 3)``;
+    ``direction`` and the tensors are in the frame of the ``bvecs``.
 
     Needs two nonzero shells and 15 directions. Returns ``md``, ``ad``, ``rd`` (mm^2/s), ``fa``,
     ``mk``, ``ak``, ``rk``, ``s0``, ``direction (3, ...)``, ``tensor (6, ...)``,

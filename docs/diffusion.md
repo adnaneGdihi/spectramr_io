@@ -1,8 +1,13 @@
 # Diffusion beyond the tensor
 
 `spectramr_io.diffusion`. One torch implementation on the device of the series (CPU or CUDA),
-float64 inside. A series is `(E, *spatial)`; `bvals` in s/mm^2, `bvecs (E, 3)` unit vectors in the
-axes the directions are wanted in. The diffusion tensor alone is `solvers.solve("dti_wls", ...)`.
+float64 inside. A series is `(E, *spatial)`; `bvals` in s/mm^2, `bvecs (E, 3)` unit vectors.
+
+**Frame.** Kurtosis, CSD and NODDI return directions and tensors in whatever frame the `bvecs` are
+in. Tracking requires LPS patient axes, the frame of `spatial.Grid` and the one DICOM stores gradient
+directions in. FSL `bvecs` run along the voxel axes, with the first
+component negated when the affine has a positive determinant: convert them with
+`fsl_to_lps(bvecs, grid)` (`lps_to_fsl` is the inverse). The diffusion tensor alone is `solvers.solve("dti_wls", ...)`.
 
 ## Kurtosis
 
@@ -45,9 +50,9 @@ distribution inside the turning cone (as iFOD1, Tournier et al., Proc. ISMRM 201
 same seed gives the same streamlines on one device. `write_tck(path, points, lengths, grid)` writes
 an MRtrix `.tck` in scanner RAS millimetres, which nibabel reads.
 
-Seeds and returned points are voxel indices of `grid`. Peaks and distributions must be expressed
-along the voxel axes, which is so when `bvecs` were (note that FSL `bvecs` flip the first axis when
-the affine has a positive determinant). No anatomical constraints, filtering of streamlines,
+Seeds and returned points are voxel indices of `grid`; peaks and distributions are in LPS, and each
+step is converted to voxel indices by the grid, so oblique and flipped volumes need nothing more.
+No anatomical constraints, filtering of streamlines,
 higher-order integration or `.trk` output.
 
 ## NODDI

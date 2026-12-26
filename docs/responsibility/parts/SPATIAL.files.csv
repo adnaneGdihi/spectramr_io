@@ -9,12 +9,12 @@ python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolut
 python/spectramr_io/spatial/resample.py,63,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
 python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
-python/spectramr_io/diffusion/kurtosis.py,146,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
-python/spectramr_io/diffusion/__init__.py,5,py,glue,R-SPATIAL-010,Exports.
+python/spectramr_io/diffusion/kurtosis.py,152,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
+python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
 python/spectramr_io/diffusion/sphere.py,58,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
-python/spectramr_io/diffusion/table.py,43,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
-python/spectramr_io/diffusion/csd.py,151,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
+python/spectramr_io/diffusion/table.py,69,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
+python/spectramr_io/diffusion/csd.py,153,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
 python/spectramr_io/diffusion/peaks.py,56,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
-python/spectramr_io/diffusion/tracking.py,258,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
+python/spectramr_io/diffusion/tracking.py,264,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
 python/spectramr_io/diffusion/noddi.py,164,py,owner,R-SPATIAL-013,NODDI model and fit.

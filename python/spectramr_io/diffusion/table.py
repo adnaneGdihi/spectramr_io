@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
+
+from spectramr_io.spatial.grid import Grid
+
 #: Voxels solved at once, to bound memory.
 CHUNK = 65536
 
@@ -41,3 +45,25 @@ def unflatten(x: Any, spatial: tuple[int, ...]) -> Any:
     """``(N, *tail)`` as ``(*tail, *spatial)``."""
     n = x.dim() - 1
     return x.movedim(0, -1).reshape(*x.shape[1:], *spatial) if n else x.reshape(spatial)
+
+
+def _fsl_frame(grid: Grid) -> tuple[np.ndarray, np.ndarray]:
+    """The rotation of ``grid``'s voxel axes into LPS and FSL's signs on those axes."""
+    u, _, vt = np.linalg.svd(grid.matrix[:3, :3])
+    handed = np.linalg.det(grid.matrix[:3, :3]) > 0  # the sign of the NIfTI affine's determinant
+    return u @ vt, np.array([-1.0 if handed else 1.0, 1.0, 1.0])
+
+
+def fsl_to_lps(bvecs: Any, grid: Grid) -> np.ndarray:
+    """FSL ``bvecs (N, 3)`` of an image on ``grid`` as directions in LPS patient axes.
+
+    FSL writes them along the voxel axes, with the first component negated when the affine has a
+    positive determinant (FDT user guide)."""
+    rotation, sign = _fsl_frame(grid)
+    return (np.asarray(bvecs, dtype=np.float64) * sign) @ rotation.T
+
+
+def lps_to_fsl(bvecs: Any, grid: Grid) -> np.ndarray:
+    """The inverse of :func:`fsl_to_lps`."""
+    rotation, sign = _fsl_frame(grid)
+    return (np.asarray(bvecs, dtype=np.float64) @ rotation) * sign
