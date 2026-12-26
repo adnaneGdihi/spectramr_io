@@ -17,3 +17,19 @@ Limits: no positivity constraint on `K`, no Rician bias correction, no outlier r
 high `b` biases `K`; a voxel with a non-positive-definite tensor or a floored sample is NaN.
 Checked on the model's own signals and on two Gaussian pools against `3 var(D) / mean(D)^2`; not on
 a real multi-shell scan.
+
+## Constrained spherical deconvolution
+
+`response = fibre_response(signal, bvals, bvecs, mask=None)`, then `csd(signal, bvals, bvecs,
+response)` gives the fibre orientation distribution as even spherical harmonic coefficients (order
+of `diffusion.sphere.degrees_orders`), and `peaks(fod)` its maxima as `(count, 3, *spatial)`
+vectors (direction times amplitude). The method is Tournier, Calamante and Connelly (NeuroImage
+35:1459, 2007): a single-fibre response in zonal harmonics, and least squares with a penalty on the
+amplitudes below 0.1 times the mean of an unconstrained degree-4 estimate, on 300 directions,
+iterated. One shell plus `b = 0` volumes. The basis is this package's own; coefficients are not
+interchangeable with other software without converting.
+
+Without a mask the response comes from the voxels of highest anisotropy, which assumes they hold one
+fibre population. Measured on two equal planted fibres (Gaussian compartments, 64 directions,
+b = 3000, SNR 40): mean peak error 1.9 degrees at a 90 degree crossing and 2.5 at 60 degrees, worst
+6. Crossings much below 45 degrees are not separated, and nothing was run on a real scan.

@@ -64,6 +64,9 @@ NO_THREADS = {
     "spatial:mask",
     "spatial:brain",
     "diffusion:kurtosis",
+    "diffusion:response",
+    "diffusion:csd",
+    "diffusion:peaks",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 

@@ -91,7 +91,9 @@ def _chunk(y: Any, design: Any, scale: Any, reweight: int, floor: float) -> dict
         normal = torch.einsum("ne,ei,ej->nij", w, x, x)
         chol, info = torch.linalg.cholesky_ex(normal)
         solvable = info == 0
-        chol = torch.where(solvable[:, None, None], chol, torch.eye(22, dtype=y.dtype, device=y.device))
+        chol = torch.where(
+            solvable[:, None, None], chol, torch.eye(22, dtype=y.dtype, device=y.device)
+        )
         c = torch.cholesky_solve(((w * z) @ x)[..., None], chol)[..., 0]
         if i < reweight:
             fitted = c @ x.T
@@ -123,8 +125,13 @@ def _maps(c: Any, valid: Any) -> dict[str, Any]:
     sphere = torch.as_tensor(hemisphere(SPHERE), dtype=c.dtype, device=c.device)
     e1, e2, e3 = vectors[:, :, 2], vectors[:, :, 1], vectors[:, :, 0]
     angle = torch.arange(CIRCLE, dtype=c.dtype, device=c.device) * (math.pi / CIRCLE)
-    ring = torch.cos(angle)[None, :, None] * e2[:, None] + torch.sin(angle)[None, :, None] * e3[:, None]
-    mk = torch.cat([apparent(sphere.expand(len(c), -1, -1)[:, i : i + 64]) for i in range(0, SPHERE, 64)], 1)
+    ring = (
+        torch.cos(angle)[None, :, None] * e2[:, None]
+        + torch.sin(angle)[None, :, None] * e3[:, None]
+    )
+    mk = torch.cat(
+        [apparent(sphere.expand(len(c), -1, -1)[:, i : i + 64]) for i in range(0, SPHERE, 64)], 1
+    )
     out = {
         "md": md * 1e-3,
         "ad": values[:, 2] * 1e-3,
@@ -139,8 +146,6 @@ def _maps(c: Any, valid: Any) -> dict[str, Any]:
         "kurtosis_tensor": v / (md**2).clamp(min=1e-30)[:, None],
     }
     nan = float("nan")
-    out = {
-        k: torch.where(valid.reshape(-1, *[1] * (x.dim() - 1)), x, nan) for k, x in out.items()
-    }
+    out = {k: torch.where(valid.reshape(-1, *[1] * (x.dim() - 1)), x, nan) for k, x in out.items()}
     out["valid"] = valid
     return out

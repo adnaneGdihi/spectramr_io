@@ -34,5 +34,6 @@ def rotation(seed):
 def compartments(b, g, fractions, tensors, s0=1000.0):
     """A mixture of Gaussian compartments: ``s0 sum_k f_k exp(-b g' D_k g)``."""
     return s0 * sum(
-        f * np.exp(-b * np.einsum("ei,ij,ej->e", g, d, g)) for f, d in zip(fractions, tensors)
+        f * np.exp(-b * np.einsum("ei,ij,ej->e", g, d, g))
+        for f, d in zip(fractions, tensors, strict=True)
     )

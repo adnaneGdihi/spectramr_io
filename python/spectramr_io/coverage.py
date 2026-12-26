@@ -30,10 +30,12 @@ from spectramr_io import (
     transform_entries,
     window_entries,
 )
+from spectramr_io.diffusion.csd import CSD, RESPONSE, csd_run, response_run
+from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
+from spectramr_io.diffusion.peaks import PEAKS, peaks_run
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
-from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
 from spectramr_io.spatial.brain import BRAIN, brain_run
 from spectramr_io.spatial.deformable import DEFORM, deform_run
 from spectramr_io.spatial.mask_tools import MASK, mask_run
@@ -147,6 +149,9 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     BRAIN: {"cpu": brain_run, "cuda": brain_run},
     # Diffusion beyond the tensor (``spectramr_io.diffusion``), likewise.
     KURTOSIS: {"cpu": kurtosis_run, "cuda": kurtosis_run},
+    RESPONSE: {"cpu": response_run, "cuda": response_run},
+    CSD: {"cpu": csd_run, "cuda": csd_run},
+    PEAKS: {"cpu": peaks_run, "cuda": peaks_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

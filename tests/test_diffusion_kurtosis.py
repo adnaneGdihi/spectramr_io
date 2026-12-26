@@ -41,7 +41,9 @@ def test_recovers_the_model(dev):
         want = k * md**2 / d**2  # K(n) = MD^2 W / D(n)^2
         assert abs(float(out["mk"][i]) / want.mean() - 1) < 2e-3
         assert abs(float(out["ak"][i]) - k * md**2 / 1.7e-3**2) < 1e-6
-        perp = [r[:, 1] * np.cos(t) + r[:, 2] * np.sin(t) for t in np.linspace(0, np.pi, 400, False)]
+        perp = [
+            r[:, 1] * np.cos(t) + r[:, 2] * np.sin(t) for t in np.linspace(0, np.pi, 400, False)
+        ]
         ring = k * md**2 / np.array([p @ tensor @ p for p in perp]) ** 2
         assert abs(float(out["rk"][i]) / ring.mean() - 1) < 1e-5
 

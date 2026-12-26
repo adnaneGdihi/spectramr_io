@@ -13,3 +13,5 @@ python/spectramr_io/diffusion/kurtosis.py,146,py,owner,R-SPATIAL-010,Kurtosis fi
 python/spectramr_io/diffusion/__init__.py,5,py,glue,R-SPATIAL-010,Exports.
 python/spectramr_io/diffusion/sphere.py,58,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
 python/spectramr_io/diffusion/table.py,43,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
+python/spectramr_io/diffusion/csd.py,151,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
+python/spectramr_io/diffusion/peaks.py,56,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
