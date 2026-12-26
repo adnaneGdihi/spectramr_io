@@ -1,8 +1,7 @@
-//! Python shims of the readers other than NIfTI: each converts its arguments and hands the
+//! Python shims of the readers other than NIfTI and DICOM: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
 use super::buffer::src_of;
-use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
@@ -10,76 +9,11 @@ use super::core::jpeg_read::Jpeg;
 use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
-use super::read::{Record, read_new, read_out, read_src_out, record, selector, to_py};
+use super::read::{Record, read_new, read_out, record, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
-
-/// `(array, attrs)` for a DICOM file, an in-memory DICOM file (`bytes`, `bytearray`,
-/// `memoryview`), or a series directory ordered along the slice normal.
-///
-/// The stored samples, indexed by `selector` (ints, slices; Ellipsis on a file), rescaled where
-/// RescaleSlope or RescaleIntercept is present (per frame for Enhanced MR; a lone tag with the
-/// other at its identity). `float_dtype=None` keeps the samples raw unless some slice is
-/// rescaled, then float64; `"float32"` / `"float64"` return every sample in that float,
-/// computed as NumPy does in it. `attrs["affine"]` is LPS (`attrs["frame"]`); see
-/// `core/dicom_geometry.rs`.
-///
-/// A buffer, like a file, needs the preamble, `DICM` and a file meta group. `force=True` is
-/// pydicom's: it also reads a stream (or a single file) without the preamble, without `DICM`, or
-/// a bare data set (explicit or implicit VR little endian); see `core/dicom_bytes.rs`. Only
-/// native syntaxes decode either way, and `force` does not apply to a series directory.
-///
-/// `rescale=False` (a bool; anything else raises) skips the slope and intercept: the stored
-/// samples, bit-masked and sign-extended per BitsStored, in the stored integer dtype (any float
-/// option still converts them). `attrs["scaling_applied"]` is then False, `scl_slope` and
-/// `scl_inter` are the reference slice's declared values, and `scl_slopes` / `scl_inters` give
-/// each picked slice's.
-#[pyfunction]
-#[pyo3(signature = (src, selector=None, float_dtype=None, force=false, rescale=true))]
-fn read_dicom<'py>(
-    py: Python<'py>,
-    src: &Bound<'py, PyAny>,
-    selector: Option<&Bound<'py, PyAny>>,
-    float_dtype: Option<&str>,
-    force: bool,
-    rescale: bool,
-) -> PyResult<Record<'py>> {
-    let float = float_dtype
-        .map(Float::parse)
-        .transpose()
-        .map_err(|e| to_py("dicom", e))?;
-    let sel = self::selector(selector, None);
-    let src = src_of(src)?;
-    let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force, rescale));
-    record(py, plan.map_err(|e| to_py("dicom", e))?)
-}
-
-/// [`read_dicom`] (a path or a buffer, `force`) decoded straight into `out`, which must already
-/// have the selection's shape and dtype; returns the attrs.
-#[pyfunction]
-#[pyo3(signature = (src, out, selector=None, float_dtype=None, force=false, rescale=true))]
-fn read_dicom_into<'py>(
-    py: Python<'py>,
-    src: &Bound<'py, PyAny>,
-    out: &Bound<'py, PyAny>,
-    selector: Option<&Bound<'py, PyAny>>,
-    float_dtype: Option<&str>,
-    force: bool,
-    rescale: bool,
-) -> PyResult<Bound<'py, PyDict>> {
-    let float = float_dtype
-        .map(Float::parse)
-        .transpose()
-        .map_err(|e| to_py("dicom", e))?;
-    let sel = self::selector(selector, None);
-    let src = src_of(src)?;
-    let plan = py
-        .detach(|| Dicom::open_source(&src, &sel, float, force, rescale))
-        .map_err(|e| to_py("dicom", e))?;
-    read_src_out(py, plan, out)
-}
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).
 #[pyfunction]
@@ -219,8 +153,6 @@ fn read_jpeg<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(read_dicom, m)?)?;
-    m.add_function(wrap_pyfunction!(read_dicom_into, m)?)?;
     m.add_function(wrap_pyfunction!(read_hdf5, m)?)?;
     m.add_function(wrap_pyfunction!(read_hdf5_into, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_close_all, m)?)?;

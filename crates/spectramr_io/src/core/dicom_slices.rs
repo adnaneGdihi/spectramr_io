@@ -67,8 +67,9 @@ pub fn same_files(files: &[Header]) -> Res<()> {
                 format!("{:?}", b.photometric),
             );
         }
-        if let Some(name) = differs(&a.acq, &b.acq) {
-            return differ(name, format!("{:?}", a.acq), format!("{:?}", b.acq));
+        let (aa, ba) = (a.acq(0), b.acq(0));
+        if let Some(name) = differs(aa, ba) {
+            return differ(name, format!("{aa:?}"), format!("{ba:?}"));
         }
     }
     Ok(())

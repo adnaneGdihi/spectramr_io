@@ -240,6 +240,52 @@ reads after warm-up, two invocations:
   for PixelData, because dicom-object exposes no PixelData offset). Not measured.
 - Not measured: compressed transfer syntaxes, enhanced multi-frame objects, cold cache, other CPUs.
 
+### Several volumes in one folder
+
+Hospital folders often hold more than one volume. `read.list_dicom(path)` returns one record per
+volume, from the headers only; `load(path, key=name)` (or `read_dicom(path, volume=name)`) reads one,
+and `read.read_dicom_volumes(path)` returns `{name: (array, attrs)}`. A plain `load` of such a folder
+raises and lists the names.
+
+Images belong to one volume when they share series, size, sample type, orientation, image type and
+part (magnitude, phase, real, imaginary), echo, repetition and inversion time, flip angle, field,
+b-value and direction. Images that agree in all of these at one position are time points, in the order
+of temporal position, acquisition number and instance number; a time point with a missing slice raises.
+Names hold what differs: `echo1`, `ti2`, `fa15`, `b1000_dir3`, `b0_t2`, `phase`, `s5_echo1`, `t01`
+(echo, TI and TR are ranks; flip angle and b are values). Read the numbers from the record, not from
+the name: `echo_time`, `repetition_time`, `inversion_time` (ms), `flip_angle`, `b_value`, and
+
+- `b_vector`: the diffusion direction in LPS patient axes, as DICOM stores it;
+- `b_vector_image`: its cosines with increasing (row, column, slice) of the returned array. This is
+  not an FSL `bvec`, whose axis order and sign convention differ.
+
+b-values and directions come from the public elements and from the private ones Siemens documents,
+(0019,xx0C) and (0019,xx0E). GE's and Philips' private forms are not read: such volumes are told apart
+only as time points and their `b_value` is `None`.
+
+A Siemens mosaic (one picture tiled with the slices of a volume) is cut into its slices. Tile count
+and slice normal come from the CSA image header, the slice step from SpacingBetweenSlices; the first
+tile's position is corrected for the size of the picture, as nibabel documents. A mosaic without those
+values, or with a reversed slice order (`ProtocolSliceNumber` not 0), raises. Only synthetic mosaics
+were at hand, so this path has not met a scanner's file.
+
+### Compressed pixels
+
+| transfer syntax | decoder | checked against |
+|---|---|---|
+| RLE (1.2.840.10008.1.2.5) | `core/dicom_rle.rs`, PS3.5 Annex G | pydicom's encoder |
+| JPEG lossless, any predictor (.4.57) and predictor 1 (.4.70) | `core/dicom_jpeg.rs` over `jpeg-decoder` | GDCM's encoder and decoder |
+| JPEG-LS lossless (.4.80) | `core/dicom_jpegls.rs`, ITU-T T.87 | the example of T.87 H.3, GDCM's decoder |
+| JPEG 2000 lossless (.4.90) | `core/dicom_j2k.rs` over `hayro-jpeg2000` | OpenJPEG's and GDCM's encoders |
+
+All comparisons are bit for bit. Refused by name: every lossy syntax, JPEG-LS presets that change
+MAXVAL or RESET, restart intervals and colour. The three compressed copies of `MR_small.dcm` that
+pydicom ships (RLE, JPEG-LS, JPEG 2000) read equal to the original. A frame's decoded size may be at most 1024 times the
+stored bytes or 256 MiB, whichever is larger, so a small file cannot ask for unbounded memory. One
+256 x 256 slice (12-bit content, one thread, a shared and busy node, median of 30) takes 0.04 ms raw,
+0.25 ms RLE, 1.9 ms JPEG lossless, 3.3 ms JPEG-LS and 10.6 ms JPEG 2000; slices decode in parallel. No
+compressed file from a scanner or an archive was at hand.
+
 ## Header-only reads and container probes (`read_headers`, `data/readers/containers.py`)
 
 What a file stores, with no array decoded, on the native backend; the python backend answers the

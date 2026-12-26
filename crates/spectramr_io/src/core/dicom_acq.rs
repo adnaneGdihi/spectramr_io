@@ -1,11 +1,15 @@
 //! MR acquisition parameters a DICOM read reports in its attrs. A classic MR image carries them
-//! at the top level; an Enhanced MR image in functional-group macros, which must agree across
-//! frames. Tags (PS3.6): RepetitionTime (0018,0080), EchoTime (0018,0081), FlipAngle (0018,1314),
+//! at the top level; an Enhanced MR image in functional-group macros, which a single volume needs to
+//! agree across frames (`dicom_split.rs` tells the volumes of a mixed file apart). Tags (PS3.6): RepetitionTime (0018,0080), EchoTime (0018,0081), FlipAngle (0018,1314),
 //! MagneticFieldStrength (0018,0087), InPlanePhaseEncodingDirection (0018,1312),
 //! DiffusionBValue (0018,9087), DiffusionGradientOrientation (0018,9089); Enhanced MR reports
-//! EffectiveEchoTime (0018,9082) as the echo time.
+//! EffectiveEchoTime (0018,9082) as the echo time, and InversionTimes (0018,9079), when there is one,
+//! as InversionTime (0018,0082). Siemens files without the public diffusion elements carry the
+//! b-value and the direction (patient axes) in the documented private (0019,xx0C) and (0019,xx0E).
 
-use super::dicom_tags::{err_at, fixed, text};
+use super::dicom_tags::{
+    err_at, fixed, floats, group_items, item, private, private_doubles, private_number, text,
+};
 use super::error::Error;
 use super::reader::Attr;
 use dicom_core::Tag;
@@ -24,10 +28,7 @@ pub struct Acq {
     pub pe_dir: Option<String>,
     pub b_value: Option<f64>,
     pub gradient: Option<[f64; 3]>,
-}
-
-fn item(obj: &Obj, seq: Tag) -> Option<&Obj> {
-    obj.get(seq)?.items()?.first()
+    pub ti: Option<f64>,
 }
 
 fn num(obj: Option<&Obj>, tag: Tag, name: &str, path: &Path) -> Res<Option<f64>> {
@@ -43,6 +44,10 @@ fn from(obj: &Obj, top: &Obj, path: &Path) -> Res<Acq> {
     let echo = item(obj, tags::MR_ECHO_SEQUENCE);
     let fov = item(obj, tags::MRFOV_GEOMETRY_SEQUENCE).unwrap_or(obj);
     let diff = item(obj, tags::MR_DIFFUSION_SEQUENCE).unwrap_or(obj);
+    let ti = match item(obj, tags::MR_MODIFIER_SEQUENCE) {
+        Some(m) => floats(m, tags::INVERSION_TIMES, path)?.filter(|v| v.len() == 1),
+        None => floats(obj, tags::INVERSION_TIME, path)?,
+    };
     let grad = item(diff, tags::DIFFUSION_GRADIENT_DIRECTION_SEQUENCE).unwrap_or(diff);
     Ok(Acq {
         tr: num(timing, tags::REPETITION_TIME, "RepetitionTime", path)?,
@@ -70,7 +75,18 @@ fn from(obj: &Obj, top: &Obj, path: &Path) -> Res<Acq> {
             "DiffusionGradientOrientation",
             path,
         )?,
+        ti: ti.and_then(|v| v.first().copied()),
     })
+}
+
+/// Siemens' private b-value and direction, where the file has no public ones.
+fn siemens(obj: &Obj, a: Acq) -> Acq {
+    let el = |e| private(obj, 0x0019, "SIEMENS MR HEADER", e);
+    Acq {
+        b_value: a.b_value.or_else(|| private_number(el(0x0C)?)),
+        gradient: a.gradient.or_else(|| private_doubles(el(0x0E)?)),
+        ..a
+    }
 }
 
 /// Field-wise merge: a field the item lacks keeps the file's value.
@@ -83,43 +99,46 @@ fn overlay(base: &Acq, over: Acq) -> Acq {
         pe_dir: over.pe_dir.or_else(|| base.pe_dir.clone()),
         b_value: over.b_value.or(base.b_value),
         gradient: over.gradient.or(base.gradient),
+        ti: over.ti.or(base.ti),
     }
 }
 
-/// The file's parameters; an Enhanced MR file's shared group, then each per-frame group, overlay
-/// them, and frames that disagree raise.
-pub fn acquisition(obj: &Obj, path: &Path) -> Res<Acq> {
-    let mut acq = from(obj, obj, path)?;
-    if let Some(shared) = item(obj, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE) {
+/// The file's parameters: one entry when every frame has the same, else one per frame. An Enhanced
+/// MR file's shared group, then each per-frame group, overlay the top level.
+pub fn acquisitions(obj: &Obj, path: &Path) -> Res<Vec<Acq>> {
+    let mut acq = siemens(obj, from(obj, obj, path)?);
+    let (shared, frames) = group_items(obj);
+    if let Some(shared) = shared {
         acq = overlay(&acq, from(shared, obj, path)?);
     }
-    let Some(frames) = obj
-        .get(tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE)
-        .and_then(|e| e.items())
-    else {
-        return Ok(acq);
-    };
-    let mut first: Option<Acq> = None;
-    for (k, f) in frames.iter().enumerate() {
-        let a = overlay(&acq, from(f, obj, path)?);
-        match &first {
-            None => first = Some(a),
-            Some(f0) => {
-                if let Some(name) = differs(f0, &a) {
-                    return Err(err_at(
-                        path,
-                        format!(
-                            "{name} differs between frame 0 and frame {k}; the file mixes acquisitions"
-                        ),
-                    ));
-                }
-            }
-        }
-    }
-    Ok(first.unwrap_or(acq))
+    let all = frames
+        .iter()
+        .map(|f| Ok(overlay(&acq, from(f, obj, path)?)))
+        .collect::<Res<Vec<Acq>>>()?;
+    Ok(match all.first() {
+        None => vec![acq],
+        Some(a) if all.iter().all(|b| a == b) => vec![a.clone()],
+        Some(_) => all,
+    })
 }
 
-/// The DICOM keyword of the first field on which two acquisitions differ.
+/// Refuse a file read as one volume whose frames differ in a parameter [`differs`] compares.
+pub fn one_acquisition(all: &[Acq], path: &Path) -> Res<()> {
+    let hit = all
+        .iter()
+        .enumerate()
+        .find_map(|(k, a)| Some((k, differs(&all[0], a)?)));
+    match hit {
+        Some((k, name)) => Err(err_at(
+            path,
+            format!("{name} differs between frame 0 and frame {k}; the file mixes acquisitions"),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The DICOM keyword of the first field on which two acquisitions differ. The inversion time is
+/// not compared: slices of one volume may each have their own.
 pub fn differs(a: &Acq, b: &Acq) -> Option<&'static str> {
     [
         (a.tr != b.tr, "RepetitionTime"),
@@ -154,6 +173,7 @@ impl Acq {
                 "diffusion_gradient_orientation".into(),
                 grad.unwrap_or(Attr::None),
             ),
+            ("inversion_time".into(), self.ti.into()),
         ]
     }
 }

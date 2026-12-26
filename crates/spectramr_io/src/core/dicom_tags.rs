@@ -7,6 +7,7 @@ use dicom_core::Tag;
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
 use dicom_object::InMemDicomObject as Obj;
+use dicom_object::mem::InMemElement;
 use std::fmt::Display;
 use std::path::Path;
 
@@ -95,7 +96,7 @@ fn rescale(obj: &Obj, path: &Path) -> Res<Option<(f64, f64)>> {
     })
 }
 
-fn top_plane(obj: &Obj, path: &Path) -> Res<Plane> {
+pub fn top_plane(obj: &Obj, path: &Path) -> Res<Plane> {
     Ok(Plane {
         ipp: fixed(
             obj,
@@ -114,8 +115,18 @@ fn top_plane(obj: &Obj, path: &Path) -> Res<Plane> {
     })
 }
 
-fn first_item(obj: Option<&Obj>, seq: Tag) -> Option<&Obj> {
-    obj?.get(seq)?.items()?.first()
+/// The first item of sequence `seq`.
+pub fn item(obj: &Obj, seq: Tag) -> Option<&Obj> {
+    obj.get(seq)?.items()?.first()
+}
+
+/// An Enhanced MR file's shared functional group and its per-frame groups (empty when absent).
+pub fn group_items(obj: &Obj) -> (Option<&Obj>, &[Obj]) {
+    let frames = obj.get(tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE);
+    (
+        item(obj, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE),
+        frames.and_then(|e| e.items()).unwrap_or(&[]),
+    )
 }
 
 /// The item of macro `seq` for one frame: per-frame, else shared; in both groups it raises.
@@ -126,7 +137,10 @@ fn macro_item<'a>(
     k: usize,
     path: &Path,
 ) -> Res<Option<&'a Obj>> {
-    match (first_item(frame, seq), first_item(shared, seq)) {
+    match (
+        frame.and_then(|f| item(f, seq)),
+        shared.and_then(|s| item(s, seq)),
+    ) {
         (Some(_), Some(_)) => Err(err_at(
             path,
             format!(
@@ -154,7 +168,7 @@ fn macro_name(seq: Tag) -> &'static str {
 /// group, else the shared group, else (except the position of a multi-frame file) the top level.
 pub fn planes(obj: &Obj, frames: usize, path: &Path) -> Res<Vec<Plane>> {
     let top = top_plane(obj, path)?;
-    let shared = first_item(Some(obj), tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE);
+    let shared = item(obj, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE);
     let per = obj
         .get(tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE)
         .and_then(|e| e.items());
@@ -176,8 +190,8 @@ pub fn planes(obj: &Obj, frames: usize, path: &Path) -> Res<Vec<Plane>> {
     let mut out = Vec::with_capacity(frames);
     for k in 0..frames {
         let f = per.and_then(|p| p.get(k));
-        let item = |seq| macro_item(f, shared, seq, k, path);
-        let ipp = match item(tags::PLANE_POSITION_SEQUENCE)? {
+        let group = |seq| macro_item(f, shared, seq, k, path);
+        let ipp = match group(tags::PLANE_POSITION_SEQUENCE)? {
             Some(m) => fixed(
                 m,
                 tags::IMAGE_POSITION_PATIENT,
@@ -187,7 +201,7 @@ pub fn planes(obj: &Obj, frames: usize, path: &Path) -> Res<Vec<Plane>> {
             None if frames == 1 => top.ipp,
             None => None,
         };
-        let iop = match item(tags::PLANE_ORIENTATION_SEQUENCE)? {
+        let iop = match group(tags::PLANE_ORIENTATION_SEQUENCE)? {
             Some(m) => fixed(
                 m,
                 tags::IMAGE_ORIENTATION_PATIENT,
@@ -196,11 +210,11 @@ pub fn planes(obj: &Obj, frames: usize, path: &Path) -> Res<Vec<Plane>> {
             )?,
             None => top.iop,
         };
-        let ps = match item(tags::PIXEL_MEASURES_SEQUENCE)? {
+        let ps = match group(tags::PIXEL_MEASURES_SEQUENCE)? {
             Some(m) => fixed(m, tags::PIXEL_SPACING, "PixelSpacing", path)?,
             None => top.ps,
         };
-        let rescale = match item(tags::PIXEL_VALUE_TRANSFORMATION_SEQUENCE)? {
+        let rescale = match group(tags::PIXEL_VALUE_TRANSFORMATION_SEQUENCE)? {
             Some(m) => rescale(m, path)?,
             None => top.rescale,
         };
@@ -214,20 +228,55 @@ pub fn planes(obj: &Obj, frames: usize, path: &Path) -> Res<Vec<Plane>> {
     Ok(out)
 }
 
+/// Element `el` (0x00..=0xFF) of the private block `creator` reserves in `group` (PS3.5 7.8.1).
+pub fn private<'a>(obj: &'a Obj, group: u16, creator: &str, el: u16) -> Option<&'a InMemElement> {
+    // Private creators sit at elements 0x10..=0xFF; walk the group, not 240 keys.
+    let in_group = obj.iter().map(|e| e.header().tag).filter(|t| t.0 == group);
+    in_group
+        .filter(|t| (0x10..=0xFF).contains(&t.1))
+        .find(|&t| text(obj, t).as_deref() == Some(creator))
+        .and_then(|t| obj.get(Tag(group, (t.1 << 8) | el)))
+}
+
+/// A private US value; an implicit VR file gives it as the two bytes of an unknown VR.
+pub fn private_u16(el: &InMemElement) -> Option<u16> {
+    match el.value().primitive()? {
+        PrimitiveValue::U8(b) => Some(u16::from_le_bytes(b.as_slice().try_into().ok()?)),
+        _ => el.value().to_int().ok(),
+    }
+}
+
+/// A private decimal or integer string, also as the bytes of an unknown VR.
+pub fn private_number(el: &InMemElement) -> Option<f64> {
+    let b = el.value().to_bytes().ok()?;
+    let s = std::str::from_utf8(&b).ok()?.split('\\').next()?;
+    s.trim_matches(['\0', ' ']).parse().ok()
+}
+
+/// `N` private FD values, also as the bytes of an unknown VR.
+pub fn private_doubles<const N: usize>(el: &InMemElement) -> Option<[f64; N]> {
+    let v: Vec<f64> = match el.value().primitive()? {
+        PrimitiveValue::U8(b) if b.len() == 8 * N => {
+            let w = b.as_chunks::<8>().0;
+            w.iter().map(|w| f64::from_le_bytes(*w)).collect()
+        }
+        PrimitiveValue::F64(v) => v.to_vec(),
+        _ => return None,
+    };
+    let v: [f64; N] = v.try_into().ok()?;
+    v.iter().all(|x| x.is_finite()).then_some(v)
+}
+
 /// Why a file is a Siemens mosaic: ImageType names MOSAIC, or the private
 /// NumberOfImagesInMosaic (0019,xx0A) under creator "SIEMENS MR HEADER" is present.
-/// The CSA header blob (0029,xx10) is not parsed.
 pub fn mosaic(obj: &Obj) -> Option<String> {
     if text(obj, tags::IMAGE_TYPE).is_some_and(|t| t.split('\\').any(|v| v.trim() == "MOSAIC")) {
         return Some("ImageType names MOSAIC".into());
     }
-    // Private creators of group 0019 sit at elements 0x10..=0xFF; walk the group, not 240 keys.
-    let group = obj.iter().map(|e| e.header().tag).filter(|t| t.0 == 0x0019);
-    group
-        .filter(|t| (0x10..=0xFF).contains(&t.1))
-        .find_map(|t| {
-            let el = Tag(0x0019, (t.1 << 8) | 0x0A);
-            (text(obj, t).as_deref() == Some("SIEMENS MR HEADER") && obj.get(el).is_some())
-                .then(|| format!("Siemens NumberOfImagesInMosaic {el} is present"))
-        })
+    private(obj, 0x0019, "SIEMENS MR HEADER", 0x0A).map(|e| {
+        format!(
+            "Siemens NumberOfImagesInMosaic {} is present",
+            e.header().tag
+        )
+    })
 }

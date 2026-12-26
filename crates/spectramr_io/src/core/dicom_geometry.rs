@@ -15,6 +15,7 @@
 //! of slice 0. It is LPS, unlike NIfTI's RAS.
 
 use super::dicom::{Error, Header, bad};
+use super::dicom_acq::one_acquisition;
 use super::dicom_slices::{label, order_by_instance, same_files, same_planes};
 use super::dicom_tags::Plane;
 use super::geometry::Affine;
@@ -40,14 +41,14 @@ const GAP_RTOL: f64 = 1e-3;
 /// Positions are decimal strings, often written to 3 places: rounding alone moves a gap or an
 /// in-plane step of an oblique stack by up to about 2e-3 mm, more than `GAP_RTOL` of a 1 mm gap.
 const GAP_ATOL_MM: f64 = 5e-3;
-const SAME_POS_MM: f64 = 1e-4;
+pub(super) const SAME_POS_MM: f64 = 1e-4;
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// `row_cos x col_cos` after checking the cosines are unit and orthogonal (to 1e-3).
-fn normal(iop: &[f64; 6]) -> Res<[f64; 3]> {
+pub(super) fn normal(iop: &[f64; 6]) -> Res<[f64; 3]> {
     let (r, c) = (&iop[0..3], &iop[3..6]);
     if (dot(r, r) - 1.0).abs() > 1e-3 || (dot(c, c) - 1.0).abs() > 1e-3 || dot(r, c).abs() > 1e-3 {
         return bad(format!(
@@ -61,19 +62,30 @@ fn normal(iop: &[f64; 6]) -> Res<[f64; 3]> {
     ])
 }
 
-/// Order the slices, check the stack, and derive the affine and spacing.
-pub fn volume(files: &[Header], series: bool) -> Res<Volume> {
+/// Every frame of `files`, in file then frame order.
+pub fn all_slices(files: &[Header]) -> Vec<Slice> {
+    let of = |(file, h): (usize, &Header)| -> Vec<Slice> {
+        let planes = h.planes.iter().enumerate();
+        planes
+            .map(|(frame, &plane)| Slice { file, frame, plane })
+            .collect()
+    };
+    files.iter().enumerate().flat_map(of).collect()
+}
+
+/// Order the slices, check the stack, and derive the affine and spacing. `picked` are the slices
+/// of one volume of the files (`dicom_split.rs`); `None` takes every frame as one volume.
+pub fn volume(files: &[Header], picked: Option<Vec<Slice>>, series: bool) -> Res<Volume> {
     same_files(files)?;
-    let mut slices: Vec<Slice> = files
-        .iter()
-        .enumerate()
-        .flat_map(|(file, h)| {
-            h.planes
-                .iter()
-                .enumerate()
-                .map(move |(frame, &plane)| Slice { file, frame, plane })
-        })
-        .collect();
+    let mut slices = match picked {
+        Some(s) => s,
+        None => {
+            for h in files {
+                one_acquisition(&h.acqs, h.path())?;
+            }
+            all_slices(files)
+        }
+    };
     if slices.is_empty() {
         return bad("no slice to read".into());
     }
