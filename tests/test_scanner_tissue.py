@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 from _error_problems import HEAD, blob_maps, cells, gradient_lines, selective, volume_lines
-from spectramr_io import scanner_tissue_fit as fit
+from spectramr_io import scanner_tissue_check as check
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import GradientNonlinearity, Motion, ScannerErrors
 from spectramr_io.scanner_errors import excitations as count
@@ -207,6 +207,14 @@ def test_what_it_does_not_serve_is_refused_by_name(monkeypatch):
     turn[4:, 2] = 5.0
     with pytest.raises(ValueError, match="B1 map"):
         run(dataclasses.replace(HEAD, b1_scale=ramp), motion=Motion(0 * turn, turn))
-    monkeypatch.setattr(fit, "CHECKED", 0.0)
+    monkeypatch.setattr(check, "CHECKED", 0.0)
     with pytest.raises(ValueError, match="a sample may be off by"):
         play(echo_lines(8), patient(8), head(8), matrix=(8, 8), noise_seed=None, method="tissues")
+
+
+def test_what_is_held_against_the_largest_sample_is_the_error_of_a_whole_readout():
+    assert check.accepted(5.0, 1e4, 7) == 5e-4
+    with pytest.raises(
+        ValueError, match="7 images .* off by 2.0e-03 of the largest, more than 1e-03"
+    ):
+        check.accepted(20.0, 1e4, 7)

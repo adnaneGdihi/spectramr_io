@@ -298,7 +298,9 @@ class Played:
     Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did.
     Of ``method="tissues"``: ``merged``, the largest amplitude (of the equilibrium) that motion or
     gradient errors set apart and that is played in one place, times the radians between the two,
-    and ``fit_error``, what the sum over the cells may put a checked sample off, over the largest."""
+    and ``fit_error``, the error of the fit alone: what the few images that stand for the cells may put
+    a checked sample off, over the largest. It is no bound on the play: ``merged``, the states below
+    ``min_amplitude``, the samples not checked and the model itself are not in it."""
 
     signal: Any
     k: Any

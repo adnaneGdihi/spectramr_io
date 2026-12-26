@@ -115,28 +115,37 @@ distinct tissue (T1, T2, ADC and flip angle, at most 64) instead of in every cel
 from the phase graph on the host; the cells are then summed by a non-uniform transform of a few
 images that span what the readouts see (decay, off-resonance and coils), so gradient errors and motion
 move the samples of that transform and nothing else. The samples are those of the default
-`method="cells"` within these limits:
+`method="cells"` within these limits, none of which `Played.fit_error` covers but the first:
 
-* The expansion is fitted to `3e-5` on some cells and checked on all of them. The cells it is fitted on
-  cover the range of off-resonance, chemical shift, T2' and field spread, so a few unusual ones are
-  among them. The check evaluates three samples of up to eight readouts without the expansion in every
+* The expansion is fitted to `3e-5`, closer where that does not do, on some cells and checked on all of
+  them. The cells it is fitted on cover the range of off-resonance, chemical shift, T2' and field spread, so a few unusual ones are
+  among them. The check evaluates three samples of up to eight readouts, and with T2' or a field spread
+  up to twelve around the instants where the static fields refocus, without the expansion in every
   occupied cell (of a readout of many coherences in a large volume the strongest, which stand for the rest),
-  then four samples of every readout in the 64 worst cells and in 192 random ones. What
+  then four samples of every readout, and those of the echoes, in the 64 worst cells and in 192 random
+  ones. What
   the coherences leave in a cell is added by phase and the cells by size, so for the samples checked it
   bounds the error whatever the phases are; for the random cells it is an estimate. Where it is worst
   is fitted too, at most eight times. `Played.fit_error` is that bound over the largest sample. It is
-  at most `1e-3` (`5e-4` before the last fit), or the play is refused.
+  at most `1e-3` (`5e-4` before the last fit), or the play is refused. It is the error of the fit, at the
+  samples checked, and not that of the play: the points below, the states under `min_amplitude` and
+  what the model leaves out come on top.
+* States under `min_amplitude` are left out in both methods, but not the same ones: `"cells"` weighs them
+  after the errors of the scanner have set them apart, `"tissues"` before. With eddy currents the two
+  differed by `1.3e-3` of the largest sample at `min_amplitude=1e-3` where `fit_error` was `2.2e-4`; a
+  smaller `min_amplitude` brings them together.
 * Coherences that motion or gradient errors set apart are kept apart until an amplitude would be put
   wrong by `2e-6` of the equilibrium. `Played.merged` is the largest such product of amplitude and radians.
 * A coherence whose k-space place lies exactly half a cycle per cell out is kept or dropped by rounding, in
   both methods. After a change of pose one sample may differ by `9e-4` of the largest for that reason (120 Hz
-  of off-resonance, unspoiled gradient echo), more than `fit_error` says.
+  of off-resonance, unspoiled gradient echo).
 * Gradient moments are in closed form. The default cuts an eddy-current waveform into linear pieces, so
   the two differ more at large b: up to `9e-4` of the largest sample at b = 1000 s/mm^2, which a finer cut of `"cells"` takes to
   `6e-5`.
 
 With eddy currents and transverse states that no gradient spoils (balanced SSFP, unspoiled gradient echo)
-there is no reference at ordinary train lengths: `"cells"` needs more than its 4096 states there. On
+or long echo trains with refocusing below 180 degrees there is no reference at ordinary train lengths:
+`"cells"` needs more than its 4096 states there. On
 trains of 4 to 6 readouts the two differ by up to `2e-4` with `eddy_merge_per_m=1e-3` in `"cells"`, `6e-4` with its
 default and `2e-2` with 1.0.
 

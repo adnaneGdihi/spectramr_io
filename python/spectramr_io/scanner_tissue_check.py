@@ -1,8 +1,9 @@
 """How far the expansion of ``scanner_tissue_fit`` may put a sample off, over the largest sample.
 
-Some samples of some readouts are evaluated without the expansion, in every occupied cell: what all
-coherences put off in a cell is added by phase, and the cells are added by size. That bounds the
-error of those samples, and no cell is unseen: a few cells of an unusual field show as they are.
+Some samples of some readouts, those next to an echo among them, are evaluated without the
+expansion, in every occupied cell: what all coherences put off in a cell is added by phase, and the
+cells are added by size. That bounds the error of those samples, and no cell is unseen: a few cells
+of an unusual field show as they are.
 Then every readout is evaluated in the worst cells and in random ones, which stand for the others.
 """
 
@@ -11,7 +12,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
-__all__ = ["Check"]
+__all__ = ["Check", "accepted", "echoes", "refuse"]
+
+#: The most the fit may put a checked sample off, over the largest sample.
+CHECKED = 1e-3
 
 #: Values computed for the readouts, how many of them at most, and values held at once.
 _BUDGET, _READOUTS, _CHUNK = 1 << 22, 8, 1 << 23
@@ -19,6 +23,50 @@ _BUDGET, _READOUTS, _CHUNK = 1 << 22, 8, 1 << 23
 _CELLS, _INSTANTS = 192, 2
 #: Coherences and cells handed back to be fitted on.
 _WORST = 64
+#: Samples at an echo that are fitted and checked.
+_ECHOES = 12
+
+
+def refuse(what: str) -> ValueError:
+    return ValueError(f"play by tissue: {what}; use method='cells'")
+
+
+def accepted(off: float, largest: float, images: int) -> float:
+    """``off``, what so many ``images`` may put a checked sample off, over the ``largest``, or a refusal."""
+    left = off / max(largest, 1e-30)
+    if left <= CHECKED:
+        return left
+    raise refuse(
+        f"{images} images do not span what the readouts see of the field, decay and motion of "
+        f"this object: a sample may be off by {left:.1e} of the largest, more than {CHECKED:.0e}"
+    )
+
+
+def echoes(rows: Any, cells: Any, weight: Any) -> Any:
+    """The samples on either side of an instant at which a coherence is in phase again,
+    ``tau + t = 0``, and up to two and a half of the shortest decays away, those of the largest
+    ``weight`` ``(coherence,)`` first. The decay has a kink there with T2', and its lobes with a
+    spread across a voxel, however short; without either no sample stands out."""
+    import torch
+
+    if cells.t2_prime_s is None and cells.spread is None:
+        return torch.zeros(0, dtype=torch.long, device=weight.device)
+    since = rows.tau[:, None] + rows.t[rows.group]
+    nx = since.shape[1]
+    # The last sample before the instant and the next one, for a readout that holds it.
+    before = (since <= 0).sum(1) - 1
+    held = (before >= 0) & (since[:, -1] >= 0)
+    each = (weight * held).double()
+    fast = [] if cells.spread is None else [cells.spread.abs().amax()]
+    fast += [] if cells.t2_prime_s is None else [1.0 / cells.t2_prime_s.amin()]
+    dwell = rows.t[0, -1] - rows.t[0, 0] if nx > 1 else rows.t[0, 0]
+    step = (0.5 * (nx - 1) / (torch.stack(fast).amax() * dwell)).nan_to_num(1.0)
+    step = step.clamp(1, nx).round().long()
+    away = torch.tensor([*range(-5, 1), *range(6)], device=weight.device) * step
+    away[6:] += 1
+    beside = (before + away[:, None]).clamp(0, nx - 1)
+    best = (each @ torch.nn.functional.one_hot(beside, nx).sum(0).double()).topk(min(_ECHOES, nx))
+    return best.indices[best.values > 0]
 
 
 class Check:
@@ -64,14 +112,18 @@ class Check:
         self.of_readout = torch.block_diag(
             *(torch.full((1, len(v)), s) for v, s in zip(held, scale, strict=True))
         ).to(share)
-        self.times = torch.tensor([0, nx - 1, centre], device=device)
+        ends, echo = torch.tensor([0, nx - 1, centre], device=device), echoes(rows, cells, seen_of)
+        self.times = torch.cat([ends[2:], ends[:2], echo[echo != centre]])
         between = torch.randint(nx, (_INSTANTS,), generator=g).to(device)
-        self.instants = torch.cat([self.times[:2], between])
+        self.instants = torch.cat([ends[:2], echo, between])
         self.others = torch.randperm(whole, generator=g)[:_CELLS].to(device)
         self.line = np.unique(line, return_inverse=True)[1]
         self.coils = None if seen.poses is not None else seen.fields(None, cells)[1][0].abs()
         self.at, self.place = at.float(), place.float()
-        self.peak = max(peak, self._sample(self.some[: len(held[0])], self.times[2:]))
+        self.peak = max(
+            peak,
+            self._sample(self.some[: len(held[0])], self.times[[0, *range(3, len(self.times))]]),
+        )
 
     def _true(self, some: Any, times: Any, cells: Any) -> Any:
         """``(coherence, sample, coil or 1, cell)``."""
@@ -94,16 +146,16 @@ class Check:
         return 1 if self.seen.poses is None else len(self.seen.coils)
 
     def _sample(self, some: Any, times: Any) -> float:
-        """The largest of the coils' samples at ``times[0]`` in one readout."""
+        """The largest of the coils' samples at ``times`` in one readout."""
         import torch
 
         total = 0.0
         for part in self._parts(some, times, self._wide(), len(self.cells.pd)):
             true, wave = self._true(part, times, self.cells), self._wave(part, times, self.place)
-            total = total + torch.einsum("rscx,rsx->cx", true, wave)
+            total = total + torch.einsum("rscx,rsx->scx", true, wave)
         if self.coils is not None:
             total = total * self.seen.fields(None, self.cells)[1][0]
-        return float(total.sum(1).abs().amax())
+        return float(total.sum(2).abs().amax())
 
     def of(self, weights: Any, images: Any) -> tuple[float, Any, Any]:
         """``(bound, cells, coherences)``: of the ``weights`` ``(coherence, sample, n)`` and

@@ -11,7 +11,7 @@ import math
 from typing import Any
 
 from spectramr_io.nufft_3d import points_of
-from spectramr_io.scanner_tissue_check import Check
+from spectramr_io.scanner_tissue_check import Check, accepted
 from spectramr_io.scanner_tissue_fit import Cells, Rows, Seen, expansion
 
 __all__ = ["add"]
@@ -24,34 +24,45 @@ _WEAK = 1e-5
 
 def add(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
-    centre: Any, shape: tuple[int, int, int], readouts: Any, peak: float = 0.0,
-) -> tuple[float, float]:  # fmt: skip
-    """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``. ``times``
-    ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y and x.
-    Returns by how much a checked sample may be off over the largest one, and a sample they reach
-    at least, or ``peak``."""
+    centre: Any, shape: tuple[int, int, int], readouts: Any,
+) -> float:  # fmt: skip
+    """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``, zeros.
+    ``times`` ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y
+    and x. Returns by how much a checked sample may be off over the largest one."""
+    import numpy as np
+
+    readout = got["readout"]
+    keep = np.ones(len(readout), bool) if readouts is None else np.asarray(readouts)[readout]
+    if not keep.any():
+        return 0.0
+    # Readouts apart, which see fewer poses each.
+    parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / _TOGETHER))
+    fov = [step[2 - i] * shape[2 - i] for i in range(3)]
+    where = got["k"][:, None, :3] + got["q"][readout, ::4]
+    size = np.abs(got["amplitude"]).sum(1) / (1.0 + np.square(where * fov).sum(2).min(1))
+    peak, most, off = 0.0, 0, np.zeros(len(times))
+    # The part of the largest sample first: the others are fitted until they are small beside it.
+    for some in sorted(parts, key=lambda v: -size[v].max()):
+        part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
+        part["q"] = got["q"]
+        left, peak, images = _part(out, part, times, pose, seen, cells, step, centre, shape, peak)
+        off[np.unique(part["readout"])] += left  # the parts of one readout add up
+        most = max(most, images)
+    return accepted(float(off.max()), float(out.abs().amax()), most)
+
+
+def _part(
+    out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
+    centre: Any, shape: tuple[int, int, int], peak: float,
+) -> tuple[float, float, int]:  # fmt: skip
+    """``add`` of coherences that are fitted together. Returns by how much a checked sample may be
+    off, a sample they reach at least, or ``peak``, and the number of images."""
     import numpy as np
     import torch
 
-    device, readout = out.device, got["readout"]
-    keep = np.ones(len(readout), bool) if readouts is None else np.asarray(readouts)[readout]
-    if keep.sum() > _TOGETHER:  # readouts apart, which see fewer poses each
-        fov = [step[2 - i] * shape[2 - i] for i in range(3)]
-        parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / _TOGETHER))
-        where = got["k"][:, None, :3] + got["q"][got["readout"], ::4]
-        size = np.abs(got["amplitude"]).sum(1) / (1.0 + np.square(where * fov).sum(2).min(1))
-        left = 0.0
-        # The part of the largest sample first: the others are measured against it.
-        for some in sorted(parts, key=lambda v: -size[v].max()):
-            part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
-            part["q"] = got["q"]
-            off, peak = add(out, part, times, pose, seen, cells, step, centre, shape, None, peak)
-            left = max(left, off)
-        return left, peak
-    if not keep.any():
-        return 0.0, peak
+    device = out.device
     on = lambda v: torch.as_tensor(v, device=device)  # noqa: E731
-    readout, k, tau = readout[keep], on(got["k"][keep]), got["tau_s"][keep]
+    readout, k, tau = got["readout"], on(got["k"]), got["tau_s"]
     window = np.rint(times * 1e12)
     if (window == window[0]).all():
         window = np.zeros(len(window), int)
@@ -59,18 +70,18 @@ def add(
         window = np.unique(window, axis=0, return_inverse=True)[1]
     # Dephasing and off-resonance part unless a sample depends on their sum.
     apart = cells.t2_prime_s is None and cells.spread is None
-    past = got["past_s"][keep] if seen.poses is not None and got["past_s"].any() else None
+    past = got["past_s"] if seen.poses is not None and got["past_s"].any() else None
     key = np.stack(
         [pose[readout], np.rint(tau * 1e12) * (not apart), window.reshape(-1)[readout]], 1
     )
     _, at, group = np.unique(key, axis=0, return_index=True, return_inverse=True)
     here = readout[at]
     rows = Rows(
-        on(got["amplitude"][keep]), on(pose[readout]), on(tau), None if past is None else on(past),
+        on(got["amplitude"]), on(pose[readout]), on(tau), None if past is None else on(past),
         on(group.reshape(-1)), on(pose[here]), on(tau[at] * (not apart)), on(times[here]),
     )  # fmt: skip
 
-    q, line = on(got["q"])[on(readout)], on(readout)
+    q = on(got["q"])[on(readout)]
     turns = k[:, None, 3]
     if seen.poses is None:
         where = k[:, None, :3] + q
@@ -111,9 +122,9 @@ def add(
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
         samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
     # The coherences of a readout side by side: ``index_add_`` has no fixed order on a GPU.
-    first = np.searchsorted(readout, readout)
-    slot = np.arange(len(readout)) - first
-    apart = out.new_zeros((len(out), out.shape[1], int(slot.max()) + 1, out.shape[2]))
-    apart[:, line, on(slot)] = samples
-    out += apart.sum(2)
-    return left, check.peak
+    used, line = np.unique(readout, return_inverse=True)
+    slot = np.arange(len(readout)) - np.searchsorted(readout, readout)
+    apart = out.new_zeros((len(out), len(used), int(slot.max()) + 1, out.shape[2]))
+    apart[:, on(line), on(slot)] = samples
+    out[:, on(used)] += apart.sum(2)
+    return left * check.peak, check.peak, len(images)

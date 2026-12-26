@@ -5,8 +5,8 @@ The coherences of a cell depend on its T1, T2, ADC and flip angle alone, so an o
 (at most ``MAX_TISSUES``) needs the state graph once for each, on the host. A readout then samples
 the Fourier transform of a few weighted images, ``scanner_factor.skeleton`` rows of what the readouts
 see of the cells, wherever gradient errors and motion put its samples. The states and what is left out
-of them are those of ``play`` for the sequence as written; ``Played.fit_error`` bounds what the
-expansion adds.
+of them are those of ``play`` for the sequence as written; ``Played.fit_error`` is the error of the
+fit alone, at the samples ``scanner_tissue_check`` looks at.
 Refused by name: concomitant fields, nonlinear gradients, more tissues. The result is SIMULATED data.
 """
 
@@ -18,7 +18,8 @@ from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors
 from spectramr_io._kept import Kept, frozen
-from spectramr_io.scanner_tissue_fit import Cells, Seen, refuse
+from spectramr_io.scanner_tissue_check import refuse
+from spectramr_io.scanner_tissue_fit import Cells, Seen
 from spectramr_io.scanner_tissue_sum import add
 from spectramr_io.sequence_entries import noise_levels
 
@@ -169,7 +170,7 @@ def play_stack_tissues(
         ]
         step = [v * 1e-3 for v in (layer_mm, fov[0] / shape[1], fov[1] / shape[2])]
         centre = (-z_mm[0] / layer_mm, *((n // 2 + 0.5) * os - 0.5 for n in matrix))
-        fit_error, _ = add(
+        fit_error = add(
             out,
             got,
             info["t_s"].reshape(count, -1),

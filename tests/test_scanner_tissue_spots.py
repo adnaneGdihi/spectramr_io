@@ -7,10 +7,12 @@ import numpy as np
 import pytest
 import torch
 from _error_problems import cells
+from _sequence_helpers import CRUSH, PULSE, RAMP, Builder
 from spectramr_io import scanner_tissue_fit as fit
 from spectramr_io import scanner_tissue_sum as total
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import ScannerErrors
+from spectramr_io.scanner_tissue_check import CHECKED
 from spectramr_io.scanner_twin import play
 from spectramr_io.sequence_library import write_sequence
 from test_scanner_tissue import DEVICES, echo_lines, head, moved, patient, put
@@ -41,10 +43,10 @@ def spot(n, x, y, sigma):
     return torch.from_numpy(out.astype(np.float32))
 
 
-def compared(seq, maps, scanner, n, device="cpu"):
+def compared(seq, maps, scanner, n, device="cpu", **more):
     """``(difference over the largest sample, fit_error)``, or ``None`` where it is refused."""
     maps, scanner = put(maps, device), put(scanner, device)
-    kw = {"matrix": (n, n), "noise_seed": None}
+    kw = {"matrix": (n, n), "noise_seed": None} | more
     truth = play(seq, maps, scanner, **kw).signal
     try:
         got = play(seq, maps, scanner, method="tissues", **kw)
@@ -71,7 +73,7 @@ def test_a_hot_spot_of_a_few_cells(device, family, n, height, sigma):
     seq = lines(family, n)
     for x, y in [(0.02, 0.01), (-0.03, 0.02), (0.045, -0.02), (0.03, 0.045)]:
         off, bound = compared(seq, patient(n), hot(n, height, x, y, sigma), n, device)
-        assert off < 4e-4 and off < bound + 1e-4 and bound <= fit.CHECKED
+        assert off < 4e-4 and off < bound + 1e-4 and bound <= CHECKED
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -108,6 +110,38 @@ def test_cells_the_fit_did_not_see_are_found_and_then_fitted(device, monkeypatch
     assert compared(seq, patient(n), scanner, n, device)[0] < 4e-4
 
 
+def late_echo(n, echo, dwell=400, fov=0.224):
+    """A spin echo whose static fields refocus at sample ``echo`` of ``n``, not where k is 0."""
+    b, half = Builder(), (n / 2 + 0.5 + RAMP / dwell / 2) / fov
+    for i in range(n):
+        ky = (i - n // 2) / fov
+        b.pulse(90.0)
+        b.grad(1000, x=half, z=CRUSH)
+        b.wait(50 + RAMP + int((echo + 0.5) * dwell) - PULSE)
+        b.pulse(180.0, 90.0)
+        b.grad(1000, y=ky, z=CRUSH)
+        b.read(n, dwell, fov)
+        b.grad(1000, y=-ky, z=5 * CRUSH)
+        b.wait(250_000)
+    return b.sequence()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("echo", [16.5, 26.5])
+def test_an_echo_between_two_samples_in_a_few_cells_of_fast_decay(device, echo):
+    """The signal of these cells is there for a sample or two only, which the fit and its check have
+    to look at."""
+    n = 32
+    seq, maps, bump = late_echo(n, echo), patient(n), spot(n, 0.02, 0.01, 1.2)
+    spread = ((5.0 + 1500.0 * bump) * (maps.pd > 0)).expand(3, -1, -1).contiguous()
+    wide = dataclasses.replace(head(n), b0_spread_hz=spread)
+    off, bound = compared(seq, maps, wide, n, device)
+    assert off < 2e-4 and off < bound
+    short = 1.0 / (1 / 60.0 + bump / 0.3)
+    off, bound = compared(seq, maps, head(n), n, device, t2_prime_ms=short.to(device))
+    assert off < 2e-4 and off < bound
+
+
 def searched(seed, count, n, device="cpu"):
     """Random spots: ``[(family, height, sigma, x, y, result of compared)]``."""
     g, out = np.random.default_rng(seed), []
@@ -129,7 +163,7 @@ def test_no_random_spot_is_accepted_beyond_the_limit(device):
     tried = searched(0, 30, 16, device)
     served = [t[-1] for t in tried if t[-1] is not None]
     assert len(served) >= 25
-    assert max(off for off, _ in served) < fit.CHECKED
+    assert max(off for off, _ in served) < CHECKED
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -150,7 +184,7 @@ def test_what_the_play_reports_and_what_it_does_not_read():
     seq = lines("gradient_echo", n)
     kw = {"matrix": (n, n), "noise_seed": None}
     got = play(seq, patient(n), head(n), method="tissues", **kw)
-    assert got.merged == 0.0 and 0.0 < got.fit_error <= fit.CHECKED
+    assert got.merged == 0.0 and 0.0 < got.fit_error <= CHECKED
     whole = play(seq, patient(n), head(n), **kw)
     assert whole.merged is None and whole.fit_error is None
     late = ScannerErrors(eddy=((0.004, 10.0),), eddy_merge_per_m=1.0)

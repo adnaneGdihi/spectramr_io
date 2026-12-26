@@ -36,9 +36,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - `play` and `play_volume` take `method="tissues"`: the phase graph once per tissue and a non-uniform
   transform over the cells, about 12 times faster for a patient of a few tissues with gradient errors and
-  motion. The error of the sum over the cells is checked in every occupied cell and reported as
-  `Played.fit_error`, at most `1e-3` of the largest sample, or the play is refused; `Played.merged` is what
-  merged coherences leave. `docs/scanner-twin.md` states the differences from `"cells"`: up to `9e-4` at
+  motion. The error of the fit behind the sum over the cells is checked in every occupied cell and reported
+  as `Played.fit_error`, at most `1e-3` of the largest sample, or the play is refused; it is no bound on the
+  whole play. `Played.merged` is what merged coherences leave. `docs/scanner-twin.md` states the
+  differences from `"cells"`: up to `9e-4` at
   b = 1000 s/mm^2 and in single samples after a change of pose in a strong off-resonance. Eddy currents with
   unspoiled states (balanced SSFP, unspoiled gradient echo) have no reference at ordinary train lengths. The
   default, `"cells"`, no longer propagates states that no readout sees.
