@@ -85,3 +85,18 @@ def test_refusals():
         ps.susceptibility_field(torch.zeros(4, 4, 4), (1, 1, 1), (0, 0, 0))
     with pytest.raises(ValueError, match="shim"):
         ps.patient_b0(PatientSpec("heart", "healthy", 0), matrix=32, fov_mm=400, field_t=3, shim=3)
+
+
+def test_the_field_of_a_volume_holds_that_of_its_slice():
+    args = {"matrix": 32, "fov_mm": 400.0, "field_t": 3.0}
+    spec = PatientSpec("prostate", "healthy", 2)
+    one = ps.patient_b0(spec, **args)
+    alone = ps.volume_b0(spec, slices=1, slice_mm=4.0, **args)
+    assert torch.allclose(alone[0], one, atol=1e-3)
+    slab = ps.volume_b0(spec, slices=8, slice_mm=4.0, **args)
+    assert slab.shape == (8, 64, 64) and slab.dtype == torch.float32
+    # The shims differ, by a smooth field far below that of the gas.
+    assert float((slab[4] - one).std()) < 0.1 * float(one.std())
+    assert float((slab[0] - slab[7]).std()) > 1.0, "Hz"
+    with pytest.raises(ValueError, match="leave the"):
+        ps.volume_b0(spec, slices=100, slice_mm=10.0, **args)
