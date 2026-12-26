@@ -10,31 +10,23 @@ __all__ = ["correct_drift"]
 
 
 def correct_drift(temperature: Any, reference: Any, *, order: int = 1) -> Any:
-    """``temperature (..., E, H, W)`` less the polynomial of total degree ``order`` (0, 1 or 2)
-    fitted to it, per frame, over ``reference (H, W)`` (nonzero: unheated tissue). NaN voxels are
-    left out of the fit and stay NaN. On the device of ``temperature``."""
+    """``temperature (..., E, H, W)`` less the polynomial of total degree ``order`` (0 to 3) that the
+    ``pc_background`` solver fits to each frame over ``reference (H, W)`` (nonzero: unheated tissue,
+    at least 10 voxels per term). NaN voxels are left out of the fit and stay NaN. In float32, on
+    the device of ``temperature``."""
     import torch
 
-    if order not in (0, 1, 2):
-        raise ValueError(f"correct_drift: order must be 0, 1 or 2, got {order!r}")
+    from spectramr_io.solvers.api import solve
+
     if not isinstance(temperature, torch.Tensor) or not temperature.is_floating_point():
         raise ValueError("correct_drift: temperature must be a real floating tensor")
     h, w = temperature.shape[-2:]
     if tuple(reference.shape) != (h, w) or reference.device != temperature.device:
         raise ValueError(f"correct_drift: reference must be ({h}, {w}) on {temperature.device}")
-    y, x = torch.meshgrid(
-        torch.linspace(-1, 1, h, dtype=torch.float64, device=temperature.device),
-        torch.linspace(-1, 1, w, dtype=torch.float64, device=temperature.device),
-        indexing="ij",
-    )
-    terms = [torch.ones_like(x), x, y, x * x, x * y, y * y][: (1, 3, 6)[order]]
-    basis = torch.stack(terms, -1).reshape(h * w, -1)
-    frames = temperature.reshape(-1, h * w).double()
-    use = (reference.reshape(-1) != 0) & torch.isfinite(frames)
-    if int(use.sum(-1).min()) < basis.shape[1]:
-        raise ValueError("correct_drift: a frame has fewer reference voxels than terms")
-    weighted = basis[None] * use[..., None]
-    normal = weighted.transpose(1, 2) @ basis
-    rhs = weighted.transpose(1, 2) @ torch.where(use, frames, 0.0)[..., None]
-    fit = (basis @ torch.linalg.solve(normal, rhs))[..., 0]
-    return (frames - fit).to(temperature.dtype).reshape(temperature.shape)
+    frames = temperature.reshape(-1, h, w)
+    known = torch.isfinite(frames)
+    filled = torch.where(known, frames, 0.0).to(torch.complex64)
+    use = ((reference != 0) & known).to(torch.float32).contiguous()
+    fit = solve("pc_background", filled, mask=use, order=order).outputs["corrected"].real
+    out = torch.where(known, fit.to(temperature.dtype), torch.nan)
+    return out.reshape(temperature.shape)

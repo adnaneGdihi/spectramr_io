@@ -1459,8 +1459,8 @@ bound (invalid). The amplitudes of pools may be slightly negative (noise about n
 below pi) and gives the change against frame 0, with `alpha = -0.01` ppm/degC and phase growing as
 `+2 pi f t`; change the sign of `alpha` if the scanner's phase grows the other way. Fat gives no
 temperature. Drift of the field is removed afterwards by
-`spectramr_io.thermometry.correct_drift(temperature, reference, order=1)`, a polynomial over
-unheated tissue.
+`spectramr_io.thermometry.correct_drift(temperature, reference, order=1)`: the polynomial of
+`pc_background`, fitted over unheated tissue.
 
 None of these rows has been run on a real ASL, MT, CEST or thermometry scan: no such data is at hand.
 
