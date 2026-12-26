@@ -31,7 +31,8 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:asl_buxton", RelPeak(1e-4), T),
         ("solver:mtr", RelPeak(1e-5), T),
         ("solver:mtsat", RelPeak(1e-5), T),
-        ("solver:cest_asym", RelPeak(1e-5), T),
+        // A difference of two values near each other.
+        ("solver:cest_asym", RelPeak(5e-5), T),
         ("solver:wassr", RelPeak(1e-4), T),
         ("solver:cest_lorentzian", RelPeak(1e-4), T),
         ("solver:prf_temperature", RelPeak(1e-5), T),

@@ -183,6 +183,15 @@ SPECTRUM = np.array([-300.0, -6.0, -4.0, -3.5, -2.0, -1.0, 0.0, 1.0, 2.0, 3.5, 4
 LINES = 1 - sum(a / (1 + (SPECTRUM - c) ** 2) for a, c in ((0.8, 0.0), (0.1, 3.5), (0.1, -3.5)))
 ZSERIES = np.multiply.outer(np.where(SPECTRUM < -100, 1.0, LINES), 1 + RAMP)
 ASL = {"labelling": "pcasl", "tau": 1.8, "t1_blood": 1.65}
+
+
+def pcasl_curve(delay, att, tau=1.8, t1=1.3):
+    """``dM`` of the kinetic model at unit M0 and flow, the bolus still arriving below ``att``."""
+    after = delay - att
+    body = 1 - np.exp(-(delay + tau - att) / t1) if after < 0 else 1 - np.exp(-tau / t1)
+    return 2 * 0.85 / 0.9 * t1 * np.exp(-att / 1.65) * body * np.exp(-max(after, 0) / t1)
+
+
 CALLS |= {
     "asl_cbf": lambda: (
         turned(np.stack([1 + RAMP, RAMP])),
@@ -190,9 +199,8 @@ CALLS |= {
         {"delay": 1.8, **ASL},
     ),
     "asl_buxton": lambda: (
-        # pCASL after arrival with the tissue's T1 1.3 s, at a flow that varies by voxel.
-        turned(np.stack([0.01 * RAMP * np.exp(-(d + 1.8 - 0.3 - 1.8) / 1.3) for d in (0.5, 1.0, 1.5, 2.0)])),
-        {"delay": [0.5, 1.0, 1.5, 2.0], "m0": 2 + RAMP},
+        turned(np.stack([pcasl_curve(d, 1.2) * 0.005 * RAMP for d in (0.4, 0.8, 1.6, 2.0)])),
+        {"delay": [0.4, 0.8, 1.6, 2.0], "m0": 2 + RAMP},
         ASL,
     ),
     "mtr": lambda: (turned(np.stack([2 + RAMP, 1 + RAMP])), {}, {}),
