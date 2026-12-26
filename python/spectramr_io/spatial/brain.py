@@ -100,6 +100,7 @@ def _evolve(x: Any, step: Any, v: Any, mesh: tuple[Any, ...], levels: tuple[Any,
     tight, loose = 1 / 3.33, 1 / 10  # curvature per mm
     mid, rate = (tight + loose) / 2, 6 / (tight - loose)
     depth = torch.arange(_DEEP + 1, dtype=torch.float32, device=x.device)[:, None, None]
+    far = (torch.tensor(x.shape[1:], device=x.device) - 1) * step
     for _ in range(iterations):
         a, b, c = v[tris].unbind(1)
         n = _sum_of(torch.linalg.cross(b - a, c - a), faces)
@@ -115,6 +116,8 @@ def _evolve(x: Any, step: Any, v: Any, mesh: tuple[Any, ...], levels: tuple[Any,
         limit = t2 + (bright - t2) * threshold
         push = 2 * (dark - limit) / (bright - t2).clamp(min=1e-20)
         v = v + (s - out * n) / 2 + bend * out * n + 0.05 * length * push[:, None] * n
+        # Where a patch has turned inside out the push has no end, so the volume is the limit.
+        v = torch.minimum(v.clamp(min=0), far)
     return v
 
 
@@ -124,16 +127,19 @@ def _filled_surface(v: Any, tris: Any, step: Any, size: tuple[int, ...]) -> Any:
     import torch
 
     corners = v[tris] / step
-    span = (corners - corners.roll(1, 1)).norm(dim=2).max()
-    n = int(2 * span) + 2  # the one host read of the drawing
-    i, j = torch.meshgrid(*[torch.arange(n + 1, device=v.device)] * 2, indexing="ij")
-    keep = i + j <= n
-    i, j = i[keep] / n, j[keep] / n
-    at = torch.einsum("pk,tkc->tpc", torch.stack((i, j, 1 - i - j), 1), corners).reshape(-1, 3)
+    span = (corners - corners.roll(1, 1)).norm(dim=2).amax(1)
     top = torch.tensor(size, device=v.device) - 1
-    at = torch.minimum(at.round().long().clamp(min=0), top)
     out = torch.zeros(size, dtype=torch.bool, device=v.device)
-    out[at[:, 0], at[:, 1], at[:, 2]] = True
+    n, done, longest = 4, -1.0, float(span.max())
+    while done < longest:  # by size, so one large triangle does not set the points of all
+        some = corners[(span > done) & (span <= n / 2)]
+        i, j = torch.meshgrid(*[torch.arange(n + 1, device=v.device)] * 2, indexing="ij")
+        keep = i + j <= n
+        i, j = i[keep] / n, j[keep] / n
+        at = torch.einsum("pk,tkc->tpc", torch.stack((i, j, 1 - i - j), 1), some).reshape(-1, 3)
+        at = torch.minimum(at.round().long().clamp(min=0), top)
+        out[at[:, 0], at[:, 1], at[:, 2]] = True
+        n, done = 2 * n, n / 2
     return _largest(_filled(out))
 
 
@@ -163,13 +169,14 @@ def brain_mask(
     grid: Grid,
     *,
     threshold: float = 0.5,
-    smoothness: float = 1.0,
+    smoothness: float = 2.0,
     iterations: int = 1000,
 ) -> Any:
     """The boolean brain mask of one real head volume ``(X, Y, Z)``, on its device.
 
     ``threshold`` in (0, 1) is BET's fractional intensity: smaller gives a larger mask.
-    ``smoothness`` above 1 bends the surface less. Look at the mask before using it: a long neck in
+    ``smoothness`` 1 is the paper's surface, which can fold where it leaks out of the skull and then
+    changes with the last bit of the input; 2 bends less and is steady. Look at the mask before using it: a long neck in
     the field of view or a strong brightness gradient can mislead the surface, and there is no test
     for a surface that crosses itself.
     """

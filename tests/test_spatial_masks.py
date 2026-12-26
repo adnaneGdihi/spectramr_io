@@ -8,7 +8,7 @@ import torch
 from _spatial_device import device
 from _spatial_phantom import DEVICES, affine, dice, grid, head
 from spectramr_io import spatial
-from spectramr_io.spatial.brain import sphere
+from spectramr_io.spatial.brain import _filled_surface, sphere
 
 nd = pytest.importorskip("scipy.ndimage")
 SPACING, MM = (1.0, 1.5, 2.0), 3.2
@@ -82,6 +82,14 @@ def test_brain_mask_of_a_head(where, spacing) -> None:
     assert torch.equal(got, spatial.brain_mask(image.to(dev), at))
     small = spatial.brain_mask(image.to(dev) * 1000, at)
     assert dice(small.cpu(), got.cpu()) > 0.99  # the scale of the image does not matter
+
+
+def test_a_surface_far_larger_than_the_volume_is_drawn_in_bounded_memory() -> None:
+    v, tri, *_ = (torch.as_tensor(a) for a in sphere(1))
+    v = v.float() * 6 + 10
+    v[0] = torch.tensor([400.0, 10.0, 10.0])  # one vertex ran away
+    got = _filled_surface(v, tri, torch.ones(3), (20, 20, 20))
+    assert got[10, 10, 10] and not got[0, 0, 0]
 
 
 def test_brain_mask_refusals() -> None:

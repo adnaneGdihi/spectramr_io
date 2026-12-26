@@ -1,6 +1,6 @@
 path,loc,backend,role,ids,summary
 python/spectramr_io/spatial/__init__.py,44,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
-python/spectramr_io/spatial/brain.py,185,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
+python/spectramr_io/spatial/brain.py,192,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
 python/spectramr_io/spatial/deformable.py,133,py,owner,R-SPATIAL-004,"Demons displacement, intensity matching and Jacobian"
 python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
 python/spectramr_io/spatial/mask_tools.py,167,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation

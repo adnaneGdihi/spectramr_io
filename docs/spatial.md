@@ -76,7 +76,9 @@ distance and labelling, voxel for voxel, on both devices.
 needs no trained network.
 
 - `threshold` (0.5) is BET's fractional intensity: smaller gives a larger mask.
-- It was looked at on 3 T T1 volumes, where it follows the brain with small leaks below it.
+- `smoothness` (2) bends the surface less than the paper's 1, whose mask changed by up to 3 % (Dice 0.97)
+  when the start moved by 1e-7. At 2 the smallest Dice was 0.992, so CPU and CUDA masks are close but not equal.
+- It was looked at on two 3 T T1 volumes, where it follows the brain with small leaks below it.
 - **At 64 mT it is not reliable**: on one person's T1 the surface ran into the neck. When a 3 T scan of the
   person exists, mask that one, register it, and carry the mask over with
   `resample_to(mask.float(), ..., interpolation="nearest") > 0.5`.
