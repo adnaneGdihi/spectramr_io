@@ -1,6 +1,6 @@
 """Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's
 copy-through rewrite), ``append_h5`` (h5py mode ``"a"``) and ``write_image`` (PNG and WebP, with
-Pillow's ``thumbnail``), all in the compiled core."""
+Pillow's ``thumbnail``), and ``write_dicom`` (a series of MR images), all in the compiled core."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from spectramr_io._native import (
     append_h5,
     rewrite_h5,
     thumbnail_u8,
+    write_dicom,
     write_nifti,
     write_png,
     write_webp,
@@ -21,10 +22,26 @@ __all__ = [
     "append_h5",
     "rewrite_h5",
     "string_dtype",
+    "to_dicom_axes",
     "vlen_dtype",
+    "write_dicom",
     "write_image",
     "write_nifti",
 ]
+
+
+def to_dicom_axes(array: Any, affine: Any) -> tuple[Any, Any]:
+    """An ``(x, y, z)`` array and its RAS affine, as NIfTI readers return them, in the convention
+    of the DICOM reader and writer: a ``(slice, row, column)`` view, and the affine that maps
+    ``(row, column, slice)`` to LPS millimetres. No voxel is resampled or copied.
+    """
+    import numpy as np
+
+    x, a = np.asarray(array), np.asarray(affine, dtype=np.float64)
+    if x.ndim != 3 or a.shape != (4, 4):
+        raise ValueError(f"expected a 3-D array and a 4x4 affine, got {x.shape} and {a.shape}")
+    return x.transpose(2, 1, 0), np.diag([-1.0, -1.0, 1.0, 1.0]) @ a[:, [1, 0, 2, 3]]
+
 
 def vlen_dtype(base: Any) -> Any:
     """h5py's ``vlen_dtype``: an object dtype whose items are variable-length ``base`` values
@@ -49,7 +66,9 @@ def _format_of(path: str, fmt: str | None) -> str:
     known = _SUFFIXES.get(os.path.splitext(path)[1].lower())
     if fmt is None:
         if known is None:
-            raise ValueError(f"cannot infer an image format from {path!r}; pass format='png' or 'webp'")
+            raise ValueError(
+                f"cannot infer an image format from {path!r}; pass format='png' or 'webp'"
+            )
         return known
     fmt = fmt.lower()
     if fmt not in _SUFFIXES.values():
@@ -84,7 +103,9 @@ def write_image(
     if thumbnail is not None:
         size = tuple(thumbnail)
         if len(size) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) for v in size):
-            raise ValueError(f"thumbnail must be two ints (max_width, max_height), got {thumbnail!r}")
+            raise ValueError(
+                f"thumbnail must be two ints (max_width, max_height), got {thumbnail!r}"
+            )
         array = thumbnail_u8(array, *size)
     if fmt == "png":
         if lossless or quality is not None or method is not None:
