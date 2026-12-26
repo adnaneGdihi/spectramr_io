@@ -130,8 +130,6 @@ def family(name, **kw):
     "seq, message",
     [
         (lambda: family("echo_planar", te_ms=30.0), "more than one readout"),
-        (lambda: family("fast_spin_echo", tr_ms=2000.0, te_ms=20.0, echo_train=4,
-                        echo_spacing_ms=10.0), "echo train"),
         (lambda: family("inversion_recovery", tr_ms=3000.0, te_ms=20.0, ti_ms=500.0), "inversion"),
         (lambda: family("balanced_ssfp", tr_ms=8.0, flip_deg=40.0), "not spoiled"),
         (lambda: family("gradient_echo", tr_ms=10.0, te_ms=5.0, flip_deg=10.0, dummies=0),

@@ -7,14 +7,14 @@
 not have is refused by name, and so is a timing the gradients cannot play.
 
 Every family samples the full Cartesian matrix. Pulses are slice selective, crushers and spoilers whole
-turns across the slice. ``dummies`` repetitions precede the first line; by default they last 3 s.
+turns across the slice (of a 3-D fast spin echo: across a partition). ``dummies`` repetitions precede the first line; by default they last 3 s.
 """
 
 from __future__ import annotations
 
 import inspect
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import fields
 from typing import Any
 
@@ -135,50 +135,86 @@ def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | N
         w.move(rest, "tr_ms", x=-w.read_post, y=-ky, z=-w.half)
 
 
+def _train(refocus_deg: float | Sequence[float], echo_train: int) -> list[float]:
+    if isinstance(refocus_deg, (int, float)):
+        return [_flip("refocus_deg", refocus_deg)] * echo_train
+    if len(refocus_deg) != echo_train:
+        raise ValueError(
+            f"refocus_deg must be one angle or {echo_train} of them, got {len(refocus_deg)}"
+        )
+    return [_flip("refocus_deg", a) for a in refocus_deg]
+
+
+def _views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[int, int]]]:
+    """``(kz, ky)`` indices per shot and echo. Lines are ranked by their distance from the k-space
+    centre, each axis in units of its own half width (ties by ``kz``, then ``ky``), and cut into
+    ``echo_train`` groups of one line per shot: the innermost group is read at echo ``centre``,
+    the next ones at the echoes next to it, the earlier of two first."""
+    near = sorted(
+        ((k, r) for k in range(nz) for r in range(ny)),
+        key=lambda v: (((v[1] - ny // 2) * nz) ** 2 + ((v[0] - nz // 2) * ny) ** 2, v),
+    )
+    order = sorted(range(echo_train), key=lambda e: (abs(e - centre), e))
+    rank = {e: i for i, e in enumerate(order)}
+    shots = ny * nz // echo_train
+    return [[near[rank[e] * shots + s] for e in range(echo_train)] for s in range(shots)]
+
+
 @_family
 def _fast_spin_echo(
     w: Writer, *, tr_ms: float, te_ms: float, echo_train: int, echo_spacing_ms: float,
-    refocus_deg: float = 180.0, ti_ms: float | None = None, dummies: int | None = None,
+    refocus_deg: float | Sequence[float] = 180.0, ti_ms: float | None = None,
+    dummies: int | None = None, partitions: int | None = None, selective: bool = True,
 ) -> None:  # fmt: skip
     """A CPMG train. The centre of k-space is read at ``te_ms``, a multiple of the echo spacing, and
     lines farther out at echoes farther from it. ``ti_ms`` adds an inversion (FLAIR, STIR), counted
-    from the inversion to the excitation."""
+    from the inversion to the excitation. ``refocus_deg`` is one angle or one per echo. With
+    ``partitions`` it is a 3-D acquisition as ``gradient_echo``'s: ``slice_mm`` is the slab, kz is
+    encoded before and rewound after every readout, crushers turn across a partition, and
+    ``selective=False`` drops the slab-select gradient of every pulse."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     esp, ny = raster("echo_spacing_ms", echo_spacing_ms), w.g.matrix[0]
-    refocus = _flip("refocus_deg", refocus_deg)
+    nz = _partitions(partitions)
     if esp % 20:
         raise ValueError(f"echo_spacing_ms must be a multiple of 0.02 ms, got {echo_spacing_ms}")
-    if echo_train < 1 or ny % echo_train:
-        raise ValueError(f"echo_train {echo_train} must divide the {ny} lines")
+    if echo_train < 1 or ny * nz % echo_train:
+        raise ValueError(f"echo_train {echo_train} must divide the {ny * nz} lines")
+    angles = _train(refocus_deg, echo_train)
     if te % esp or te // esp > echo_train:
         raise ValueError(
             f"te_ms {te_ms} must be one of the {echo_train} multiples of {echo_spacing_ms} ms"
         )
-    shots, centre = ny // echo_train, te // esp - 1
-    near = sorted(range(ny), key=lambda r: (abs(r - ny // 2), r))
-    rank = {
-        e: i for i, e in enumerate(sorted(range(echo_train), key=lambda e: (abs(e - centre), e)))
-    }
+    if not isinstance(selective, bool) or (partitions is None and not selective):
+        raise ValueError(f"selective must be a bool, False only with partitions, got {selective!r}")
+    half, crush = (w.half if selective else 0.0), w.crush
+    if partitions is not None:
+        turn = nz * 1e3 / w.g.slice_mm
+        crush = math.ceil(half / turn + 3) * turn - half
+    views = _views(ny, nz, echo_train, te // esp - 1)
     before = int(esp // 2 - w.after_pulse - w.to_echo) // 10 * 10
     after = esp - 2 * w.after_pulse - before - w.read_us
     if min(before, after) < 100:
         raise ValueError(f"echo_spacing_ms {echo_spacing_ms} is too short for this readout")
     skip = _dummies(dummies, tr_ms)
-    for shot in range(-skip, shots):
+    for shot in range(-skip, len(views)):
         start = w.time
         if ti_ms is not None:
-            w.pulse(180.0, 0.0, "i")
-            w.move(2000, "ti_ms", z=2 * w.spoil)
+            w.pulse(180.0, 0.0, "i", select=selective)
+            if partitions is None:
+                w.move(2000, "ti_ms", z=2 * w.spoil)
+            else:
+                w.spoiler(2 * nz)
             _until(w, start, raster("ti_ms", ti_ms), "ti_ms")
-        w.pulse(90.0, 0.0, "e")
-        w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", x=w.read_pre, z=w.crush - w.half)
-        for e in range(echo_train):
-            ky = w.ky(near[rank[e] * shots + shot]) if shot >= 0 else 0.0
-            w.pulse(refocus, 90.0, "r")
-            w.move(before, "echo_spacing_ms", y=ky, z=w.crush)
+        w.pulse(90.0, 0.0, "e", select=selective)
+        w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", x=w.read_pre, z=crush - half)
+        for e, angle in enumerate(angles):
+            k, line = views[shot][e] if shot >= 0 else (nz // 2, ny // 2)
+            ky, kz = w.ky(line), (k - nz // 2) * 1e3 / w.g.slice_mm
+            w.pulse(angle, 90.0, "r", select=selective)
+            w.move(before, "echo_spacing_ms", y=ky, z=crush + kz)
             w.read(sampled=shot >= 0)
-            w.move(after, "echo_spacing_ms", x=w.read_pre - w.read_post, y=-ky, z=w.crush)
-        w.spoiler(5)
+            w.move(after, "echo_spacing_ms", x=w.read_pre - w.read_post, y=-ky, z=crush - kz)
+        w.spoiler(5 if partitions is None else 2 * nz)
         _until(w, start, tr, "tr_ms")
 
 

@@ -3,10 +3,11 @@ repetition's recursion, then a readout sum over x and one matrix transform each 
 
 Served: spin echo and spoiled gradient echo, one readout per excitation, constant flip angles,
 TE and TR, lines in any order, a 3-D matrix (``scan_volume``) or a 2-D slice with a slice profile
-(``scan``). Transverse magnetisation is assumed gone at the next excitation, so it agrees with the
-sequence engine as far as ``exp(-TR/T2)`` is small; anything else is refused by name. A volume with
-gradient errors, motion or concomitant fields goes through ``scanner_lines``; a slice with them is
-refused. The result is SIMULATED data.
+(``scan``), and in ``scan_volume`` the fast spin echo of ``scanner_closed_echo``. Transverse
+magnetisation is assumed gone at the next excitation, so it agrees with the sequence engine as far
+as ``exp(-TR/T2)`` is small; anything else is refused by name. A volume with gradient errors, motion
+or concomitant fields goes through ``scanner_lines``; a slice or an echo train with them is refused.
+The result is SIMULATED data.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
-from spectramr_io import _native, dispatch, scanner_errors, scanner_lines
+from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors, scanner_lines
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import echo_amplitude, read_cartesian, refuse, refuse_unsteady
 
@@ -35,8 +36,10 @@ def _kspace(
     t2_prime: Any,
     adc_known: bool,
     ideal_spoiling: bool,
+    amplitude: Any = None,
 ) -> Any:
-    """``(coil, line, nx)``. ``fields`` is ``(coils (coil, L, h, w), b0, b1, ...)`` over the
+    """``(coil, line, nx)``. Of an echo train ``amplitude(i, maps, b1)`` gives layer ``i``'s
+    ``(echo, h, w)``, and ``a["echo"]`` the echo of every line. ``fields`` is ``(coils (coil, L, h, w), b0, b1, ...)`` over the
     layers. Layers that are one object (a slice profile's bins) are summed before the transform."""
     import numpy as np
     import torch
@@ -74,16 +77,22 @@ def _kspace(
     ez = phasor(kz[:, None] * on(z_mm) * 1e-3) * depth.float()[:, None]
     t, dephasing = on(a["t"]), on(a["dephasing"])
 
-    shared = all(m is layers[0] for m in layers)
+    shared = amplitude is None and all(m is layers[0] for m in layers)
+    at_y, at_z = torch.as_tensor(iy, device=device), torch.as_tensor(iz, device=device)
+    train = None if amplitude is None else torch.as_tensor(a["echo"], device=device)
     out, checks = None, []
     for group in [range(count)] if shared else [[i] for i in range(count)]:
         maps, i = layers[group[0]], group[0]
-        amp = torch.stack(
-            [
-                echo_amplitude(a, maps, b1[j], scales[j], adc_known, ideal_spoiling, checks)
-                for j in group
-            ]
-        ).to(torch.complex64)
+        if amplitude is None:
+            amp = torch.stack(
+                [
+                    echo_amplitude(a, maps, b1[j], scales[j], adc_known, ideal_spoiling, checks)
+                    for j in group
+                ]
+            )
+        else:
+            amp = amplitude(i, maps, b1[i])
+        amp = amp.to(torch.complex64)
         # The layers of a group share the readout sum, so their kz weights go in ahead of it; a
         # layer on its own takes one readout sum, and its weights go on afterwards.
         many = len(group) > 1
@@ -101,13 +110,20 @@ def _kspace(
         time = torch.where(occupied[..., None], time, 0.0)
         # The readout sum of every row, (kz or 1, h, coil, nx).
         coil = coils[:, i].permute(1, 0, 2)  # (h, coil, w)
-        g = torch.stack([torch.bmm(coil * z[:, None], time) for z in amp])
+        if train is None:
+            g = torch.stack([torch.bmm(coil * z[:, None], time) for z in amp])
+        else:  # every echo of a train in one product
+            seen = coil[:, None] * amp.permute(1, 0, 2)[:, :, None]
+            g = torch.bmm(seen.flatten(1, 2), time).unflatten(1, (len(amp), -1)).movedim(1, 0)
         part = torch.einsum("yh,zhcn->zycn", ey, g)
-        if not many:
+        if train is not None:  # one line each, of its own echo
+            part = part[train, at_y] * ez[at_z, i, None, None]
+        elif not many:
             part = ez[:, i, None, None, None] * part
         out = part if out is None else out + part
-    refuse_unsteady(checks)
-    pick = out[torch.as_tensor(iz, device=device), torch.as_tensor(iy, device=device)]
+    if amplitude is None:
+        refuse_unsteady(checks)
+    pick = out if train is not None else out[at_z, at_y]
     turn = on(a["phase"])
     pick = pick * torch.polar(torch.ones_like(turn), turn).to(torch.complex64)[:, None, None]
     return pick.permute(1, 0, 2).contiguous() * (1.0 / (os * os * math.sqrt(ny * nx)))
@@ -155,8 +171,15 @@ def _run(
     b1 = _layered("b1_scale", scanner.b1_scale, shape, pd.device)
     if t2_prime_ms is not None:
         t2_prime_ms = _layered("t2_prime_ms", t2_prime_ms, shape, pd.device)
-    a = scanner_lines.kept_lines(read_cartesian(seq, first.field_t, voxel_mm), lines)
-    b_max, known = a["b"], bool(first.adc_known)
+    known = bool(first.adc_known)
+    if scanner_closed_echo.is_echo_train(seq):
+        scanner_closed_echo.check_scanner(scanner)
+        a = scanner_closed_echo.read_echo_train(seq, first.field_t, voxel_mm)
+        amplitude = scanner_closed_echo.echo_amplitudes(a, known, ideal_spoiling)
+    else:
+        a, amplitude = read_cartesian(seq, first.field_t, voxel_mm), None
+    a = scanner_lines.kept_lines(a, lines)
+    b_max = a["b"]
     if b_max > 100.0 and not known:
         raise ValueError(
             f"closed form: b = {b_max:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
@@ -181,7 +204,7 @@ def _run(
             seq, a, layers, (coils, b0, b1), scanner, **given
         )
     else:
-        kspace = _kspace(a, layers, (coils, b0, b1), **given)
+        kspace = _kspace(a, layers, (coils, b0, b1), **given, amplitude=amplitude)
     level, size = noise
     gain = 1.0 / (level * math.sqrt(size * a["dwell"]))
     if noise_seed is not None:
