@@ -1,0 +1,223 @@
+//! One cell: its rates, the propagators of a cycle and the magnetisation before each excitation.
+//!
+//! Full state: `x, y, z` of water, `x, y, z` of every solute, `z` of the bound pool, the constant 1.
+//! Longitudinal state: `z` of water, of every solute, of the bound pool, the constant 1.
+
+use super::matrix::{MAX_N, Mat};
+use super::{BOUND_ROWS, GAMMA, MAX_SOLUTES, Maps, Spec};
+use std::f64::consts::{PI, TAU};
+
+/// `ratio`, `rate` (pool to water, 1/s) and `R1` of a pool.
+#[derive(Clone, Copy, Default)]
+struct Pool {
+    ratio: f64,
+    rate: f64,
+    r1: f64,
+}
+
+pub struct Cell {
+    /// The solutes, then the bound pool.
+    pools: [Pool; MAX_SOLUTES + 1],
+    solutes: usize,
+    r1: f64,
+    r2: f64,
+    /// Observed R1.
+    seen_r1: f64,
+    bound_t2_s: f64,
+    /// Frequency of the water line, Hz.
+    line_hz: f64,
+    b1: f64,
+}
+
+impl Cell {
+    /// Cell `i`, `None` where it is empty, or the flags of [`super::refusal`].
+    pub fn new(spec: &Spec, m: &Maps<'_>, i: usize) -> Result<Option<Cell>, u32> {
+        let (n, solutes) = (m.pd.len(), spec.solutes.len());
+        let row = |r: usize| f64::from(m.pools[r * n + i]);
+        let [t1, t2, pd, ppm, b0, b1] =
+            [m.t1_ms, m.t2_ms, m.pd, m.ppm, m.b0_hz, m.b1].map(|v| f64::from(v[i]));
+        let finite = [t1, t2, pd, ppm, b0, b1].iter().all(|v| v.is_finite());
+        let pools_ok = (0..spec.rows()).all(|r| row(r).is_finite() && row(r) >= 0.0);
+        if !finite || !pools_ok || pd < 0.0 {
+            return Err(1);
+        }
+        if pd == 0.0 {
+            return Ok(None);
+        }
+        if t1 <= 0.0 || t2 <= 0.0 || (row(0) > 0.0 && row(2) <= 0.0) {
+            return Err(1);
+        }
+        let mut pools = [Pool::default(); MAX_SOLUTES + 1];
+        for (s, p) in spec.solutes.iter().enumerate() {
+            pools[s] = Pool {
+                ratio: row(BOUND_ROWS + 2 * s),
+                rate: row(BOUND_ROWS + 2 * s + 1),
+                r1: 1.0 / p.t1_s,
+            };
+        }
+        pools[solutes] = Pool {
+            ratio: row(0),
+            rate: row(1),
+            r1: 1.0 / spec.bound_t1_s,
+        };
+        let seen_r1 = 1e3 / t1;
+        // The characteristic equation of the star of pools at the rate `seen_r1`, solved for R1.
+        let mut r1 = seen_r1;
+        for p in &pools[..=solutes] {
+            let gap = p.r1 - seen_r1;
+            if p.ratio * p.rate > 0.0 {
+                if gap + p.rate <= 0.0 {
+                    return Err(2);
+                }
+                r1 -= p.ratio * p.rate * gap / (gap + p.rate);
+            }
+        }
+        if r1 <= 0.0 {
+            return Err(2);
+        }
+        Ok(Some(Cell {
+            pools,
+            solutes,
+            r1,
+            r2: 1e3 / t2,
+            seen_r1,
+            bound_t2_s: row(2) * 1e-6,
+            line_hz: b0 + ppm * GAMMA * spec.field_t,
+            b1,
+        }))
+    }
+
+    /// The generator of the longitudinal state without RF.
+    fn free(&self) -> Mat {
+        let n = self.solutes + 3;
+        let mut a = Mat::zero(n);
+        a.set(0, 0, -self.r1);
+        a.set(0, n - 1, self.r1);
+        for (i, p) in self.pools[..=self.solutes].iter().enumerate() {
+            let out = p.ratio * p.rate;
+            a.add(0, 0, -out);
+            a.set(0, i + 1, p.rate);
+            a.set(i + 1, 0, out);
+            a.set(i + 1, i + 1, -(p.r1 + p.rate));
+            a.set(i + 1, n - 1, p.r1 * p.ratio);
+        }
+        a
+    }
+
+    /// The generator of the full state under RF of `b1_ut` (nominal) at `offset_hz`.
+    fn driven(&self, spec: &Spec, offset_hz: f64, b1_ut: f64) -> Mat {
+        let (s, b) = (self.solutes, 3 * self.solutes + 3);
+        let n = b + 2;
+        let w1 = TAU * GAMMA * b1_ut * self.b1;
+        let mut a = Mat::zero(n);
+        let mut spin = |at: usize, detuning: f64, r2: f64, r1: f64, m0: f64| {
+            a.set(at, at, -r2);
+            a.set(at + 1, at + 1, -r2);
+            a.set(at, at + 1, -detuning);
+            a.set(at + 1, at, detuning);
+            a.set(at + 1, at + 2, -w1);
+            a.set(at + 2, at + 1, w1);
+            a.set(at + 2, at + 2, -r1);
+            a.set(at + 2, n - 1, r1 * m0);
+        };
+        let line = TAU * (self.line_hz - offset_hz);
+        spin(0, line, self.r2, self.r1, 1.0);
+        for (i, p) in self.pools[..s].iter().enumerate() {
+            let shift = TAU * spec.solutes[i].ppm * GAMMA * spec.field_t;
+            spin(
+                3 * i + 3,
+                line + shift,
+                1.0 / spec.solutes[i].t2_s,
+                p.r1,
+                p.ratio,
+            );
+        }
+        for (i, p) in self.pools[..s].iter().enumerate() {
+            for d in 0..3 {
+                let (w, at) = (d, 3 * i + 3 + d);
+                a.add(w, w, -p.ratio * p.rate);
+                a.set(w, at, p.rate);
+                a.set(at, w, p.ratio * p.rate);
+                a.add(at, at, -p.rate);
+            }
+        }
+        let p = self.pools[s];
+        let absorbed = match p.ratio > 0.0 {
+            true => PI * w1 * w1 * spec.lineshape.g(offset_hz - self.line_hz, self.bound_t2_s),
+            false => 0.0,
+        };
+        a.add(2, 2, -p.ratio * p.rate);
+        a.set(2, b, p.rate);
+        a.set(b, 2, p.ratio * p.rate);
+        a.set(b, b, -(p.r1 + p.rate + absorbed));
+        a.set(b, n - 1, p.r1 * p.ratio);
+        a
+    }
+
+    /// The longitudinal map of the train of `image`, spoiled after it.
+    fn train(&self, spec: &Spec, free: &Mat, image: [f64; 2]) -> Mat {
+        let [offset_ppm, b1_ut] = image;
+        if b1_ut == 0.0 {
+            return free.exp(spec.train_s());
+        }
+        let offset = offset_ppm * GAMMA * spec.field_t;
+        let mut pulse: Option<Mat> = None;
+        for v in &spec.pulse {
+            let step = self.driven(spec, offset, b1_ut * v).exp(spec.step_s);
+            pulse = Some(pulse.map_or(step, |p| step.times(&p)));
+        }
+        let mut full = pulse.unwrap_or_else(|| Mat::identity(3 * self.solutes + 5));
+        if spec.pulses > 1 {
+            let gap = self.driven(spec, offset, 0.0).exp(spec.gap_s);
+            full = full.times(&gap.times(&full).power(spec.pulses - 1));
+        }
+        let n = self.solutes + 3;
+        let of = |i: usize| match i {
+            i if i <= self.solutes => 3 * i + 2,
+            i => 2 * self.solutes + 2 + i,
+        };
+        let mut out = Mat::zero(n);
+        for i in 0..n {
+            for j in 0..n {
+                out.set(i, j, full.at(of(i), of(j)));
+            }
+        }
+        out
+    }
+
+    /// The weight of every image.
+    pub fn run(&self, spec: &Spec, out: &mut [f32]) {
+        let free = self.free();
+        let (delay, recovery) = (free.exp(spec.delay_s), free.exp(spec.recovery_s()));
+        let c = (spec.flip_deg * self.b1).to_radians().cos();
+        let n = self.solutes + 3;
+        // The excitation turns water and solutes and leaves the bound pool.
+        let mut excite = Mat::identity(n);
+        (0..=self.solutes).for_each(|i| excite.set(i, i, c));
+        let before = recovery.times(&excite);
+        let e1 = (-spec.tr_s * self.seen_r1).exp();
+        let reference = if spec.steady {
+            (1.0 - e1) / (1.0 - c * e1)
+        } else {
+            1.0
+        };
+        let mut state = [0.0; MAX_N];
+        state[0] = 1.0;
+        for (v, p) in state[1..].iter_mut().zip(&self.pools[..=self.solutes]) {
+            *v = p.ratio;
+        }
+        state[n - 1] = 1.0;
+        for (e, (o, image)) in out.iter_mut().zip(&spec.images).enumerate() {
+            let ready = delay.times(&self.train(spec, &free, *image));
+            if spec.steady {
+                state = ready.times(&before).fixed_point();
+            } else {
+                if e > 0 {
+                    state = before.on(&state);
+                }
+                state = ready.on(&state);
+            }
+            *o = (state[0] / reference) as f32;
+        }
+    }
+}
