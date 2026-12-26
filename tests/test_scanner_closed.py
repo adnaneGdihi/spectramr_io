@@ -123,7 +123,7 @@ def test_a_transverse_magnetisation_that_survives_is_refused_unless_assumed_spoi
 
 def family(name, **kw):
     base = {"matrix": (N, N), "fov_mm": (224.0, 224.0), "slice_mm": 8.0}
-    return read_pulseq(write_sequence(name, **base, **kw).encode())
+    return read_pulseq(write_sequence(name, **(base | kw)).encode())
 
 
 @pytest.mark.parametrize(
@@ -158,3 +158,27 @@ def test_scanner_effects_outside_the_closed_form_are_refused(change, message):
         scan_volume(
             volume_gre(), layers(), scanner, matrix=(NZ, N, N), slab_mm=NZ * SLICE, noise_seed=None
         )
+
+
+def test_the_library_writes_a_3d_gradient_echo_that_the_closed_volume_reads():
+    seq = family(
+        "gradient_echo",
+        tr_ms=60.0,
+        te_ms=8.0,
+        flip_deg=20.0,
+        partitions=NZ,
+        dummies=64,
+        slice_mm=NZ * SLICE,
+    )
+    stack = layers()
+    kw = {"matrix": (NZ, N, N), "slab_mm": NZ * SLICE, "noise_seed": None}
+    got = scan_volume(seq, stack, HEAD, ideal_spoiling=True, **kw)
+    assert len(got.samples) == NZ * N
+    kz = np.asarray(got.k)[:, 2].reshape(NZ, N, N)
+    np.testing.assert_allclose(
+        kz[:, 0, 0], (np.arange(NZ) - NZ // 2) / (NZ * SLICE * 1e-3), atol=1e-6
+    )
+    want = play_volume(seq, stack, HEAD, min_amplitude=1e-6, **kw).signal
+    assert relative(got.signal, want) < 0.3  # TR 60 ms: the transverse magnetisation survives
+    with pytest.raises(ValueError, match="partitions"):
+        family("gradient_echo", tr_ms=60.0, te_ms=8.0, flip_deg=20.0, partitions=3)

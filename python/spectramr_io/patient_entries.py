@@ -28,7 +28,12 @@ def render_cuda(maps: Any, labels: Any, *, built: dict, frame: tuple[int, int]) 
 
     from spectramr_io import gpu
 
+<<<<<<< HEAD
     gpu.init()
+=======
+    gpu.init()  # a first CUDA call of a process
+
+>>>>>>> feat/twin-physics
     rows, table = (torch.from_numpy(built[k]).to(maps.device) for k in ("rows", "table"))
     _native.gpu_patient_render(
         *frame, rows, built["warp"].tolist(), table, *_grid(built), maps, labels
@@ -44,12 +49,17 @@ def grow_cuda(u: Any, *, faces: tuple[Any, Any, Any], step: Step, frame: tuple[i
 
     from spectramr_io import gpu
 
+<<<<<<< HEAD
     s = step
     per_cell = isinstance(s.rho, torch.Tensor) or s.rho_u is not None
     given = (u, *faces, s.rho, s.rho_u)
     if per_cell and any(isinstance(t, torch.Tensor) and t.requires_grad for t in given):
         return advance_torch(u, faces, s)  # the kernels carry no gradient
     gpu.init()
+=======
+    gpu.init()  # a first CUDA call of a process
+
+>>>>>>> feat/twin-physics
     dy, dx, dz = (None if f is None else f.contiguous() for f in faces)
     out = u.clone(memory_format=torch.contiguous_format)
     dims = (1, *u.shape) if u.ndim == 2 else tuple(u.shape)
