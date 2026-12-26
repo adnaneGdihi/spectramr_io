@@ -19,7 +19,16 @@ from spectramr_io.spatial.matrices import as_matrix
 from spectramr_io.spatial.sampling import sample, to_index
 from spectramr_io.spatial.similarity import METRICS
 
-__all__ = ["REGISTER", "Level", "Registration", "blurred", "register", "register_run", "with_slope"]
+__all__ = [
+    "REGISTER",
+    "Level",
+    "Registration",
+    "blurred",
+    "register",
+    "register_run",
+    "scaled",
+    "with_slope",
+]
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 REGISTER = "spatial:register"
@@ -57,7 +66,7 @@ def _unit_points(n: int) -> np.ndarray:
     return (0.5 + np.arange(1, n + 1)[:, None] * g ** -np.arange(1.0, 4.0)) % 1.0
 
 
-def _scaled(x: Any) -> Any:
+def scaled(x: Any) -> Any:
     """``x`` clipped to its 0.5 and 99.5 percentiles and mapped to [0, 1]."""
     from spectramr_io.quantiles import percentile
 
@@ -183,14 +192,15 @@ def _climb(kind: str, metric: Any, level: Level, p: Any, moving: Any, to: Any,
 
 def register_run(
     fixed: Any, moving: Any, *, fixed_grid: Grid, moving_grid: Grid, kind: str, metric: str,
-    initial: Any, levels: tuple[Level, ...], frame: tuple[int, int] | None = None,
+    initial: Any, levels: tuple[Level, ...], fixed_mask: Any = None,
+    frame: tuple[int, int] | None = None,
 ) -> Registration:  # fmt: skip
     """The entry of ``spatial:register`` on both backends: torch on the volumes' device."""
     import torch
 
     f, m = fixed.detach().float(), moving.detach().float()
     if metric == "mutual_information":
-        f, m = _scaled(f), _scaled(m)
+        f, m = scaled(f), scaled(m)
     centre = fixed_grid.centre
     if initial is not None:  # x -> a (x - centre) + t about the fixed centre
         t0 = as_matrix(initial)
@@ -207,6 +217,11 @@ def register_run(
     for level in levels:
         unit = _unit_points(level.points) * np.array(fixed_grid.size) - 0.5
         p = torch.as_tensor(fixed_grid.points(unit) - centre, dtype=torch.float32, device=f.device)
+        if fixed_mask is not None:
+            at = to_index(p, fixed_grid, np.eye(4), centre)
+            p = p[sample(fixed_mask[None].float(), at, mode="nearest")[0][0] > 0.5]
+            if not len(p):
+                raise ValueError(f"{REGISTER}: fixed_mask holds no point")
         thin, thin_grid = blurred(f, fixed_grid, level.blur_mm)
         val = sample(thin[None], to_index(p, thin_grid, np.eye(4), centre))[0][0]
         vol, grid = blurred(m, moving_grid, level.blur_mm)
@@ -239,6 +254,7 @@ def register(
     metric: str = "mutual_information",
     initial: Any = None,
     levels: tuple[Level, ...] = LEVELS,
+    fixed_mask: Any = None,
 ) -> Registration:
     """The ``kind`` (``translation``, ``rigid`` or ``affine``) transform that lays ``moving`` over
     ``fixed``, two real volumes ``(X, Y, Z)`` on one device.
@@ -246,7 +262,8 @@ def register(
     ``mutual_information`` compares images of any two contrasts; ``mean_squares`` needs one contrast
     and matched intensities. ``initial`` is a first guess; without it the search starts from both
     the volume centres and the centres of mass, each with rotations of 0 and 20 degrees. An affine
-    is best started from a rigid result. Resample with
+    is best started from a rigid result. ``fixed_mask`` compares the images only inside it; the
+    points of each level are those that fall in the mask. Resample with
     ``resample_to(moving, moving_grid, fixed_grid, result.matrix)``.
     """
     if kind not in KINDS:
@@ -257,7 +274,9 @@ def register(
         raise ValueError("levels must hold at least one Level")
     fixed_grid.check(fixed, "fixed", one=True)
     moving_grid.check(moving, "moving", one=True)
+    if fixed_mask is not None:
+        fixed_grid.check(fixed_mask.float(), "fixed_mask", one=True)
     return dispatch.op(
         REGISTER, fixed, moving, fixed_grid=fixed_grid, moving_grid=moving_grid, kind=kind,
-        metric=metric, initial=initial, levels=tuple(levels),
+        metric=metric, initial=initial, levels=tuple(levels), fixed_mask=fixed_mask,
     )  # fmt: skip
