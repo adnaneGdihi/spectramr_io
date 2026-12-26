@@ -9,8 +9,9 @@
 use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::reader::{Layout, Order};
 use super::scoped_par;
-use super::select::Dim;
+use super::select::{Dim, Selector, out_shape, resolve};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 
@@ -29,6 +30,32 @@ impl Stored {
     /// Bytes of one vector.
     pub fn bytes(&self) -> Option<u64> {
         (self.samples as u64).checked_mul(2 * self.dtype.size() as u64)
+    }
+}
+
+/// A selection of the whole array `[line, channel, sample]`.
+pub struct Picked {
+    pub dims: [Dim; 3],
+    shape: Vec<usize>,
+}
+
+impl Picked {
+    pub fn new(sel: &Selector, full: [usize; 3]) -> Result<Self> {
+        let dims = resolve(&sel.items, &full)?;
+        Ok(Picked {
+            shape: out_shape(&dims),
+            dims: dims
+                .try_into()
+                .map_err(|_| Error::Value("a raw selection has three axes".into()))?,
+        })
+    }
+
+    pub fn layout(&self) -> Layout {
+        Layout {
+            dtype: DType::C64,
+            shape: self.shape.clone(),
+            order: Order::C,
+        }
     }
 }
 

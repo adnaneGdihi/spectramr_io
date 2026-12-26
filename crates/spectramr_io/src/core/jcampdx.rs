@@ -14,7 +14,6 @@ use super::error::{Error, Result};
 use super::jcampdx_values::{clip, fields, push_values, unquote};
 use super::staged;
 use std::collections::HashMap;
-use std::io::Read;
 use std::ops::Range;
 use std::path::Path;
 
@@ -40,13 +39,7 @@ impl Params {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(Error::Io(format!("{}: {e}", path.display()))),
         };
-        let mut bytes = Vec::new();
-        file.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE {
-            return Err(Error::Value(format!(
-                "parameter file {name} is larger than {MAX_FILE} bytes"
-            )));
-        }
+        let bytes = staged::read_bounded(file, MAX_FILE, &format!("parameter file {name}"))?;
         Self::parse(&name, &String::from_utf8_lossy(&bytes)).map(Some)
     }
 

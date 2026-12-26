@@ -15,11 +15,10 @@
 use super::bruker_attrs;
 use super::bruker_layout::{Experiment, Scans, fid, rawdata};
 use super::bruker_order::Order;
-use super::dtype::DType;
 use super::error::{Error, Result};
-use super::raw_vectors;
-use super::reader::{Attrs, Layout, Order as Memory, Reader};
-use super::select::{Dim, Selector, out_shape, resolve};
+use super::raw_vectors::{self, Picked};
+use super::reader::{Attrs, Layout, Reader};
+use super::select::Selector;
 use super::staged;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -31,8 +30,7 @@ pub struct Bruker {
     pub(super) exp: Experiment,
     pub(super) scans: Scans,
     pub(super) order: Option<Order>,
-    pub(super) dims: [Dim; 3],
-    shape: Vec<usize>,
+    pub(super) picked: Picked,
 }
 
 /// The raw binary `path` names, directly or as the experiment folder.
@@ -90,31 +88,20 @@ impl Reader for Bruker {
                 )));
             }
         };
-        let dims = resolve(
-            &sel.items,
-            &[scans.count, scans.channels, scans.stored.samples],
-        )?;
-        let shape = out_shape(&dims);
-        let dims = dims
-            .try_into()
-            .map_err(|_| Error::Value("a raw selection has three axes".into()))?;
+        let full = [scans.count, scans.channels, scans.stored.samples];
+        let picked = Picked::new(sel, full)?;
         Ok(Bruker {
             file,
             name,
             order: Order::new(&exp, scans.count)?,
             exp,
             scans,
-            dims,
-            shape,
+            picked,
         })
     }
 
     fn layout(&self) -> Layout {
-        Layout {
-            dtype: DType::C64,
-            shape: self.shape.clone(),
-            order: Memory::C,
-        }
+        self.picked.layout()
     }
 
     fn attrs(&self) -> Result<Attrs> {
@@ -123,7 +110,13 @@ impl Reader for Bruker {
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
         let s = self.scans;
-        raw_vectors::read(&self.file, s.stored, self.dims, |l, c| s.at(l, c), out)
+        raw_vectors::read(
+            &self.file,
+            s.stored,
+            self.picked.dims,
+            |l, c| s.at(l, c),
+            out,
+        )
     }
 }
 

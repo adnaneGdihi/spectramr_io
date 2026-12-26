@@ -67,6 +67,8 @@ fn positive(what: &str, v: i64) -> Result<usize> {
 pub struct Scans {
     pub stored: Stored,
     pub channels: usize,
+    /// Bytes of one channel of a scan.
+    vector: u64,
     /// Bytes from one scan to the next.
     pub stride: u64,
     pub count: usize,
@@ -76,8 +78,7 @@ pub struct Scans {
 
 impl Scans {
     pub fn at(&self, scan: usize, channel: usize) -> u64 {
-        let vector = (2 * self.stored.samples * self.stored.dtype.size()) as u64;
-        scan as u64 * self.stride + channel as u64 * vector
+        scan as u64 * self.stride + channel as u64 * self.vector
     }
 }
 
@@ -147,13 +148,12 @@ fn scans(
         big_endian,
         samples,
     };
-    let scan = stored
-        .bytes()
-        .and_then(|b| b.checked_mul(channels as u64))
-        .ok_or_else(overflow)?;
+    let vector = stored.bytes().ok_or_else(overflow)?;
+    let scan = vector.checked_mul(channels as u64).ok_or_else(overflow)?;
     Ok(Scans {
         stored,
         channels,
+        vector,
         stride: scan.checked_next_multiple_of(block).ok_or_else(overflow)?,
         count,
         bandwidth_hz: None,

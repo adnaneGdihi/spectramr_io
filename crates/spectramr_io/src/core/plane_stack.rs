@@ -3,9 +3,9 @@
 //! float64 (two rounded f64 operations, then the cast, as numpy). Only the selected planes are read,
 //! each whole, and split over threads. Peak memory: the output plus two planes per thread.
 
-use super::cast_kernel::cast_bytes;
+use super::cast_kernel::{Dst, cast_bytes};
 use super::convert::swap_in_place;
-use super::dtype::DType;
+use super::dtype::{DType, Sample, cast_mut};
 use super::error::{Error, Result};
 use super::scoped_par;
 use super::select::{Dim, gather};
@@ -55,18 +55,18 @@ pub struct Planes<'a> {
 }
 
 impl Planes<'_> {
-    fn inner(&self) -> usize {
+    pub(super) fn inner(&self) -> usize {
         2.min(self.shape.len() - 1)
     }
 
-    /// The selection `dims` into `out` (Fortran order). `at(p)` is the byte offset of plane `p`, whose number
-    /// counts the outer axes first axis fastest, and `scale(p)` its slope and intercept; the caller has
-    /// checked that every plane lies in the file.
+    /// The selection `dims` into `out` (Fortran order). Plane numbers count the outer axes, first axis
+    /// fastest; plane `p` is the `stored(p)`-th of the file and has slope and intercept `scale(p)`. The
+    /// caller has checked that every plane lies in the file.
     pub fn read(
         &self,
         dims: &[Dim],
         values: Values,
-        at: impl Fn(usize) -> u64 + Sync,
+        stored: impl Fn(usize) -> usize + Sync,
         scale: impl Fn(usize) -> (f64, f64) + Sync,
         out: &mut [u8],
     ) -> Result<()> {
@@ -81,10 +81,7 @@ impl Planes<'_> {
         if out.is_empty() {
             return Ok(());
         }
-        let whole = dims[..k]
-            .iter()
-            .zip(self.shape)
-            .all(|(d, &n)| d.count == n && d.start == 0 && d.is_unit());
+        let whole = dims[..k].iter().zip(self.shape).all(|(d, &n)| d.is_full(n));
         let shape_c: Vec<usize> = self.shape[..k].iter().rev().copied().collect();
         let dims_c: Vec<Dim> = dims[..k].iter().rev().copied().collect();
         let bytes = shape_c.iter().product::<usize>() * size;
@@ -95,7 +92,7 @@ impl Planes<'_> {
             for (i, dst) in run.chunks_exact_mut(picked * elem).enumerate() {
                 let p = self.plane(&dims[k..], first + i);
                 self.file
-                    .read_exact_at(&mut raw, at(p))
+                    .read_exact_at(&mut raw, stored(p) as u64 * bytes as u64)
                     .map_err(|e| Error::Io(format!("read of image plane {p}: {e}")))?;
                 let src = if whole {
                     &mut raw
@@ -108,12 +105,8 @@ impl Planes<'_> {
                 }
                 match values {
                     Values::Stored => dst.copy_from_slice(src),
-                    Values::F32 => {
-                        rescale::<f32, 4>(self.dtype, src, scale(p), dst, f32::to_ne_bytes)?
-                    }
-                    Values::F64 => {
-                        rescale::<f64, 8>(self.dtype, src, scale(p), dst, f64::to_ne_bytes)?
-                    }
+                    Values::F32 => rescale::<f32>(self.dtype, src, scale(p), dst)?,
+                    Values::F64 => rescale::<f64>(self.dtype, src, scale(p), dst)?,
                 }
             }
             Ok(())
@@ -143,19 +136,16 @@ fn pick(raw: &[u8], size: usize, shape: &[usize], dims: &[Dim], out: &mut [u8]) 
     Ok(())
 }
 
-fn rescale<D: super::cast_kernel::Dst, const N: usize>(
+fn rescale<D: Dst + Sample>(
     dtype: DType,
     src: &[u8],
     scale: (f64, f64),
     dst: &mut [u8],
-    bytes: impl Fn(D) -> [u8; N],
 ) -> Result<()> {
-    let mut v = vec![D::default(); dst.len() / N];
+    let n = dst.len() / std::mem::size_of::<D>();
+    let dst = cast_mut::<D>(dst, n)?;
     super::super::by_src!(dtype, S => {
-        cast_bytes::<S, D>(src, false, &mut v, (0, 0), Some(scale));
-    }, _ => return Err(Error::Value(format!("internal: no pixels of {dtype:?}"))));
-    for (o, x) in dst.as_chunks_mut::<N>().0.iter_mut().zip(v) {
-        *o = bytes(x);
-    }
-    Ok(())
+        cast_bytes::<S, D>(src, false, dst, (0, 0), Some(scale));
+        Ok(())
+    }, _ => Err(Error::Value(format!("internal: no pixels of {dtype:?}"))))
 }
