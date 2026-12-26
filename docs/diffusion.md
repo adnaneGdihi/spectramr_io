@@ -33,3 +33,19 @@ Without a mask the response comes from the voxels of highest anisotropy, which a
 fibre population. Measured on two equal planted fibres (Gaussian compartments, 64 directions,
 b = 3000, SNR 40): mean peak error 1.9 degrees at a 90 degree crossing and 2.5 at 60 degrees, worst
 6. Crossings much below 45 degrees are not separated, and nothing was run on a real scan.
+
+## Streamlines
+
+`track(peaks, seeds, grid)` is deterministic: at each step it takes, at the eight voxels around the
+point, the peak closest to the current direction, weighted trilinearly. `track_fod(fod, seeds, grid,
+seed=...)` is probabilistic: the direction of each step is drawn in proportion to the orientation
+distribution inside the turning cone (as iFOD1, Tournier et al., Proc. ISMRM 2010, p. 1670), from
+724 directions. Both walk both ways from each seed with Euler steps and stop outside the volume or
+`mask`, past `max_angle`, below `cutoff` or at `max_length`; `min_length` drops short lines. The
+same seed gives the same streamlines on one device. `write_tck(path, points, lengths, grid)` writes
+an MRtrix `.tck` in scanner RAS millimetres, which nibabel reads.
+
+Seeds and returned points are voxel indices of `grid`. Peaks and distributions must be expressed
+along the voxel axes, which is so when `bvecs` were (note that FSL `bvecs` flip the first axis when
+the affine has a positive determinant). No anatomical constraints, filtering of streamlines,
+higher-order integration or `.trk` output.

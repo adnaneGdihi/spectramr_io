@@ -33,6 +33,7 @@ from spectramr_io import (
 from spectramr_io.diffusion.csd import CSD, RESPONSE, csd_run, response_run
 from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
 from spectramr_io.diffusion.peaks import PEAKS, peaks_run
+from spectramr_io.diffusion.tracking import TRACK, TRACK_FOD, track_fod_run, track_run
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
@@ -152,6 +153,8 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     RESPONSE: {"cpu": response_run, "cuda": response_run},
     CSD: {"cpu": csd_run, "cuda": csd_run},
     PEAKS: {"cpu": peaks_run, "cuda": peaks_run},
+    TRACK: {"cpu": track_run, "cuda": track_run},
+    TRACK_FOD: {"cpu": track_fod_run, "cuda": track_fod_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

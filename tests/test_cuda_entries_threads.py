@@ -67,6 +67,8 @@ NO_THREADS = {
     "diffusion:response",
     "diffusion:csd",
     "diffusion:peaks",
+    "diffusion:track",
+    "diffusion:track_fod",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 
