@@ -67,7 +67,13 @@ def test_fits_agree() -> None:
     images = [80 * signal(c, t1, t2) for c in protocols]
     fits = [
         fit_contrasts(
-            [i.to(d) for i in images], protocols, field_t=0.3, noise_std=1e-3, unit=1.0, max_density=200.0, **KW
+            [i.to(d) for i in images],
+            protocols,
+            field_t=0.3,
+            noise_std=1e-3,
+            unit=1.0,
+            max_density=200.0,
+            **KW,
         )
         for d in ("cpu", "cuda")
     ]
