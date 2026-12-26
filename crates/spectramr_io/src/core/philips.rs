@@ -14,9 +14,9 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::philips_list::{self, Index, LABELS};
-use super::raw_vectors::{self, Stored};
-use super::reader::{Attr, Attrs, Layout, Order, Reader};
-use super::select::{Dim, Selector, out_shape, resolve};
+use super::raw_vectors::{self, Picked, Stored};
+use super::reader::{Attr, Attrs, Layout, Reader, index_attr, line_array};
+use super::select::Selector;
 use super::staged;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -26,8 +26,7 @@ pub struct Philips {
     index: Index,
     kind: String,
     stored: Stored,
-    dims: [Dim; 3],
-    shape: Vec<usize>,
+    picked: Picked,
 }
 
 /// ISMRMRD's name of each entry of `LABELS` that has one.
@@ -116,56 +115,39 @@ impl Reader for Philips {
             big_endian: false,
             samples: (index.bytes / 8) as usize,
         };
-        let dims = resolve(
-            &sel.items,
-            &[index.labels.len(), index.channels.len(), stored.samples],
-        )?;
-        let shape = out_shape(&dims);
-        let dims = dims
-            .try_into()
-            .map_err(|_| Error::Value("a raw selection has three axes".into()))?;
+        let full = [index.labels.len(), index.channels.len(), stored.samples];
+        let picked = Picked::new(sel, full)?;
         Ok(Philips {
             data,
             index,
             kind,
             stored,
-            dims,
-            shape,
+            picked,
         })
     }
 
     fn layout(&self) -> Layout {
-        Layout {
-            dtype: DType::C64,
-            shape: self.shape.clone(),
-            order: Order::C,
-        }
+        self.picked.layout()
     }
 
     fn attrs(&self) -> Result<Attrs> {
         let i = &self.index;
-        let n = self.dims[0].count;
-        let lines = || self.dims[0].indices().map(|l| &i.labels[l]);
+        let kept = &self.picked.dims[0];
+        let lines = || kept.indices().map(|l| &i.labels[l]);
         let column = |k: usize| -> Attr {
             if !i.present[k] {
                 return Attr::None;
             }
-            let b = lines().flat_map(|r| r[k].to_ne_bytes()).collect();
-            Attr::Array(DType::I32, vec![n], b)
+            line_array(DType::I32, lines().map(|r| r[k]), i32::to_ne_bytes)
         };
         let smallest = |k: usize| i.labels.iter().map(|r| r[k]).min().unwrap_or(0);
         // Counted from the smallest step of the file, as the ISMRMRD counters start at 0.
         let step = |k: usize| -> Attr {
             let min = i64::from(smallest(k));
-            let from = |v: i32| (i64::from(v) - min) as u32;
-            let b = lines().flat_map(|r| from(r[k]).to_ne_bytes()).collect();
-            Attr::Array(DType::U32, vec![n], b)
+            let steps = lines().map(|r| (i64::from(r[k]) - min) as u32);
+            line_array(DType::U32, steps, u32::to_ne_bytes)
         };
-        let reverse = lines().map(|r| u8::from(r[SIGN] < 0)).collect();
-        let index = self.dims[0]
-            .indices()
-            .flat_map(|l| (l as i64).to_ne_bytes())
-            .collect();
+        let reverse = lines().map(|r| u8::from(r[SIGN] < 0));
         let vectors = i.types.iter();
         let mut out: Attrs = vec![
             ("source_format".into(), "philips".into()),
@@ -198,12 +180,9 @@ impl Reader for Philips {
             ),
             (
                 "is_reverse".into(),
-                Attr::Array(DType::Bool, vec![n], reverse),
+                line_array(DType::Bool, reverse, u8::to_ne_bytes),
             ),
-            (
-                "imaging_line_index".into(),
-                Attr::Array(DType::I64, vec![n], index),
-            ),
+            ("imaging_line_index".into(), index_attr(kept)),
         ];
         for (k, name) in LABELS.iter().enumerate() {
             out.push((NAMES[k].unwrap_or(name).into(), column(k)));
@@ -229,7 +208,7 @@ impl Reader for Philips {
         raw_vectors::read(
             &self.data,
             self.stored,
-            self.dims,
+            self.picked.dims,
             |l, c| offsets[l * nc + c],
             out,
         )

@@ -617,10 +617,10 @@ crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header 
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
 crates/spectramr_io/src/core/orientation.rs,205,cpu,owner,R-CORE-021,nibabel orientation codes and canonical transform
 crates/spectramr_io/src/core/orientation_tests.rs,145,cpu,test-support,R-CORE-021,Orientation tests
-crates/spectramr_io/src/core/parrec.rs,299,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
-crates/spectramr_io/src/core/parrec_geometry.rs,70,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
-crates/spectramr_io/src/core/parrec_header.rs,210,cpu,impl,R-CORE-146,.par general information and image rows
-crates/spectramr_io/src/core/philips.rs,249,cpu,owner,R-CORE-145,Philips .list/.data Reader
+crates/spectramr_io/src/core/parrec.rs,296,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
+crates/spectramr_io/src/core/parrec_geometry.rs,65,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
+crates/spectramr_io/src/core/parrec_header.rs,201,cpu,impl,R-CORE-146,.par general information and image rows
+crates/spectramr_io/src/core/philips.rs,228,cpu,owner,R-CORE-145,Philips .list/.data Reader
 crates/spectramr_io/src/core/philips_list.rs,291,cpu,impl,R-CORE-145,".list text index: columns by name, vectors grouped into lines"
 crates/spectramr_io/src/core/pil_resize.rs,210,cpu,owner,R-CORE-083,Pillow thumbnail reproduced
 crates/spectramr_io/src/core/pil_resize_tests.rs,62,cpu,test-support,R-CORE-083,Thumbnail tests
