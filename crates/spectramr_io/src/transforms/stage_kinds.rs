@@ -147,7 +147,14 @@ pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
 pub const PYTHON_STEPS: [(&str, &[&str]); 7] = [
     (
         "BrainExtraction",
-        &["image", "threshold", "smoothness", "iterations"],
+        &[
+            "image",
+            "apply_to",
+            "threshold",
+            "smoothness",
+            "iterations",
+            "height_mm",
+        ],
     ),
     ("Lambda", &[]),
     ("LoadAcquisitionMetadata", &[]),
