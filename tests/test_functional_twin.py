@@ -32,7 +32,9 @@ def head(device="cpu", slices=1, pathology="healthy", seed=3):
 
 
 def protocol(volumes, **kw):
-    return FunctionalProtocol(volumes, matrix=(N, N), dwell_us=8.0, **{"tr_s": 2.0, "te_ms": 30.0, **kw})
+    return FunctionalProtocol(
+        volumes, matrix=(N, N), dwell_us=8.0, **{"tr_s": 2.0, "te_ms": 30.0, **kw}
+    )
 
 
 def patch(maps, slices=1):
@@ -206,7 +208,7 @@ def test_regions_are_grey_matter_outside_the_lesion():
     grey = torch.stack([tissue_mask(m, "cortical_grey") for m in maps])
     assert lesion.any() and not (masks & lesion).any() and not (masks & ~grey).any()
     everywhere = torch.ones_like(masks[:1])
-    given = draw_regions(maps, dataclasses.replace(spec, masks=everywhere))
+    given = draw_regions(maps, dataclasses.replace(spec, regions=None, masks=everywhere))
     assert not (given & lesion).any()
 
 
@@ -218,6 +220,15 @@ def test_a_gradient_echo_takes_one_line_per_repetition():
     assert out.kspace.shape == (2, 1, 2, N, N) and out.kspace.abs().amax() > 0
 
 
+def test_a_protocol_that_cannot_hold_the_slices_or_the_maps_is_refused():
+    maps = head()
+    spec = FunctionalSpec(ALWAYS, 1, regions=0)
+    with pytest.raises(ValueError, match="too short"):
+        run(maps, 1, spec, proto=protocol(1, tr_s=0.02))
+    with pytest.raises(ValueError, match="matrix"):
+        run(maps, 1, spec, proto=FunctionalProtocol(1, matrix=(16, 16), tr_s=2.0))
+
+
 @pytest.mark.parametrize(
     "make",
     [
@@ -227,6 +238,8 @@ def test_a_gradient_echo_takes_one_line_per_repetition():
         lambda: Nuisance(drift_percent=-1.0),
         lambda: HeadMotion(jerk_rate=2.0),
         lambda: FunctionalSpec("block", 1),
+        lambda: FunctionalSpec(Rest(), 1, regions=2),
+        lambda: FunctionalSpec(ALWAYS, 1, regions=2, masks=torch.zeros((1, 1, 2, 2))),
     ],
 )
 def test_unknown_and_conflicting_options_are_refused(make):

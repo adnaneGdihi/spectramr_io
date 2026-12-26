@@ -32,6 +32,9 @@ def checked(maps: Sequence[Any], scanner: Any, protocol: Any, order: int) -> Non
             raise ValueError("functional_series: a Slab and flowing blood are not supported")
         if tuple(float(v) for v in m.fov_mm) != tuple(float(v) for v in protocol.fov_mm):
             raise ValueError(f"the maps cover {m.fov_mm} mm, the protocol {protocol.fov_mm} mm")
+        image = tuple(n // m.oversample for n in m.pd.shape)
+        if image != tuple(protocol.matrix):
+            raise ValueError(f"the maps are of matrix {image}, the protocol of {protocol.matrix}")
 
 
 def sample_places(events: Sequence[Any], protocol: Any) -> np.ndarray:

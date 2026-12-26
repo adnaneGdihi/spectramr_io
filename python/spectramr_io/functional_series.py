@@ -154,6 +154,11 @@ def functional_series(
     place = sample_places(events, protocol)
     volume_s = protocol.volume_s(slices)
     slot = volume_s / slices
+    if protocol.family == "echo_planar" and since.max() > slot:
+        raise ValueError(
+            f"tr_s {protocol.tr_s} is too short for {slices} slices, each read up to "
+            f"{since.max() * 1e3:.1f} ms after its excitation"
+        )
     ranks = range(slices)
     if protocol.slice_order == "interleaved":
         ranks = np.argsort([*range(0, slices, 2), *range(1, slices, 2)]).tolist()

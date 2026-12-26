@@ -23,12 +23,14 @@ class FunctionalSpec:
     ``q`` modulo their number) or a :class:`Rest`, which sets the number of regions itself.
     ``amplitude_per_s`` is the fall of R2* in 1/s at 3 T for sustained activity (rest: its standard
     deviation), scaled with ``field / 3``; an ASSUMPTION. ``masks`` bool ``(region, slices, h, w)``
-    on the object grid replaces the drawn regions; its cells in a lesion are removed."""
+    on the object grid replaces the drawn regions; its cells in a lesion are removed. ``regions``
+    (default 3) and ``radius_mm`` (default 10) describe the drawn regions of a task: they are
+    refused with ``masks``, and ``regions`` with a :class:`Rest`."""
 
     paradigm: Any
     seed: int
-    regions: int = 3
-    radius_mm: float = 10.0
+    regions: int | None = None
+    radius_mm: float | None = None
     amplitude_per_s: float = 0.8
     hrf: HRF = field(default_factory=HRF)
     masks: Any = None
@@ -40,8 +42,17 @@ class FunctionalSpec:
                 object.__setattr__(self, "paradigm", (p,))
             elif not (isinstance(p, tuple) and p and all(isinstance(e, Events) for e in p)):
                 raise ValueError("FunctionalSpec: paradigm is Events, a tuple of Events or Rest")
-        if not isinstance(self.regions, int) or self.regions < 0 or not self.radius_mm > 0:
-            raise ValueError(f"FunctionalSpec: regions >= 0 and radius_mm > 0, got {self.regions}")
+        if self.masks is not None and (self.regions, self.radius_mm) != (None, None):
+            raise ValueError("FunctionalSpec: masks and regions or radius_mm conflict")
+        if isinstance(self.paradigm, Rest):
+            if self.regions is not None:
+                raise ValueError("FunctionalSpec: regions conflicts with Rest, which sets them")
+            if self.masks is not None and len(self.masks) < self.paradigm.networks:
+                raise ValueError("FunctionalSpec: fewer masks than the networks of Rest")
+        if self.regions is not None and (not isinstance(self.regions, int) or self.regions < 0):
+            raise ValueError(f"FunctionalSpec: regions must be an int >= 0, got {self.regions!r}")
+        if self.radius_mm is not None and not self.radius_mm > 0:
+            raise ValueError(f"FunctionalSpec: radius_mm must be positive, got {self.radius_mm}")
         if not (math.isfinite(self.amplitude_per_s) and self.amplitude_per_s >= 0):
             raise ValueError("FunctionalSpec: amplitude_per_s must be finite and at least 0")
 
@@ -57,7 +68,9 @@ class FunctionalSpec:
         if self.masks is not None:
             return len(self.masks)
         p = self.paradigm
-        return p.networks * p.regions_per_network if isinstance(p, Rest) else self.regions
+        if isinstance(p, Rest):
+            return p.networks * p.regions_per_network
+        return 3 if self.regions is None else self.regions
 
 
 def draw_regions(maps: Sequence[Any], spec: FunctionalSpec) -> Any:
@@ -78,6 +91,7 @@ def draw_regions(maps: Sequence[Any], spec: FunctionalSpec) -> Any:
     out = torch.zeros(shape, dtype=torch.bool, device=first.pd.device)
     g = torch.Generator().manual_seed(int(spec.seed))
     taken = torch.zeros_like(grey)
+    radius = 10.0 if spec.radius_mm is None else float(spec.radius_mm)
     for q in range(spec.region_count):
         free = grey & ~taken
         usable = [s for s in range(len(maps)) if bool(free[s].any())]
@@ -87,7 +101,7 @@ def draw_regions(maps: Sequence[Any], spec: FunctionalSpec) -> Any:
         site_seed = int(torch.randint(2**31, (1,), generator=g))
         allowed = replace(maps[s], labels=maps[s].labels.masked_fill(~free[s], 0))
         centre = random_site(allowed, site_seed, "cortical_grey")
-        disc = irregular_mask(maps[s], centre, spec.radius_mm, seed=site_seed)
+        disc = irregular_mask(maps[s], centre, radius, seed=site_seed)
         out[q, s] = disc & free[s]
         taken |= out[q]
     return out
@@ -108,5 +122,5 @@ def truth_maps(masks: Any, amplitude_per_s: float, oversample: int) -> dict[str,
     return {
         "region_fraction": fraction,
         "amplitude_per_s": union * float(amplitude_per_s),
-        "activation": union > 0.5,
+        "activation": (union > 0.5) & (amplitude_per_s > 0),
     }
