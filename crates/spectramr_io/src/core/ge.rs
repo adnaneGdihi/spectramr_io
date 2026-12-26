@@ -18,9 +18,9 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::ge_header::{HEAD, Header, parse};
-use super::raw_vectors::{self, Stored};
-use super::reader::{Attr, Attrs, Layout, Order, Reader};
-use super::select::{Dim, Selector, out_shape, resolve};
+use super::raw_vectors::{self, Picked, Stored};
+use super::reader::{Attr, Attrs, Layout, Reader, index_attr, line_array};
+use super::select::Selector;
 use super::staged;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -30,8 +30,7 @@ pub struct Pfile {
     file: File,
     head: Header,
     stored: Stored,
-    dims: [Dim; 3],
-    shape: Vec<usize>,
+    picked: Picked,
 }
 
 impl Reader for Pfile {
@@ -82,43 +81,30 @@ impl Reader for Pfile {
         }
         // The product fits: it is under the file size.
         let lines = head.slices * head.echoes * head.frames;
-        let dims = resolve(&sel.items, &[lines, head.channels, head.samples])?;
-        let shape = out_shape(&dims);
-        let dims = dims
-            .try_into()
-            .map_err(|_| Error::Value("a raw selection has three axes".into()))?;
+        let picked = Picked::new(sel, [lines, head.channels, head.samples])?;
         Ok(Pfile {
             file,
             head,
             stored,
-            dims,
-            shape,
+            picked,
         })
     }
 
     fn layout(&self) -> Layout {
-        Layout {
-            dtype: DType::C64,
-            shape: self.shape.clone(),
-            order: Order::C,
-        }
+        self.picked.layout()
     }
 
     fn attrs(&self) -> Result<Attrs> {
         let h = &self.head;
-        let n = self.dims[0].count;
+        let kept = &self.picked.dims[0];
         let per_line = |f: &dyn Fn(usize) -> usize| {
-            let b = self.dims[0]
-                .indices()
-                .flat_map(|l| (f(l) as u32).to_ne_bytes())
-                .collect();
-            Attr::Array(DType::U32, vec![n], b)
+            line_array(
+                DType::U32,
+                kept.indices().map(|l| f(l) as u32),
+                u32::to_ne_bytes,
+            )
         };
         let ids = h.first_receiver..h.first_receiver + h.channels;
-        let index = self.dims[0]
-            .indices()
-            .flat_map(|l| (l as i64).to_ne_bytes())
-            .collect();
         let bandwidth = f64::from(h.spectral_width);
         let int = |v: usize| Attr::Int(v as i64);
         Ok(vec![
@@ -146,10 +132,7 @@ impl Reader for Pfile {
             ("kspace_encode_step_1".into(), per_line(&|l| l % h.frames)),
             ("contrast".into(), per_line(&|l| l / h.frames % h.echoes)),
             ("slice".into(), per_line(&|l| l / (h.frames * h.echoes))),
-            (
-                "imaging_line_index".into(),
-                Attr::Array(DType::I64, vec![n], index),
-            ),
+            ("imaging_line_index".into(), index_attr(kept)),
         ])
     }
 
@@ -163,6 +146,6 @@ impl Reader for Pfile {
             // Frame 0 of every echo is the baseline.
             h.off_data + (channel as u64 * receiver + echo * per_echo + view + 1) * frame
         };
-        raw_vectors::read(&self.file, self.stored, self.dims, at, out)
+        raw_vectors::read(&self.file, self.stored, self.picked.dims, at, out)
     }
 }

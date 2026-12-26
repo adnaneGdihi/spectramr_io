@@ -42,7 +42,7 @@ crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
 crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
-crates/spectramr_io/src/core/ge.rs,168,cpu,owner,R-CORE-147,GE P-file Reader
+crates/spectramr_io/src/core/ge.rs,151,cpu,owner,R-CORE-147,GE P-file Reader
 crates/spectramr_io/src/core/ge_header.rs,151,cpu,impl,R-CORE-147,P-file header fields by revision
 crates/spectramr_io/src/core/geometry.rs,47,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gifti.rs,237,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
