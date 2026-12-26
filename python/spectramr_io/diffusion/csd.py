@@ -7,7 +7,15 @@ import math
 from typing import Any
 
 from spectramr_io.diffusion.sphere import degrees_orders, harmonics, hemisphere
-from spectramr_io.diffusion.table import CHUNK, gradients, unflatten, voxels
+from spectramr_io.diffusion.table import (
+    CHUNK,
+    anisotropy,
+    gradients,
+    log_tensor,
+    tensor_design,
+    unflatten,
+    voxels,
+)
 
 RESPONSE = "diffusion:response"
 CSD = "diffusion:csd"
@@ -53,17 +61,10 @@ def response_run(
     if weighted.all():
         raise ValueError("fibre_response: needs at least one b = 0 volume")
     positive = (y > 0).all(1)
-    # Tensor of every usable voxel: ln S = ln S0 - b g' D g.
-    design = torch.stack(
-        [torch.ones_like(b), *(-b * g[:, i] * g[:, j] * (1 if i == j else 2)
-                               for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)))], 1
-    )  # fmt: skip
-    inverse = torch.linalg.pinv(design)
-    c = torch.where(positive[:, None], y, 1.0).log() @ inverse.T
-    d = c[:, [1, 4, 5, 4, 2, 6, 5, 6, 3]].reshape(-1, 3, 3)
+    # Tensor of every usable voxel.
+    d = log_tensor(torch.where(positive[:, None], y, 1.0).log(), tensor_design(b, g))
     values, vectors = torch.linalg.eigh(d)
-    spread = ((values - values.mean(1, keepdim=True)) ** 2).sum(1)
-    fa = torch.sqrt(1.5 * spread / (values**2).sum(1).clamp(min=1e-30))
+    fa = anisotropy(values)
     fa = torch.where(positive & (values[:, 0] > 0), fa, -1.0)
     if mask is None:
         chosen = fa.topk(min(voxel_count, len(fa))).indices

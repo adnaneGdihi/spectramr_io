@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.diffusion.sphere import degrees_orders, harmonics, hemisphere
+from spectramr_io.diffusion.sphere import degree_of, harmonics, hemisphere
 from spectramr_io.spatial.grid import Grid
 
 TRACK = "diffusion:track"
@@ -60,16 +60,28 @@ def track_fod(
     )  # fmt: skip
 
 
-def _corners(at: Any, size: Any) -> tuple[Any, Any]:
+def _nearest(at: Any, size: Any) -> Any:
+    """The flat index ``(W,)`` of the voxel nearest to each point ``(W, 3)``."""
+    import torch
+
+    i = torch.minimum(at.round().long().clamp(min=0), size - 1)
+    return (i[:, 0] * size[1] + i[:, 1]) * size[2] + i[:, 2]
+
+
+def _offsets(device: Any) -> Any:
+    """The eight corners ``(8, 3)`` of a voxel, 0 or 1 per axis."""
+    import torch
+
+    return torch.tensor([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], device=device)
+
+
+def _corners(at: Any, size: Any, bits: Any) -> tuple[Any, Any]:
     """The flat indices ``(W, 8)`` and trilinear weights ``(W, 8)`` around points ``(W, 3)``."""
     import torch
 
     low = at.floor()
     frac = at - low
     low = low.long()
-    bits = torch.tensor(
-        [[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], device=at.device
-    )
     corner = torch.minimum((low[:, None] + bits).clamp(min=0), size - 1)
     weight = torch.where(bits.bool(), frac[:, None], 1 - frac[:, None]).prod(-1)
     flat = (corner[..., 0] * size[1] + corner[..., 1]) * size[2] + corner[..., 2]
@@ -79,34 +91,37 @@ def _corners(at: Any, size: Any) -> tuple[Any, Any]:
 def _walk(
     choose: Any, start: Any, first: Any, inside: Any, to_index: Any, steps: int
 ) -> tuple[Any, Any]:
-    """Follow ``choose(points, directions, step index)`` from ``start (W, 3)``: the points visited
-    ``(W, steps, 3)`` after the start and how many of them are valid."""
+    """Follow ``choose(points, directions, rows, width)`` from ``start (W, 3)``: the points visited
+    ``(W, steps, 3)`` after the start and how many of them are valid. ``rows`` are the walkers of the
+    ``width`` still followed."""
     import torch
 
     w = len(start)
     path = torch.zeros(w, steps, 3, device=start.device)
     count = torch.zeros(w, dtype=torch.long, device=start.device)
+    rows = torch.arange(w, device=start.device)
     p, v = start, first
     alive = (first != 0).any(1) & inside(start)
     for i in range(steps):
-        if i % 8 == 0 and not bool(alive.any()):
-            break
-        found = choose(p, v, i)
-        if found is None:
-            break
-        new, ok = found
+        if i % 8 == 0:
+            living = alive.nonzero()[:, 0]
+            if len(living) < len(rows):
+                rows, p, v, alive = rows[living], p[living], v[living], alive[living]
+            if len(rows) == 0:
+                break
+        new, ok = choose(p, v, rows, w)
         q = p + new @ to_index.T  # LPS direction to a step in voxel indices
         alive = alive & ok & inside(q)
         p = torch.where(alive[:, None], q, p)
         v = torch.where(alive[:, None], new, v)
-        path[:, i] = p
-        count += alive
+        path[rows, i] = p
+        count[rows] += alive
     return path, count
 
 
 def _streamlines(
     op: str, field: Any, seeds: Any, grid: Grid, mask: Any, step: float | None,
-    min_length: float, max_length: float, max_angle: float, start: Any, chooser: Any,
+    min_length: float, max_length: float, max_angle: float, start: Any, choose: Any,
 ) -> tuple[Any, Any]:  # fmt: skip
     """Both halves of every streamline, joined, batch by batch."""
     import torch
@@ -139,18 +154,16 @@ def _streamlines(
         ok = ((p >= -0.5) & (p <= size - 0.5)).all(1)
         if keep is None:
             return ok
-        i = torch.minimum(p.round().long().clamp(min=0), size - 1)
-        return ok & keep[(i[:, 0] * size[1] + i[:, 1]) * size[2] + i[:, 2]]
+        return ok & keep[_nearest(p, size)]
 
     steps = math.floor(max_length / step)
     out, lengths = [], []
     for begin in range(0, len(points), SEEDS_AT_ONCE):
         here = points[begin : begin + SEEDS_AT_ONCE]
         first = start(here)
-        halves = []
-        for half, sign in enumerate((1.0, -1.0)):
-            choose = chooser(begin, half, len(here))
-            halves.append(_walk(choose, here, sign * first, inside, to_index, steps))
+        halves = [
+            _walk(choose, here, sign * first, inside, to_index, steps) for sign in (1.0, -1.0)
+        ]
         (fwd, nf), (back, nb) = halves
         nb = torch.minimum(nb, steps - nf)  # max_length bounds the whole streamline
         line = torch.cat([back.flip(1), here[:, None], fwd], 1)
@@ -175,9 +188,10 @@ def track_run(
     table = peaks.float().reshape(count, 3, -1).permute(2, 0, 1)  # (voxels, count, 3)
     size = torch.tensor(grid.size, device=peaks.device)
     cosine = math.cos(math.radians(max_angle))
+    bits = _offsets(peaks.device)
 
     def best(p: Any, v: Any, limit: float) -> tuple[Any, Any]:
-        flat, weight = _corners(p, size)
+        flat, weight = _corners(p, size, bits)
         here = table[flat]  # (W, 8, count, 3)
         height = here.norm(dim=-1)
         unit = here / height.clamp(min=1e-12)[..., None]
@@ -194,22 +208,18 @@ def track_run(
 
     def start(p: Any) -> Any:
         # The largest peak of the nearest voxel, then interpolated as a step would be.
-        i = torch.minimum(p.round().long().clamp(min=0), size - 1)
-        main = table[(i[:, 0] * size[1] + i[:, 1]) * size[2] + i[:, 2], 0]
+        main = table[_nearest(p, size), 0]
         height = main.norm(dim=1, keepdim=True)
         unit = main / height.clamp(min=1e-12)
         direction, ok = best(p, unit, cosine)
         return torch.where((ok & (height[:, 0] > cutoff))[:, None], direction, 0.0)
 
-    def chooser(begin: int, half: int, n: int) -> Any:
-        def choose(p: Any, v: Any, i: int) -> tuple[Any, Any]:
-            direction, ok = best(p, v, cosine)
-            return direction, ok & ((direction * v).sum(1) >= cosine)
-
-        return choose
+    def choose(p: Any, v: Any, rows: Any, width: int) -> tuple[Any, Any]:
+        direction, ok = best(p, v, cosine)
+        return direction, ok & ((direction * v).sum(1) >= cosine)
 
     return _streamlines(
-        "track", peaks, seeds, grid, mask, step, min_length, max_length, max_angle, start, chooser
+        "track", peaks, seeds, grid, mask, step, min_length, max_length, max_angle, start, choose
     )
 
 
@@ -222,8 +232,8 @@ def track_fod_run(
     import torch
 
     n = fod.shape[0]
-    lmax = round((math.sqrt(8 * n + 1) - 3) / 2) if fod.dim() == 4 else -1
-    if lmax < 0 or lmax % 2 or len(degrees_orders(lmax)) != n:
+    lmax = degree_of(n) if fod.dim() == 4 else None
+    if lmax is None:
         raise ValueError(
             f"track_fod: fod must be (n, X, Y, Z) even harmonics, got {tuple(fod.shape)}"
         )
@@ -235,11 +245,12 @@ def track_fod_run(
     basis = torch.cat([basis, basis])  # even: f(-d) = f(d)
     sphere = torch.cat([half, -half])
     cosine = math.cos(math.radians(max_angle))
+    bits = _offsets(device)
     # Drawn on the host so that CPU and CUDA use the same numbers.
     generator = torch.Generator().manual_seed(seed)
 
     def draw(p: Any, allowed: Any, u: Any) -> tuple[Any, Any]:
-        flat, weight = _corners(p, size)
+        flat, weight = _corners(p, size, bits)
         coef = (table[flat] * weight[..., None]).sum(1)
         amp = coef @ basis.T
         amp = torch.where(allowed & (amp > cutoff), amp, 0.0)
@@ -252,13 +263,11 @@ def track_fod_run(
         direction, ok = draw(p, torch.ones(len(p), len(sphere), dtype=torch.bool, device=device), u)
         return torch.where(ok[:, None], direction, 0.0)
 
-    def chooser(begin: int, which: int, width: int) -> Any:
-        def choose(p: Any, v: Any, i: int) -> tuple[Any, Any]:
-            u = torch.rand(width, generator=generator).to(device)
-            return draw(p, v @ sphere.T >= cosine, u)
-
-        return choose
+    def choose(p: Any, v: Any, rows: Any, width: int) -> tuple[Any, Any]:
+        # The full width is drawn, so a walker's numbers do not depend on who else is alive.
+        u = torch.rand(width, generator=generator).to(device)[rows]
+        return draw(p, v @ sphere.T >= cosine, u)
 
     return _streamlines(
-        "track_fod", fod, seeds, grid, mask, step, min_length, max_length, max_angle, start, chooser
+        "track_fod", fod, seeds, grid, mask, step, min_length, max_length, max_angle, start, choose
     )

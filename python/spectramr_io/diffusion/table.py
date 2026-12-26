@@ -10,6 +10,8 @@ from spectramr_io.spatial.grid import Grid
 
 #: Voxels solved at once, to bound memory.
 CHUNK = 65536
+#: ``(i, j)`` of the diffusion tensor as ``xx yy zz xy xz yz``, the order of ``dti_wls``.
+PAIRS = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
 
 
 def voxels(signal: Any, what: str) -> tuple[Any, tuple[int, ...]]:
@@ -39,6 +41,34 @@ def gradients(bvals: Any, bvecs: Any, n: int, device: Any, what: str) -> tuple[A
     if ((size - 1).abs()[weighted] > 1e-2).any():
         raise ValueError(f"{what}: every bvec of a diffusion weighted volume must have length 1")
     return b, g / size.clamp(min=1e-12)[:, None]
+
+
+def symmetric(d: Any) -> Any:
+    """``(N, 6)`` in the order of :data:`PAIRS` as ``(N, 3, 3)``."""
+    return d[:, [0, 3, 4, 3, 1, 5, 4, 5, 2]].reshape(-1, 3, 3)
+
+
+def tensor_design(b: Any, g: Any) -> Any:
+    """``(E, 7)`` of ``ln S = ln S0 - b g' D g``."""
+    import torch
+
+    columns = [-b * g[:, i] * g[:, j] * (1 if i == j else 2) for i, j in PAIRS]
+    return torch.stack([torch.ones_like(b), *columns], 1)
+
+
+def log_tensor(logs: Any, design: Any) -> Any:
+    """The tensor ``(N, 3, 3)`` of each voxel by least squares of its log signals ``(N, E)``."""
+    import torch
+
+    return symmetric((logs @ torch.linalg.pinv(design).T)[:, 1:])
+
+
+def anisotropy(values: Any) -> Any:
+    """Fractional anisotropy of eigenvalues ``(N, 3)``."""
+    import torch
+
+    spread = ((values - values.mean(1, keepdim=True)) ** 2).sum(1)
+    return torch.sqrt(1.5 * spread / (values**2).sum(1).clamp(min=1e-30))
 
 
 def unflatten(x: Any, spatial: tuple[int, ...]) -> Any:

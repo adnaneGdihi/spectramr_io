@@ -24,6 +24,14 @@ def degrees_orders(lmax: int) -> list[tuple[int, int]]:
     return [(deg, m) for deg in range(0, lmax + 1, 2) for m in range(-deg, deg + 1)]
 
 
+def degree_of(n: int) -> int | None:
+    """The even ``lmax`` whose basis has ``n`` functions, ``None`` where there is none."""
+    lmax = round((math.sqrt(8 * n + 1) - 3) / 2)
+    if lmax < 0 or lmax % 2 or (lmax + 1) * (lmax + 2) // 2 != n:
+        return None
+    return lmax
+
+
 def harmonics(directions: Any, lmax: int) -> Any:
     """The orthonormal real harmonics of even degree at unit vectors ``(..., 3)``:
     ``(..., (lmax+1)(lmax+2)/2)``, ordered as :func:`degrees_orders`."""

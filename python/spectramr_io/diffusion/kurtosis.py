@@ -7,11 +7,17 @@ import math
 from typing import Any
 
 from spectramr_io.diffusion.sphere import hemisphere
-from spectramr_io.diffusion.table import CHUNK, gradients, unflatten, voxels
+from spectramr_io.diffusion.table import (
+    CHUNK,
+    PAIRS,
+    anisotropy,
+    gradients,
+    symmetric,
+    unflatten,
+    voxels,
+)
 
 KURTOSIS = "diffusion:kurtosis"
-#: ``(i, j)`` of the diffusion tensor as ``xx yy zz xy xz yz``, the order of ``dti_wls``.
-PAIRS = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
 #: Exponents of the 15 elements of the kurtosis tensor.
 QUARTIC = tuple((i, j, 4 - i - j) for i in range(4, -1, -1) for j in range(4 - i, -1, -1))
 SPHERE, CIRCLE = 512, 64
@@ -107,15 +113,12 @@ def _maps(c: Any, valid: Any) -> dict[str, Any]:
     import torch
 
     d, v = c[:, 1:7], c[:, 7:]
-    tensor = torch.stack(
-        [d[:, 0], d[:, 3], d[:, 4], d[:, 3], d[:, 1], d[:, 5], d[:, 4], d[:, 5], d[:, 2]], 1
-    ).reshape(-1, 3, 3)
+    tensor = symmetric(d)
     tensor = torch.where(valid[:, None, None], tensor, torch.eye(3, dtype=c.dtype, device=c.device))
     values, vectors = torch.linalg.eigh(tensor)  # ascending
     valid = valid & (values[:, 0] > 0)
     md = values.mean(1)
-    spread = ((values - md[:, None]) ** 2).sum(1)
-    fa = torch.sqrt(1.5 * spread / (values**2).sum(1).clamp(min=1e-30))
+    fa = anisotropy(values)
 
     def apparent(n: Any) -> Any:
         """K along the directions ``n (N, M, 3)``: ``MD^2 W(n) / D(n)^2``, ``v = MD^2 W``."""

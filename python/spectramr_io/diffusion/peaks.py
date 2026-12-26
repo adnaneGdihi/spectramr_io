@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from spectramr_io.diffusion.sphere import degrees_orders, harmonics, hemisphere
+from spectramr_io.diffusion.sphere import degree_of, harmonics, hemisphere
 
 PEAKS = "diffusion:peaks"
 #: Directions searched (about 3.7 degrees apart) and the neighbours a maximum must reach.
@@ -31,8 +31,8 @@ def peaks_run(
     import torch
 
     n = fod.shape[0]
-    lmax = round((math.sqrt(8 * n + 1) - 3) / 2)
-    if lmax % 2 or len(degrees_orders(lmax)) != n:
+    lmax = degree_of(n)
+    if lmax is None:
         raise ValueError(f"peaks: {n} coefficients are no even harmonic basis")
     if count < 1 or not 0 <= relative < 1 or not 0 <= separation < 90:
         raise ValueError("peaks: needs count >= 1, 0 <= relative < 1 and 0 <= separation < 90")

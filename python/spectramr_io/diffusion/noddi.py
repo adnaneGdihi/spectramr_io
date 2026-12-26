@@ -9,7 +9,13 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.diffusion.table import gradients, unflatten, voxels
+from spectramr_io.diffusion.table import (
+    gradients,
+    log_tensor,
+    tensor_design,
+    unflatten,
+    voxels,
+)
 
 NODDI = "diffusion:noddi"
 #: Fixed diffusivities (mm^2/s) of the paper's in vivo protocol.
@@ -104,15 +110,12 @@ def noddi_run(
         raise ValueError("noddi: needs b = 0 volumes and at least two shells")
     s0 = raw[:, zero].mean(1)
     valid = (s0 > 0) & torch.isfinite(raw).all(1)
-    y = torch.where(valid[:, None], raw / s0.clamp(min=1e-30)[:, None], 0.0)
+    # Only the usable voxels are searched.
+    index_of = valid.nonzero()[:, 0]
+    y = raw[index_of] / s0[index_of].clamp(min=1e-30)[:, None]
     # Main direction: the tensor of the lowest shell, where the Gaussian model is closest.
     use = zero | (b <= 1.5 * weighted.min())
-    pairs = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
-    design = torch.stack(
-        [torch.ones_like(b)] + [-b * g[:, i] * g[:, j] * (1 if i == j else 2) for i, j in pairs], 1
-    )[use]
-    c = y[:, use].clamp(min=1e-4).log() @ torch.linalg.pinv(design).T
-    d = c[:, [1, 4, 5, 4, 2, 6, 5, 6, 3]].reshape(-1, 3, 3)
+    d = log_tensor(y[:, use].clamp(min=1e-4).log(), tensor_design(b, g)[use])
     mu = torch.linalg.eigh(d)[1][:, :, 2]
     quad = _quadrature(device)
     x, w, p = quad
@@ -142,23 +145,22 @@ def noddi_run(
             best_v = vs.gather(1, (index % 9)[:, None])[:, 0]
             half_k, half_v = half_k / 4, half_v / 4
         found.append(torch.stack([best_v, best_k.exp(), viso, (cost / len(b)).sqrt()], 1))
-    out = torch.cat(found)
+    out = torch.cat(found) if found else y.new_zeros(0, 4)
     vic, kappa, viso, residual = out.unbind(1)
     maps = {
         "vic": vic,
         "odi": torch.atan(1 / kappa) * (2 / math.pi),
         "kappa": kappa,
         "viso": viso,
-        "s0": s0,
+        "s0": s0[index_of],
         "direction": mu,
         "residual": residual,
     }
     dtype = signal.dtype if signal.is_floating_point() else torch.float32
-    result = {
-        k: unflatten(
-            torch.where(valid.reshape(-1, *[1] * (v.dim() - 1)), v, float("nan")).to(dtype), spatial
-        )
-        for k, v in maps.items()
-    }
+    result = {}
+    for k, v in maps.items():
+        full = v.new_full((len(raw), *v.shape[1:]), float("nan"))
+        full[index_of] = v
+        result[k] = unflatten(full.to(dtype), spatial)
     result["valid"] = unflatten(valid, spatial)
     return result
