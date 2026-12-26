@@ -162,7 +162,7 @@ crates/spectramr_io/src/backend/cuda/runtime/sincos.cu,56,cuda,impl,R-KERN-020,"
 crates/spectramr_io/src/backend/cuda/runtime/smfield.cu,22,cuda,impl,R-DEG-023;R-DEG-038,"The per-mode terms of the smooth random field, shared by the off-resonance blur and the physics fields"
 crates/spectramr_io/src/backend/cuda/runtime/staging.rs,199,cuda,owner,R-CUDART-005,pinned staging leases
 crates/spectramr_io/src/backend/cuda/runtime/warp.cu,28,cuda,impl,R-KERN-025,"Atomics combined over a warp first when its lanes share one address (max, min, or, count)"
-crates/spectramr_io/src/backend/cuda/saturation.cu,344,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
+crates/spectramr_io/src/backend/cuda/saturation.cu,374,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.rs,68,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,128,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,172,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
@@ -1040,11 +1040,12 @@ crates/spectramr_io/src/kernels/repetition/target.rs,48,cpu,impl,R-KERN-044,"The
 crates/spectramr_io/src/kernels/repetition/tests_combine.rs,225,cpu,test-support,R-KERN-044,"The combine step against its parts and its planted violations, and its thread-count independence."
 crates/spectramr_io/src/kernels/repetition/tests_nex.rs,130,cpu,test-support,R-KERN-044,The registered NEX average against what it must differ from
 crates/spectramr_io/src/kernels/repetition/tests_register.rs,155,cpu,test-support,R-KERN-043,"The M4Raw shift estimator against a scalar reference (naive DFTs in float64), and its thread-count independence."
-crates/spectramr_io/src/kernels/saturation/cell.rs,223,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
+crates/spectramr_io/src/kernels/saturation/cell.rs,243,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
 crates/spectramr_io/src/kernels/saturation/lineshape.rs,116,cpu,impl,R-TWIN-021,Absorption lineshapes of a bound pool
-crates/spectramr_io/src/kernels/saturation/matrix.rs,169,cpu,impl,R-TWIN-021,Exponential and powers and fixed point of small matrices
-crates/spectramr_io/src/kernels/saturation/mod.rs,214,cpu,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools
-crates/spectramr_io/src/kernels/saturation/tests.rs,253,cpu,test-support,R-TWIN-021,Tests of the saturation kernel
+crates/spectramr_io/src/kernels/saturation/matrix.rs,173,cpu,impl,R-TWIN-021,Exponential and powers and fixed point of small matrices
+crates/spectramr_io/src/kernels/saturation/mod.rs,224,cpu,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools
+crates/spectramr_io/src/kernels/saturation/tests.rs,277,cpu,test-support,R-TWIN-021,Tests of the saturation kernel
+crates/spectramr_io/src/kernels/saturation/tests_lineshape.rs,36,cpu,test-support,R-TWIN-021,Tests of the bound pool lineshapes
 crates/spectramr_io/src/kernels/scanner_twin/coils.rs,61,cpu,impl,R-TWIN-001,Coil sensitivities of the scanner
 crates/spectramr_io/src/kernels/scanner_twin/kspace.rs,147,cpu,impl,R-TWIN-001,The k-space sums
 crates/spectramr_io/src/kernels/scanner_twin/mod.rs,134,cpu,owner,R-TWIN-001,Spin-echo scan in closed form
@@ -2216,8 +2217,10 @@ python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:perce
 python/spectramr_io/read.py,25,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
+python/spectramr_io/saturation_check.py,168,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,55,py,glue,R-TWIN-021,Entries of the saturation op
-python/spectramr_io/saturation_scan.py,288,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
+python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
+python/spectramr_io/saturation_scan.py,180,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
 python/spectramr_io/scanner_closed.py,298,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
@@ -2258,7 +2261,7 @@ python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves withi
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
 python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
-python/spectramr_io/tissue_pools.py,230,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
+python/spectramr_io/tissue_pools.py,294,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/toeplitz_entries.py,164,py,shim,R-KERN-041;R-PYAPI-082,The nufft:toeplitz_kernel and nufft:toeplitz_apply ops of coverage.TENSOR_OPS: one adapter per backend
 python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"

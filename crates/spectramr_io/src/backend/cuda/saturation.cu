@@ -9,8 +9,10 @@
 #define SA_FIRST 1e-4
 #define SA_LAST 3.0
 // Scalars before the solutes in the table of Spec::flat.
-#define SA_HEAD 15
-#define SA_POOLS 5
+#define SA_HEAD 16
+// Kernels' MAX_SOLUTES, and the pools and full state that go with it.
+#define SA_SOLUTES 8
+#define SA_POOLS (SA_SOLUTES + 1)
 
 typedef unsigned int sa_u32;
 
@@ -29,15 +31,26 @@ __device__ void sa_copy(SaMat o, SaMat m) {
     for (sa_u32 i = 0; i < m.n * m.n; ++i) o.a[(size_t)i * m.w] = m.a[(size_t)i * m.w];
 }
 
-// o = a b; o is neither.
+// o = a b; o is neither. Four rows by four columns at a time: the products wait for memory, and this
+// loads each value of a and b a quarter as often. Every sum still runs over k upwards.
 __device__ void sa_mul(SaMat o, SaMat a, SaMat b) {
-    double row[17];
-    for (sa_u32 i = 0; i < a.n; ++i) {
-        for (sa_u32 k = 0; k < a.n; ++k) row[k] = a.at(i, k);
-        for (sa_u32 j = 0; j < a.n; ++j) {
-            double s = 0.0;
-            for (sa_u32 k = 0; k < a.n; ++k) s += row[k] * b.at(k, j);
-            o.at(i, j) = s;
+    sa_u32 n = a.n;
+    for (sa_u32 i = 0; i < n; i += 4) {
+        for (sa_u32 j = 0; j < n; j += 4) {
+            double s[4][4] = {};
+            for (sa_u32 k = 0; k < n; ++k) {
+                double u[4], v[4];
+#pragma unroll
+                for (sa_u32 q = 0; q < 4; ++q) {
+                    u[q] = i + q < n ? a.at(i + q, k) : 0.0;
+                    v[q] = j + q < n ? b.at(k, j + q) : 0.0;
+                }
+#pragma unroll
+                for (sa_u32 q = 0; q < 16; ++q) s[q / 4][q % 4] += u[q / 4] * v[q % 4];
+            }
+#pragma unroll
+            for (sa_u32 q = 0; q < 16; ++q)
+                if (i + q / 4 < n && j + q % 4 < n) o.at(i + q / 4, j + q % 4) = s[q / 4][q % 4];
         }
     }
 }
@@ -110,7 +123,7 @@ __device__ double sa_lineshape(int kind, const double* t, double offset_hz, doub
 struct SaCell {
     sa_u32 s;  // solutes; pool s is the bound one
     double ratio[SA_POOLS], rate[SA_POOLS], pr1[SA_POOLS];
-    double r1, r2, bound_t2, line_hz, b1;
+    double r1, r2, bound_t2, bound_hz, line_hz, b1;
     const double *solute, *table;
     double field, train;
     int kind;
@@ -161,7 +174,8 @@ __device__ void sa_driven(const SaCell& c, SaMat a, double offset_hz, double b1_
     sa_u32 b = 3 * c.s + 3;
     double out = c.ratio[c.s] * c.rate[c.s], rf = 0.0;
     if (c.ratio[c.s] > 0.0)
-        rf = SA_PI * w1 * w1 * sa_lineshape(c.kind, c.table, offset_hz - c.line_hz, c.bound_t2);
+        rf = SA_PI * w1 * w1 * sa_lineshape(c.kind, c.table, offset_hz - c.line_hz - c.bound_hz,
+                                             c.bound_t2);
     a.at(2, 2) -= out;
     a.at(2, b) = c.rate[c.s];
     a.at(b, 2) = out;
@@ -205,7 +219,7 @@ __device__ void sa_on(SaMat m, double* v) {
     for (sa_u32 i = 0; i < m.n; ++i) v[i] = out[i];
 }
 
-// The longitudinal map of a train into o; f are nine full matrices, r six reduced ones.
+// The longitudinal map of a train into o; f are ten full matrices, r six reduced ones.
 __device__ void sa_train(const SaCell& c, const double* head, const double* pulse,
                          const double* image, const SaMat* f, const SaMat* r, SaMat o) {
     if (image[1] == 0.0) {
@@ -215,12 +229,27 @@ __device__ void sa_train(const SaCell& c, const double* head, const double* puls
     }
     double offset = image[0] * SA_GAMMA * c.field;
     sa_u32 steps = (sa_u32)head[2], left = (sa_u32)head[5] - 1;
-    SaMat p = f[6], spare = f[7], base = f[8];
-    for (sa_u32 k = 0; k < steps; ++k) {
+    SaMat p = f[6], spare = f[7], base = f[8], last = f[9];
+    // A mirrored pulse: `last` is the product of its first half in reverse order.
+    bool mirrored = head[15] != 0.0;
+    sa_u32 half = steps / 2, own = mirrored ? half + steps % 2 : steps;
+    for (sa_u32 k = 0; k < own; ++k) {
         sa_driven(c, f[0], offset, image[1] * pulse[k]);
         SaMat step = sa_exp(f, head[8]);
-        if (k == 0) { sa_copy(p, step); continue; }
+        if (k == 0) {
+            sa_copy(p, step);
+            if (mirrored) sa_copy(last, step);
+            continue;
+        }
         sa_mul(spare, step, p);
+        SaMat s = p; p = spare; spare = s;
+        if (mirrored && k < half) {
+            sa_mul(spare, last, step);
+            s = last; last = spare; spare = s;
+        }
+    }
+    if (mirrored) {
+        sa_mul(spare, last, p);
         SaMat s = p; p = spare; spare = s;
     }
     if (left > 0) {
@@ -246,23 +275,23 @@ __device__ void sa_train(const SaCell& c, const double* head, const double* puls
 // The checks and derived rates of Cell::new. Returns 0, or the refusal's flag.
 __device__ int sa_cell(SaCell& c, const double* head, const double* spec, const float* const* m,
                        const float* pools, sa_u32 i, sa_u32 ncell) {
-    double v[6], row[11];
+    double v[6], row[4 + 2 * SA_SOLUTES];
     for (int k = 0; k < 6; ++k) {
         v[k] = m[k][i];
         if (!isfinite(v[k])) return 1;
     }
     c.s = (sa_u32)head[0];
-    for (sa_u32 k = 0; k < 3 + 2 * c.s; ++k) {
+    for (sa_u32 k = 0; k < 4 + 2 * c.s; ++k) {
         row[k] = pools[(size_t)k * ncell + i];
-        if (!isfinite(row[k]) || row[k] < 0.0) return 1;
+        if (!isfinite(row[k]) || (k != 3 && row[k] < 0.0)) return 1;
     }
     if (v[2] < 0.0) return 1;
     if (v[2] == 0.0) return 0;
     if (v[0] <= 0.0 || v[1] <= 0.0 || (row[0] > 0.0 && row[2] <= 0.0)) return 1;
     c.solute = spec + SA_HEAD;
     for (sa_u32 k = 0; k < c.s; ++k) {
-        c.ratio[k] = row[3 + 2 * k];
-        c.rate[k] = row[4 + 2 * k];
+        c.ratio[k] = row[4 + 2 * k];
+        c.rate[k] = row[5 + 2 * k];
         c.pr1[k] = 1.0 / c.solute[3 * k + 1];
     }
     c.ratio[c.s] = row[0];
@@ -281,6 +310,7 @@ __device__ int sa_cell(SaCell& c, const double* head, const double* spec, const 
     c.field = head[6];
     c.r2 = 1e3 / v[1];
     c.bound_t2 = row[2] * 1e-6;
+    c.bound_hz = row[3] * SA_GAMMA * c.field;
     c.line_hz = v[4] + v[3] * SA_GAMMA * c.field;
     c.b1 = v[5];
     c.train = head[12];
@@ -311,9 +341,9 @@ extern "C" __global__ void sa_prepare(const double* spec, const float* t1_ms, co
         return;
     }
     sa_u32 n = 3 * s + 5, m = s + 3;
-    SaMat f[9], r[12];
+    SaMat f[10], r[12];
     double* at = scratch + t;
-    for (int k = 0; k < 9; ++k, at += (size_t)n * n * width) f[k] = {at, n, width};
+    for (int k = 0; k < 10; ++k, at += (size_t)n * n * width) f[k] = {at, n, width};
     for (int k = 0; k < 12; ++k, at += (size_t)m * m * width) r[k] = {at, m, width};
     SaMat delay = r[6], before = r[7], train = r[8], ready = r[9], cycle = r[10];
     sa_free(c, r[0]);

@@ -15,9 +15,9 @@ from spectramr_io.saturation_entries import PREPARE
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 GAMMA = 42.577
 #: ppm, T1 s, T2 s; ratio, rate 1/s.
-SOLUTES = [(3.5, 1.3, 0.1), (2.0, 1.3, 0.17), (3.0, 1.3, 0.2), (-2.75, 1.3, 0.005)]
-SIZES = [(6.5e-4, 30.0), (1.8e-4, 1100.0), (1.8e-4, 5500.0), (4.5e-3, 16.0)]
-BOUND = (0.139, 23.0, 10.0)
+NOE = (-1.75, -2.25, -2.75, -3.25, -3.75)
+SOLUTES = [(3.5, 1.3, 0.1), (2.0, 1.3, 0.17), (3.0, 1.3, 0.2), *((p, 1.3, 0.005) for p in NOE)]
+SIZES = [(6.5e-4, 30.0), (1.8e-4, 1100.0), (1.8e-4, 5500.0), *[(9e-4, 16.0)] * 5]
 IMAGES = [(3.5, 2.0), (-3.5, 2.0), (0.2, 1.0), (12.0, 5.0), (100.0, 2.0), (3.5, 0.0)]
 
 
@@ -31,14 +31,14 @@ def spec_of(**change):
     return _native.SaturationSpec(**(given | change))
 
 
-def cells(n, device="cpu", solutes=4):
+def cells(n, device="cpu", solutes=8):
     """``n`` cells of random tissue and field, some empty."""
     g = torch.Generator().manual_seed(3)
     r = lambda lo, hi: lo + (hi - lo) * torch.rand(n, generator=g)  # noqa: E731
     pd = r(0.5, 1.0)
     pd[::11] = 0.0
     maps = [r(400, 3000), r(20, 200), pd, r(-0.2, 0.2), r(-80, 80), r(0.7, 1.3)]
-    rows = [r(0.0, 0.16), r(15, 45), r(8, 13)]
+    rows = [r(0.0, 0.16), r(15, 45), r(8, 13), r(-3.0, 1.0)]
     for ratio, rate in SIZES[:solutes]:
         rows += [ratio * r(0.5, 1.5), rate * r(0.5, 1.5)]
     return [t.to(torch.float32).to(device) for t in (*maps, torch.stack(rows))]
@@ -49,8 +49,8 @@ def reference(maps, i, spec):
     t1, t2, _, ppm, b0, b1 = (float(m[i]) for m in maps[:6])
     row = maps[6][:, i].double().tolist()
     count = len(spec["solutes"])
-    ratio = [1.0, *row[3::2], row[0]]
-    rate = [0.0, *row[4::2], row[1]]
+    ratio = [1.0, *row[4::2], row[0]]
+    rate = [0.0, *row[5::2], row[1]]
     r1 = [0.0, *(1 / s[1] for s in spec["solutes"]), 1.0 / spec["bound_t1_s"]]
     seen = 1e3 / t1
     r1[0] = seen - sum(
@@ -84,7 +84,7 @@ def reference(maps, i, spec):
                 a[q, w] += forth
                 a[q, q] -= rate[p]
                 a[w, q] += rate[p]
-        g = _native.saturation_lineshape(spec["lineshape"], offset - line, row[2])
+        g = _native.saturation_lineshape(spec["lineshape"], offset - line - row[3] * larmor, row[2])
         a[z(count + 1), z(count + 1)] -= math.pi * w1**2 * g
         return a
 
@@ -129,7 +129,7 @@ def reference(maps, i, spec):
 def test_the_kernel_agrees_with_the_reference(device, steady, lineshape):
     given = {
         "field_t": 3.0, "solutes": [list(s) for s in SOLUTES], "bound_t1_s": 1.0,
-        "lineshape": lineshape, "pulse": [0.4, 1.3, 1.3, 0.4], "step_s": 0.005, "pulses": 7,
+        "lineshape": lineshape, "pulse": [0.4, 1.3, 1.3, 0.4] if steady else [0.4, 1.3, 1.5], "step_s": 0.005, "pulses": 7,
         "gap_s": 0.01, "delay_s": 0.004, "tr_s": 0.8, "flip_deg": 40.0, "steady": steady,
         "images": [list(i) for i in IMAGES],
     }  # fmt: skip
@@ -142,12 +142,12 @@ def test_the_kernel_agrees_with_the_reference(device, steady, lineshape):
 
 
 @pytest.mark.skipif("cuda" not in DEVICES, reason="needs a GPU")
-@pytest.mark.parametrize("solutes", [0, 1, 4])
+@pytest.mark.parametrize("solutes", [0, 1, 8])
 @pytest.mark.parametrize("steady", [True, False])
 def test_the_device_agrees_with_the_host(solutes, steady):
     spec = spec_of(solutes=[list(s) for s in SOLUTES[:solutes]], steady=steady)
-    # More cells than one launch holds with four solutes.
-    n = 20_000
+    # More cells than one launch holds with eight lines.
+    n = 5_000
     maps = cells(n, solutes=solutes)
     host = dispatch.op(PREPARE, *maps, spec=spec)
     there = dispatch.op(PREPARE, *(m.cuda() for m in maps), spec=spec).cpu()
@@ -185,7 +185,7 @@ def test_cells_that_cannot_be_simulated_are_refused(device):
 
 @pytest.mark.parametrize("change, says", [
     ({"lineshape": "box"}, "unknown lineshape"), ({"tr_s": 0.1}, "do not fit in a TR"),
-    ({"solutes": [[1.0, 1.0, 0.1]] * 5}, "at most 4"), ({"images": []}, "an image"),
+    ({"solutes": [[1.0, 1.0, 0.1]] * 9}, "at most 8"), ({"images": []}, "an image"),
     ({"images": [[1.0, -2.0]]}, "not negative"), ({"flip_deg": 200.0}, "flip"),
 ])  # fmt: skip
 def test_an_unphysical_specification_is_refused(change, says):

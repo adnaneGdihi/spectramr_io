@@ -1,6 +1,6 @@
 //! Small dense matrices of affine maps: the last row is `[0 .. 0 1]`.
 
-/// Water and four solutes of three components, the bound pool and the constant.
+/// Water and the solutes of three components each, the bound pool and the constant.
 pub const MAX_N: usize = 3 * (super::MAX_SOLUTES + 1) + 2;
 
 #[derive(Clone, Copy)]
@@ -55,6 +55,10 @@ impl Mat {
             let row = &mut out.a[i * n..(i + 1) * n];
             for k in 0..n {
                 let v = self.a[i * n + k];
+                // The pools meet in water alone, so generators and their low powers are sparse.
+                if v == 0.0 {
+                    continue;
+                }
                 for (o, w) in row.iter_mut().zip(&b.a[k * n..(k + 1) * n]) {
                     *o += v * w;
                 }

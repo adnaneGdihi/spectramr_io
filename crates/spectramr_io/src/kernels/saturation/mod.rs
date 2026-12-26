@@ -21,6 +21,8 @@ mod lineshape;
 mod matrix;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lineshape;
 
 pub use cell::Cell;
 pub use lineshape::{CUT_HZ, Lineshape, TABLE};
@@ -30,9 +32,11 @@ use crate::core::scoped_par;
 
 /// MHz/T, as the sequence engine's.
 pub const GAMMA: f64 = 42.577;
-pub const MAX_SOLUTES: usize = 4;
-/// Rows of the pool maps before the solutes': bound ratio, bound rate (1/s), bound T2 (us).
-pub const BOUND_ROWS: usize = 3;
+/// Lines, not substances: the Overhauser pool alone has five.
+pub const MAX_SOLUTES: usize = 8;
+/// Rows of the pool maps before the solutes': bound ratio, bound rate (1/s), bound T2 (us) and the
+/// centre of its line, ppm from water.
+pub const BOUND_ROWS: usize = 4;
 
 /// A pool of protons in exchange with water; its size and rate are maps.
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +83,11 @@ impl Spec {
     pub fn train_s(&self) -> f64 {
         let n = self.pulses as f64;
         n * self.step_s * self.pulse.len() as f64 + (n - 1.0) * self.gap_s
+    }
+
+    /// Whether the pulse of more than one step reads the same backwards.
+    pub fn mirrored(&self) -> bool {
+        self.pulse.len() > 1 && self.pulse.iter().eq(self.pulse.iter().rev())
     }
 
     pub fn rows(&self) -> usize {
@@ -139,7 +148,7 @@ impl Spec {
         if r.abs() < 1e-12 { 0.0 } else { r }
     }
 
-    /// Everything the device kernel reads, as float64: 15 scalars, `[ppm, T1, T2]` per solute,
+    /// Everything the device kernel reads, as float64: 16 scalars, `[ppm, T1, T2]` per solute,
     /// `[offset, amplitude]` per image, the pulse, the lineshape table.
     pub fn flat(&self) -> Vec<f64> {
         let mut out = vec![
@@ -158,6 +167,7 @@ impl Spec {
             self.train_s(),
             self.tr_s,
             self.flip_deg,
+            f64::from(u8::from(self.mirrored())),
         ];
         out.extend(self.solutes.iter().flat_map(|s| [s.ppm, s.t1_s, s.t2_s]));
         out.extend(self.images.iter().flatten());

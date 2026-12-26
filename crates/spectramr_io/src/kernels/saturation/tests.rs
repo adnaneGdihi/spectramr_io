@@ -1,4 +1,4 @@
-//! Closed forms: Bloch and two-pool steady states, the observed T1, the lineshapes, small matrices.
+//! Closed forms: Bloch and two-pool steady states, the observed T1, small matrices.
 
 use super::matrix::Mat;
 use super::*;
@@ -41,7 +41,7 @@ fn one(spec: &Spec, rows: &[f32], b0: f32) -> Vec<f64> {
     got.iter().map(|v| f64::from(*v)).collect()
 }
 
-fn near(a: f64, b: f64, tol: f64) {
+pub(super) fn near(a: f64, b: f64, tol: f64) {
     assert!((a - b).abs() <= tol, "{a} is not {b} within {tol}");
 }
 
@@ -55,7 +55,7 @@ fn direct(ppm: f64, b1: f64) -> f64 {
 #[test]
 fn water_alone_has_the_steady_state_of_the_bloch_equations() {
     let images = vec![[0.0, 0.5], [0.3, 1.0], [-2.0, 2.0], [50.0, 2.0], [1.0, 0.0]];
-    let got = one(&continuous(images.clone()), &[0.0; 3], 0.0);
+    let got = one(&continuous(images.clone()), &[0.0; 4], 0.0);
     for (g, [ppm, b1]) in got.iter().zip(images) {
         near(*g, 1.0 / (1.0 + direct(ppm, b1)), 2e-7);
     }
@@ -64,7 +64,7 @@ fn water_alone_has_the_steady_state_of_the_bloch_equations() {
 #[test]
 fn the_field_moves_the_water_line() {
     let hz = 0.5 * GAMMA * 3.0;
-    let at = |ppm: f64, b0: f32| one(&continuous(vec![[ppm, 1.0]]), &[0.0; 3], b0)[0];
+    let at = |ppm: f64, b0: f32| one(&continuous(vec![[ppm, 1.0]]), &[0.0; 4], b0)[0];
     near(at(0.5, hz as f32), at(0.0, 0.0), 1e-6);
     near(at(1.5, hz as f32), at(1.0, 0.0), 1e-6);
 }
@@ -72,7 +72,7 @@ fn the_field_moves_the_water_line() {
 #[test]
 fn two_pools_have_their_closed_steady_state() {
     let (ratio, k, t2b) = (0.139, 23.0, 10.0);
-    let rows = [ratio as f32, k as f32, t2b as f32];
+    let rows = [ratio as f32, k as f32, t2b as f32, 0.0];
     for (ppm, b1) in [(20.0, 3.0), (100.0, 5.0), (-60.0, 1.0), (4.0, 2.0)] {
         let spec = continuous(vec![[ppm, b1]]);
         let ratio = f64::from(rows[0]);
@@ -88,6 +88,60 @@ fn two_pools_have_their_closed_steady_state() {
 }
 
 #[test]
+fn the_bound_line_is_centred_at_its_own_shift() {
+    // Far from water direct saturation is even in the offset, so what is left is the bound pool's.
+    let z = |shift: f32, ppm: f64| {
+        let rows = [0.139, 23.0, 10.0, shift];
+        one(&continuous(vec![[ppm, 0.7]]), &rows, 0.0)[0]
+    };
+    for (shift, off) in [(-2.34f32, 3.0), (-2.34, 8.0), (-2.34, 30.0), (1.5, 20.0)] {
+        // Lower on the side of the shift, on either side of the parabola's edge (7.8 ppm).
+        let (toward, away) = (
+            off * f64::from(shift).signum(),
+            -off * f64::from(shift).signum(),
+        );
+        assert!(z(shift, toward) < z(shift, away), "{shift} {off}");
+        near(z(shift, toward), z(-shift, away), 1e-7);
+    }
+    // At its centre, on resonance with nothing else, the pool absorbs the most.
+    let spec = continuous(vec![[0.0, 1.0]]);
+    let g = |ppm: f64| spec.lineshape.g((ppm + 2.34) * GAMMA * 3.0, 10e-6);
+    assert!(g(-2.34) > g(-2.0) && g(-2.34) > g(-2.7) && g(-2.0) > g(0.0));
+}
+
+#[test]
+fn a_mirrored_pulse_is_the_product_of_its_steps() {
+    let of = |pulse: Vec<f64>| Spec {
+        step_s: 0.004,
+        tr_s: 1.0,
+        pulse,
+        ..continuous(vec![[1.0, 2.0]])
+    };
+    let rows = [0.139, 23.0, 10.0, -2.34];
+    for half in [vec![0.3, 1.1], vec![0.3, 1.1, 1.4]] {
+        for middle in [vec![], vec![1.6]] {
+            let whole: Vec<f64> =
+                [half.clone(), middle, half.iter().rev().copied().collect()].concat();
+            let mirrored = of(whole.clone());
+            assert!(mirrored.mirrored());
+            // The same field with every step cut unevenly in two reads differently backwards.
+            let mut cut: Vec<f64> = whole.iter().flat_map(|v| [*v, *v]).collect();
+            cut[0] *= 1.0 + 1e-13;
+            let plain = Spec {
+                step_s: 0.002,
+                ..of(cut)
+            };
+            assert!(!plain.mirrored());
+            near(
+                one(&mirrored, &rows, 0.0)[0],
+                one(&plain, &rows, 0.0)[0],
+                1e-7,
+            );
+        }
+    }
+}
+
+#[test]
 fn no_pool_and_no_power_is_the_engine_s_single_pool_exactly() {
     for steady in [true, false] {
         let spec = Spec {
@@ -97,7 +151,7 @@ fn no_pool_and_no_power_is_the_engine_s_single_pool_exactly() {
             flip_deg: 12.0,
             ..continuous(vec![[10.0, 0.0]])
         };
-        assert_eq!(one(&spec, &[0.0; 3], 0.0), [1.0]);
+        assert_eq!(one(&spec, &[0.0; 4], 0.0), [1.0]);
     }
 }
 
@@ -110,7 +164,7 @@ fn the_slowest_rate_of_the_pools_is_the_observed_one() {
         step_s: 20.0,
         ..continuous(vec![[0.0, 50.0]])
     };
-    let rows = [0.139, 23.0, 10.0];
+    let rows = [0.139, 23.0, 10.0, 0.0];
     let left = |delay: f64| 1.0 - one(&spec(delay), &rows, 0.0)[0];
     near(
         left(2.0) / left(1.0),
@@ -127,7 +181,7 @@ fn an_exchanging_solute_saturates_water_at_its_own_side_only() {
         t1_s: 1.0,
         t2_s: 0.1,
     });
-    let got = one(&spec, &[0.0, 0.0, 0.0, 72.0 / 111e3, 30.0], 0.0);
+    let got = one(&spec, &[0.0, 0.0, 0.0, 0.0, 72.0 / 111e3, 30.0], 0.0);
     near(got[1], 1.0 / (1.0 + direct(-3.5, 1.0)), 2e-4);
     assert!(got[1] - got[0] > 5e-3, "{got:?}");
 }
@@ -142,7 +196,7 @@ fn a_train_is_its_pulses_and_gaps() {
         tr_s: 1.0,
         ..continuous(vec![[2.0, 2.0]])
     };
-    let rows = [0.139, 23.0, 10.0];
+    let rows = [0.139, 23.0, 10.0, 0.0];
     let whole = one(&of(1, 1), &rows, 0.0)[0];
     for (steps, pulses) in [(1, 2), (3, 1), (2, 5), (1, 12)] {
         near(one(&of(steps, pulses), &rows, 0.0)[0], whole, 2e-7);
@@ -168,37 +222,6 @@ fn the_exponential_of_a_damped_rotation() {
 }
 
 #[test]
-fn lineshapes_have_unit_area_and_the_super_lorentzian_its_integral() {
-    let t2 = 10e-6;
-    for shape in [Lineshape::Gaussian, Lineshape::Lorentzian] {
-        let (n, top) = (400_000, 4e7);
-        let h = 2.0 * top / n as f64;
-        let sum: f64 = (0..n)
-            .map(|i| shape.g(-top + (i as f64 + 0.5) * h, t2))
-            .sum();
-        near(sum * h * TAU, 1.0, 1e-3);
-    }
-    for hz in [1000.0, 2500.0, 1e4, 5e4] {
-        let n = 2_000_000;
-        let sum: f64 = (0..n)
-            .map(|i| {
-                let u = (f64::from(i) + 0.5) / f64::from(n);
-                let v = 3.0 * u * u - 1.0;
-                let a = TAU * hz * t2 / v;
-                (2.0 / PI).sqrt() * t2 / v.abs() * (-2.0 * a * a).exp()
-            })
-            .sum();
-        let want = sum / f64::from(n);
-        near(Lineshape::SuperLorentzian.g(hz, t2) / want, 1.0, 2e-5);
-    }
-    // Continuous, flat at the centre and symmetric.
-    let g = |hz: f64| Lineshape::SuperLorentzian.g(hz, t2);
-    near(g(999.999) / g(1000.001), 1.0, 1e-5);
-    near(g(1.0) / g(0.0), 1.0, 1e-5);
-    assert_eq!(g(300.0), g(-300.0));
-}
-
-#[test]
 fn threads_change_nothing_and_bad_cells_are_named() {
     let spec = continuous(vec![[2.0, 1.0], [3.0, 2.0]]);
     let n = 37;
@@ -207,6 +230,7 @@ fn threads_change_nothing_and_bad_cells_are_named() {
     let mut pools = vec![0.1f32; n];
     pools.extend(vec![30f32; n]);
     pools.extend(vec![10f32; n]);
+    pools.extend(vec![-2f32; n]);
     let mut pd = vec![1f32; n];
     pd[3] = 0.0;
     let maps = |pd| Maps {
@@ -236,7 +260,7 @@ fn threads_change_nothing_and_bad_cells_are_named() {
         ppm: &[0.0],
         b0_hz: &[0.0],
         b1: &[1.0],
-        pools: &[0.1, 30.0, 10.0],
+        pools: &[0.1, 30.0, 10.0, 0.0],
     };
     let e = prepare(&fast, &m, 1).unwrap_err().to_string();
     assert!(e.contains("observed T1"), "{e}");

@@ -56,7 +56,7 @@ impl PySpec {
         Ok(PySpec { s })
     }
 
-    /// Rows of the pool maps: ratio, rate and T2 (us) of the bound pool, ratio and rate per solute.
+    /// Rows of the pool maps: ratio, rate, T2 (us) and ppm of the bound pool, ratio and rate per solute.
     fn rows(&self) -> usize {
         self.s.rows()
     }

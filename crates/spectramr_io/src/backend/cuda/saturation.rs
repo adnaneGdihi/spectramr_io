@@ -18,8 +18,8 @@ const SCRATCH: usize = 256 << 20;
 /// `(cells per launch, float64 values of the scratch)`.
 pub fn chunk(spec: &Spec, cells: usize) -> (usize, usize) {
     let s = spec.solutes.len();
-    // The nine full and twelve longitudinal matrices of `sa_prepare`.
-    let each = 9 * (3 * s + 5) * (3 * s + 5) + 12 * (s + 3) * (s + 3);
+    // The ten full and twelve longitudinal matrices of `sa_prepare`.
+    let each = 10 * (3 * s + 5) * (3 * s + 5) + 12 * (s + 3) * (s + 3);
     let block = BLOCK as usize;
     let most = SCRATCH / (8 * each) / block * block;
     let width = cells.div_ceil(block).saturating_mul(block).min(most);

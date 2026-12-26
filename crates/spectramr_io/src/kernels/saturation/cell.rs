@@ -24,6 +24,8 @@ pub struct Cell {
     /// Observed R1.
     seen_r1: f64,
     bound_t2_s: f64,
+    /// Centre of the bound pool's line from that of water, Hz.
+    bound_hz: f64,
     /// Frequency of the water line, Hz.
     line_hz: f64,
     b1: f64,
@@ -37,7 +39,7 @@ impl Cell {
         let [t1, t2, pd, ppm, b0, b1] =
             [m.t1_ms, m.t2_ms, m.pd, m.ppm, m.b0_hz, m.b1].map(|v| f64::from(v[i]));
         let finite = [t1, t2, pd, ppm, b0, b1].iter().all(|v| v.is_finite());
-        let pools_ok = (0..spec.rows()).all(|r| row(r).is_finite() && row(r) >= 0.0);
+        let pools_ok = (0..spec.rows()).all(|r| row(r).is_finite() && (r == 3 || row(r) >= 0.0));
         if !finite || !pools_ok || pd < 0.0 {
             return Err(1);
         }
@@ -82,6 +84,7 @@ impl Cell {
             r2: 1e3 / t2,
             seen_r1,
             bound_t2_s: row(2) * 1e-6,
+            bound_hz: row(3) * GAMMA * spec.field_t,
             line_hz: b0 + ppm * GAMMA * spec.field_t,
             b1,
         }))
@@ -142,8 +145,9 @@ impl Cell {
             }
         }
         let p = self.pools[s];
+        let from_centre = offset_hz - self.line_hz - self.bound_hz;
         let absorbed = match p.ratio > 0.0 {
-            true => PI * w1 * w1 * spec.lineshape.g(offset_hz - self.line_hz, self.bound_t2_s),
+            true => PI * w1 * w1 * spec.lineshape.g(from_centre, self.bound_t2_s),
             false => 0.0,
         };
         a.add(2, 2, -p.ratio * p.rate);
@@ -161,12 +165,28 @@ impl Cell {
             return free.exp(spec.train_s());
         }
         let offset = offset_ppm * GAMMA * spec.field_t;
-        let mut pulse: Option<Mat> = None;
-        for v in &spec.pulse {
-            let step = self.driven(spec, offset, b1_ut * v).exp(spec.step_s);
-            pulse = Some(pulse.map_or(step, |p| step.times(&p)));
+        let step = |k: usize| {
+            self.driven(spec, offset, b1_ut * spec.pulse[k])
+                .exp(spec.step_s)
+        };
+        let mut full = step(0);
+        if spec.mirrored() {
+            // Equal steps before and after the middle: half of the exponentials.
+            let (n, mut first, mut last) = (spec.pulse.len(), full, full);
+            for k in 1..n / 2 {
+                let e = step(k);
+                first = e.times(&first);
+                last = last.times(&e);
+            }
+            if n % 2 == 1 {
+                first = step(n / 2).times(&first);
+            }
+            full = last.times(&first);
+        } else {
+            for k in 1..spec.pulse.len() {
+                full = step(k).times(&full);
+            }
         }
-        let mut full = pulse.unwrap_or_else(|| Mat::identity(3 * self.solutes + 5));
         if spec.pulses > 1 {
             let gap = self.driven(spec, offset, 0.0).exp(spec.gap_s);
             full = full.times(&gap.times(&full).power(spec.pulses - 1));

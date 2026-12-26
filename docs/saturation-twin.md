@@ -30,17 +30,26 @@ series, offsets = cest.kspace, cest.offsets_ppm   # (offset, coil, ny, nx)
 `weight` of the result is the noise-free truth: water magnetisation before the excitation over the
 steady state of a single pool without saturation (gradient echo) or over equilibrium (echo planar). `bound_fraction` is the bound pool's share of the protons. B0, B1+,
 coils, noise, T2' (`t2_prime_ms=`), gradient delay, eddy currents and nonlinear gradients are those of
-[the scanner twin](scanner-twin.md); `Readout.lines` undersamples. The maps' device chooses the backend.
+[the scanner twin](scanner-twin.md); `Readout.lines` undersamples. The noise of image `e` is
+drawn from a seed derived from `noise_seed` and `e`, so scans of consecutive seeds share none. The maps' device chooses the backend.
 
 Offsets are in ppm from the nominal water line, positive downfield: amide at +3.5, the Overhauser pool
-at -2.75. A positive `b0_hz` moves every line up. Saturation amplitudes are in microtesla, root mean
+from -1.75 to -3.75 with its mean, `SOLUTES["noe"].ppm`, at -2.75. A positive `b0_hz` moves every line up. Saturation amplitudes are in microtesla, root mean
 square over one pulse, times the local `b1_scale`.
+
+`noise_std` `(image, ny)` is the noise level of each line, per real and imaginary part, with or without a
+seed: add `noise_std * randn` to a scan of `noise_seed=None` for a noisy version without solving again.
+
+`check_saturation(train=, readout=, scanner=, offset_hz= or offsets_ppm=, field_t=, fov_mm=, slice_mm=, ...)`
+raises every refusal of a configuration, among them a train that does not fit the TR, without solving or
+playing. `maps=` and `pools=` add those that depend on them; both acquisitions call it.
 
 ## Model
 
 The Bloch-McConnell equations of each cell: `x, y, z` of water and of every solute, `z` of the bound
 pool, exchange of first order between water and each pool, matrix exponentials over steps of constant
-RF (`kernels/saturation`, float64). The bound pool absorbs RF at the rate `pi w1^2 g(offset)`
+RF (`kernels/saturation`, float64). The bound pool absorbs RF at the rate `pi w1^2 g(offset)`,
+the offset taken from the centre of its own line
 ([Henkelman 1993](https://doi.org/10.1002/mrm.1910290607)) with a super-Lorentzian `g`
 ([Morrison 1995](https://doi.org/10.1006/jmrb.1995.1111)), or `lineshape="gaussian"` / `"lorentzian"`.
 
@@ -65,44 +74,80 @@ exchanging system is `1/T1`; T2 is taken as that of water with its bound pool.
 | deep grey | as cortical grey | | | assumption |
 | cerebellum and brainstem | mean of grey and white | | | assumption |
 | CSF, ventricle, fat | none | | | assumption |
-| tumour | white matter x 0.27 | as white | as white | from the fractions 6.0 % and 1.7 % of [Tozer 2011](https://doi.org/10.1002/nbm.1614) (glioma) |
-| oedema | white matter x 0.35 | as white | as white | from 2.2 % around the tumour, same source |
-| MS lesion, enhancing lesion | white matter x 0.65, x 0.4 | as white | as white | sizes are assumptions; the fall is reported by [Davies 2004](https://doi.org/10.1191/1352458504ms1105oa), which also found a longer bound T2, not modelled |
+| tumour | white matter x 0.27 | as white | as white | from the fractions 6.0 % and 1.7 % of [Tozer 2011](https://doi.org/10.1002/nbm.1614): seven gliomas of grade II, one of grade III |
+| oedema | white matter x 0.35 | as white | as white | assumption: the 2.2 % that Tozer 2011 found is of normal-appearing tissue around the tumour |
+| MS lesion | white matter x 0.65 | as white | as white | size is an assumption; the fall is reported by [Davies 2004](https://doi.org/10.1191/1352458504ms1105oa), which also found a longer bound T2, not modelled |
+| enhancing MS lesion | white matter x 0.4 | as white | as white | size is an assumption; most abnormal at enhancement: [Levesque 2010](https://doi.org/10.1002/mrm.22244) |
 | stroke | mean of grey and white | | | assumption |
+
+The line of the bound pool is centred 2.34 ppm upfield of water (`bound_ppm` = -2.34): measured in
+white matter of five people at 3 T, 2.34 (0.17) ppm
+([Hua 2007](https://doi.org/10.1002/mrm.21387)). For every other tissue, lesions included, it is the same
+number as an assumption. The pulseq-cest white-matter file has -3 ppm, which it chose to match an asymmetry.
 
 | Pool | ppm | Protons, mM | Rate, 1/s | T2, ms |
 |---|---|---|---|---|
 | `amide` | 3.5 | 72 | 30 | 100 |
 | `guanidinium` (creatine) | 2.0 | 20 | 1100 | 170 |
 | `amine` (glutamate) | 3.0 | 20 | 5500 | 200 |
-| `noe` | -2.75 | 500 | 16 | 5 |
+| `noe` | -1.75, -2.25, -2.75, -3.25, -3.75 | 100 in each | 16 | 5 |
 
-These are grey-matter values of van Zijl 2018; `noe` joins its five lines (-1.75 to -3.75 ppm, 100 mM
-each) into one at their mean. Other tissues have the same solutes, an assumption, except:
+These are grey-matter values of van Zijl 2018. `noe` is one pool to the user: `noe_ratio` counts all five
+lines, which share it equally. The hydroxyl pool of that table (0.9 ppm, 45 mM, 2000 1/s) is left out. Other
+tissues have the same solutes, an assumption, except:
 
-* tumour: amide x 1.4 (higher: [Zhou 2003](https://doi.org/10.1002/mrm.10651)), `noe` x 0.5 (lower in
-  glioma: [Heo 2016](https://doi.org/10.1002/jmri.25108));
-* oedema: `noe` x 0.7 (asymmetry around the tumour above that of white matter:
-  [Paech 2014](https://doi.org/10.1371/journal.pone.0104181));
+* tumour: amide x 1.3 and `noe` x 0.62, the fitted fractions of tumour over normal tissue in **rats** with
+  9L tumours at **9.4 T**, 0.13 over 0.10 % and 0.95 over 1.53 %
+  ([doi:10.1002/mrm.29675](https://doi.org/10.1002/mrm.29675), Table 1), applied to human values;
 * stroke: amide rate x 0.40 (slower with acidosis: [Zhou 2003](https://doi.org/10.1038/nm907); a pH fall
   of 0.4 assumed).
 
-The papers give the direction; the sizes are assumptions. The two `noe` factors were chosen so that the
-asymmetry at 3.5 ppm of the tumour lies above that of white matter, as observed: with the amide change
-alone it lies below at 1.5 uT, because less of the bound pool leaves more of the Overhauser effect visible.
+Human data do not agree on the amide of tumours. It was higher in rat glioma
+([Zhou 2003](https://doi.org/10.1002/mrm.10651)); in human glioma
+[Heo 2016](https://doi.org/10.1002/jmri.25108) found less `noe` and no significant difference of amide.
 
-T1 of the bound pool (1 s) and of the solutes (1.3 s) are assumptions.
+T1 of the bound pool, 1 s, is the value van Zijl 2018 simulates with (caption of Fig. 4). T1 of the solutes
+(1.3 s) is an assumption.
 
 Every other tissue (muscle, liver, cartilage, blood, ...) is **unknown and refused by name**; give
 `tissue_pools(values={"muscle": {"bound_ratio": ...}})` for it. The values serve 1.5 to 7 T; other
 fields need `extrapolate=True`, which the record then says. Line positions scale with the field, pool
 sizes and exchange rates do not.
 
+## Asymmetry against measurements
+
+`100 (Z(-d) - Z(+d))` in percent, homogeneous field:
+
+| | White matter | Oedema | Tumour rim |
+|---|---|---|---|
+| 3 T, 3.5 ppm, 20 blocks of 100 ms, 1.5 uT | -1.9 | -2.5 | -1.1 |
+| 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 100 ms apart, 0.7 uT rms of a pulse | -2.2 | -1.4 | -0.9 |
+| the same, 0.7 uT rms of the train | -3.2 | -2.0 | -1.3 |
+| measured with that train, [Paech 2014](https://doi.org/10.1371/journal.pone.0104181) | -8.4 | -3.6 | -2.0 |
+
+The last row is of normal-appearing white matter, peritumoral hyperintensity and enhancing tumour. The
+twin has their order and sign at 7 T and 38, 55 and 66 % of their size with the stronger reading of the
+amplitude (the paper gives the average over the train). No value was changed to come closer. What may explain the rest is not established: the
+parabola near water (below), sizes and rates of grey matter used for the solutes of white matter, the
+T1 and B1 of the subjects, and a readout that is not that of the paper.
+
+Most of the asymmetry of white matter is the shift of the bound line: with `bound_ppm` 0 the third row
+would be -0.6, -0.8 and -0.4. At 3 T the tumour lies above white matter for its solutes; with those
+of white matter it would lie below (-2.7). Oedema lies below white matter at 3 T, because less of the
+bound pool leaves more of the Overhauser effect visible. That is a result of the assumptions, not a
+finding.
+
+## Cost
+
+Every line adds three components to the state, and the matrix work grows with the cube of their number:
+the seven lines of the default cost far more than one. Leave out solutes that a study does not need.
+
 ## Limits
 
-* The super-Lorentzian diverges on resonance. Within 1 kHz of the line a parabola in the offset replaces
-  it, with the same value and slope at 1 kHz. This is a convention; it sets the bound pool's share of a
-  CEST spectrum near water.
+* The super-Lorentzian diverges on resonance. Within 1 kHz of the centre of the bound line a parabola in
+  the offset replaces it, with the same value and slope at 1 kHz. This is a convention, and it sets the
+  bound pool's share of a CEST spectrum near water: 1 kHz is 7.8 ppm at 3 T and 3.4 ppm at 7 T, so at 3 T all
+  offsets from -10.2 to +5.5 ppm lie inside the parabola.
 * Fat is not a pool of water: it keeps its own line near -3.5 ppm, and a train there saturates it
   directly.
 * Transverse water is taken as spoiled before each train and each excitation. For a gradient echo with a
