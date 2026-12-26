@@ -37,7 +37,7 @@ pub(super) fn line_rank(h: usize, centric: bool) -> Vec<usize> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Trace {
+pub(crate) enum Trace {
     Breathing,
     Sinusoid,
     Constant,
@@ -87,7 +87,7 @@ fn peak_one_lobe(a: f64) -> f64 {
 }
 
 /// `u` of every line at `times`, the trace started at `t0` (a uniform) of a period.
-pub(super) fn breathing_state(times: &[f64], trace: Trace, period: f64, t0: f64) -> Vec<f64> {
+pub(crate) fn breathing_state(times: &[f64], trace: Trace, period: f64, t0: f64) -> Vec<f64> {
     let (origin, peak) = (t0 * period, peak_one_lobe(HYSTERESIS));
     times
         .iter()

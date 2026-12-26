@@ -1,4 +1,4 @@
-//! T1 and T2 of the brain tissues at any field of [`FIELDS`]: the measured value at a measured
+//! T1 and T2 of the tissues at any field. The brain's, at any field of [`FIELDS`]: the measured value at a measured
 //! field, a power law between two of them, and an extrapolated power law outside. The 1.5 T and
 //! 3 T points are those of [`super::tissue`]. T2 points come from different sequences, so a step
 //! between two fields can be the method and not the field. `docs/patient-twin.md` lists sources.
@@ -7,7 +7,7 @@ use super::tissue::*;
 
 /// The fields a brain is rendered at, T.
 pub const FIELDS: (f64, f64) = (0.006, 11.7);
-/// The field of the measured knee values, T; below it they are extrapolated.
+/// The field of the values measured outside the brain, T; below it they are extrapolated.
 pub const KNEE_FIELD: f64 = 3.0;
 
 struct Curve {
@@ -102,39 +102,28 @@ pub fn relaxation(tissue: usize, field: f64) -> [V; 2] {
     })
 }
 
-/// Exponent of the field in a knee tissue's T1: Bottomley 1984 for muscle and adipose tissue,
-/// borrowed from them or from fluid (flat) for the rest.
-fn knee_exponent(tissue: u8) -> (f64, Status) {
+/// Exponent of the field in the T1 of a tissue measured at 3 T: Bottomley 1984 for muscle and
+/// adipose tissue, borrowed from them or from fluid (flat) for the rest of a knee.
+fn exponent(tissue: u8) -> (f64, Status, &'static str) {
     match tissue {
-        MUSCLE => (0.4203, Status::Extrapolated),
-        FAT => (0.1743, Status::Extrapolated),
-        MARROW => (0.1743, Status::Assumption),
-        FLUID => (0.0, Status::Assumption),
-        _ => (0.4203, Status::Assumption),
+        MUSCLE => (0.4203, Status::Extrapolated, "Bottomley 1984"),
+        FAT => (0.1743, Status::Extrapolated, "Bottomley 1984"),
+        MARROW => (0.1743, Status::Assumption, ""),
+        FLUID | CSF => (0.0, Status::Assumption, ""),
+        CARTILAGE | MENISCUS => (0.4203, Status::Assumption, ""),
+        _ => super::body::exponent(tissue),
     }
 }
 
-/// `[T1, T2]` of a knee tissue at `field`: the 3 T T1 times `(field / 3)^n`, T2 held.
-pub fn knee(tissue: usize, field: f64) -> [V; 2] {
+/// `[T1, T2]` at `field` of a tissue outside the brain: the 3 T T1 times `(field / 3)^n`, T2 held.
+pub fn from_3t(tissue: usize, field: f64) -> [V; 2] {
     let t = &TISSUES[tissue];
     if field == KNEE_FIELD {
         return [t.v[0], t.v[1]];
     }
-    let (n, status) = knee_exponent(u8::try_from(tissue).unwrap_or(0));
-    let reference = match status {
-        Status::Assumption => "",
-        _ => "Bottomley 1984",
-    };
+    let (n, status, reference) = exponent(u8::try_from(tissue).unwrap_or(0));
     let t1 = t.v[0].0 * (field / KNEE_FIELD).powf(n);
     [V(t1, status, reference), a(t.v[1].0)]
-}
-
-/// [`status`], or that of the knee's values.
-pub fn status_of(of_knee: bool, field: f64) -> Status {
-    if !of_knee || field == KNEE_FIELD {
-        return status(field);
-    }
-    Status::Assumption
 }
 
 /// The weakest status of the brain values at `field`, for the record of a patient.

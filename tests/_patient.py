@@ -6,7 +6,13 @@ from __future__ import annotations
 import numpy as np
 from spectramr_io import patient_twin as pt
 
-GRIDS = {"brain": {"matrix": 128, "fov_mm": 224}, "knee": {"matrix": 128, "fov_mm": 84}}
+GRIDS = {
+    "brain": {"matrix": 128, "fov_mm": 224},
+    "knee": {"matrix": 128, "fov_mm": 84},
+    "heart": {"matrix": 128, "fov_mm": 380},
+    "abdomen": {"matrix": 128, "fov_mm": 400},
+    "prostate": {"matrix": 128, "fov_mm": 400},
+}
 
 
 def render(spec, **kw):

@@ -1,9 +1,11 @@
 //! The lesion states: ratios to the normal tissue, and the other lesion constants.
 
+use super::body::{BODY_STATES, N_BODY_STATE};
 use super::tissue::{CARTILAGE, FLUID, V, WHITE, a, d, s};
 
 /// A lesion state: ratios to the normal tissue of the same study, applied to `host` (the tissue
 /// underneath when `None`).
+#[derive(Clone, Copy)]
 pub struct State {
     pub name: &'static str,
     pub label: u8,
@@ -49,7 +51,9 @@ pub const CORE: u8 = 6;
 pub const OEDEMA: u8 = 7;
 pub const DEGENERATE: u8 = 8;
 pub const LOST: u8 = 9;
-pub const N_STATE: usize = 10;
+/// The states of the brain and the knee, whose draws come first.
+pub const N_FIRST_STATE: usize = 10;
+pub const N_STATE: usize = N_FIRST_STATE + N_BODY_STATE;
 
 const UNIT: V = a(1.0);
 const PIRKL: &str = "Pirkl 2021";
@@ -57,7 +61,22 @@ const DURAND: &str = "Durand-Munoz 2019";
 const SRIV: &str = "Srivastava 2008";
 const HAGI: &str = "Hagiwara 2017";
 
-pub const STATES: [State; N_STATE] = [
+/// The rows of `super::body` follow, so an index never changes.
+pub const STATES: [State; N_STATE] = {
+    let mut all = [FIRST[0]; N_STATE];
+    let mut i = 0;
+    while i < N_STATE {
+        all[i] = if i < N_FIRST_STATE {
+            FIRST[i]
+        } else {
+            BODY_STATES[i - N_FIRST_STATE]
+        };
+        i += 1;
+    }
+    all
+};
+
+const FIRST: [State; N_FIRST_STATE] = [
     st("healthy", 0, None, one(UNIT), one(UNIT), UNIT, UNIT),
     st(
         "ms_lesion",

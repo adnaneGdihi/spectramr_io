@@ -20,8 +20,9 @@ boundaries may differ from the CPU by the last bit of `sin`, `cos`, `atan2` and 
 
 ## Anatomies
 
-Both are analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the
-brain and 3 mm for the knee. All shape and folding ranges are assumptions.
+Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
+abdomen, 3 mm for the knee and the prostate, 8 mm for the heart. All shape and folding ranges are
+assumptions.
 
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
@@ -31,6 +32,18 @@ brain and 3 mm for the knee. All shape and folding ranges are assumptions.
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
   unless `knee_adc` asks for the assumed values.
 
+* **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
+  spine, chest wall. No atria, valves or coronary vessels.
+* **abdomen** (0.006 to 3 T): axial. Liver of two lobes with three vessels, spleen, kidneys with medulla
+  and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No pancreas, gallbladder,
+  ribs or small bowel.
+* **prostate** (0.006 to 3 T): axial pelvis. Peripheral and transition zone, bladder, rectum with gas,
+  femoral heads, pubic bones, sacrum. No seminal vesicles, urethra or capsule.
+
+Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
+renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
+and that of muscle, an assumption, for the rest.
+
 ## Pathologies
 
 | Pathology | Anatomy | Features | `severity` sets |
@@ -39,11 +52,42 @@ brain and 3 mm for the knee. All shape and folding ranges are assumptions.
 | `stroke` | brain | one of ACA, MCA, PCA, vertebrobasilar, one side; acute (0 to 9 h), subacute, chronic | size |
 | `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect; `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
 | `cartilage_damage` | knee | 1 to 3 focal defects filled with fluid, degenerated cartilage around and below | depth (fraction of thickness) and width (4 to 20 mm) |
+| `infarct` [50] | heart | a wedge of the LAD, LCx or RCA territory from the cavity outwards; acute with oedema around it, or a chronic scar. The wall keeps moving, and a scar does not thin it | width and transmurality, 50 to 100 percent |
+| `liver_lesion` | abdomen | one ball in the right lobe | diameter, 12 to 44 mm |
+| `fatty_liver` | abdomen | fat in the whole liver, with the T1, T2 and chemical shift of fat; a `Slab` of water and fat, which `scan` adds. No volume | fat fraction, 5 to 35 percent |
+| `cancer` [49] | prostate | one ball in the peripheral zone: low T1, T2 and ADC | diameter, 8 to 20 mm |
 
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
 anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
-`multiple_sclerosis`.
+`multiple_sclerosis`, 3.2 mm for `cancer` or 3.6 mm for `infarct`.
+
+## Breathing and the heartbeat (`patient_motion`)
+
+`render_patient(..., phase=(breath, beat))` deforms a heart, an abdomen or a prostate; the drawn tissue
+values and lesion stay with it. The liver moves 6 to 15 mm to the feet; kidneys follow 0.75 of that,
+stomach and spleen 0.85, the heart 0.6, and the belly wall rises. At end-systole the cavity radius is
+0.64 of its diastolic one and the section of the wall 1.136 times as large, so the wall thickens.
+
+`play_moving(seq, render, scanner, physiology, noise_seed=..., matrix=...)` plays the sequence through
+each phase and takes the samples of every excitation from the phase at its time. **Approximation**: each
+phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
+echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
+hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
+playing the wait. Blood does not flow while it is scanned, and there is no real-time or navigator gating.
+
+Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
+span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
+last refocusing pulse and one plug velocity per patient of 10 to 30 cm/s (an assumption). Without that
+call blood is as bright as its long T2 makes it. Inflow in gradient echoes is not modelled.
+
+## Gas (`patient_susceptibility`)
+
+`patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
+in stomach, colon and rectum and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
+coarse stack (5 mm), with a polynomial shim in the slice. Tissue is -9.4 ppm relative to air and lung
+-2.4 ppm (assumptions). Not modelled: dephasing inside a voxel or through the slice, so no signal is lost
+next to gas and the lung has no short T2*.
 
 ## Measured brains and tumour growth
 
@@ -191,7 +235,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain) or 30 mm (knee) from the reference slice. Slices are point samples.
+reaches 60 mm (brain), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
 
 ### Knee ADC and the low-field knee
 
@@ -218,10 +262,10 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`. No motion or flowing spins.
+  `tissue_flow`. No flowing spins; `patient_motion.blood_outflow` only darkens the blood of a spin echo.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
-* Enhancement exists only as a change of T1. No susceptibility, haemorrhage or calcium.
+* Enhancement exists only as a change of T1. No haemorrhage or calcium.
 * Maps are point samples of the object grid; there is no slice profile.
 
 ## Values
@@ -235,11 +279,13 @@ The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fl
 all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
 contrast agent; fat and marrow at -3.4 ppm; ADC 0 for fat; knee ADC (only with `knee_adc`); no
 signal from cortical bone and air; fat values away from 3 T; the 4 percent variation; every
-shape, size and folding range.
+shape, size and folding range. In the trunk also all PD, the ADC of every tissue but the peripheral
+zone, T1 and T2 of lung, spleen, bowel, urine and the transition zone, and the values of the oedema
+around an infarct, of a liver lesion and of a fatty liver's water.
 
 ### Field strength
 
-A brain is rendered at 0.006 to 11.7 T, a knee at 0.006 to 3 T (see below). `tissue_table(field_t)` lists T1 and T2 at one
+A brain is rendered at 0.006 to 11.7 T, the others at 0.006 to 3 T (see below). `tissue_table(field_t)` lists T1 and T2 at one
 field, and `record["relaxation_status"]` gives the weakest status used.
 
 | T1 / T2 in ms | 0.05 T | 0.064 T | 1.5 T | 3 T | 7 T |
@@ -296,6 +342,11 @@ itself a secondary table.
 * [45] Rohrer et al., Invest. Radiol. 40(11):715-724, 2005, doi: 10.1097/01.rli.0000184756.66360.d3.
 * [46] Le Bihan et al., Radiology 168(2):497-505, 1988, doi: 10.1148/radiology.168.2.3393671.
 * [47] Alsop et al., Magn. Reson. Med. 73(1):102-116, 2015, doi: 10.1002/mrm.25197.
+* [48] de Bazelaire et al., Radiology 230(3):652-659, 2004, doi: 10.1148/radiol.2303021331 (abstract
+  read; its spleen and prostate values were not, so those in the table are assumptions).
+* [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
+* [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
+  doi: 10.1161/CIRCIMAGING.113.001541 (canine).
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

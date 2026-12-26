@@ -2,7 +2,7 @@
 
 use super::render::{Grid, render};
 use super::tissue::{CORTEX, TISSUES, WHITE};
-use super::{Request, Spec, build};
+use super::{Phase, Request, Spec, build};
 use crate::transforms::project::lesion_tissue::{GM, WM};
 
 fn request() -> Request {
@@ -13,6 +13,7 @@ fn request() -> Request {
         slice_index: 0,
         z_mm: None,
         oversample: 2,
+        phase: Phase::default(),
     }
 }
 

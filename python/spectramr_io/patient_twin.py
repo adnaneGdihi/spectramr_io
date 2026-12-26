@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from spectramr_io import _native, dispatch
-from spectramr_io.tissue_maps import TissueMaps
+from spectramr_io.tissue_maps import TissueMaps, slab
 
 __all__ = ["PatientSpec", "TissueMaps", "list_patients", "render_patient", "tissue_table"]
 
@@ -64,15 +64,18 @@ def render_patient(
     slice_index: int = 0,
     oversample: int = 2,
     device: Any = "cpu",
+    phase: tuple[float, float] = (0.0, 0.0),
 ) -> TissueMaps:
     """The maps of slice ``slice_index`` of the patient ``spec`` on ``device``.
 
-    Slices are 5 mm (brain) or 3 mm (knee) from the reference slice, in -2 to 2. ``matrix`` and
-    ``fov_mm`` are a number or ``(y, x)``.
+    Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate) or 8 mm (heart) from the reference
+    slice, in -2 to 2. ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
+    ``(breath, beat)``: 0 to 1 from end-expiration to end-inspiration, and from end-diastole to
+    end-systole. A fatty liver is a ``Slab`` of its water and its fat, which ``scan`` adds.
     """
     return render_slice(
         spec, matrix, fov_mm, field_t, oversample, device,
-        op="patient_twin.render_patient", slice_index=slice_index,
+        op="patient_twin.render_patient", slice_index=slice_index, phase=phase,
     )  # fmt: skip
 
 
@@ -87,10 +90,9 @@ def render_slice(
     op: str,
     slice_index: int = 0,
     z_mm: float | None = None,
+    phase: tuple[float, float] = (0.0, 0.0),
 ) -> TissueMaps:
     """One slice: at ``slice_index``, or, as a slice of a volume, at ``z_mm``."""
-    import torch
-
     dev = dispatch.device_of(device=device, op=op)
     ny, nx = _pair(matrix, int)
     fov = _pair(fov_mm, float)
@@ -98,7 +100,20 @@ def render_slice(
         spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
         spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t), slice_index,
         oversample, z_mm, spec.knee_adc,
+        phase=(float(phase[0]), float(phase[1])),
     )  # fmt: skip
+    if (fat := built.get("fat_table")) is None:
+        return _sampled(built, fov, field_t, oversample, dev)
+    if z_mm is not None:
+        raise ValueError(f"{op}: a slice of a fatty liver is two pools already; it has no volume")
+    return slab(
+        [_sampled(b, fov, field_t, oversample, dev) for b in (built, {**built, "table": fat})]
+    )
+
+
+def _sampled(built: dict, fov: tuple, field_t: float, oversample: int, dev: Any) -> TissueMaps:
+    import torch
+
     cells = built["cells"]
     maps = torch.empty((6, *cells), dtype=torch.float32, device=dev)
     labels = torch.empty(cells, dtype=torch.uint8, device=dev)
