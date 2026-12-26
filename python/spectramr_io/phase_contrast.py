@@ -1,0 +1,173 @@
+"""A phase-contrast scan of a patient with a velocity field, and its truth. SIMULATED.
+
+:func:`acquire_phase_contrast` plays one ``phase_contrast`` file per encoding (and per heart phase of
+a gated cine) and returns k-space with the true velocity on the image grid.
+:func:`reconstruct_velocity` turns it into velocity with the library's solvers (``pc_velocity``,
+``pc_unwrap``, ``pc_background``). Velocities beyond ``venc`` wrap. The background phase of eddy
+currents and concomitant fields comes from ``ScannerCondition`` and stays in the data.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any
+
+from spectramr_io.blood_flow import echo_moments
+from spectramr_io.pulseq import read_pulseq
+from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
+from spectramr_io.sequence_library import write_sequence
+from spectramr_io.velocity_field import VelocityField
+
+__all__ = ["PhaseContrast", "acquire_phase_contrast", "reconstruct_velocity"]
+
+
+@dataclass(frozen=True)
+class PhaseContrast:
+    """``kspace`` ``(phase, encoding, coil, ny, nx)`` complex64 centred; ``velocity_cm_s`` the truth
+    ``(phase, axis, ny, nx)`` along ``axes``, the mean over the lumen in each voxel, unwrapped;
+    ``vessel_mask`` bool and ``blood_fraction`` ``(ny, nx)``; ``magnitude`` the proton density on the
+    image grid; ``coil_maps`` ``(coil, ny * os, nx * os)``. ``venc_cm_s`` follows from the played
+    first moments. ``encodings`` names the k-space entries, the reference first."""
+
+    kspace: Any
+    velocity_cm_s: Any
+    vessel_mask: Any
+    blood_fraction: Any
+    magnitude: Any
+    coil_maps: Any
+    venc_cm_s: float
+    encodings: tuple[str, ...]
+    axes: tuple[str, ...]
+    record: dict
+    simulated: bool = True
+
+
+def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:
+    """``(velocity (phase, axis, ny, nx), lumen share, mean pd)``."""
+    import torch
+    from torch.nn import functional as F
+
+    os = maps.oversample
+    pool = lambda t: F.avg_pool2d(t, os)  # noqa: E731
+    lumen = (velocity != 0).any(dim=0).any(dim=0) | (maps.labels == maps.label_names.index("blood"))
+    weight = torch.where(lumen, maps.pd, torch.zeros_like(maps.pd))
+    total = pool(weight[None, None])[0, 0]
+    chosen = velocity[:, ["xyz".index(a) for a in axes]]
+    mean = pool(chosen * weight) / torch.where(total > 0, total, torch.ones_like(total))
+    share = pool(lumen[None, None].float())[0, 0]
+    return mean, share, pool(maps.pd[None, None])[0, 0]
+
+
+def acquire_phase_contrast(
+    maps: Any, scanner: ScannerCondition, *, matrix: tuple[int, int], venc_cm_s: float,
+    tr_ms: float, te_ms: float, flip_deg: float, noise_seed: int | None,
+    axes: tuple[str, ...] = ("z",), reference: str = "compensated",
+    min_amplitude: float = 1e-4, threads: int | None = None, **sequence: Any,
+) -> PhaseContrast:  # fmt: skip
+    """Scan ``maps``, whose ``flow`` is a ``VelocityField``, once per encoding. ``axes`` are distinct
+    letters of ``xyz``: one gives a referenced two-point, three the four-point acquisition. With a
+    ``heartbeat`` on the field every frame is scanned as one heart phase of an ideally gated cine;
+    else the field's ``frame``, or its mean over the beat. ``sequence`` holds further options of the
+    ``phase_contrast`` family (``dummies``, ``dwell_us``, gradient limits)."""
+    import torch
+
+    field = getattr(maps, "flow", None)
+    if not isinstance(field, VelocityField):
+        raise TypeError(f"acquire_phase_contrast: maps.flow must be a VelocityField, got {field!r}")
+    axes = tuple(axes)
+    if not axes or len(set(axes)) != len(axes) or not set(axes) <= set("xyz"):
+        raise ValueError(f"axes must be distinct letters of 'xyz', got {axes!r}")
+    if reference not in ("compensated", "opposite"):
+        raise ValueError(f"unknown reference {reference!r}; known: ['compensated', 'opposite']")
+    if reference == "opposite" and len(axes) != 1:
+        raise ValueError("reference 'opposite' encodes one axis; use 'compensated' for more")
+    if taken := sorted({"venc_axis", "venc_state", "venc_reference"} & set(sequence)):
+        raise ValueError(f"acquire_phase_contrast sets {taken} itself")
+    ny, nx = (int(n) for n in matrix)
+    cells = (ny * maps.oversample, nx * maps.oversample)
+    if tuple(maps.pd.shape) != cells:
+        raise ValueError(f"matrix {matrix} does not fit maps of {tuple(maps.pd.shape)} cells")
+    states = [("reference", axes[0])] + [("encoded", a) for a in axes]
+    files = []
+    for state, axis in states:
+        text = write_sequence(
+            "phase_contrast", matrix=(ny, nx), fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm),
+            tr_ms=tr_ms, te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s, venc_axis=axis,
+            venc_state=state, venc_reference=reference, **sequence,
+        )  # fmt: skip
+        files.append(read_pulseq(text.encode()))
+    # venc from the played moments: pi per venc of difference to the reference.
+    moments = [echo_moments(s, maps.field_t)[0][ny // 2] for s in files]
+    played = [
+        1.0 / (2.0 * abs(m - moments[0])[..., "xyz".index(a)]) * 100.0
+        for m, a in zip(moments[1:], axes, strict=True)
+    ]
+    coils = object_coils(scanner, maps, (ny, nx), threads)
+    fixed = replace(scanner, coil_maps=coils, coil_seed=None)
+    frames = list(range(field.frames)) if field.heartbeat is not None else [field.frame]
+    kspace, truth = [], []
+    for p, frame in enumerate(frames):
+        still = replace(field, heartbeat=None, frame=frame)
+        shots = []
+        for e, seq in enumerate(files):
+            seed = None if noise_seed is None else (noise_seed + p * len(files) + e) % 2**64
+            out = play(
+                seq, replace(maps, flow=still), fixed, matrix=(ny, nx), noise_seed=seed,
+                min_amplitude=min_amplitude, threads=threads,
+            )  # fmt: skip
+            shots.append(out.signal.reshape(out.signal.shape[0], ny, nx))
+        kspace.append(torch.stack(shots))
+        truth.append(still.at(frame))
+    velocity, share, pd = _truth(maps, torch.stack(truth), axes)
+    record = {
+        "simulated": "SIMULATED", "venc_cm_s": played[0], "venc_reference": reference,
+        "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
+        "noise_seed": noise_seed, "first_moments_cycles_s_per_m": [m.tolist() for m in moments],
+        "phases": "ideal_gating" if field.heartbeat is not None else "single",
+        "rr_ms": None if field.heartbeat is None else field.heartbeat.rr_ms,
+        "velocity_field": field.record,
+    }  # fmt: skip
+    return PhaseContrast(
+        kspace=torch.stack(kspace), velocity_cm_s=velocity, vessel_mask=share >= 0.5,
+        blood_fraction=share, magnitude=pd, coil_maps=coils, venc_cm_s=float(played[0]),
+        encodings=("reference", *axes), axes=axes, record=record,
+    )  # fmt: skip
+
+
+def reconstruct_velocity(
+    scan: PhaseContrast, *, unwrap: bool = False, background_order: int | None = None,
+    static: Any = None,
+) -> Any:  # fmt: skip
+    """``(phase, axis, ny, nx)`` cm/s from a fully sampled :class:`PhaseContrast`: centred inverse
+    FFT, ``pc_velocity``; with ``unwrap`` the ``pc_unwrap`` of the cine; with ``background_order``
+    the ``pc_background`` polynomial fitted on ``static`` (bool ``(ny, nx)``)."""
+    import torch
+
+    from spectramr_io.solvers.api import solve
+
+    if (background_order is None) != (static is None):
+        raise ValueError("give background_order and static together")
+    dims = (-2, -1)
+    images = torch.fft.fftshift(
+        torch.fft.ifft2(torch.fft.ifftshift(scan.kspace, dim=dims), norm="ortho"), dim=dims
+    )
+    venc = torch.tensor([scan.venc_cm_s], dtype=torch.float32, device=images.device)
+    out = []
+    for i in range(len(scan.axes)):
+        pair = images[:, [0, i + 1]]
+        v = solve("pc_velocity", pair, arrays={"venc": venc}, scheme="two_point")
+        v = v.outputs["velocity"][:, 0]
+        if unwrap:
+            v = (
+                solve("pc_unwrap", v.to(torch.complex64), venc=scan.venc_cm_s)
+                .outputs["velocity"]
+                .real
+            )
+        if background_order is not None:
+            fit = solve(
+                "pc_background", v.to(torch.complex64),
+                mask=static.to(torch.float32).expand_as(v).contiguous(), order=background_order,
+            )  # fmt: skip
+            v = fit.outputs["corrected"].real
+        out.append(v)
+    return torch.stack(out, dim=1)
