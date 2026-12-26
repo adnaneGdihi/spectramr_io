@@ -153,8 +153,8 @@ impl Order {
         self.object_order.is_some()
     }
 
-    /// Every scan of `picked`.
-    pub fn lines(&self, picked: impl Iterator<Item = usize>) -> Result<Vec<Line>> {
+    /// The counters of every scan of `picked`.
+    pub fn counters(&self, picked: impl Iterator<Item = usize>) -> Result<Vec<Line>> {
         let smallest = self.smallest();
         picked.map(|l| self.line(l, smallest)).collect()
     }
