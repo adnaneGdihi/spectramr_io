@@ -127,7 +127,9 @@ move the samples of that transform and nothing else. The samples are those of th
   the coherences leave in a cell is added by phase and the cells by size, so for the samples checked it
   bounds the error whatever the phases are; for the random cells it is an estimate. Where it is worst
   is fitted too, at most eight times. `Played.fit_error` is that bound over the largest sample. It is
-  at most `1e-3` (`5e-4` before the last fit), or the play is refused. It is the error of the fit, at the
+  at most `1e-3` (`5e-4` before the last fit), or the play is refused. It is held against the largest sample
+  of the play, so it says little about a weak readout: of 40 gradient echoes, the last, `2.2e-4` of the
+  largest, was off by `3.3e-2` of itself with `fit_error` at `1.3e-4`. It is the error of the fit, at the
   samples checked, and not that of the play: the points below, the states under `min_amplitude` and
   what the model leaves out come on top.
 * States under `min_amplitude` are left out in both methods, but not the same ones: `"cells"` weighs them
@@ -221,6 +223,28 @@ errors = ScannerErrors(
 In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
 A pose change and gradient errors make the phase graph larger. Under a rotation a state is one per way
 through the poses, as far as the ways differ by more than half of `min_amplitude` in what a cell returns.
+`Played.states` then counts those ways, of the coherences some readout sees, and can be below the count
+at rest (balanced SSFP: 53 against 155).
+
+The ways that are played as one are an error of their own, for which `Played.merged` gives the largest
+single one and `Played.dropped` the largest amplitude left out. Neither bounds a sample, in which many add
+up. In an unspoiled gradient echo (16 lines, TR 8 ms, 60 degrees) the default `min_amplitude=1e-4` was off
+by `3.7e-4` of the largest sample after one turn of 20 degrees, `4e-3` of the largest of a weak readout,
+with `merged` at `5e-5`; `1e-3` was off by `1.6e-3` and `1.2e-2`. A smaller `min_amplitude` lowers it.
+
+It also costs more, as the states multiply with the turns. `min_amplitude` bounds them: over 4096 in the
+sequence itself or 65536 ways are refused, but below that the memory grows with states times cells. On
+CUDA the amplitudes take 48 bytes per cell and state that leads to a readout (9651 of the 21787 below),
+and a play for which the device has no room is refused with the states, the cells and the GiB it asked
+for. On the CPU they take up to 0.1 MB per such state and thread, and nothing is refused: the cost is
+time. A 64 x 64 unspoiled gradient echo (128 x 128 cells) that turns at every excitation took, on a V100
+and on 4 CPU threads:
+
+| `min_amplitude` | `states` | V100 | CPU |
+|---|---|---|---|
+| `1e-4` | 567 | 1.7 s, 0.4 GiB | 12 s |
+| `1e-6` | 21787 | 30 s, 7.6 GiB | 345 s, 2.6 GB |
+
 `scan` serves fat suppression only.
 
 ## Volumes: `play_volume`
