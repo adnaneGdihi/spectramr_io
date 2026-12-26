@@ -75,7 +75,7 @@ of Chen et al. (Medical Physics 2008).
 - The pyramid halves the voxel size per level. On a grid of 1 to 2 mm the coarsest of the three
   default levels is 4 to 8 mm. On a grid of 3 mm it is 12 mm, too coarse for the cubes: pass fewer
   levels or skip the first (`iterations=(0, 100, 50)`).
-- CPU and CUDA give close, not equal, fields; on one device the result repeats.
+- On one device the result repeats. CPU and CUDA fields are not bit for bit equal.
 
 SimpleITK 2.5's `SymmetricForcesDemonsRegistrationFilter` gives a wrong field when the image axes point against LPS,
 as in most NIfTI files; its `FastSymmetricForcesDemonsRegistrationFilter` does not. Compare against the fast one.
