@@ -101,6 +101,24 @@ is not. The input's noise itself stays in the object as structure and is scaled 
 - `shading=` divides the image by a map the caller estimated; none is estimated here.
 - One tissue per voxel in the fit; no flow, magnetisation transfer or exchange; chemical shift 0.
 
+## Limit on measured data
+
+Contrast changed with tissue classes (`object_from_labels`) has not been shown to predict a real
+second contrast better than simple baselines. On M4Raw (public, 0.3 T), a T2-weighted and a FLAIR
+image were predicted from the T1-weighted one with labels clustered from that image; settings and
+fitted values came from 20 people, and 10 other people were scored once. Mean NRMSE in the brain:
+
+| Method | T2w | FLAIR |
+|---|---|---|
+| tissue table values | 0.59 | 0.25 |
+| effective T1 and T2 fitted on other people | 0.40 | 0.20 |
+| class mean intensity of other people | 0.41 | 0.24 |
+| rescaled T1-weighted image (gain fitted on the scored image) | 0.49 | 0.20 |
+| repeat scan | 0.12 | 0.12 |
+
+The fitted values are not physical and hold only for the labels they were fitted with. Treat a
+changed contrast of a real image as unvalidated.
+
 ## Measured errors (synthetic data, 32 x 32, CPU)
 
 Relative L2 error against the input or against the known maps.
