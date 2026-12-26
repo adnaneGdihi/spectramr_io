@@ -32,8 +32,9 @@ def _case(protocols, noise=0.0, n=24):
 
 def _fit(images, protocols, noise, **extra):
     return fit_contrasts(
-        images, protocols, field_t=0.3, noise_std=noise, unit=1.0, ranges=RANGES, **KW, **extra
-    )
+        images, protocols, field_t=0.3, noise_std=noise, unit=1.0, ranges=RANGES,
+        max_density=200.0, **KW, **extra,
+    )  # fmt: skip
 
 
 def _relative(fit, known, name):
@@ -122,3 +123,39 @@ def test_data_the_model_cannot_explain_are_undetermined() -> None:
     images[1] = images[1] * 20  # more signal at the long TE than any T2 in range allows
     fit = _fit(images, SPIN[::2], 1e-2, assume={"t1_ms": wrong})
     assert fit.undetermined.all()
+
+
+#: A long TE spin echo and an inversion recovery: T2 and density with T1 assumed, no spare.
+TWO = [
+    Contrast("spin_echo", 5500, 128),
+    Contrast("inversion_recovery", 7500, 98, ti_ms=1655),
+]
+
+
+@pytest.mark.parametrize("wrong", [900.0, 2200.0])
+def test_a_wrong_assumption_without_a_spare_image_is_never_checked(wrong: float) -> None:
+    t1, t2 = (torch.full((4, 4), v, dtype=torch.float64) for v in (600.0, 90.0))
+    images = [signal(c, t1, t2) for c in TWO]  # a density of 1
+    fit = fit_contrasts(
+        images, TWO, field_t=0.3, noise_std=1e-4, unit=1.0, assume={"t1_ms": wrong}, **KW
+    )
+    assert not fit.checked.any() and fit.maps.record["checkable"] is False
+    ok = ~fit.undetermined
+    assert not (ok & (fit.maps.pd > 2.0)).any()
+    assert not (ok & (fit.maps.t2_ms < 20.0)).any()
+    if wrong == 2200.0:  # near the inversion's null: the density would be a division by nothing
+        assert fit.undetermined.all()
+
+
+def test_a_spare_image_is_marked_checked() -> None:
+    images, _ = _case(SPIN)
+    fit = _fit(images, SPIN, 1e-4)
+    assert torch.equal(fit.checked, ~fit.undetermined)
+
+
+def test_an_implausible_density_is_undetermined() -> None:
+    images, _ = _case(SPIN)
+    fit = fit_contrasts(
+        images, SPIN, field_t=0.3, noise_std=1e-4, unit=1.0, ranges=RANGES, **KW
+    )  # densities of 50 to 100 where 1 is given as CSF's
+    assert fit.undetermined.all() and not fit.checked.any()

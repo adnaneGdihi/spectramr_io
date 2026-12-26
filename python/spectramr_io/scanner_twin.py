@@ -25,8 +25,8 @@ from functools import partial
 from typing import Any
 
 from spectramr_io import _native, dispatch
-from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.contrast_signal import require_contrast
+from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, fat_suppressed
 from spectramr_io.tissue_maps import Slab

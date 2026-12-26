@@ -60,16 +60,21 @@ noise per component of each image and returns Cramer-Rao bounds, a misfit map an
 
 - `undetermined`: background, a bound above `max_relative_std`, a solution on the edge of the range,
   `ambiguous`, or a mean squared misfit per contrast above `max_misfit` (noise units): the model
-  does not explain the data, as happens with real tissue or an assumed value that is wrong.
+  does not explain the data, as happens with real tissue or an assumed value that is wrong. Also
+  `min_signal` and `max_density`, below.
 - `ambiguous`: two different solutions fit equally well. This is common with few contrasts. For a
   spin echo of TR 500 / TE 18.4 ms, one of 5500 / 128 ms and an inversion recovery of 7500 / 98 ms,
   TI 1655 ms (the protocols of a 0.3 T brain set), more than half of random T1 in 300 to 1800 ms and
   T2 in 40 to 240 ms have a second exact solution. `ranges=` narrows the search and can remove it,
   at the price of an assumption.
 
-With as many images as unknowns, a wrong assumed value is fitted exactly, no misfit shows it, and a
-protocol predicted from the fit can be wrong by orders of magnitude (seen on measured 0.3 T data
-when a T1-weighted image was predicted from a T2-weighted and an inversion-recovery one).
+With no more distinct contrasts than unknowns, a wrong assumed value is fitted exactly and no
+misfit shows it. `FittedObject.checked` is False there (and `record["checkable"]`): treat such a
+map as an unverified consequence of its assumptions. Two guards remain without a spare image: a
+voxel where no contrast reaches `min_signal` (0.05) of the density's full signal, or whose density
+is above `max_density` (2), is undetermined. They remove the gross divisions, not a moderate bias.
+On measured 0.3 T data, predicting a T1-weighted image from a T2-weighted and an inversion-recovery
+one failed by orders of magnitude before these guards.
 
 The search starts from six bands of the first fitted time; two solutions inside one band can be
 missed. Magnitudes are fitted: the noise floor of a low signal biases it.

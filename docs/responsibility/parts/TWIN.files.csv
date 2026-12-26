@@ -79,8 +79,9 @@ python/spectramr_io/lesion_carry.py,95,py,impl,R-TWIN-007,The rest position of t
 python/spectramr_io/lesion_insert.py,177,py,owner,R-TWIN-014,"A lesion with any mask, a real one or a synthetic one, put into any tissue maps"
 python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
 python/spectramr_io/measured_labels.py,211,py,impl,R-TWIN-020,Density of a measured image from tissue classes
-python/spectramr_io/measured_fit.py,300,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
+python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
+python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
 python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
 python/spectramr_io/contrast_signal.py,181,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
