@@ -84,6 +84,24 @@ def test_brain_mask_of_a_head(where, spacing) -> None:
     assert dice(small.cpu(), got.cpu()) > 0.99  # the scale of the image does not matter
 
 
+@pytest.mark.parametrize("where", DEVICES)
+@pytest.mark.parametrize("spacing", [1.6, 2.4])
+def test_the_brain_mask_stays_out_of_the_neck(where, spacing) -> None:
+    dev = device(where)
+    axes = np.array([[0.0, 0, 1], [1, 0, 0], [0, -1, 0]])  # the second axis points down
+    size = tuple(int(n / spacing) for n in (200, 260, 170))
+    at = grid(size, (spacing,) * 3, axes)
+    raised = affine(np.eye(3), (0, 0, -45))
+    image, brain = head(at, transform=raised)
+    p = at.points(np.stack(np.meshgrid(*[np.arange(n) for n in size], indexing="ij"), -1))
+    neck = (np.hypot(p[..., 0] / 55, p[..., 1] / 62) < 1) & (p[..., 2] < -10) & ~brain.numpy()
+    image = torch.where(torch.tensor(neck), 0.75, image)
+    got = spatial.brain_mask(image.to(dev), at).cpu()
+    low = torch.tensor(p[..., 2] < 45 + 80 - 150 - 6)  # the surface settles just past the cut
+    assert not (got & low).any() and dice(got, brain) > 0.9
+    assert (spatial.brain_mask(image.to(dev), at, height_mm=None).cpu() & low).any()
+
+
 def test_a_surface_far_larger_than_the_volume_is_drawn_in_bounded_memory() -> None:
     v, tri, *_ = (torch.as_tensor(a) for a in sphere(1))
     v = v.float() * 6 + 10
@@ -98,3 +116,5 @@ def test_brain_mask_refusals() -> None:
         spatial.brain_mask(torch.zeros(8, 8, 8), at)
     with pytest.raises(ValueError, match="threshold"):
         spatial.brain_mask(torch.zeros(8, 8, 8), at, threshold=1.0)
+    with pytest.raises(ValueError, match="height_mm"):
+        spatial.brain_mask(torch.zeros(8, 8, 8), at, height_mm=0.0)
