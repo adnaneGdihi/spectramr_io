@@ -76,7 +76,7 @@ impl PyPlan {
     }
 
     /// Scans the maps into `out` `(coil, line, nx)`; returns the method that ran.
-    #[pyo3(signature = (maps, coils, out, method="auto", noise_seed=None, threads=None))]
+    #[pyo3(signature = (maps, coils, out, method="auto", noise_seed=None, threads=None, spread=None))]
     #[allow(clippy::too_many_arguments)]
     fn scan_cpu(
         &self,
@@ -87,6 +87,7 @@ impl PyPlan {
         method: &str,
         noise_seed: Option<u64>,
         threads: Option<usize>,
+        spread: Option<PyReadonlyArray3<'_, f32>>,
     ) -> PyResult<&'static str> {
         let t = threads_of(threads)?;
         let method = Method::from_name(method).map_err(err)?;
@@ -112,6 +113,10 @@ impl PyPlan {
             ppm: s[4],
             b0_hz: s[5],
             b1: s[6],
+            spread: spread
+                .as_ref()
+                .map(|m| c_slice("b0_spread_hz", m))
+                .transpose()?,
         };
         let coils = c_slice("coil maps", &coils)?;
         let want = [

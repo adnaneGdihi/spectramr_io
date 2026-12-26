@@ -10,7 +10,8 @@ component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an 
 the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
 Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
 fields; ``play`` has them. Not modelled: magnetisation transfer, exchange, perfusion, anisotropic
-diffusion, flow, coil coupling.
+diffusion, flow, coil coupling. Flowing blood (``maps.flow``, ``blood_flow``) is added to
+both ``scan`` and ``play`` by running the blood alone a second time.
 
 ``play`` takes any sequence instead of that spin echo, from an extended phase graph: every pulse,
 gradient and readout of the file in its order, with T2' and concomitant fields if asked for.
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 
 from spectramr_io import _native, dispatch
@@ -47,6 +49,11 @@ class ScannerCondition:
     ``snr0`` is the SNR of unit signal for 1 mm^3 and 1 s at ``snr0_field_t``, so that a value measured
     on a low-field scanner is used as it is and not scaled down from 3 T.
     ``errors`` are the imperfections of ``scanner_errors``, unknown to the reconstruction.
+
+    ``b0_spread_hz`` float32 ``(3, h, w)``, or ``(3, L, h, w)`` for layers, is how far the
+    off-resonance changes across a voxel along x, y and z (``patient_susceptibility.
+    intravoxel_spread``). A sample at net dephasing time ``tau`` keeps the share
+    ``prod sinc(spread tau)``: T2* loss, none at the centre of a spin echo.
     """
 
     field_t: float
@@ -62,6 +69,7 @@ class ScannerCondition:
     digitiser: Digitiser | None = None
     errors: ScannerErrors | None = None
     snr0_field_t: float = 3.0
+    b0_spread_hz: Any = None
 
     @property
     def snr0_at_3t(self) -> float:
@@ -138,6 +146,21 @@ def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
     return tensors
 
 
+def _spread(scanner: ScannerCondition, pd: Any, layers: int | None = None) -> Any:
+    """``scanner.b0_spread_hz`` checked against the grid of ``pd``, or None."""
+    import torch
+
+    s = scanner.b0_spread_hz
+    if s is None:
+        return None
+    shapes = [(3, *pd.shape)] + ([(3, layers, *pd.shape)] if layers else [])
+    if not isinstance(s, torch.Tensor) or s.dtype != torch.float32 or tuple(s.shape) not in shapes:
+        raise ValueError(f"b0_spread_hz must be a float32 tensor of shape {shapes}")
+    if s.device != pd.device:
+        raise ValueError(f"b0_spread_hz is on {s.device}, the maps on {pd.device}")
+    return s.contiguous()
+
+
 def _given_coils(scanner: ScannerCondition, pd: Any) -> Any:
     """The scanner's own coil maps on the object grid, or None."""
     import torch
@@ -193,13 +216,18 @@ def scan(
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if scanner.concomitant:
         raise ValueError("scan: the closed form has no concomitant fields; use play()")
+    if getattr(maps, "flow", None) is not None and not isinstance(maps, Slab):
+        from spectramr_io.blood_flow import flowing
+
+        run = partial(scan, method=method, threads=threads)
+        return flowing(run, seq, maps, scanner, noise_seed, "kspace")
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
     if scanner.errors is not None and scanner.errors.beyond_scan() == ["slice_profile"]:
         if method != "auto":
             raise ValueError(f"scan: with a slice profile method must be 'auto', got {method!r}")
-        from spectramr_io.scanner_closed import scan_slice
+        from spectramr_io.scanner_closed_slice import scan_slice
 
         return scan_slice(seq, maps, scanner, noise_seed=noise_seed, threads=threads)
     if scanner.errors is not None:
@@ -224,6 +252,7 @@ def scan(
         noise_seed=_seed("noise_seed", noise_seed),
         method=method,
         threads=threads,
+        spread=_spread(scanner, tensors[2]),
     )
     return _convert(Scan(**out), scanner)
 
@@ -235,7 +264,7 @@ def _scan_slab(
     scans = [scan(seq, layer, exact, noise_seed=None, **kw) for layer in maps.layers]
     total = sum(s.kspace for s in scans) / len(scans)
     if noise_seed is not None:
-        empty = replace(maps.layers[0], pd=maps.pd.new_zeros(maps.pd.shape))
+        empty = replace(maps.layers[0], pd=maps.pd.new_zeros(maps.pd.shape), flow=None)
         total = total + scan(seq, empty, exact, noise_seed=noise_seed, **kw).kspace
     return replace(scans[0], kspace=total)
 
@@ -288,6 +317,7 @@ def play(
     t2_prime_ms: Any = None,
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
+    readouts: list[bool] | None = None,
     threads: int | None = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
@@ -295,19 +325,28 @@ def play(
     The signal is referred to the receiver phase: an excitation and an ADC of equal phase give a
     real positive free induction decay. ``t2_prime_ms`` (a map) adds reversible dephasing.
     ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
-    that stay below ``min_amplitude`` of the equilibrium magnetisation are left out.
+    that stay below ``min_amplitude`` of the equilibrium magnetisation are left out. ``readouts``, one
+    bool per readout, names those to sample; the noise-free samples of the others are 0.
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if isinstance(maps, Slab):
         raise ValueError("play: a Slab is served by scan() or play_volume()")
+    if getattr(maps, "flow", None) is not None:
+        from spectramr_io.blood_flow import flowing
+
+        run = partial(
+            play, matrix=matrix, t2_prime_ms=t2_prime_ms, offset_mm=offset_mm,
+            min_amplitude=min_amplitude, readouts=readouts, threads=threads,
+        )  # fmt: skip
+        return flowing(run, seq, maps, scanner, noise_seed, "signal")
     if scanner.errors is not None and scanner.errors.active():
         from spectramr_io.scanner_volume import play_slice
 
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
-            min_amplitude=float(min_amplitude), threads=threads,
+            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]
@@ -332,6 +371,8 @@ def play(
         snr0=scanner.snr0_at_3t,
         noise_crossover_t=float(scanner.noise_crossover_t),
         noise_seed=_seed("noise_seed", noise_seed),
+        readouts=readouts,
         threads=threads,
+        spread=_spread(scanner, pd),
     )
     return _convert(Played(**out), scanner)

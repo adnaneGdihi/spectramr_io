@@ -74,20 +74,64 @@ each phase and takes the samples of every excitation from the phase at its time.
 phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
 echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
-playing the wait. Blood does not flow while it is scanned, and there is no real-time or navigator gating.
+playing the wait. A moving wall does not make its spins flow (next section), and there is no real-time or
+navigator gating.
+
+`scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
+same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
+`play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
+scanner.
 
 Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
 span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
 last refocusing pulse and one plug velocity per patient of 10 to 30 cm/s (an assumption). Without that
-call blood is as bright as its long T2 makes it. Inflow in gradient echoes is not modelled.
+call blood is as bright as its long T2 makes it.
+
+## Flowing blood (`blood_flow`)
+
+`replace(maps, flow=BloodFlow(...))` makes the blood move, in `scan`, `play` and `play_moving`; without it
+nothing changes. One velocity holds for all blood: `systolic_cm_s` 40 and `diastolic_cm_s` 10 (both
+**assumptions**), systole being the first 0.35 of a beat of `heartbeat` (also an assumption), along
+`direction` (default through the slice), with `profile` `laminar` (velocities spread evenly from 0 to
+twice the mean, as in a round vessel) or `plug`.
+
+* **Inflow**: the slice holds the share `r = v TR / d` of spins that saw 0, 1, ... earlier pulses, each
+  from the Bloch recursion from equilibrium (spoiled, or balanced on resonance). Gradient echo, balanced
+  and segmented echo planar; a sequence with refocusing pulses gets none.
+* **Velocity phase**: `-2 pi v . int g_eff(t) t dt`, the integral taken over the played gradients from the
+  excitation to the middle sample of each readout, negated at refocusing pulses. A laminar spread then
+  loses the share `1 - |sinc|`.
+
+The blood is run a second time on its own, so a scan with flow costs about one more play of the blood
+cells. Not modelled: velocity within a readout, the history that earlier repetitions leave in moving
+transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
+gradient echo (refused), vessels in plane beyond one direction, turbulence, 3-D acquisitions (refused).
+Checked: inflow against 4000 spins followed one by one (2e-3 relative), the moment of a pair of gradient
+lobes against area times distance (1e-6), the laminar loss against its closed form (2e-3).
 
 ## Gas (`patient_susceptibility`)
 
 `patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
 in stomach, colon and rectum and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
 coarse stack (5 mm), with a polynomial shim in the slice. Tissue is -9.4 ppm relative to air and lung
--2.4 ppm (assumptions). Not modelled: dephasing inside a voxel or through the slice, so no signal is lost
-next to gas and the lung has no short T2*.
+-2.4 ppm (assumptions).
+
+A field that changes across a voxel also takes signal from it. `ScannerCondition.b0_spread_hz`, `(3, h,
+w)`, is that change along x, y and z; a sample at net dephasing time `tau` keeps `prod sinc(spread tau)`,
+the mean phase factor of a linear field over a box. So a gradient echo and echo planar lose signal at TE, a
+spin echo only away from its echo centre. `intravoxel_spread(b0, through)` gives it from a field map:
+across one cell of the object grid in plane (the scan already sums the variation between cells) and across
+the whole slice (`patient_b0_spread`), which a 2-D scan does not resolve. In `scan`, `play`, `play_volume`
+and `scan_volume`; None changes nothing. Checked against plays of the same object at evenly weighted field
+offsets (3e-4 of the signal maximum: gradient, spin, fast spin and planar echo) and closed-form scans
+(1e-3). A balanced steady state is approximate: within 0.04 percent of the maximum at a spread of 60 Hz
+and 1 percent at 200 Hz (TR 8 ms).
+Limits: the field is computed on 5 mm cells and interpolated, so the gradient at a gas boundary is smoothed
+and the loss there is a lower bound; the slice is taken as a box; no tissue T2' is assigned (none with a
+source was found), and `play` takes your own as `t2_prime_ms`.
+
+`volume_b0(spec, slices=..., slice_mm=...)` is the field of a slab, `(slices, h, w)`, with a shim that also
+has terms along z.
 
 ## Measured brains and tumour growth
 
@@ -136,6 +180,29 @@ of 9 draws whose tumour reaches the visible density, so a patient labelled with 
 condition that the tumour is visible**. A course keeps the draw of a tumour its maps already hold
 (`tumour_redraws` in their record). A tumour it seeds is redrawn only if no visit would show it: one
 invisible at an early visit is a young tumour. The record says `redraws`.
+
+### Growth in three dimensions
+
+`grow_tumour` steps a stack `(z, y, x)` as one body: the in-plane step, then substeps of diffusion
+through z with the same `D` at each face (and the same `law`), so CSF, gas and the organ's edge stop
+cells in z as they do in plane. The planar front of the logistic equation travels at `2 sqrt(D rho)`;
+a grown ball lags it by the curvature term, and the tests hold it between 0.85 of the curved front and
+the planar one (`rho` 0.05 per day, `D` 0.3 mm^2/day, 2 mm cells). The torch path (`growth_step`) also
+steps a batch `(batch, z, y, x)`.
+
+## A grown lesion in a moving organ (`lesion_carry`)
+
+A lesion grown at rest is cut into any slice at any breathing or heartbeat phase:
+`rest_points(rest_record, phase_record, x, y, z)` gives, for points of the phase, the rest point of the
+same tissue, and `sample_density(density, origin_mm, spacing_mm, x, y, z)` reads the grown density
+there (trilinear, 0 outside). `cell_positions` gives the millimetre positions of the cells.
+
+The maps of the displacement are those of the twins' geometry, read from the records of the two
+renders: the abdomen moves rigidly with the liver centre; the heart follows the ventricle wall (radial
+and long-axis scaling of the wall, rigid outside it); brain and prostate do not move. The change of
+the ventricle's cross-section along the cardiac cycle is left out. The knee has no motion model and is
+refused. The density is carried, not the tissue under it: a voxel keeps its cells, and the conservation
+of the lesion's volume is as good as the map's own.
 
 ## One patient at every resolution (`growth_grid`)
 
@@ -231,7 +298,7 @@ labelling efficiency, partition coefficient).
   `dM = 2 alpha f T1b exp(-PLD / T1b) (1 - exp(-tau / T1b)) M0 / lambda` in proton density (1.5 and 3 T).
   All blood is assumed to have arrived, and the readout's saturation is that of tissue: exact for a long
   TR only.
-* Through-slice inflow (time of flight) is not modelled: the scanner twin has no moving spins.
+* Through-slice inflow (time of flight) is `blood_flow`.
 
 ## Volumes (`patient_volume`)
 
@@ -242,6 +309,7 @@ infarct stays inside the tissues of its territory, so its area can be larger off
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
 reaches 60 mm (brain), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+`offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
 
@@ -268,7 +336,7 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`. No flowing spins; `patient_motion.blood_outflow` only darkens the blood of a spin echo.
+  `tissue_flow`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No haemorrhage or calcium.

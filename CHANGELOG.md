@@ -4,11 +4,30 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
+- `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both
+  engines; `patient_susceptibility.intravoxel_spread`, `patient_b0_spread` and `patient_b0(offset_mm=)`.
+- `lesion_carry`: the rest position of the tissue at any breathing or heartbeat phase, to cut a lesion
+  grown at rest into moving slices.
+- `patient_volume.render_volume` takes `offset` (whole slices).
+- `growth_step.advance_torch` steps a batch of stacks, `(batch, z, y, x)`.
+- Fixed: a tabulated growth law (`GrowthLaw`) did not multiply the diffusivity through z, so a 3-D
+  growth with a law differs from before (CPU and CUDA).
 - `scanner_closed.scan_volume`: spoiled 3-D volumes in closed form, and `scan` with a slice profile.
   Faster slice profiles in the sequence engine. With the new options off, 8 of 18 reference cases
   differ from before by up to 1e-7 (max abs/max) in float32.
 - `ScannerErrors.gradient_nonlinearity`: nonlinear gradient coils in `play` and `play_volume`.
+- `play(readouts=...)` samples some readouts only, bit for bit those of the whole play; `play_moving`
+  uses it.
+- `scan_volume` takes scanner errors, rigid motion and concomitant fields of a gradient echo, and
+  `lines=` as `play_volume` does. `nufft_3d`: a 3-D non-uniform Fourier transform on CPU and CUDA.
+- `patient_motion.scan_moving_volume` and `patient_susceptibility.volume_b0`: breathing, heartbeat and
+  the field of gas for a volume.
 - `sequence_library`: `gradient_echo` takes `partitions` for a 3-D acquisition.
+- `sequence_library`: `fast_spin_echo` takes `partitions`, `selective`, one `refocus_deg` per echo and
+  `view_order` (`radial`, the default, or `linear` in ky; 3-D only).
+  `scan_volume` serves CPMG echo trains in closed form (extended phase graph). `encode` finds the
+  centre sample of a 3-D file over all three axes. New: `sequence_encoding.volume_kspace`.
 
 ## [0.1.0]
 

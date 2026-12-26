@@ -164,10 +164,8 @@ def require_cuda(t: Any, op: str = "op") -> Any:
         return resolved(t.detach().contiguous())  # the common call; refusals are below
     if not isinstance(t, torch.Tensor):
         raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
-    dev = device_of(t, op=op)
-    if dev.type != "cuda":
-        raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
-    return resolved(t.detach().contiguous())
+    dev = device_of(t, op=op)  # refuses a device type with no backend by name
+    raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
 
 
 def place_on(t: Any, x: Any, op: str = "op", name: str = "argument") -> Any:

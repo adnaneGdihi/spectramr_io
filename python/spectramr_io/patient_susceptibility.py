@@ -4,8 +4,13 @@ The field of a susceptibility ``chi`` in a static field along ``b`` is the convo
 dipole kernel ``1/3 - (k.b)^2 / k^2`` (Lorentz sphere included), which needs the third dimension:
 the patient is rendered as a coarse stack. Along z that stack repeats, in plane it is surrounded
 by air. SIMULATED. Susceptibilities relative to air are assumptions of the order of the 9.4 ppm
-between water and air; a lung is taken as one quarter tissue. The field varies through a slice
-too, which a two-dimensional scan does not see here.
+between water and air; a lung is taken as one quarter tissue.
+
+A field that varies across a voxel also takes signal from it (T2*): ``intravoxel_spread`` gives
+the change across one cell of the object grid in plane, the variation between cells being summed
+by the scan itself, and across the whole slice, which a two-dimensional scan does not resolve. Set
+it as ``ScannerCondition.b0_spread_hz``. The field is computed on cells of 5 mm and interpolated,
+so the gradient at a gas boundary is smoothed over that length and the loss there is a lower bound.
 """
 
 from __future__ import annotations
@@ -16,7 +21,14 @@ from spectramr_io.patient_twin import PatientSpec
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_fields import positions
 
-__all__ = ["CHI_PPM", "patient_b0", "susceptibility_field"]
+__all__ = [
+    "CHI_PPM",
+    "intravoxel_spread",
+    "patient_b0",
+    "patient_b0_spread",
+    "susceptibility_field",
+    "volume_b0",
+]
 
 #: Volume susceptibility relative to air, ppm; every other tissue counts as water.
 CHI_PPM = {"background": 0.0, "gas": 0.0, "lung": -2.4}
@@ -69,13 +81,151 @@ def patient_b0(
     phase: tuple[float, float] = (0.0, 0.0),
     shim: int = 2,
     cell_mm: float = 5.0,
+    offset_mm: float = 0.0,
 ) -> Any:
-    """The off-resonance in Hz of the reference slice of ``spec``, float32 on the object grid of
-    ``render_patient`` with the same arguments: the ``b0_hz`` of a ``ScannerCondition``.
+    """The off-resonance in Hz of the slice ``offset_mm`` from the reference one of ``spec``, float32
+    on the object grid of ``render_patient`` with the same arguments: the ``b0_hz`` of a
+    ``ScannerCondition``.
 
-    ``shim`` is the order of the polynomial in x and y taken out over the tissue that gives signal:
-    0 the mean, 1 the slopes, 2 the curvatures too.
+    ``shim`` is the order of the polynomial in x and y taken out over the tissue of the reference
+    slice that gives signal: 0 the mean, 1 the slopes, 2 the curvatures too.
     """
+    return _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm)(
+        offset_mm
+    )
+
+
+def patient_b0_spread(
+    spec: PatientSpec,
+    *,
+    slice_mm: float,
+    matrix: int,
+    fov_mm: float,
+    field_t: float,
+    device: Any = "cpu",
+    oversample: int = 2,
+    phase: tuple[float, float] = (0.0, 0.0),
+    shim: int = 2,
+    cell_mm: float = 5.0,
+    offset_mm: float = 0.0,
+) -> tuple[Any, Any]:
+    """``(b0, through)``: :func:`patient_b0`, and how far the field changes across a slice of
+    ``slice_mm``, ``|f(z + slice/2) - f(z - slice/2)|`` in Hz."""
+    if not slice_mm > 0:
+        raise ValueError(f"slice_mm must be positive, got {slice_mm}")
+    at = _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm)
+    through = at(offset_mm + slice_mm / 2) - at(offset_mm - slice_mm / 2)
+    return at(offset_mm), through.abs()
+
+
+def intravoxel_spread(b0_hz: Any, through_hz: Any = 0.0) -> Any:
+    """``(3, ...)`` float32: the spread of the off-resonance ``b0_hz`` ``(..., h, w)`` across one of
+    its cells along x, y (central differences) and across the slice along z (``through_hz``, a number
+    or the shape of ``b0_hz``), Hz. The ``b0_spread_hz`` of a ``ScannerCondition``."""
+    import torch
+
+    if b0_hz.ndim < 2 or min(b0_hz.shape[-2:]) < 2:
+        raise ValueError(f"b0_hz must be (..., h, w), got {tuple(b0_hz.shape)}")
+    b0 = b0_hz.float()
+    y, x = torch.gradient(b0, dim=(-2, -1))
+    z = torch.as_tensor(through_hz, dtype=torch.float32, device=b0.device).expand(b0.shape)
+    return torch.stack([x.abs(), y.abs(), z.abs()])
+
+
+def _patient_field(
+    spec: PatientSpec,
+    matrix: int,
+    fov_mm: float,
+    field_t: float,
+    device: Any,
+    oversample: int,
+    phase: tuple[float, float],
+    shim: int,
+    cell_mm: float,
+) -> Any:
+    """``at(offset_mm)``, the shimmed field of any slice of the stack; linear between its slices."""
+    import torch
+
+    shift, stack, n, count = _coarse_shift(
+        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm
+    )
+    step = fov_mm / n
+    where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
+                      offset_mm=0.0, device=shift.device)  # fmt: skip
+    coarse = positions((n, n), (n, n), (fov_mm, fov_mm), offset_mm=0.0, device=shift.device)
+    solid = _signals(stack[count // 2])
+    basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
+    fit = torch.linalg.lstsq(basis, shift[count // 2][solid].double()[:, None]).solution[:, 0]
+    trend = torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
+
+    def at(offset_mm: float) -> Any:
+        plane = count // 2 + float(offset_mm) / step
+        if not 0 <= plane <= count - 1:
+            raise ValueError(f"offset {offset_mm} mm lies outside the {count} slices of the field")
+        low = min(int(plane), count - 2)
+        share = plane - low
+        slab = shift[low] if share == 0 else torch.lerp(shift[low], shift[low + 1], share)
+        return _on_object_grid(slab, matrix, fov_mm, oversample) - trend
+
+    return at
+
+
+def volume_b0(
+    spec: PatientSpec,
+    *,
+    matrix: int,
+    fov_mm: float,
+    slices: int,
+    slice_mm: float,
+    field_t: float,
+    device: Any = "cpu",
+    oversample: int = 2,
+    phase: tuple[float, float] = (0.0, 0.0),
+    shim: int = 2,
+    cell_mm: float = 5.0,
+) -> Any:
+    """``patient_b0`` of every slice of ``render_volume`` with the same arguments, ``(slices, h, w)``
+    Hz: linear between the coarse layers, and with one shim for the slab, whose terms of order
+    ``shim`` include z, xz, yz and z^2."""
+    import torch
+
+    shift, stack, n, count = _coarse_shift(
+        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm
+    )
+    step = fov_mm / n
+    at = (torch.arange(slices, device=shift.device) - slices // 2) * (float(slice_mm) / step)
+    at = at + count // 2
+    if slices < 1 or not (float(at[0]) >= 0 and float(at[-1]) <= count - 1):
+        raise ValueError(
+            f"volume_b0: {slices} slices of {slice_mm:g} mm leave the {count * step:g} mm of the "
+            f"{spec.anatomy} that are rendered"
+        )
+    low = at.floor().long().clamp(max=count - 2)
+    share = (at - low)[:, None, None]
+    layers = shift[low] * (1.0 - share) + shift[low + 1] * share
+    solid = torch.stack([_signals(stack[i]) for i in at.round().long().tolist()])
+    coarse = positions((n, n), (n, n), (fov_mm, fov_mm), device=shift.device)
+    where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
+                      device=shift.device)  # fmt: skip
+    z = [(i - slices // 2) * float(slice_mm) for i in range(slices)]
+    basis = torch.stack([_terms(coarse, shim, fov_mm, v) for v in z], 1)
+    basis = basis[:, solid].double()
+    # A slab of one or two slices leaves the terms in z dependent.
+    normal = torch.linalg.pinv(basis @ basis.T, rtol=1e-10, hermitian=True)
+    fit = (normal @ (basis @ layers[solid].double())).float()
+    out = [
+        _on_object_grid(layer, matrix, fov_mm, oversample)
+        - torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v))
+        for layer, v in zip(layers, z, strict=True)
+    ]
+    return torch.stack(out)
+
+
+def _coarse_shift(
+    spec: PatientSpec, matrix: int, fov_mm: float, field_t: float, device: Any, phase: Any,
+    shim: int, cell_mm: float,
+) -> tuple[Any, Any, int, int]:  # fmt: skip
+    """``(shift (count, n, n) in Hz, the coarse stack of maps, n, count)``."""
     import torch
 
     if shim not in (0, 1, 2):
@@ -94,25 +244,25 @@ def patient_b0(
     chi = table[torch.stack([m.labels for m in stack]).long()]
     pad = n // 2
     chi = torch.nn.functional.pad(chi, (pad, pad, pad, pad))
-    shift = susceptibility_field(chi, (step, step, step), B0[spec.anatomy])[count // 2]
-    shift = shift[pad:-pad, pad:-pad] * GAMMA * 1e-6 * float(field_t)
-    fine = _on_object_grid(shift, matrix, fov_mm, oversample)
-    middle = stack[count // 2]
-    solid = (middle.pd > 0) & (middle.labels != names.index("lung"))
-    where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
-                      offset_mm=0.0, device=fine.device)  # fmt: skip
-    coarse = positions((n, n), (n, n), (fov_mm, fov_mm), offset_mm=0.0, device=fine.device)
-    basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
-    fit = torch.linalg.lstsq(basis, shift[solid].double()[:, None]).solution[:, 0]
-    return fine - torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
+    shift = susceptibility_field(chi, (step, step, step), B0[spec.anatomy])
+    return shift[:, pad:-pad, pad:-pad] * GAMMA * 1e-6 * float(field_t), stack, n, count
 
 
-def _terms(where: Any, order: int, fov_mm: float) -> Any:
+def _signals(maps: Any) -> Any:
+    """Where the shim is fitted."""
+    return (maps.pd > 0) & (maps.labels != maps.label_names.index("lung"))
+
+
+def _terms(where: Any, order: int, fov_mm: float, z_mm: float | None = None) -> Any:
+    """The polynomials of the shim; those with z only for a volume, whose slice is at ``z_mm``."""
     import torch
 
     x, y = (2.0 * where[i].float() / fov_mm for i in (0, 1))
-    terms = [torch.ones_like(x), x, y, x * y, x * x, y * y]
-    return torch.stack(terms[: (1, 3, 6)[order]])
+    terms = [torch.ones_like(x), x, y, x * y, x * x, y * y][: (1, 3, 6)[order]]
+    if z_mm is not None:
+        z = torch.full_like(x, 2.0 * z_mm / fov_mm)
+        terms += [z, x * z, y * z, z * z][: (0, 1, 4)[order]]
+    return torch.stack(terms)
 
 
 def _on_object_grid(coarse: Any, matrix: int, fov_mm: float, oversample: int) -> Any:

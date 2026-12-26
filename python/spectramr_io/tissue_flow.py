@@ -7,7 +7,7 @@ IVIM (Le Bihan et al. 1988, doi:10.1148/radiology.168.2.3393671) is two pools in
 Pseudo-continuous ASL is the single-compartment model of Alsop et al. 2015
 (doi:10.1002/mrm.25197), with all labelled blood arrived at readout:
 :math:`\Delta M / M_0 = 2\alpha\,f\,T_{1b}\,e^{-PLD/T_{1b}}(1 - e^{-\tau/T_{1b}})/\lambda`.
-Through-slice inflow of time-of-flight is not modelled: the scanner twin has no moving spins.
+Through-slice inflow and the velocity phase of flowing blood are ``blood_flow``.
 """
 
 from __future__ import annotations

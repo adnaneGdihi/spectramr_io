@@ -100,7 +100,7 @@ def _stacked(out: Any, kw: dict) -> Any:
     return out
 
 
-def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
+def play_cpu(*maps: Any, coils: Any, t2_prime: Any, spread: Any = None, **kw: Any) -> dict:
     import torch
 
     maps = _diffusion(maps, kw)
@@ -114,14 +114,19 @@ def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
     warp = kw.get("warp")
     if warp is not None:
         warp = warp.numpy()
-    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp)
+    if spread is not None:
+        spread = resolved(spread.detach().contiguous()).numpy()
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp,
+                  kw.get("readouts"), spread)  # fmt: skip
     total = _stacked(torch.from_numpy(out), kw)
     if kw["noise_seed"] is not None:
         _native.sequence_noise(plan, total.numpy(), std.tolist(), kw["noise_seed"], kw["threads"])
     return _result(total, info, std)
 
 
-def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **kw: Any) -> dict:
+def play_cuda(
+    *maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, spread: Any = None, **kw: Any
+) -> dict:
     import torch
 
     from spectramr_io import gpu
@@ -166,6 +171,8 @@ def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **k
         out,
         capacity,
         kw.get("warp"),
+        kw.get("readouts"),
+        None if spread is None else resolved(spread.detach().contiguous()),
     )
     if flags := int(status.item()):
         what = (

@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept
 from spectramr_io.scanner_gradients import GradientNonlinearity
 
 __all__ = [
@@ -23,8 +24,12 @@ __all__ = [
     "Motion",
     "ScannerErrors",
     "excitations",
+    "field_at",
+    "moved_fields",
     "profile_scales",
 ]
+
+_EXCITATIONS = Kept(8)
 
 #: Cells whose chemical shift is below this are fat to the suppression.
 FAT_PPM = -1.0
@@ -129,7 +134,8 @@ def _moving(motion: Motion | None) -> bool:
 
 def excitations(seq: Any) -> int:
     """The number of excitations of ``seq``, which is the ``T`` a ``Motion`` needs."""
-    return sum(p["excitation"] for p in _native.sequence_pulses(seq.native))
+    count = lambda: sum(p["excitation"] for p in _native.sequence_pulses(seq.native))  # noqa: E731
+    return _EXCITATIONS.of(seq.native, None, count)
 
 
 def rotation(rotation_deg: Any) -> Any:
@@ -252,17 +258,12 @@ def profile_scales(seq: Any, profile: str, z_mm: Any) -> Any:
     return out
 
 
-def moved_fields(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid: tuple) -> Any:
-    """``field`` ``(n, L, h, w)`` as the cells at ``where`` ``(3, h, w)`` see it in each pose of
-    ``moves``: ``(P, n, h, w)``. ``grid`` is ``(os, matrix, fov_mm, os_z, nz, voxel_z_mm,
-    z0_mm)``."""
-    import numpy as np
+def field_at(field: Any, at: Any, grid: tuple) -> Any:
+    """``field`` ``(n, L, h, w)`` at the points ``at`` ``(P, 3, m)`` mm: ``(P, n, m)``, linear
+    between the cells and held at the edge values outside them. ``grid`` is ``(os, matrix, fov_mm,
+    os_z, nz, voxel_z_mm, z0_mm)``."""
     import torch
 
-    def stacked(i: int) -> Any:
-        return torch.as_tensor(np.stack([m[i] for m in moves])).to(where.device, where.dtype)
-
-    at = torch.einsum("pab,bhw->pahw", stacked(0), where) + stacked(1)[:, :, None, None]
     os, (ny, nx), fov, os_z, nz, dz, z0 = grid
     depth, h, w = field.shape[-3:]
 
@@ -272,12 +273,21 @@ def moved_fields(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid:
     x = unit((at[:, 0] / fov[1] * nx + nx // 2 + 0.5) * os - 0.5, w)
     y = unit((at[:, 1] / fov[0] * ny + ny // 2 + 0.5) * os - 0.5, h)
     z = unit(((at[:, 2] - z0) / dz + nz // 2 + 0.5) * os_z - 0.5, depth)
-    points = torch.stack([x, y, z], dim=-1)[:, None].to(torch.float32)
+    points = torch.stack([x, y, z], dim=-1)[None, :, None].to(torch.float32)
     out = torch.nn.functional.grid_sample(
-        field[None].expand(len(moves), -1, -1, -1, -1),
-        points,
-        mode="bilinear",
-        padding_mode="border",
-        align_corners=True,
+        field[None], points, mode="bilinear", padding_mode="border", align_corners=True
     )
-    return out[:, :, 0]
+    return out[0, :, :, 0].movedim(1, 0)
+
+
+def moved_fields(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid: tuple) -> Any:
+    """``field`` ``(n, L, h, w)`` as the cells at ``where`` ``(3, h, w)`` see it in each pose of
+    ``moves``: ``(P, n, h, w)``. ``grid`` is that of ``field_at``."""
+    import numpy as np
+    import torch
+
+    def stacked(i: int) -> Any:
+        return torch.as_tensor(np.stack([m[i] for m in moves])).to(where.device, where.dtype)
+
+    at = torch.einsum("pab,bhw->pahw", stacked(0), where) + stacked(1)[:, :, None, None]
+    return field_at(field, at.flatten(2), grid).unflatten(2, tuple(where.shape[1:]))

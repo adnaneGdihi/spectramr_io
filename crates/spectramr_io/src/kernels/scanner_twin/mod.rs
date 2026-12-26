@@ -26,8 +26,8 @@ pub use coils::{coil_maps, seeded};
 pub use noise::add_noise;
 pub(crate) use plan::position;
 pub use plan::{Geometry, Plan, plan, snr_gain};
-pub(crate) use signal::check;
 pub use signal::signal;
+pub(crate) use signal::{check, check_spread, dephased};
 
 use crate::core::error::{Error, Result};
 use num_complex::Complex;
@@ -84,6 +84,8 @@ pub struct Object<'a> {
     pub ppm: &'a [f32],
     pub b0_hz: &'a [f32],
     pub b1: &'a [f32],
+    /// `(3, cell)`: the spread of the off-resonance across a voxel along x, y and z, Hz.
+    pub spread: Option<&'a [f32]>,
 }
 
 #[derive(Debug)]
@@ -119,6 +121,7 @@ pub fn simulate(
             )));
         }
     }
+    check_spread(object.spread, cells)?;
     if coils.is_empty() || !coils.len().is_multiple_of(cells) {
         return Err(Error::Value(
             "coil maps must be (coil, ny os, nx os)".into(),

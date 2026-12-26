@@ -6,8 +6,9 @@ to the next, and every cell has the magnetisation it would have had it always be
 the memory a moving spin keeps between excitations is lost. With transverse coherences spoiled in
 every repetition the two agree for a rigid shift, which ``Motion`` simulates exactly.
 
-No spin flows and no gradient encodes velocity; ``blood_outflow`` darkens the blood of a spin echo
-instead. Everything is SIMULATED; periods and the
+A moving wall does not make its spins flow: ``blood_outflow`` darkens the blood that leaves the
+slice of a spin echo, and ``blood_flow.blood_flow_factors`` gives the inflow and the velocity phase
+of flowing blood. Everything is SIMULATED; periods and the
 shape of the contraction are assumptions. The breathing trace is that of ``respiratory_motion``.
 """
 
@@ -29,8 +30,10 @@ __all__ = [
     "Physiology",
     "blood_outflow",
     "draw_physiology",
+    "in_systole",
     "phases",
     "play_moving",
+    "scan_moving_volume",
 ]
 
 #: Shares of the RR interval: end-systole, and the end of the early filling after it.
@@ -124,13 +127,22 @@ def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
     if (b := physiology.breathing) is not None:
         out[:, 0] = _native.patient_breathing(times.tolist(), b.period_s, b.start)
     if (h := physiology.heartbeat) is not None:
-        rr = h.rr_ms * 1e-3
-        share = times / rr + h.start
-        if h.gate_ms is not None:
-            shot = np.arange(len(times)) % h.shots_per_beat
-            share = (h.gate_ms * 1e-3 + shot * tr_s) / rr
-        out[:, 1] = contraction(share)
+        out[:, 1] = contraction(_shares(times, h, tr_s))
     return physiology._rounded(out)
+
+
+def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
+    """Whether the excitations at ``times_s`` fall before end-systole (:data:`END_SYSTOLE`)."""
+    return _shares(np.asarray(times_s, dtype=np.float64), heartbeat, tr_s) % 1.0 < END_SYSTOLE
+
+
+def _shares(times: Any, h: Heartbeat, tr_s: float) -> Any:
+    """The share of its beat at which each excitation lies."""
+    rr = h.rr_ms * 1e-3
+    if h.gate_ms is None:
+        return times / rr + h.start
+    shot = np.arange(len(times)) % h.shots_per_beat
+    return (h.gate_ms * 1e-3 + shot * tr_s) / rr
 
 
 def play_moving(
@@ -149,12 +161,8 @@ def play_moving(
     the caller has it, which then is not repeated."""
     from spectramr_io import scanner_twin
 
-    events = seq.timeline()
-    if not events:
-        raise ValueError("the sequence reads no sample")
-    at = phases([e.t_excitation_s for e in events], physiology, events[0].tr_s)
-    distinct, which = np.unique(at, axis=0, return_inverse=True)
-    of_sample = np.repeat(which.reshape(-1), [len(e.k) for e in events])
+    distinct, which, counts = _states(seq, physiology)
+    of_sample = np.repeat(which, counts)
     exact = replace(scanner, digitiser=None)
     signal, last = None, None
     for i, state in enumerate(distinct):
@@ -163,17 +171,88 @@ def play_moving(
         total = None
         if rest is not None and not state.any():
             layers, last, total = layers[:1], rest, rest.signal
+        taken = (which.reshape(-1) == i).tolist()
         for layer in layers if total is None else ():
-            last = scanner_twin.play(seq, layer, exact, noise_seed=None, **play)
+            last = scanner_twin.play(seq, layer, exact, noise_seed=None, readouts=taken, **play)
             total = last.signal if total is None else total + last.signal
         if signal is None:
             signal = total.new_zeros(total.shape)
         pick = _index(of_sample == i, signal)
         signal[:, pick] = total[:, pick] / len(layers)
     if noise_seed is not None:
-        empty = replace(layers[0], pd=layers[0].pd.new_zeros(layers[0].pd.shape))
+        pd = layers[0].pd.new_zeros(layers[0].pd.shape)
+        empty = replace(layers[0], pd=pd, flow=None)
         signal = signal + scanner_twin.play(seq, empty, exact, noise_seed=noise_seed, **play).signal
     return scanner_twin._convert(replace(last, signal=signal), scanner)
+
+
+def _states(seq: PulseqSequence, physiology: Physiology) -> tuple[Any, Any, list[int]]:
+    """The distinct phases of a scan, the one of each readout, and the samples of each readout."""
+    events = seq.timeline()
+    if not events:
+        raise ValueError("the sequence reads no sample")
+    at = phases([e.t_excitation_s for e in events], physiology, events[0].tr_s)
+    distinct, which = np.unique(at, axis=0, return_inverse=True)
+    return distinct, which.reshape(-1), [len(e.k) for e in events]
+
+
+def scan_moving_volume(
+    seq: PulseqSequence,
+    render: Callable[[tuple[float, float]], Any],
+    scanner: Any,
+    physiology: Physiology,
+    *,
+    noise_seed: int | None,
+    image: Callable[..., Any] | None = None,
+    condition: Callable[[tuple[float, float]], Any] | None = None,
+    lines: Any = None,
+    **scan: Any,
+) -> Any:
+    """A volume of a patient that moves as ``physiology`` says: each readout is that of the layers
+    ``render((breath, beat))`` gives at its excitation, and only the readouts of a phase are sampled.
+
+    ``image`` is ``scan_volume``, the default, or ``play_volume``; their arguments follow.
+    ``condition``, if given, returns the scanner of a phase, whose fields may follow the gas;
+    ``scanner`` sets the noise and the converter. ``lines`` as in ``scan_volume``."""
+    from spectramr_io import scanner_twin
+    from spectramr_io.scanner_closed import noisy, scan_volume
+
+    image = scan_volume if image is None else image
+    distinct, which, counts = _states(seq, physiology)
+    if lines is not None:
+        if noise_seed is not None:
+            raise ValueError("volume: the noise is that of a whole scan; add it after the lines")
+        which = which[np.asarray(lines)]
+    if len(set(counts)) > 1:
+        raise ValueError("scan_moving_volume: the readouts differ in length")
+    n, total = counts[0], len(which)
+    signal, out = None, None
+    k, t_s = np.zeros((total, n, 3)), np.zeros((total, n))
+    for i, state in enumerate(distinct):
+        rows = np.flatnonzero(which == i)
+        if not len(rows):
+            continue
+        phase = (float(state[0]), float(state[1]))
+        at = replace(scanner if condition is None else condition(phase), digitiser=None)
+        given = rows if lines is None else np.asarray(lines)[rows]
+        part = image(seq, render(phase), at, noise_seed=None, lines=given, **scan)
+        if signal is None:
+            out = part
+            signal = part.signal.new_zeros((part.signal.shape[0], total, n))
+        index = _index(which == i, signal)
+        signal[:, index] = part.signal.unflatten(1, (len(rows), n))
+        k[rows], t_s[rows] = part.k.reshape(-1, n, 3), part.t_s.reshape(-1, n)
+        states, dropped = max(out.states, part.states), max(out.dropped, part.dropped)
+        out = replace(out, states=states, dropped=dropped)
+    std = float(out.noise_std[0])
+    signal = signal.flatten(1)
+    if noise_seed is not None:
+        signal = noisy(signal, std, noise_seed, scan.get("threads"))
+    out = replace(
+        out, signal=signal, k=k.reshape(-1, 3), t_s=t_s.reshape(-1), samples=[n] * total,
+        noise_std=np.full(total, std), k_played=None,
+    )  # fmt: skip
+    return scanner_twin._convert(out, scanner)
 
 
 def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = None) -> Any:
@@ -182,8 +261,9 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
 
     Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
     one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
-    assumption). Not modelled: inflow of fresh blood, flow in the slice, flow during the readout, the
-    beat. The record holds the velocity and the share.
+    assumption; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
+    here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
+    the share.
     """
     import torch
 

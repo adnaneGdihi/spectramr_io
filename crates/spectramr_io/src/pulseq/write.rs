@@ -9,6 +9,13 @@ use super::parse::read;
 use super::protocol::{SpinEchoProtocol, refuse, whole};
 use super::timeline::timeline;
 use crate::core::error::Result;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+/// Solved lobes by protocol: the scans of one protocol differ in their lines only.
+static LOBES: Mutex<BTreeMap<String, f64>> = Mutex::new(BTreeMap::new());
+/// Lobes kept before the store starts over.
+const MAX_LOBES: usize = 256;
 
 impl SpinEchoProtocol {
     /// The blocks of one repetition; `lobe` is the diffusion amplitude in Hz/m.
@@ -170,6 +177,29 @@ impl SpinEchoProtocol {
         Ok(timeline(&read(text.as_bytes())?)?.adcs[0].b)
     }
 
+    /// [`Self::solve`], once per protocol. The lobe depends on neither the lines nor the dummies.
+    fn lobe(&self) -> Result<f64> {
+        let key = format!(
+            "{:?}",
+            SpinEchoProtocol {
+                lines: Vec::new(),
+                dummies: 0,
+                ..self.clone()
+            }
+        );
+        let kept = || LOBES.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(&amp) = kept().get(&key) {
+            return Ok(amp);
+        }
+        let amp = self.solve()?;
+        let mut rows = kept();
+        if rows.len() >= MAX_LOBES {
+            rows.clear();
+        }
+        rows.insert(key, amp);
+        Ok(amp)
+    }
+
     /// The lobe amplitude whose computed b is `b_value`: b is a quadratic in the amplitude.
     fn solve(&self) -> Result<f64> {
         let h = self.limits().grad / 2.0;
@@ -199,7 +229,7 @@ impl SpinEchoProtocol {
 pub fn write_spin_echo(p: &SpinEchoProtocol) -> Result<String> {
     p.check()?;
     let lobe = if p.b_value > 0.0 {
-        Some(p.solve()?)
+        Some(p.lobe()?)
     } else {
         None
     };

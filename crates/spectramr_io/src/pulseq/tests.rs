@@ -57,3 +57,18 @@ fn a_written_file_reads_back_with_the_requested_b_and_echo() {
         t.excitations[9].tr_s.to_bits()
     );
 }
+
+#[test]
+fn a_kept_lobe_writes_what_a_solved_one_does() {
+    let mut p = protocol(8, 700.0);
+    let first = write_spin_echo(&p).unwrap();
+    assert_eq!(first, write_spin_echo(&p).unwrap());
+    // Other lines share the lobe; another b-value does not.
+    p.lines.truncate(4);
+    let few = write_spin_echo(&p).unwrap();
+    assert_ne!(first, few);
+    p.b_value = 350.0;
+    let b = |text: &str| timeline(&read(text.as_bytes()).unwrap()).unwrap().adcs[0].b;
+    assert!((b(&few) - 700.0).abs() < 1.0);
+    assert!((b(&write_spin_echo(&p).unwrap()) - 350.0).abs() < 1.0);
+}

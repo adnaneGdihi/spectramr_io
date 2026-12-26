@@ -3,6 +3,7 @@
 //! fluid; the cartilage around and below it is degenerated (raised T1 and T2).
 
 use super::draw::{Rec, put};
+use super::heart::sector;
 use super::knee::{Knee, disc, hole};
 use super::shape::{Con, Prim, mask};
 use super::tissue::*;
@@ -13,24 +14,6 @@ use crate::core::error::{Error, Result};
 const MARGIN: f64 = 3.0;
 /// (surface is femur, direction of the defect in degrees) of the first, second and third defect.
 const SITES: [(bool, f64); 3] = [(true, 90.0), (false, 90.0), (true, 145.0)];
-
-/// The two half-planes of the sector `mid +- half` rad seen from `c`.
-fn sector(c: [f64; 2], mid: f64, half: f64) -> [Con; 2] {
-    let (s0, c0) = (mid - half).sin_cos();
-    let (s1, c1) = (mid + half).sin_cos();
-    [
-        Con::Half {
-            nx: s0,
-            ny: -c0,
-            d: s0 * c[0] - c0 * c[1],
-        },
-        Con::Half {
-            nx: -s1,
-            ny: c1,
-            d: -s1 * c[0] + c1 * c[1],
-        },
-    ]
-}
 
 /// The cartilage between radii `inner` and `outer` of one surface, within an arc of `arc` mm.
 fn band(c: [f64; 2], inner: f64, outer: f64, mid: f64, arc: f64) -> Vec<Con> {

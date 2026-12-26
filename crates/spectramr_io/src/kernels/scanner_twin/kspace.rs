@@ -2,7 +2,7 @@
 //! over rows. Separable does the readout sum once with the reference line's signal; direct does it
 //! again for every line.
 
-use super::{C32, Method, Object, Plan};
+use super::{C32, Method, Object, Plan, dephased};
 use crate::core::error::Result;
 use crate::core::scoped_par;
 use num_complex::Complex;
@@ -44,6 +44,15 @@ fn readout(
             re[n] = z.re as f32;
             im[n] = z.im as f32;
             z *= step;
+        }
+        if let Some(spread) = o.spread {
+            let hz = [0, 1, 2].map(|a| f64::from(spread[a * cells + i]));
+            // A spin echo refocuses at the echo centre, so the time counts from there.
+            for n in 0..nx {
+                let left = dephased(hz, (n as f64 - half) * p.dwell_s) as f32;
+                re[n] *= left;
+                im[n] *= left;
+            }
         }
         for (c, row) in out.chunks_mut(nx).enumerate() {
             let m = coils[c * cells + i];

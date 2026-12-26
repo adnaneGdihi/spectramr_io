@@ -27,12 +27,14 @@ def render_volume(
     device: Any = "cpu",
     oversample: int = 2,
     phase: tuple[float, float] = (0.0, 0.0),
+    offset: int = 0,
 ) -> tuple[TissueMaps, ...]:
     """``slices`` maps ``slice_mm`` apart, inferior first (knee: medial-lateral).
 
     Slice ``slices // 2`` is at the reference height and equals ``render_patient`` of ``spec``. The
     volume reaches at most 60 mm (brain), 30 mm (knee) or 160 mm (heart, abdomen, prostate) from it.
-    ``phase`` is that of ``render_patient``.
+    ``phase`` is that of ``render_patient``. ``offset`` moves the whole stack that many slices up
+    from the reference height.
     """
     if not isinstance(slices, int) or slices < 1:
         raise ValueError(f"render_volume: slices must be a positive int, got {slices!r}")
@@ -40,7 +42,7 @@ def render_volume(
         raise ValueError(f"render_volume: slice_mm must be positive, got {slice_mm}")
     out = []
     for index in range(slices):
-        z = (index - slices // 2) * float(slice_mm)
+        z = (index - slices // 2 + int(offset)) * float(slice_mm)
         maps = render_slice(
             spec, matrix, fov_mm, field_t, oversample, device,
             op="patient_volume.render_volume", z_mm=z, phase=phase,

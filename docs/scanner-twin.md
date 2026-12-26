@@ -37,7 +37,8 @@ Another 47 mT scanner, with a phantom, gave about 0.1: measure your own.
 Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
 
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
-fields; `play` has them (below), and `scan` refuses them by name. Not modelled by either:
+fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
+refuses them by name. Not modelled by either:
 magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
 
 ## Thick slices
@@ -88,7 +89,7 @@ the largest of them.
 | B1+ | `b1_scale`, a number or a map |
 | B1- | `coil_maps`, or `coil_seed`; `scanner_fields.coil_maps` makes them from wire loops |
 | Concomitant fields | `concomitant=True`: the exact field magnitude, without expansion in 1 / B0 |
-| T2* | `t2_prime_ms`, a map |
+| T2* | `t2_prime_ms`, a map; `b0_spread_hz` of the scanner, the field's change across a voxel |
 | Gradients, pulses, readouts | the `.seq` file |
 
 Limits:
@@ -101,8 +102,8 @@ Limits:
   electromagnetic solver there, or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil
-  coupling.
+* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, coil
+  coupling. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
@@ -173,6 +174,7 @@ whole number per voxel; `b0_hz`, `b1_scale` and `t2_prime_ms` may be `(L, h, w)`
 `(coil, L, h, w)`. Each layer is one run of the engine at its z, with the sinc of its thickness
 along kz; layers do not interact. The result is scaled for an orthonormal 3-D transform. Tissue
 is uniform in z within a layer, and the slab is excited uniformly unless a `slice_profile` is set.
+`lines` samples some readouts only, without noise.
 
 ## Closed form of a spoiled acquisition
 
@@ -184,8 +186,9 @@ the same for a 2-D spin echo with a `slice_profile`, the bins summed before the 
 It assumes that no transverse magnetisation reaches the next excitation. A sequence where more than
 `exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True` gives it the perfectly spoiled
 signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
-(add dummies), echo trains, preparation pulses, several readouts, non-Cartesian lines, motion, eddy
-currents, gradient delay and concomitant fields are refused by name.
+(add dummies), preparation pulses (but the inversion of a fast spin echo), several readouts and
+non-Cartesian lines are refused by name. Errors, motion and concomitant fields of a fast spin echo
+are refused too.
 
 | Against the engine | Difference (relative L2) |
 |---|---|
@@ -193,8 +196,100 @@ currents, gradient delay and concomitant fields are refused by name.
 | `exp(-TR/T2)` up to 0.1 (TR 500 ms, T2 up to 200 ms) | up to 2.5e-3 |
 | spin echo with a 45-bin `bloch` profile | below 5e-3 (15 engine bins: 4e-2) |
 
-On a V100 the closed form of a 128 x 128 x 32 volume with 4 coils takes 0.7 s, and `scan` of a
-2-D spin echo with 15 bins 0.35 s (`play`: 0.77 s).
+With `ideal_spoiling` and TR 10 ms the two differ by 9e-2 on the 48 x 48 x 8 brain below, with or
+without errors: the engine keeps the transverse magnetisation that this option drops.
+
+On a V100 `scan` of a 2-D spin echo with 15 bins takes 0.35 s (`play`: 0.77 s).
+
+### Scanner errors, motion and concomitant fields of a volume
+
+`scan_volume` takes `ScannerCondition.errors` and `concomitant` of a gradient echo; of a spin echo,
+motion and the slice profile only. What a line sees of a cell is a linear phase, which a 3-D
+non-uniform Fourier transform (`nufft_3d`) gives at the played `k`, times factors that change slowly
+from line to line: coils and fields at the moved position, off-resonance since the excitation, the
+displacement by nonlinear gradients, the concomitant phase. These factors are written as a sum of a
+few terms (a skeleton of random and extreme lines and cells), so a scan costs one transform per term
+and coil, whatever the number of poses. `Played.states` is the number of terms and `Played.dropped`
+the relative error of the sum on lines and cells it was not chosen on.
+
+Approximations:
+
+* The sum is cut at a relative error of 3e-4 (`scanner_lines.TOLERANCE`). One that is off by more than
+  ten times that elsewhere is chosen again on two and four times as many lines and cells, then refused.
+  The error is relative to the whole scan, so a weak line at high k has a larger share of it.
+* A line has the steady state of its own pose. The engine carries the magnetisation through the poses.
+* The concomitant phase joins gradient samples that differ by less than 1 % of the largest gradient.
+* A nonlinear gradient changes the encoding, not the small diffusion weighting of a gradient echo.
+
+Relative L2 difference to `play_volume` (48 x 48 x 8, TR 20 s, so that the spoiling assumption does not
+enter; "effect" is the difference to a scan without the error), and the time of a 128 x 128 x 32 scan
+with 4 coils on a V100 (16 GB, median of 5 after a warm-up, at most 3.7 GB):
+
+| Error | Effect at 3 T | Difference at 3 T | at 0.55 T | Terms | Time at 3 T |
+|---|---|---|---|---|---|
+| none | | 5e-7 | 4e-7 | 0 | 0.07 s |
+| gradient delay 2, -1, 1.5 us | 0.10 | 1.0e-5 | 2.5e-5 | 5 | 0.07 s |
+| eddy currents 1 % 30 ms, 0.5 % 2 ms | 0.19 | 1.3e-5 | 2.7e-5 | 5 | 0.49 s |
+| one step of 3 mm and 3.7 degrees | 0.28 | 5.9e-5 | 3.2e-4 | 9 | 0.80 s |
+| drift | 0.13 | 3.1e-4 | 8.7e-5 | 10 | 0.91 s |
+| jitter, a pose per excitation | 0.06 | 3.4e-4 | 3.2e-4 | 25 | 1.9 s |
+| nonlinearity, 1 to 2 mm at 100 mm | 0.10 | 3.7e-4 | 3.0e-4 | 50 | 0.71 s |
+| concomitant fields | 2.6e-4 | 9.5e-5 | 1.5e-4 (effect 1.4e-3) | 10 | 0.25 s |
+| delay, eddy, step, nonlinearity, concomitant | 0.39 | 7.5e-4 | 5.1e-4 | 75 | 7.6 s |
+
+At 128 x 128 x 32 only the sum was checked, not the engine: on samples it was not chosen on it was off by
+up to 4e-4, and by 1.8e-3 and 1.9e-3 in the two rows with nonlinear gradients.
+
+At 3 T the concomitant phase is as small as the tolerance, so a third of it is error. The first scan
+of a sequence with eddy currents takes about 1 s more, on the host. The engine needs minutes for such a
+volume (above).
+
+### Fast spin echo
+
+`scan_volume` also serves a CPMG train (`scanner_closed_echo`): per cell, an extended phase graph
+of the excitation and every refocusing angle, scaled by `b1_scale`, with stimulated echoes, T1 and
+T2 decay over the train, an optional inversion, and the steady state of the repetition. Each
+`(ky, kz)` line takes the amplitude of the echo that read it, so the blurring of the T2 decay is in
+the image. Longitudinal dephasing orders above zero do not carry over to the next repetition.
+`b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
+breathing or beating patient (`scan_moving_volume`) apply. Refused by name: rigid motion, gradient
+delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fields, all of which
+`play_volume` serves. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
+partition.
+
+The default view order of `sequence_library`'s train: lines are ranked by their distance from the centre of
+k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train` groups of one line
+per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
+neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
+
+`view_order` (3-D only) picks the order: `radial`, the one above and the default, or `linear`,
+which ranks the lines by signed `ky` (ties by `kz`) so that the echo number rises with `ky` and wraps
+once. `radial` alternates echoes before and after `te_ms`, so with `te_ms` mid-train its T2 filter
+steps up and down near the centre of k-space and leaves ripple in flat regions, which `linear`
+reduces several fold. Filter alone, flat ellipsoid on 128 x 128 x 32, T2 80 ms, 150 degrees, 16
+echoes of 8 ms (standard deviation over mean in the core, radial / linear): `te_ms` 32: 2.5 % /
+0.6 %; 64: 5.5 % / 0.5 %; 96: 4.2 % / 0.7 %; 16 (second echo): 0.6 % / 0.9 %; 120: 1.9 % / 2.0 %.
+What `linear` costs: the filter is one-sided along `ky`, so the complex image gets a quadrature part
+(3 to 12 % of the real part there, under 1 % with `radial`) that a magnitude image folds into edges
+along `ky`; the wrap is a step at high `ky`; and `te_ms` cannot be the first or last echo, where the
+wrap would fall on the centre (refused). Use `radial` for a `te_ms` near either end of the train.
+Both orders agree with `play_volume`. The 2-D train of the family reads radially only.
+
+The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
+
+Against `play_volume` on a 48 x 48 x 8 slab (V100, 2 coils, B0, B1 0.7 to 1.3, T2 60 to 110 ms,
+TR 3 s, 16 echoes of 8 ms; relative L2 of k-space, of the root-sum-of-squares image):
+
+| Train | k-space | image |
+|---|---|---|
+| 180 degrees | 5.8e-4 | 4.8e-4 |
+| 150 degrees | 5.8e-4 | 4.3e-4 |
+| variable, 90 to 130 degrees | 1.1e-3 | 1.0e-3 |
+| 150 degrees, non-selective | 7.8e-4 | 5.7e-4 |
+| 150 degrees, TI 2 s, TR 6 s | 6.1e-4 | 4.7e-4 |
+
+The long-T2 case (fluid at TR a few seconds) needs `ideal_spoiling=True` and is not covered by the
+table.
 
 ## Dielectric shading above 1.5 T: SYNTHETIC
 
@@ -217,11 +312,14 @@ common family, which `play` and Pulseq interpreters read:
 | `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled. `partitions` makes it 3-D, `slice_mm` then the slab |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
-| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg`, `ti_ms`, `dummies` |
+| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
 option a family does not have is refused, and so is a timing the gradients cannot play.
+A variable angle train is a list the caller chooses; no schedule is designed here. A 3-D file's
+samples go on their grid with `sequence_encoding.volume_kspace`.
+
 `sequence_encoding.encode(text)` gives the k-space of each sample and the TE, TR, TI, flip angle and
 echo train of any file. `played_kspace` places the samples of a Cartesian one on their grid.
 

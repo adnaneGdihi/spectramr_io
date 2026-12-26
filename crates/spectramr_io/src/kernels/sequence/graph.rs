@@ -50,7 +50,7 @@ pub struct Seen {
     pub bt: [f64; 6],
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Graph {
     /// Per period: the routes to the states of the next one.
     pub routes: Vec<Vec<Route>>,

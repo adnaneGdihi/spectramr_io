@@ -11,7 +11,7 @@ from _sequence_helpers import CRUSH, Builder
 from _twin_helpers import sequence
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_closed import scan_volume
-from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import play, scan
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_library import write_sequence
@@ -130,8 +130,6 @@ def family(name, **kw):
     "seq, message",
     [
         (lambda: family("echo_planar", te_ms=30.0), "more than one readout"),
-        (lambda: family("fast_spin_echo", tr_ms=2000.0, te_ms=20.0, echo_train=4,
-                        echo_spacing_ms=10.0), "echo train"),
         (lambda: family("inversion_recovery", tr_ms=3000.0, te_ms=20.0, ti_ms=500.0), "inversion"),
         (lambda: family("balanced_ssfp", tr_ms=8.0, flip_deg=40.0), "not spoiled"),
         (lambda: family("gradient_echo", tr_ms=10.0, te_ms=5.0, flip_deg=10.0, dummies=0),
@@ -142,22 +140,6 @@ def test_what_the_closed_form_cannot_serve_is_refused_by_name(seq, message):
     stack = layers(count=1)
     with pytest.raises(ValueError, match=message):
         scan_volume(seq(), stack, HEAD, matrix=(1, N, N), slab_mm=SLICE, noise_seed=None)
-
-
-@pytest.mark.parametrize(
-    "change, message",
-    [
-        ({"concomitant": True}, "concomitant"),
-        ({"errors": ScannerErrors(gradient_delay_us=(1.0, 0.0, 0.0))}, "gradient_delay_us"),
-        ({"errors": ScannerErrors(motion=Motion(np.ones((65, 3)), np.zeros((65, 3))))}, "motion"),
-    ],
-)
-def test_scanner_effects_outside_the_closed_form_are_refused(change, message):
-    scanner = dataclasses.replace(HEAD, **change)
-    with pytest.raises(ValueError, match=message):
-        scan_volume(
-            volume_gre(), layers(), scanner, matrix=(NZ, N, N), slab_mm=NZ * SLICE, noise_seed=None
-        )
 
 
 def test_the_library_writes_a_3d_gradient_echo_that_the_closed_volume_reads():

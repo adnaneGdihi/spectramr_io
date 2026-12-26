@@ -130,6 +130,8 @@ pub fn advance((device, stream): (i32, u64), s: &Steps, b: &Buffers) -> Result<(
                 dims_y,
                 dims_x,
                 Arg::F((s.dt / s.zsteps as f64) as f32),
+                Arg::P(b.law.as_ref().map_or(0, |law| law.g)),
+                u(b.law.as_ref().map_or(0, |law| law.n)),
             ];
             l.run("gr_layers", grid, BLOCK, &mut args)?;
             std::mem::swap(&mut src, &mut dst);
