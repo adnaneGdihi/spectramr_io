@@ -63,6 +63,11 @@ The excess over 0.05 comes from the noise of a per-voxel coefficient: be wary of
 Ordinary least squares on 200 volumes at rho 0.4 gives 0.18. Real fMRI noise is not exactly AR(1),
 and no real series has been tested.
 
+On a functional-twin series (32 x 32, 48 volumes, a square region of 64 voxels, 3 % true change) FDR
+at 0.05 found all 64 voxels and 1 % of the others, and the median change inside was 2.8 %. A thin
+region, such as the cortex alone, reads lower: the point spread of the readout moves part of its
+change into the neighbours.
+
 ## Quality measures
 
 - `tsnr`: temporal mean over standard deviation (drift included).
