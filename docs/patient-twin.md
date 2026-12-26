@@ -181,6 +181,29 @@ condition that the tumour is visible**. A course keeps the draw of a tumour its 
 (`tumour_redraws` in their record). A tumour it seeds is redrawn only if no visit would show it: one
 invisible at an early visit is a young tumour. The record says `redraws`.
 
+### Growth in three dimensions
+
+`grow_tumour` steps a stack `(z, y, x)` as one body: the in-plane step, then substeps of diffusion
+through z with the same `D` at each face (and the same `law`), so CSF, gas and the organ's edge stop
+cells in z as they do in plane. The planar front of the logistic equation travels at `2 sqrt(D rho)`;
+a grown ball lags it by the curvature term, and the tests hold it between 0.85 of the curved front and
+the planar one (`rho` 0.05 per day, `D` 0.3 mm^2/day, 2 mm cells). The torch path (`growth_step`) also
+steps a batch `(batch, z, y, x)`.
+
+## A grown lesion in a moving organ (`lesion_carry`)
+
+A lesion grown at rest is cut into any slice at any breathing or heartbeat phase:
+`rest_points(rest_record, phase_record, x, y, z)` gives, for points of the phase, the rest point of the
+same tissue, and `sample_density(density, origin_mm, spacing_mm, x, y, z)` reads the grown density
+there (trilinear, 0 outside). `cell_positions` gives the millimetre positions of the cells.
+
+The maps of the displacement are those of the twins' geometry, read from the records of the two
+renders: the abdomen moves rigidly with the liver centre; the heart follows the ventricle wall (radial
+and long-axis scaling of the wall, rigid outside it); brain and prostate do not move. The change of
+the ventricle's cross-section along the cardiac cycle is left out. The knee has no motion model and is
+refused. The density is carried, not the tissue under it: a voxel keeps its cells, and the conservation
+of the lesion's volume is as good as the map's own.
+
 ## One patient at every resolution (`growth_grid`)
 
 `random_site` picks among the cells it is given, so the same seed lands elsewhere at another matrix,
@@ -286,6 +309,7 @@ infarct stays inside the tissues of its territory, so its area can be larger off
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
 reaches 60 mm (brain), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+`offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
 

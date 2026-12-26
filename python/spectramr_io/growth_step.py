@@ -20,8 +20,9 @@ class Step:
     ``u gain / (1 + crowding u)``. Each step is followed by ``zsteps`` of diffusion through z.
     ``rho`` is a number or a field; the rate is ``rho + rho_u u`` when ``rho_u`` is given.
     ``law`` is ``(rate, diffusion)``, tables over ``u`` that multiply ``rho u (1 - u)`` and the face
-    coefficients at the mean ``u`` of a face; ``u`` is then clamped to [0, 1] and multiplied by
-    ``gain`` (the kill of a step)."""
+    coefficients (in plane and through z) at the mean ``u`` of a face; ``u`` is then clamped to
+    [0, 1] and multiplied by ``gain`` (the kill of a step). ``u`` is ``(..., z, y, x)`` with
+    ``zsteps``, so a batch of stacks steps at once on the torch path."""
 
     n: int
     dt: float
@@ -64,10 +65,12 @@ def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
         if s.law is not None:
             u = u.clamp(0, 1) * s.gain
         for _ in range(s.zsteps):
-            fz = dz * (u[1:] - u[:-1])
+            fz = dz * (u[..., 1:, :, :] - u[..., :-1, :, :])
+            if s.law is not None:
+                fz = fz * _lookup(s.law[1], (u[..., 1:, :, :] + u[..., :-1, :, :]) * 0.5)
             du = torch.zeros_like(u)
-            du[:-1] += fz
-            du[1:] -= fz
+            du[..., :-1, :, :] += fz
+            du[..., 1:, :, :] -= fz
             u = u + s.dt / s.zsteps * du
     return u
 

@@ -1,6 +1,6 @@
 path,loc,backend,role,ids,summary
-crates/spectramr_io/src/backend/cuda/patient/growth.cu,95,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
-crates/spectramr_io/src/backend/cuda/patient/growth.rs,142,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
+crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
+crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
 crates/spectramr_io/src/backend/cuda/patient/mod.rs,56,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,128,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
@@ -73,8 +73,9 @@ python/spectramr_io/_kept.py,42,py,impl,R-TWIN-002,A bounded store of what depen
 python/spectramr_io/blood_flow.py,253,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
-python/spectramr_io/growth_step.py,80,py,owner,R-TWIN-004,Tumour growth steps
+python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
+python/spectramr_io/lesion_carry.py,95,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
 python/spectramr_io/lesion_insert.py,177,py,owner,R-TWIN-014,"A lesion with any mask, a real one or a synthetic one, put into any tissue maps"
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
 python/spectramr_io/nufft_3d.py,142,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
@@ -84,7 +85,7 @@ python/spectramr_io/patient_motion.py,293,py,owner,R-TWIN-007,Breathing and hear
 python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,139,py,impl,R-TWIN-003,The patient twin
-python/spectramr_io/patient_volume.py,50,py,impl,R-TWIN-003,A virtual patient as a stack of slices
+python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/scanner_closed.py,297,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,261,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
@@ -106,4 +107,4 @@ python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves withi
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
 python/spectramr_io/tissue_ops.py,175,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
-python/spectramr_io/tumour_growth.py,275,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
+python/spectramr_io/tumour_growth.py,277,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
