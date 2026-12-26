@@ -165,9 +165,75 @@ twice the mean, as in a round vessel) or `plug`.
 The blood is run a second time on its own, so a scan with flow costs about one more play of the blood
 cells. Not modelled: velocity within a readout, the history that earlier repetitions leave in moving
 transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
-gradient echo (refused), vessels in plane beyond one direction, turbulence, 3-D acquisitions (refused).
+gradient echo (refused), vessels in plane beyond one direction (see the velocity per cell below),
+turbulence, 3-D acquisitions (refused).
 Checked: inflow against 4000 spins followed one by one (2e-3 relative), the moment of a pair of gradient
 lobes against area times distance (1e-6), the laminar loss against its closed form (2e-3).
+
+### A velocity per cell (`velocity_field`, `vessel_flow`)
+
+`replace(maps, flow=VelocityField(v))` gives each cell its own velocity, `v` float32 `(3, h, w)` or
+`(T, 3, h, w)` in cm/s along x, y, z, `T` frames over a beat. `play` serves it; `scan` and the volume
+players refuse it. A cell carries `exp(-2 pi i v . M1)` with the first moment of the played gradients
+of each readout; readouts differ in `M1` (phase encoding), so the moving cells are played at a few
+moments and combined by interpolation (phase factor within 1e-6). This costs a few extra plays.
+
+`vessel_flow.vessel_velocity(maps, frames=16, profile="laminar")` fills the vessels and chambers of a
+`heart` or `abdomen`. A brain has none: `add_cerebral_vessels(maps)` paints four (two middle cerebral
+arteries, an anterior cerebral artery, the superior sagittal sinus) with the blood values of the heart;
+without that call a brain is unchanged. Every number here is an **assumption**:
+
+| Vessel | Peak systole / diastole, cm/s | Direction (x, y, z) |
+| --- | --- | --- |
+| `aorta` | 100 / 15 | -z |
+| `vena_cava` | 30 / 20 | +z |
+| `liver_vein` | 20 / 18 | +z |
+| `left_ventricle` | 80 / 50 | +z in systole, back in diastole |
+| `right_ventricle` | 60 / 40 | as the left |
+| `middle_cerebral_left`, `_right` | 80 / 35 | +x, -x |
+| `anterior_cerebral` | 60 / 25 | +z |
+| `sagittal_sinus` | 20 / 15 | -z |
+
+Systole is the first 0.35 of a beat; an artery or vein rises from its diastolic speed by a half sine, a
+chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r/R` from the distance
+to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
+stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
+over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
+spins between cells, velocity within a readout, acceleration, turbulence, motion (refused).
+
+## Phase contrast
+
+The `phase_contrast` sequence family is a spoiled gradient echo of one slice with a pair of lobes of
+opposite area after the excitation. It changes a first moment and no other. `venc_state="encoded"`
+and `"reference"` differ by `-1 / (2 venc)` on `venc_axis`, so the phase difference is
+`pi v / venc` and velocities beyond `venc` wrap. `venc_reference="compensated"` (default) also nulls
+the moments of all three axes at the central echo; `"opposite"` adds `+-1 / (4 venc)`. The lobes are
+the shortest within the gradient limits; a `venc` that does not fit into `te_ms` is refused.
+
+```python
+from dataclasses import replace
+from spectramr_io import patient_twin as pt
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.phase_contrast import acquire_phase_contrast, reconstruct_velocity
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.vessel_flow import vessel_velocity
+
+maps = pt.render_patient(pt.PatientSpec("abdomen", "healthy", 1), matrix=64, fov_mm=360.0, field_t=3.0)
+maps = replace(maps, flow=vessel_velocity(maps, frames=8, heartbeat=Heartbeat(900.0)))
+data = acquire_phase_contrast(
+    maps, ScannerCondition(3.0, 4, coil_seed=0), matrix=(64, 64), venc_cm_s=150.0,
+    tr_ms=20.0, te_ms=6.0, flip_deg=20.0, noise_seed=1, axes=("z",),
+)
+velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.velocity_cm_s
+```
+
+`data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
+follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel,
+unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density) and `record` come with it.
+With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
+phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
+their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
+removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`.
 
 ## Gas (`patient_susceptibility`)
 

@@ -17,6 +17,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - CUDA buffers mapped by PyTorch's `expandable_segments` are no longer refused as overrunning their
   allocation.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
+- Phase contrast: the `phase_contrast` sequence family (`venc_cm_s`), a velocity per cell
+  (`velocity_field.VelocityField`), vessel and chamber velocities of the patient twin (`vessel_flow`)
+  and `phase_contrast.acquire_phase_contrast` / `reconstruct_velocity`. A too short gradient moment
+  time now raises instead of dividing by zero.
 - `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
 - `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both
   engines; `patient_susceptibility.intravoxel_spread`, `patient_b0_spread` and `patient_b0(offset_mm=)`.
@@ -70,6 +74,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
   states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
   object that turns, and the cost of a smaller one.
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 
 ## [0.1.0]
 

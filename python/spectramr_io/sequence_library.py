@@ -112,6 +112,7 @@ def _gradient_echo(
         k, line = divmod(i - skip, ny) if i >= skip else (nz // 2, ny // 2)
         ky, kz = w.ky(line), (k - nz // 2) * 1e3 / w.g.slice_mm
         w.pulse(flip, phase, "e")
+        w.after_excitation()
         echo = start + w.rise + w.rf_us // 2 + te
         prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
         w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
@@ -285,3 +286,6 @@ def _echo_planar(
         w.spoiler(5)
         if tr_ms is not None:
             _until(w, start, raster("tr_ms", tr_ms), "tr_ms")
+
+
+from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)
