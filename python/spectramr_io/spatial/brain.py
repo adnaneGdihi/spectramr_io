@@ -22,6 +22,7 @@ __all__ = ["BRAIN", "brain_mask", "brain_run", "sphere"]
 #: The op's row in ``coverage.TENSOR_OPS``.
 BRAIN = "spatial:brain"
 _DEEP, _NEAR = 20, 10  # mm below a vertex searched for the darkest and the brightest value
+_CROWN = 20.0  # cm^2 of head in a slab that counts as the top of the head
 
 
 @cache
@@ -62,14 +63,39 @@ def sphere(splits: int = 4) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndar
     return verts, tris, table(near_v, len(verts)), table(faces, len(tris))
 
 
+def _limits(x: Any) -> tuple[Any, Any, Any]:
+    """BET's ``(t2, t98, t)``: the robust range and the value that splits head from air."""
+    from spectramr_io.quantiles import percentile
+
+    t2, t98 = percentile(x, (2.0, 98.0)).float()
+    return t2, t98, t2 + 0.1 * (t98 - t2)
+
+
+def _without_neck(x: Any, grid: Grid, height: float) -> Any:
+    """``x`` with everything more than ``height`` mm below the top of the head set to air."""
+    import torch
+
+    t2, _, t = _limits(x)
+    up = sum(
+        torch.arange(n, device=x.device).view([-1 if a == b else 1 for b in range(3)])
+        * float(grid.matrix[2, a])
+        for a, n in enumerate(grid.size)
+    )
+    slab = max(2.0, float(np.abs(grid.matrix[2, :3]).max()))  # mm; no slab falls between slices
+    at = ((up - up.min()) / slab).long().expand(x.shape)
+    count = torch.bincount(at[x > t], minlength=int(at.max()) + 1)
+    crown = (count * (float(np.prod(grid.spacing)) / slab / 100) > _CROWN).nonzero()
+    if len(crown) == 0:
+        return x
+    top = up.min() + slab * (crown.max() + 1)
+    return torch.where(up < top - height, t2, x)
+
+
 def _levels(x: Any, voxel: float, at: Any) -> tuple[Any, ...]:
     """BET's intensities and first sphere: ``(t2, t98, t, tm, centre, radius)``."""
     import torch
 
-    from spectramr_io.quantiles import percentile
-
-    t2, t98 = percentile(x, (2.0, 98.0)).float()
-    t = t2 + 0.1 * (t98 - t2)
+    t2, t98, t = _limits(x)
     head = x > t
     mass = ((x.clamp(max=t98) - t2) * head).double()
     centre = torch.stack([(mass * a).sum() for a in at]) / mass.sum().clamp(min=1e-20)
@@ -145,12 +171,14 @@ def _filled_surface(v: Any, tris: Any, step: Any, size: tuple[int, ...]) -> Any:
 
 def brain_run(
     image: Any, *, grid: Grid, threshold: float, smoothness: float, iterations: int,
-    frame: tuple[int, int] | None = None,
+    height_mm: float | None, frame: tuple[int, int] | None = None,
 ) -> Any:  # fmt: skip
     """The entry of ``spatial:brain`` on both backends: torch on the volume's device."""
     import torch
 
     x = image.detach().float()
+    if height_mm is not None:
+        x = _without_neck(x, grid, height_mm)
     step = torch.as_tensor(np.array(grid.spacing), dtype=torch.float32, device=x.device)
     at = [
         torch.arange(n, device=x.device).view([-1 if a == b else 1 for b in range(3)]) * step[a]
@@ -171,14 +199,17 @@ def brain_mask(
     threshold: float = 0.5,
     smoothness: float = 2.0,
     iterations: int = 1000,
+    height_mm: float | None = 150.0,
 ) -> Any:
     """The boolean brain mask of one real head volume ``(X, Y, Z)``, on its device.
 
     ``threshold`` in (0, 1) is BET's fractional intensity: smaller gives a larger mask.
     ``smoothness`` 1 is the paper's surface, which can fold where it leaks out of the skull and then
-    changes with the last bit of the input; 2 bends less and is steady. Look at the mask before using it: a long neck in
-    the field of view or a strong brightness gradient can mislead the surface, and there is no test
-    for a surface that crosses itself.
+    changes with the last bit of the input; 2 bends less and is steady. What lies more than
+    ``height_mm`` below the top of the head (by the grid's axes) counts as air, so that the surface
+    does not run down the neck; ``None`` keeps it. Look at the mask before using it: thick slices, a
+    dark scalp or a strong brightness gradient can mislead the surface, and there is no test for a
+    surface that crosses itself.
     """
     grid.check(image, "image", one=True)
     if not 0 < threshold < 1 or not smoothness > 0 or iterations < 1:
@@ -186,7 +217,9 @@ def brain_mask(
             f"threshold must be in (0, 1), smoothness and iterations positive; got {threshold}, "
             f"{smoothness}, {iterations}"
         )
+    if height_mm is not None and not height_mm > 0:
+        raise ValueError(f"height_mm must be positive or None, got {height_mm}")
     return dispatch.op(
         BRAIN, image, grid=grid, threshold=float(threshold), smoothness=float(smoothness),
-        iterations=int(iterations),
+        iterations=int(iterations), height_mm=None if height_mm is None else float(height_mm),
     )  # fmt: skip
