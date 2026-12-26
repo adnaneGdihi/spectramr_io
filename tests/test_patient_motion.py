@@ -73,6 +73,23 @@ def test_a_patient_at_rest_is_the_plain_play_with_its_noise(seq, device):
     assert torch.allclose(got, want, rtol=0, atol=2e-6 * float(want.abs().max()))
 
 
+def test_a_rest_phase_that_is_given_is_not_played_again(seq, monkeypatch):
+    from spectramr_io import scanner_twin
+
+    move = pm.draw_physiology(3)
+    move = pm.replace(move, breathing=None)
+    kw = {"matrix": (N, N), "noise_seed": None}
+    want = pm.play_moving(seq, patient, SCANNER, move, **kw).signal
+    rest = play(seq, patient(), SCANNER, **kw)
+    plays, real = [], scanner_twin.play
+    monkeypatch.setattr(scanner_twin, "play", lambda *a, **k: plays.append(1) or real(*a, **k))
+    pm.play_moving(seq, patient, SCANNER, move, **kw)
+    repeated = len(plays)
+    got = pm.play_moving(seq, patient, SCANNER, move, rest=rest, **kw).signal
+    assert torch.equal(got, want)
+    assert len(plays) - repeated == repeated - 1
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_phases_of_a_rigid_shift_agree_with_the_exact_motion(seq, device):
     """Whole cells of shift, so the shifted map is exact; 2 levels, so the shift is on or off."""

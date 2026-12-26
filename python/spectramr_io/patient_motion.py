@@ -140,11 +140,13 @@ def play_moving(
     physiology: Physiology,
     *,
     noise_seed: int | None,
+    rest: Any = None,
     **play: Any,
 ) -> Any:
     """``scanner_twin.play`` of the patient that ``render((breath, beat))`` gives, moving as
     ``physiology`` says. The arguments of ``play`` follow. A ``Slab`` is played layer by layer and
-    averaged. The noise is that of one play."""
+    averaged. The noise is that of one play. ``rest`` is the noise-free play of ``render((0, 0))`` if
+    the caller has it, which then is not repeated."""
     from spectramr_io import scanner_twin
 
     events = seq.timeline()
@@ -159,7 +161,9 @@ def play_moving(
         maps = render((float(state[0]), float(state[1])))
         layers = getattr(maps, "layers", ()) or (maps,)
         total = None
-        for layer in layers:
+        if rest is not None and not state.any():
+            layers, last, total = layers[:1], rest, rest.signal
+        for layer in layers if total is None else ():
             last = scanner_twin.play(seq, layer, exact, noise_seed=None, **play)
             total = last.signal if total is None else total + last.signal
         if signal is None:

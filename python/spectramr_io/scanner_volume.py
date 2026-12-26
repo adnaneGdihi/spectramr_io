@@ -110,7 +110,6 @@ def _play_stack(
     bend = errors.gradient_nonlinearity
     bend = None if bend is None or bend.linear() else bend
     total, out = None, None
-    shared: dict = {}
     states, dropped = 0, 0.0
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
         tensors = _object(maps, replace(scanner, b0_hz=b0[i], b1_scale=b1[i], errors=None))
@@ -166,7 +165,6 @@ def _play_stack(
             warp=warp,
             noise_std=noise_std_of,
             layers=pairs,
-            shared=shared,
             **gradients,
         )
         total, out = res["signal"], res

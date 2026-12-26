@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 
 __all__ = ["echo_amplitude", "read_cartesian", "refuse"]
@@ -22,6 +23,7 @@ MAX_TRANSIENT = 1e-3
 MAX_SURVIVAL = 0.1
 #: Largest spread of the b value over the lines, s/mm^2.
 MAX_B_SPREAD = 5.0
+_READ = Kept(4)
 
 
 def refuse(what: str) -> ValueError:
@@ -34,6 +36,12 @@ def _same(values: Sequence[float], tol: float = 1e-9) -> bool:
 
 def read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
     """The acquisition of ``seq`` as the closed form needs it, or a refusal by name."""
+    key = (float(field_t), float(voxel_mm))
+    kept = _READ.of(seq.native, key, lambda: _read_cartesian(seq, field_t, voxel_mm))
+    return {k: v.copy() if hasattr(v, "copy") else v for k, v in kept.items()}
+
+
+def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
     import numpy as np
 
     pulses = _native.sequence_pulses(seq.native)

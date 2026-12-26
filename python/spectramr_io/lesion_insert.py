@@ -14,7 +14,15 @@ from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import blur, spacing, stack, tissue_mask
 
-__all__ = ["KINDS", "insert_lesion", "irregular_mask", "paint", "random_site", "soften"]
+__all__ = [
+    "KINDS",
+    "insert_lesion",
+    "irregular_mask",
+    "lesion_ratios",
+    "paint",
+    "random_site",
+    "soften",
+]
 
 #: Hours of the acute stroke whose T2 :func:`insert_lesion` uses (an assumption).
 ACUTE_HOURS = 4.5
@@ -40,7 +48,7 @@ KINDS = {
 }
 
 
-def _ratios(kind: str) -> dict[str, float]:
+def lesion_ratios(kind: str) -> dict[str, float]:
     """``t1``, ``t2``, ``pd``, ``adc`` of the lesion over its host."""
     if kind == "stroke_acute":
         slope = table_value("white_matter", "t2_acute_slope", 3.0)
@@ -164,6 +172,6 @@ def insert_lesion(maps: Any, mask: Any, *, kind: str, edge_mm: float = 1.0) -> A
     if not bool(torch.isfinite(alpha).all()) or bool(((alpha < 0) | (alpha > 1)).any()):
         raise ValueError("insert_lesion: mask values must be in [0, 1]")
     row = KINDS[kind]
-    out = paint(volume, soften(volume, alpha, edge_mm), _ratios(kind), row.host, row.label)
+    out = paint(volume, soften(volume, alpha, edge_mm), lesion_ratios(kind), row.host, row.label)
     entry = {"kind": kind, "edge_mm": float(edge_mm), "values": "3 T ratios", "simulated": True}
     return restore(out, lambda r: {**r, "inserted": [*r.get("inserted", []), entry]})

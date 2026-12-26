@@ -18,6 +18,7 @@ from typing import Any
 from spectramr_io.growth_step import Step, advance
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
+from spectramr_io.tissue_ops import fill, tissue_mask
 
 __all__ = [
     "DENSITY_KNOTS",
@@ -101,12 +102,11 @@ class GrowthLaw:
         return float(self.diffusion.max()), float(self.rate.abs().max())
 
 
-def _tissue(maps: TissueMaps, *names: str) -> Any:
-    ids = [i for i, name in enumerate(maps.label_names) if name in names]
-    mask = maps.labels == -1
-    for i in ids:
-        mask = mask | (maps.labels == i)
-    return mask
+def label_compartments(maps: TissueMaps, density: Any) -> TissueMaps:
+    """``maps`` labelled oedema, rim and core where ``density`` reaches :data:`DENSITY_KNOTS`."""
+    for name, low in zip(_COMPARTMENTS, DENSITY_KNOTS[1:], strict=True):
+        maps = fill(maps, density >= low, {}, name)
+    return maps
 
 
 def face_coefficients(d: Any, hy: float, hx: float, hz: float | None = None) -> tuple[Any, ...]:
@@ -148,8 +148,8 @@ def grow_tumour(
     days = [float(d) for d in days]
     if not days or days != sorted(days) or days[0] < 0:
         raise ValueError(f"grow_tumour: days must be ascending and not negative, got {days}")
-    white = _tissue(maps, "white_matter", "cerebellar_white")
-    grey = _tissue(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
+    white = tissue_mask(maps, "white_matter", "cerebellar_white")
+    grey = tissue_mask(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
     if initial is None and not bool((white | grey)[site]):
         raise ValueError(f"grow_tumour: site {site} is not in white or grey matter")
     ny, nx = maps.pd.shape[-2:]
@@ -246,7 +246,7 @@ def with_tumour(maps: TissueMaps, density: Any, *, visible: float) -> TissueMaps
         raise ValueError(f"density {tuple(density.shape)} is not on the maps' grid {maps.pd.shape}")
     if not 0 < visible < 1:
         raise ValueError(f"visible must be in (0, 1), got {visible}")
-    white = _tissue(maps, "white_matter")
+    white = tissue_mask(maps, "white_matter")
     u = density.clamp(0, 1)
     knots = torch.tensor(DENSITY_KNOTS, dtype=u.dtype, device=u.device)
     i = torch.bucketize(u, knots[1:-1])

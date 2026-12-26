@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept, frozen
 from spectramr_io.dispatch import resolved
 
 #: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
@@ -25,6 +26,12 @@ _EXTRA = (
     "merge_per_m",
     "layers",
 )
+#: Everything a plan and its noise level depend on besides the sequence and the offset.
+_PLANNED = (
+    "matrix", "fov_mm", "slice_mm", "field_t", "concomitant", "min_amplitude", "snr0",
+    "noise_crossover_t", "adc_known", "noise_std", *_EXTRA,
+)  # fmt: skip
+_PLANS = Kept(16)
 
 
 def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
@@ -50,24 +57,18 @@ def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
 
 
 def _prepared(shape: Any, device: Any, kw: dict) -> tuple[Any, dict, Any, dict]:
-    """``(plan, info, noise std, device tables)``. Layers of a stack differ only in their offset,
-    which the state graph does not depend on: with ``kw["shared"]`` (a dict) they share one plan and
-    its tables, and only the offset of ``place`` changes."""
+    """``(plan, info, noise std, device tables)``, kept between plays. Plays of one sequence that
+    differ in their offset only, as the layers of a stack do, share one plan: the state graph does
+    not depend on it, and only the offset of ``place`` changes."""
     import torch
 
-    cache = kw.get("shared")
-    key = (tuple(shape), repr([kw.get(n) for n in _EXTRA]), repr(kw.get("noise_std")))
-    if cache is None or key not in cache:
+    def make() -> tuple[Any, dict, Any, dict]:
         plan, info, std = _plan(shape, kw)
-        tables = {
-            name: torch.from_numpy(table).to(device)
-            for name, table in _native.gpu_sequence_tables(plan).items()
-        }
-        if cache is None:
-            return plan, info, std, tables
-        cache.clear()
-        cache[key] = plan, info, std, tables
-    plan, info, std, tables = cache[key]
+        tables = _native.gpu_sequence_tables(plan)
+        return plan, info, std, {k: torch.from_numpy(v).to(device) for k, v in tables.items()}
+
+    key = (tuple(shape), str(device), *(frozen(kw.get(name)) for name in _PLANNED))
+    plan, info, std, tables = _PLANS.of(kw["native_seq"], key, make)
     place = tables["place"].clone()
     place[6] = kw["offset_mm"] * 1e-3
     return plan, info, std, {**tables, "place": place}
@@ -86,7 +87,8 @@ def _result(samples: Any, info: dict, std: np.ndarray) -> dict:
     out = {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
     if "k_nominal" in info:
         out["k"], out["k_played"] = info["k_nominal"], info["k"]
-    return out
+    # The plan is kept, so its arrays are not handed out.
+    return {k: v.copy() if isinstance(v, np.ndarray) else v for k, v in out.items()}
 
 
 def _stacked(out: Any, kw: dict) -> Any:

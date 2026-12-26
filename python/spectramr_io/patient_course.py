@@ -20,7 +20,7 @@ from spectramr_io.heterogeneous_growth import (
     grow_heterogeneous,
     tissue_density,
 )
-from spectramr_io.lesion_insert import irregular_mask, paint, random_site, soften
+from spectramr_io.lesion_insert import irregular_mask, lesion_ratios, paint, random_site, soften
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import (
@@ -38,6 +38,7 @@ from spectramr_io.tumour_growth import (
     GrowthLaw,
     GrowthParams,
     grow_tumour,
+    label_compartments,
     with_tumour,
 )
 
@@ -122,10 +123,7 @@ def _tumour(
     for day, u in zip(days, densities, strict=True):
         v = u if growth is None else tissue_density(u, growth)
         state = with_tumour(base, v, visible=DENSITY_KNOTS[1])
-        for name, low in zip(
-            ("oedema", "tumour_rim", "tumour_core"), DENSITY_KNOTS[1:], strict=True
-        ):
-            state = fill(state, v >= low, {}, name)
+        state = label_compartments(state, v)
         for when, removed in cavities:
             if when <= day:
                 state = fill(state, removed, values_of(base, ("csf", "ventricle"), "csf"), "csf")
@@ -144,24 +142,19 @@ def stroke_ratios(day: float) -> dict[str, float]:
     """T1, T2, PD and ADC of an infarct over its host ``day`` days after onset: the ADC falls
     within an hour, is pseudo-normal near day 10 and raised from day 90."""
 
-    def table(state: str, q: str) -> float:
-        if q in ("t1", "t2"):
-            low, high = (table_value(state, f"{q}_ratio_{e}", 3.0) for e in ("low", "high"))
-            return (low + high) / 2
-        return table_value(state, f"{q}_ratio", 3.0)
-
     # Knot values come from the tissue table; the knot times are assumptions.
     hours9 = 1 + table_value("white_matter", "t2_acute_slope", 3.0) * 9 / table_value(
         "white_matter", "t2", 3.0
     )
-    acute, sub, late = "stroke_acute", "stroke_subacute", "stroke_chronic"
+    acute = table_value("stroke_acute", "adc_ratio", 3.0)
+    sub, late = lesion_ratios("stroke_subacute"), lesion_ratios("stroke_chronic")
     knots = {
-        "adc": [(0, 1), (1 / 24, table(acute, "adc")), (4, table(acute, "adc")),
-                (10, table(sub, "adc")), (90, table(late, "adc"))],
-        "t2": [(0, 1), (9 / 24, hours9), (5, table(sub, "t2")), (10, table(sub, "t2")),
-               (90, table(late, "t2"))],
-        "t1": [(0, 1), (9 / 24, 1), (5, table(sub, "t1")), (90, table(late, "t1"))],
-        "pd": [(0, 1), (9 / 24, 1), (5, table(sub, "pd")), (90, table(late, "pd"))],
+        "adc": [(0, 1), (1 / 24, acute), (4, acute),
+                (10, sub["adc"]), (90, late["adc"])],
+        "t2": [(0, 1), (9 / 24, hours9), (5, sub["t2"]), (10, sub["t2"]),
+               (90, late["t2"])],
+        "t1": [(0, 1), (9 / 24, 1), (5, sub["t1"]), (90, late["t1"])],
+        "pd": [(0, 1), (9 / 24, 1), (5, sub["pd"]), (90, late["pd"])],
     }  # fmt: skip
     out = {}
     for name, points in knots.items():
@@ -221,11 +214,7 @@ def _ms(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMap
         lesion_seed = (int(seed) * 1009 + k) % 2**63
         site = random_site(maps, lesion_seed, "white_matter")
         lesions.append((0.0 if k == 0 else 365 * onset, 2.0 + 4.0 * size, site, lesion_seed))
-    ratios = {
-        q: (table_value("ms_lesion", f"{q}_ratio_low", 3.0)
-            + table_value("ms_lesion", f"{q}_ratio_high", 3.0)) / 2
-        for q in ("t1", "t2")
-    } | {q: table_value("ms_lesion", f"{q}_ratio", 3.0) for q in ("pd", "adc")}  # fmt: skip
+    ratios = lesion_ratios("ms_lesion")
     white = tissue_mask(maps, "white_matter")
     out = []
     for day in days:
