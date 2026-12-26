@@ -1,7 +1,7 @@
 //! The job of the Levenberg-Marquardt engine, part of [`super::jobs`].
 
 /// Largest number of parameters of an [`Lm`] model.
-pub const MAX_LM: usize = 4;
+pub const MAX_LM: usize = 8;
 
 /// Largest number of aliases an [`Lm`] model is refitted from.
 pub const MAX_ALIAS: usize = 6;
@@ -31,13 +31,23 @@ pub enum LmModel {
     /// `theta = (peak, t0, alpha, beta)`. Constants: [`gamma_atoms`], `t`, then that many rows
     /// of `t0, alpha, beta, norm` and the unit curve.
     Gamma = 5,
+    /// Single-bolus kinetic model of ASL, `theta = (f 1/s, delta s)`; `aux` is M0. Constants:
+    /// `[pasl, tau, t1_blood, t1_tissue, 2 alpha / lambda, delta_max]`, the delays.
+    Buxton = 6,
+    /// One Lorentzian line of a Z-spectrum. Constants as [`LmModel::CestLorentzians`].
+    Wassr = 7,
+    /// Water, amide and NOE Lorentzian lines. Constants: `centres[3], n0, n`, the reference
+    /// indices, the spectrum indices and offsets (ascending).
+    CestLorentzians = 8,
 }
 
 impl LmModel {
     /// Maps before `residual, valid, reason, iterations`; as many variances may follow them.
     pub fn maps(self) -> usize {
         match self {
-            LmModel::Vfa => 3,
+            LmModel::Buxton => 2,
+            LmModel::Vfa | LmModel::Wassr => 3,
+            LmModel::CestLorentzians => 7,
             _ => 4,
         }
     }
@@ -100,6 +110,8 @@ impl Lm {
                 LmModel::R2StarB0 => self.e + 2 + MAX_ALIAS,
                 LmModel::Vfa | LmModel::Tofts | LmModel::ToftsNoVp => 1 + self.e,
                 LmModel::Ivim => 3 + self.e * (1 + IVIM_GRID),
+                LmModel::Buxton => 6 + self.e,
+                LmModel::Wassr | LmModel::CestLorentzians => 5 + 3 * self.e,
                 LmModel::Gamma => 1 + self.e + gamma_atoms(self.e) * (4 + self.e),
             }
     }
