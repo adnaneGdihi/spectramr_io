@@ -54,6 +54,7 @@ CASES = {
 NO_THREADS = {
     "reorient",
     "window:weight",
+    "scanner_twin:noise",
     "scanner_twin:scan",
     "scanner_twin:play",
     "patient_twin:grow",
