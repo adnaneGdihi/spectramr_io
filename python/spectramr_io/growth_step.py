@@ -18,7 +18,10 @@ GROW = "patient_twin:grow"
 class Step:
     """``n`` steps of ``dt`` days. Under treatment (``kill``) growth and kill are solved exactly,
     ``u gain / (1 + crowding u)``. Each step is followed by ``zsteps`` of diffusion through z.
-    ``rho`` is a number or a field; the rate is ``rho + rho_u u`` when ``rho_u`` is given."""
+    ``rho`` is a number or a field; the rate is ``rho + rho_u u`` when ``rho_u`` is given.
+    ``law`` is ``(rate, diffusion)``, tables over ``u`` that multiply ``rho u (1 - u)`` and the face
+    coefficients at the mean ``u`` of a face; ``u`` is then clamped to [0, 1] and multiplied by
+    ``gain`` (the kill of a step)."""
 
     n: int
     dt: float
@@ -28,6 +31,13 @@ class Step:
     crowding: float
     zsteps: int
     rho_u: Any = None
+    law: tuple[Any, Any] | None = None
+
+
+def _lookup(table: Any, u: Any) -> Any:
+    at = u * (len(table) - 1)
+    i = at.detach().long().clamp(0, len(table) - 2)
+    return table[i] + (at - i) * (table[i + 1] - table[i])
 
 
 def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
@@ -40,6 +50,10 @@ def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
         fx = dx * (u[..., 1:] - u[..., :-1])
         rate = s.rho if s.rho_u is None else s.rho + s.rho_u * u
         du = torch.zeros_like(u) if s.kill else rate * u * (1 - u)
+        if s.law is not None:
+            fy = fy * _lookup(s.law[1], (u[..., 1:, :] + u[..., :-1, :]) * 0.5)
+            fx = fx * _lookup(s.law[1], (u[..., 1:] + u[..., :-1]) * 0.5)
+            du = du * _lookup(s.law[0], u)
         du[..., :-1, :] += fy
         du[..., 1:, :] -= fy
         du[..., :-1] += fx
@@ -47,6 +61,8 @@ def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
         u = u + s.dt * du
         if s.kill:
             u = u * s.gain / (1 + s.crowding * u)
+        if s.law is not None:
+            u = u.clamp(0, 1) * s.gain
         for _ in range(s.zsteps):
             fz = dz * (u[1:] - u[:-1])
             du = torch.zeros_like(u)

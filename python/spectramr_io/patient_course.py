@@ -33,7 +33,13 @@ from spectramr_io.tissue_ops import (
     values_of,
     without_lesion,
 )
-from spectramr_io.tumour_growth import DENSITY_KNOTS, grow_tumour, with_tumour
+from spectramr_io.tumour_growth import (
+    DENSITY_KNOTS,
+    GrowthLaw,
+    GrowthParams,
+    grow_tumour,
+    with_tumour,
+)
 
 __all__ = ["KINDS", "course", "stroke_ratios"]
 
@@ -56,6 +62,8 @@ def _tumour(
     items: tuple,
     seed: int,
     growth: HeterogeneousGrowth | None = None,
+    law: GrowthLaw | None = None,
+    params: GrowthParams | None = None,
 ) -> list[TissueMaps]:
     import torch
 
@@ -91,11 +99,11 @@ def _tumour(
                 return torch.where(removed, 0.0, u), removed
 
             events.append((item.day, resect))
-    grow = grow_tumour
+    grow = partial(grow_tumour, params=params, law=law)
     # A lesion that ``maps`` holds keeps the draw it was grown with.
     draw = first = int(maps.record.get("tumour_redraws", 0))
     if growth is not None:
-        grow = partial(grow_heterogeneous, growth=growth, seed=seed, draw=draw)
+        grow = partial(grow_heterogeneous, params=params, growth=growth, seed=seed, draw=draw)
 
     def visits(k: int | None = None) -> list[Any]:
         cavities.clear()
@@ -255,6 +263,8 @@ def course(
     treatment: Any = None,
     seed: int,
     growth: HeterogeneousGrowth | None = None,
+    law: GrowthLaw | None = None,
+    params: GrowthParams | None = None,
 ) -> tuple[Any, ...]:
     """The maps at each of ``days`` (ascending, from the start of the course) of a disease ``kind``
     (one of :data:`KINDS`). A lesion ``maps`` already holds is where a tumour or infarct starts.
@@ -264,7 +274,8 @@ def course(
 
     ``treatment`` (tumour only) is a name of :data:`patient_treatments.TREATMENTS`, one of its
     classes, or a sequence of them. ``growth`` (tumour only) grows it with
-    :func:`grow_heterogeneous`, its fields drawn from ``seed``.
+    :func:`grow_heterogeneous`, its fields drawn from ``seed``. ``law`` and ``params`` (tumour
+    only) are those of :func:`grow_tumour`.
     """
     if kind not in KINDS:
         raise ValueError(f"course: unknown kind '{kind}'; known {sorted(KINDS)}")
@@ -276,6 +287,12 @@ def course(
         if kind != "tumour":
             raise ValueError(f"course: kind '{kind}' takes no growth")
         build = partial(build, growth=growth)
+    if law is not None or params is not None:
+        if kind != "tumour":
+            raise ValueError(f"course: kind '{kind}' takes no growth law or parameters")
+        if law is not None and growth is not None:
+            raise ValueError("course: give a law or heterogeneous growth, not both")
+        build = partial(build, law=law, params=params)
     days = [float(d) for d in days]
     if not days or days != sorted(days) or not all(math.isfinite(d) and d >= 0 for d in days):
         raise ValueError(f"course: days must be finite, ascending and not negative, got {days}")
@@ -291,6 +308,7 @@ def course(
             "treatment": treatments.record(items),
             "values": "assumption",
             **({} if growth is None else {"growth": asdict(growth)}),
+            **({} if law is None else {"growth": "a law tabulated over u"}),
             **state.record["course"],
         }
         out.append(restore(state, lambda r, note=note: {**r, "course": note}))

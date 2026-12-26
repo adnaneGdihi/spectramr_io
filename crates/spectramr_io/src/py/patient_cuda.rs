@@ -77,9 +77,17 @@ type FieldTensors<'py> = (
     Option<Bound<'py, PyAny>>,
 );
 
+/// `(rate, rate_u, f, g)` of a law over `u`.
+type LawTensors<'py> = (
+    Bound<'py, PyAny>,
+    Option<Bound<'py, PyAny>>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+);
+
 #[pyfunction]
 #[pyo3(signature = (device, stream, density, scratch, cy, cx, cz, dims, n, dt, rho, kill, gain,
-                    crowding, zsteps, fields=None))]
+                    crowding, zsteps, fields=None, law=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_patient_growth(
     py: Python<'_>,
@@ -99,6 +107,7 @@ fn gpu_patient_growth(
     crowding: f64,
     zsteps: usize,
     fields: Option<FieldTensors<'_>>,
+    law: Option<LawTensors<'_>>,
 ) -> PyResult<()> {
     let f32s = typestr_of("float32")?;
     let (nz, ny, nx) = dims;
@@ -118,7 +127,27 @@ fn gpu_patient_growth(
         (Some(cz), _) => sized(cz, "cz", nz.saturating_sub(1) * ny * nx)?,
         (None, _) => return Err(PyValueError::new_err("zsteps without cz")),
     };
+    let law = match law {
+        None => None,
+        Some((rate, rate_u, f, g)) => {
+            let table = buf(&f, "f", device, Some(&f32s))?;
+            let n = table.bytes / 4;
+            if n < 2 {
+                return Err(PyValueError::new_err(
+                    "a law table needs at least two values",
+                ));
+            }
+            Some(growth::Law {
+                rate: sized(&rate, "rate", nz * ny * nx)?,
+                rate_u: rate_u.map_or(Ok(0), |f| sized(&f, "rate_u", nz * ny * nx))?,
+                f: table.ptr,
+                g: sized(&g, "g", n)?,
+                n,
+            })
+        }
+    };
     let b = growth::Buffers {
+        law,
         density: sized(density, "density", nz * ny * nx)?,
         scratch: sized(scratch, "scratch", nz * ny * nx)?,
         cy: sized(cy, "cy", nz * ny.saturating_sub(1) * nx)?,

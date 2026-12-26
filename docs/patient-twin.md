@@ -111,6 +111,12 @@ largest values. With treatment `rate_u` must be 0; growth and kill are then solv
 cell by cell. `growth_step.advance_torch` with these fields is differentiable; `rho` in the record of
 such a run is not the published rate.
 
+`law=GrowthLaw(rate, diffusion)` gives the reaction and the diffusivity as tables over `u` in [0, 1]:
+the reaction becomes `rho u (1 - u) rate(u)` and `D` is multiplied by `diffusion(u)` at each face.
+Tables of ones are the logistic law. The kernel serves the law on the GPU; with tensors that require
+gradients the torch path runs. `patient_course.course(..., law=...)` takes it for a tumour. Treatment
+is applied after each step. No law in the library was fitted to data.
+
 ### Heterogeneous growth (`heterogeneous_growth`)
 
 `grow_heterogeneous(maps, site, days, params, growth, seed=...)` draws the fields from `seed`: log-normal

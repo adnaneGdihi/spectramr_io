@@ -8,7 +8,7 @@ use crate::core::error::Result;
 pub(crate) static MODULE: Module = Module {
     name: "growth.cu",
     source: include_str!("growth.cu"),
-    kernels: &["gr_plane", "gr_plane_fields", "gr_layers"],
+    kernels: &["gr_plane", "gr_plane_fields", "gr_plane_law", "gr_layers"],
 };
 
 /// Device pointers to float32: the density `(nz, ny, nx)`, a scratch of its size, and the face
@@ -21,6 +21,17 @@ pub struct Buffers {
     pub cz: u64,
     /// A rate per cell in place of `Steps::rho`, `gain` and `crowding`.
     pub fields: Option<Fields>,
+    /// A law over `u`; `Steps::gain` is then the factor of each step.
+    pub law: Option<Law>,
+}
+
+/// Device pointers: rate fields `(nz, ny, nx)` (`rate_u` 0 is absent) and two tables of `n` floats.
+pub struct Law {
+    pub rate: u64,
+    pub rate_u: u64,
+    pub f: u64,
+    pub g: u64,
+    pub n: usize,
 }
 
 /// Device pointers to float32 fields `(nz, ny, nx)`; 0 is absent. `gain` and `crowding` are read
@@ -53,6 +64,26 @@ pub fn advance((device, stream): (i32, u64), s: &Steps, b: &Buffers) -> Result<(
     let (mut src, mut dst) = (b.density, b.scratch);
     for _ in 0..s.n {
         match &b.fields {
+            _ if b.law.is_some() => {
+                let law = b.law.as_ref().expect("checked above");
+                let mut args = [
+                    Arg::P(src),
+                    Arg::P(dst),
+                    Arg::P(b.cy),
+                    Arg::P(b.cx),
+                    dims_z,
+                    dims_y,
+                    dims_x,
+                    Arg::F(s.dt as f32),
+                    Arg::P(law.rate),
+                    Arg::P(law.rate_u),
+                    Arg::P(law.f),
+                    Arg::P(law.g),
+                    u(law.n),
+                    Arg::F(s.gain as f32),
+                ];
+                l.run("gr_plane_law", grid, BLOCK, &mut args)?;
+            }
             None => {
                 let mut args = [
                     Arg::P(src),
