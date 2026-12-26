@@ -4,14 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
-- `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
-  (`unring`), CPU and CUDA. See `docs/cleanup.md`.
-- `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
-  phase-encode pair), and `cleanup.correct_diffusion` (affine per volume with b-vector rotation).
-- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
-  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
-  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
-- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- Functional twin: BOLD task and resting-state experiments on the simulated brain
+  (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
+  `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
+- Patient twin: several diseases in one patient (`PatientSpec.also`, `patient_twin.Disease`,
+  `disease_masks`). `course` and `with_tumour` refuse such maps.
+- Patient twin: `PatientSpec.tissue_cv` sets the between-patient spread of T1, T2, PD and ADC (0.04
+  when unset, unchanged); a spread that allows zero values or T2 above T1 is refused.
+- CUDA buffers mapped by PyTorch's `expandable_segments` are no longer refused as overrunning their
+  allocation.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
 - `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
 - `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both
@@ -60,6 +61,20 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `nufft_3d` interpolates about 8 times faster on CUDA, in another order of summation: its samples, and the
   closed-form volumes of `scan_volume` and `scan_moving_volume` under motion or gradient errors, differ
   from before by up to `1.8e-7` of the largest.
+
+- `Played.merged` is set for `method="cells"` under a rotation too, where `dropped` now also counts the
+  coherences a readout was too weak to see; `scan_moving_volume` keeps the largest `merged` and
+  `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
+  states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
+  object that turns, and the cost of a smaller one.
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
+  (`unring`), CPU and CUDA. See `docs/cleanup.md`.
+- `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
+  phase-encode pair), and `cleanup.correct_diffusion` (affine per volume with b-vector rotation).
 
 ## [0.1.0]
 

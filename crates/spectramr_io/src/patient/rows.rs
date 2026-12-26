@@ -77,6 +77,8 @@ pub(super) struct Pathology {
     pub stages: &'static [&'static str],
     /// The coarsest pixel that still resolves it.
     pub max_pixel_mm: f64,
+    /// It changes an organ throughout, so focal lesions are painted over it.
+    pub whole_organ: bool,
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
@@ -86,6 +88,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "",
         stages: &[],
         max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
         apply: |_| Ok(()),
     },
     Pathology {
@@ -93,6 +96,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "brain",
         stages: &[],
         max_pixel_mm: 2.0,
+        whole_organ: false,
         apply: ms::apply,
     },
     Pathology {
@@ -100,6 +104,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "brain",
         stages: &stroke::STAGES,
         max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
         apply: stroke::apply,
     },
     Pathology {
@@ -107,6 +112,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "brain",
         stages: &[],
         max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
         apply: tumour::apply,
     },
     Pathology {
@@ -114,6 +120,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "knee",
         stages: &[],
         max_pixel_mm: 0.7,
+        whole_organ: false,
         apply: cartilage::apply,
     },
     Pathology {
@@ -121,6 +128,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "heart",
         stages: &heart::STAGES,
         max_pixel_mm: 3.6,
+        whole_organ: false,
         apply: heart::infarct,
     },
     Pathology {
@@ -128,6 +136,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "abdomen",
         stages: &[],
         max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
         apply: abdomen::lesion,
     },
     Pathology {
@@ -135,6 +144,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "abdomen",
         stages: &[],
         max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
         apply: abdomen::fatty,
     },
     Pathology {
@@ -142,6 +152,7 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         anatomy: "prostate",
         stages: &[],
         max_pixel_mm: 3.2,
+        whole_organ: false,
         apply: prostate::cancer,
     },
 ];

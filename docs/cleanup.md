@@ -108,6 +108,8 @@ positive: undo that sign, multiply by the unit columns of the RAS affine, and ne
 with a Gaussian process, models the eddy field to higher order, and handles motion between slices,
 outlier slices and the susceptibility field. Here each volume gets one affine; intensities are not
 scaled by its Jacobian, and high b-values, which carry little to register on, are less reliable.
+An eddy-current shear also looks partly like a rotation (half its angle), which turns the direction
+though the head did not move: a shear of 0.02 gives about 0.6 degrees.
 
 On a synthetic series moved and stretched by known transforms the error is 0.33 mm at 70 mm from the
 centre and the directions are within 0.04 degrees (4.9 uncorrected). On a real 3 T series (three

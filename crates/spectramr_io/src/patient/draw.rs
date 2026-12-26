@@ -23,6 +23,14 @@ impl Draws {
         }
     }
 
+    /// The block of a further disease, `index` its row in the pathology table.
+    pub fn further(seed: u64, index: usize) -> Self {
+        Draws {
+            stream: Stream::from_owner_seed(seed),
+            next: (3 + index as u64) << 32,
+        }
+    }
+
     /// Uniform in `[0, 1)`.
     pub fn unit(&mut self) -> f64 {
         let mut v = [0.0];
