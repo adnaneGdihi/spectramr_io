@@ -187,7 +187,10 @@ def noise_cpu(samples: Any, std: Any, *, seed: int, threads: int | None = None) 
     return samples
 
 
-def noise_cuda(samples: Any, std: Any, *, seed: int, frame: tuple[int, int]) -> Any:
+def noise_cuda(
+    samples: Any, std: Any, *, seed: int, frame: tuple[int, int], threads: None = None
+) -> Any:
+    """:func:`noise_cpu` on the device; the dispatch refuses ``threads``."""
     from spectramr_io import gpu
 
     gpu.init()

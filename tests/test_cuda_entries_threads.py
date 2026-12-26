@@ -47,6 +47,7 @@ CASES = {
     "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
+    "scanner_twin:noise": ((X, torch.zeros(4)), {"seed": 0}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
 }
@@ -54,7 +55,6 @@ CASES = {
 NO_THREADS = {
     "reorient",
     "window:weight",
-    "scanner_twin:noise",
     "scanner_twin:scan",
     "scanner_twin:play",
     "patient_twin:grow",

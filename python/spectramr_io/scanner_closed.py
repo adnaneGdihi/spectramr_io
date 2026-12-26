@@ -183,7 +183,7 @@ def _run(
         std = torch.full((flat.shape[1],), gain, dtype=torch.float32, device=flat.device)
         flat = dispatch.op(
             "scanner_twin:noise", flat, std, seed=_seed("noise_seed", noise_seed),
-            **({"threads": threads} if flat.device.type == "cpu" else {}),
+            threads=threads,
         )  # fmt: skip
         kspace = flat.reshape(kspace.shape)
     return kspace, a, gain
