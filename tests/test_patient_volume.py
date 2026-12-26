@@ -109,3 +109,14 @@ def test_cuda_matches_the_cpu():
     for a, b in zip(volume(spec, 3, 7.0), volume(spec, 3, 7.0, device="cuda"), strict=True):
         assert b.t2_ms.is_cuda
         assert float((a.labels != b.labels.cpu()).float().mean()) < 1e-3
+
+
+def test_offset_moves_the_stack_by_whole_slices():
+    spec = pt.PatientSpec("brain", "tumour", 3)
+    whole, moved = (
+        volume(spec, 9, 4.0),
+        render_volume(spec, slices=3, slice_mm=4.0, offset=2, field_t=3.0, **GRIDS["brain"]),
+    )
+    assert [m.record["volume"]["z_mm"] for m in moved] == [4.0, 8.0, 12.0]
+    for a, b in zip(moved, whole[5:8], strict=True):
+        assert torch.equal(a.pd, b.pd) and torch.equal(a.lesion, b.lesion)

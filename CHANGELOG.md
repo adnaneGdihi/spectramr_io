@@ -4,6 +4,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `lesion_carry`: the rest position of the tissue at any breathing or heartbeat phase, to cut a lesion
+  grown at rest into moving slices.
+- `patient_volume.render_volume` takes `offset` (whole slices).
+- `growth_step.advance_torch` steps a batch of stacks, `(batch, z, y, x)`.
+- Fixed: a tabulated growth law (`GrowthLaw`) did not multiply the diffusivity through z, so a 3-D
+  growth with a law differs from before (CPU and CUDA).
+
 - `scanner_closed.scan_volume`: spoiled 3-D volumes in closed form, and `scan` with a slice profile.
   Faster slice profiles in the sequence engine. With the new options off, 8 of 18 reference cases
   differ from before by up to 1e-7 (max abs/max) in float32.
