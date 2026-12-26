@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
+  registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
+  millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
 - `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
 - `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both

@@ -2154,6 +2154,7 @@ python/spectramr_io/_kept.py,42,py,impl,R-TWIN-002,A bounded store of what depen
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/blood_flow.py,253,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,148,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
 python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
@@ -2182,14 +2183,13 @@ python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R
 python/spectramr_io/masks/_family.py,246,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
 python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"
 python/spectramr_io/masks/_traj.py,38,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
-python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
-python/spectramr_io/measured_labels.py,211,py,impl,R-TWIN-020,Density of a measured image from tissue classes
 python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
-python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
-python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
-python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
+python/spectramr_io/measured_labels.py,211,py,impl,R-TWIN-020,Density of a measured image from tissue classes
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
+python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
+python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
+python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/nufft_3d.py,142,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
@@ -2233,6 +2233,16 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
+python/spectramr_io/spatial/__init__.py,44,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
+python/spectramr_io/spatial/brain.py,185,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
+python/spectramr_io/spatial/deformable.py,133,py,owner,R-SPATIAL-004,"Demons displacement, intensity matching and Jacobian"
+python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
+python/spectramr_io/spatial/mask_tools.py,167,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
+python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
+python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
+python/spectramr_io/spatial/resample.py,63,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
+python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
+python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
