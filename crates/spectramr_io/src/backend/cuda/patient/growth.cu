@@ -81,15 +81,20 @@ extern "C" __global__ void gr_plane_law(const float* u, float* out, const float*
     out[i] = (w < 0.0f ? 0.0f : w > 1.0f ? 1.0f : w) * gain;
 }
 
+// The flux through z; g (n values, may be null) multiplies a face by g(mean u of the face).
 extern "C" __global__ void gr_layers(const float* u, float* out, const float* cz, unsigned nz,
-                                     unsigned ny, unsigned nx, float dt) {
+                                     unsigned ny, unsigned nx, float dt, const float* g,
+                                     unsigned n) {
     unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
     unsigned long long plane = (unsigned long long)ny * nx;
     if (i >= nz * plane) return;
     unsigned long long z = i / plane;
     float v = u[i];
     float du = 0.0f;
-    if (z + 1 < nz) du += cz[i] * (u[i + plane] - v);
-    if (z > 0) du -= cz[i - plane] * (v - u[i - plane]);
+    if (z + 1 < nz)
+        du += cz[i] * (u[i + plane] - v) * (g ? gr_table(g, n, (u[i + plane] + v) * 0.5f) : 1.0f);
+    if (z > 0)
+        du -= cz[i - plane] * (v - u[i - plane]) *
+              (g ? gr_table(g, n, (v + u[i - plane]) * 0.5f) : 1.0f);
     out[i] = v + dt * du;
 }

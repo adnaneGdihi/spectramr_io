@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import torch
-from spectramr_io.growth_step import Step, advance
+from spectramr_io.growth_step import Step, advance, advance_torch
 from spectramr_io.patient_course import course
 from spectramr_io.patient_twin import PatientSpec, render_patient
 from spectramr_io.tumour_growth import GrowthLaw, grow_tumour
@@ -74,3 +74,29 @@ def test_the_law_kernel_matches_the_torch_steps(decay, rate_u):
     cpu = advance(u, faces, step("cpu"))
     gpu = advance(u.cuda(), tuple(f.cuda() for f in faces), step("cuda"))
     assert torch.allclose(cpu, gpu.cpu(), rtol=0, atol=2e-6)
+
+
+def test_a_law_scales_the_flux_through_z_as_in_plane():
+    """With one diffusion factor in the table, z, y and x must spread alike."""
+    u = torch.zeros(9, 9, 9)
+    u[4, 4, 4] = 0.5
+    faces = (torch.full((9, 8, 9), 0.1), torch.full((9, 9, 8), 0.1), torch.full((8, 9, 9), 0.1))
+    tables = (torch.zeros(5), torch.linspace(0.2, 1.0, 5))
+    out = advance(u, faces, Step(1, 0.01, 0.0, False, 1.0, 0.0, 1, None, tables))
+    near = (out[3, 4, 4], out[4, 3, 4], out[4, 4, 3])
+    assert float(near[0]) == pytest.approx(float(near[1]), rel=0.05) and float(near[0]) > 0
+    half = advance(
+        u, faces, Step(1, 0.01, 0.0, False, 1.0, 0.0, 1, None, (tables[0], tables[1] / 2))
+    )
+    assert float(half[3, 4, 4]) < 0.6 * float(near[0])
+
+
+def test_a_batch_of_stacks_steps_as_each_does():
+    gen = torch.Generator().manual_seed(3)
+    u = torch.rand(2, 4, 5, 6, generator=gen)
+    faces = (torch.rand(2, 4, 4, 6), torch.rand(2, 4, 5, 5), torch.rand(2, 3, 5, 6))
+    step = Step(3, 0.05, 0.02, False, 1.0, 0.0, 2)
+    together = advance_torch(u, faces, step)
+    for i in range(2):
+        alone = advance_torch(u[i], tuple(f[i] for f in faces), step)
+        torch.testing.assert_close(together[i], alone, atol=1e-7, rtol=0)

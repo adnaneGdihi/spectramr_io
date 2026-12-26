@@ -105,3 +105,48 @@ def test_cuda_matches_the_cpu():
     a = grow_tumour(maps, (64, 64), (100.0,))[0]
     b = grow_tumour(replace(maps, **device), (64, 64), (100.0,))[0]
     torch.testing.assert_close(a, b.cpu(), rtol=1e-4, atol=1e-6)
+
+
+def stack_brain(slices=48, cells=48, mm=2.0):
+    """A block of white matter."""
+    from spectramr_io.tissue_ops import stack
+
+    ones = torch.ones(cells, cells)
+    plane = measured_brain(
+        t1_ms=ones * 800.0,
+        t2_ms=ones * 70.0,
+        pd=ones * 0.7,
+        brain=ones > 0,
+        field_t=3.0,
+        fov_mm=(cells * mm, cells * mm),
+        slice_mm=mm,
+    )
+    return stack([plane] * slices, "test")[0]
+
+
+def test_the_front_of_a_ball_approaches_the_fisher_speed_from_below():
+    """A spherical front of Fisher-KPP moves at 2 sqrt(D rho) - 2 D / r."""
+    p = GrowthParams(rho=0.05, d_white=0.3)
+    early, late = grow_tumour(stack_brain(), (24, 24, 24), (200.0, 260.0), p)
+    radius = [(0.75 * float((u > 0.5).sum()) * 8 / math.pi) ** (1 / 3) for u in (early, late)]
+    planar = 2 * math.sqrt(0.05 * 0.3)
+    curved = planar - 2 * 0.3 / (sum(radius) / 2)
+    speed = (radius[1] - radius[0]) / 60
+    assert 0.85 * curved < speed < planar, (speed, curved, planar, radius)
+
+
+def test_no_cells_cross_a_fluid_layer_between_slices():
+    block = stack_brain(slices=16, cells=16)
+    labels = block.labels.clone()
+    labels[9:11] = LABELS.index("csf")
+    u = grow_tumour(replace(block, labels=labels), (4, 8, 8), (400.0,), GrowthParams(rho=0.05))[0]
+    assert (u[9:] == 0).all() and u[4, 8, 8] > 0.99 and u[8].max() > 0.5
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_cuda_matches_the_cpu_on_a_stack():
+    maps = stack_brain(slices=16, cells=32)
+    device = {k: v.cuda() for k, v in vars(maps).items() if isinstance(v, torch.Tensor)}
+    a = grow_tumour(maps, (8, 16, 16), (150.0,))[0]
+    b = grow_tumour(replace(maps, **device), (8, 16, 16), (150.0,))[0]
+    torch.testing.assert_close(a, b.cpu(), rtol=1e-4, atol=1e-6)

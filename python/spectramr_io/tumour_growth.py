@@ -111,12 +111,14 @@ def label_compartments(maps: TissueMaps, density: Any) -> TissueMaps:
 
 def face_coefficients(d: Any, hy: float, hx: float, hz: float | None = None) -> tuple[Any, ...]:
     """``D / h^2`` on the faces along y, x and z of ``d`` ``(..., y, x)``: the harmonic mean, 0 at a
-    closed border. ``hz`` is the spacing of a stack ``(z, y, x)``, else ``None``."""
+    closed border. ``hz`` is the spacing of a stack ``(..., z, y, x)``, else ``None``."""
 
     def face(a: Any, b: Any, h: float) -> Any:
         return 2 * a * b / (a + b).clamp_min(1e-12) / h**2
 
-    dz = None if hz is None or d.shape[0] == 1 else face(d[1:], d[:-1], hz)
+    dz = None
+    if hz is not None and d.shape[-3] > 1:
+        dz = face(d[..., 1:, :, :], d[..., :-1, :, :], hz)
     dy = face(d[..., 1:, :], d[..., :-1, :], hy)
     return dy, face(d[..., 1:], d[..., :-1], hx), dz
 
