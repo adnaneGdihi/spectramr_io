@@ -73,16 +73,20 @@ def _along(x: Any, weights: Any, dim: int) -> Any:
     return x.unfold(dim, len(weights), 1) @ weights
 
 
-def _stencil(x: Any, order: int, dim: int) -> Any:
-    """The fourth-order central difference of ``order`` 0, 1 or 2 along ``dim``, per sample."""
+def _stencil(x: Any, order: int, dim: int, whole: bool) -> Any:
+    """The fourth-order central difference of ``order`` 0, 1 or 2 along ``dim``, per sample.
+    Order 0 is the sample itself; it is cut out where ``whole`` (all finite), else convolved so that
+    a non-finite sample spoils its whole stencil."""
+    if order == 0 and whole:
+        return x.narrow(dim, 2, x.shape[dim] - 4).contiguous()
     weights = ((0, 0, 12, 0, 0), (1, -8, 0, 8, -1), (-1, 16, -30, 16, -1))[order]
     return _along(x, x.real.new_tensor(weights) / 12, dim)
 
 
-def _derivative(x: Any, orders: Sequence[int]) -> Any:
+def _derivative(x: Any, orders: Sequence[int], whole: bool) -> Any:
     """The derivative of ``orders`` (one per trailing axis), cropped by 2 on each side of all."""
     for axis, order in enumerate(orders):
-        x = _stencil(x, order, axis - len(orders))
+        x = _stencil(x, order, axis - len(orders), whole)
     return x
 
 
@@ -95,11 +99,12 @@ def curl(field: Any, voxel: Sequence[float]) -> Any:
     if field.dim() != 4 or field.shape[0] != 3 or len(voxel) != 3 or min(field.shape[1:]) < 5:
         raise ValueError("curl: needs a field (3, X, Y, Z) of 5 voxels or more and 3 voxel sizes")
     x = field.to(torch.complex64 if field.is_complex() else torch.float32)
+    whole = bool(x.isfinite().all())
     parts = []
     for i in range(3):
         a, b = (i + 1) % 3, (i + 2) % 3
-        da = _derivative(x[b], [int(d == a) for d in range(3)]) / (voxel[a] * 1e-3)
-        db = _derivative(x[a], [int(d == b) for d in range(3)]) / (voxel[b] * 1e-3)
+        da = _derivative(x[b], [int(d == a) for d in range(3)], whole) / (voxel[a] * 1e-3)
+        db = _derivative(x[a], [int(d == b) for d in range(3)], whole) / (voxel[b] * 1e-3)
         parts.append(da - db)
     return torch.stack(parts)
 
@@ -137,9 +142,11 @@ def invert(
         gauss = torch.exp(-0.5 * (t / smooth) ** 2)
         for d in range(n):
             x = _along(x, gauss / gauss.sum(), d - n)
-    value = _derivative(x, [0] * n)
+    whole = bool(x.isfinite().all())
+    value = _derivative(x, [0] * n, whole)
     laplacian = sum(
-        _derivative(x, [2 * (d == a) for d in range(n)]) / (voxel[a] * 1e-3) ** 2 for a in range(n)
+        _derivative(x, [2 * (d == a) for d in range(n)], whole) / (voxel[a] * 1e-3) ** 2
+        for a in range(n)
     )
     scale = density * (2 * math.pi * frequency) ** 2
     box = torch.ones(average, device=x.device)
