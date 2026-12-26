@@ -86,3 +86,30 @@ pub fn signal(p: &Plan, o: &Object<'_>, threads: usize) -> Result<(Vec<f32>, f32
     });
     Ok((s, spread))
 }
+
+/// Refuses a spread that is not `(3, cells)`, finite and not negative.
+pub(crate) fn check_spread(spread: Option<&[f32]>, cells: usize) -> Result<()> {
+    match spread {
+        Some(s) if s.len() != 3 * cells => Err(Error::Value(format!(
+            "b0_spread_hz must hold 3 x {cells} values, got {}",
+            s.len()
+        ))),
+        Some(s) if s.iter().any(|v| !(v.is_finite() && *v >= 0.0)) => Err(Error::Value(
+            "b0_spread_hz must be finite and not negative".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The share of a cell's signal left at net dephasing time `tau` (s): the mean phase factor over
+/// uniform off-resonance spreads of `hz` along three axes, `prod sinc(hz tau)`.
+pub(crate) fn dephased(hz: [f64; 3], tau: f64) -> f64 {
+    hz.iter().fold(1.0, |acc, &w| {
+        let x = std::f64::consts::PI * w * tau;
+        if x.abs() < 1e-9 {
+            acc
+        } else {
+            acc * x.sin() / x
+        }
+    })
+}

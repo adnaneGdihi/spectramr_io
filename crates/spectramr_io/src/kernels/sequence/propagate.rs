@@ -29,6 +29,8 @@ pub(super) struct Block<'a> {
     /// `1 / T2'`, 0 for none.
     pub r2_prime: Vec<f64>,
     pub pd: Vec<f32>,
+    /// Intravoxel spread of the off-resonance, Hz along x, y, z; empty for none.
+    pub spread: Vec<[f64; 3]>,
     pub adc: Vec<f64>,
     pub f_hz: Vec<f64>,
     t1: Vec<f64>,
@@ -74,6 +76,12 @@ impl<'a> Block<'a> {
                 None => vec![0.0; cell.len()],
             },
             pd: cell.iter().map(|&i| o.pd[i]).collect(),
+            spread: o.spread.map_or_else(Vec::new, |m| {
+                let n = grid.cells.0 * grid.cells.1;
+                cell.iter()
+                    .map(|&i| std::array::from_fn(|a| f64::from(m[a * n + i])))
+                    .collect()
+            }),
             adc: get(o.adc, 1.0),
             f_hz: cell
                 .iter()

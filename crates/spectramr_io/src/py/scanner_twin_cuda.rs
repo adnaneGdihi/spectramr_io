@@ -71,6 +71,7 @@ fn gpu_scanner_signal(
 
 /// k-space `(coil, line, nx)` into `out`; `scratch` is complex64 `(rows, coil, nx)`.
 #[pyfunction]
+#[pyo3(signature = (plan, device, stream, method, n_coils, s, t2, ppm, b0, coils, rows, scratch, out, spread=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_scanner_kspace(
     py: Python<'_>,
@@ -87,6 +88,7 @@ fn gpu_scanner_kspace(
     rows: &Bound<'_, PyAny>,
     scratch: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
+    spread: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let p = &plan.get().p;
     let method = Method::from_name(method).map_err(err)?;
@@ -111,6 +113,10 @@ fn gpu_scanner_kspace(
             p.g.cells.0 * n_coils * nx,
         )?,
         out: ptr(out, "out", device, "complex64", n_coils * nl * nx)?,
+        spread: spread
+            .map(|t| ptr(t, "b0_spread_hz", device, "float32", 3 * n))
+            .transpose()?
+            .unwrap_or(0),
     };
     py.detach(|| cuda::kspace(p, (device, stream), method, n_coils, b))
         .map_err(err)

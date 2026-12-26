@@ -40,7 +40,7 @@ fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None, spread=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -61,6 +61,7 @@ fn gpu_sequence_play(
     out: &Bound<'_, PyAny>,
     capacity: usize,
     warp: Option<Bound<'_, PyAny>>,
+    spread: Option<Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let p = plan.get();
     let n = p.grid.cells.0 * p.grid.cells.1;
@@ -110,6 +111,11 @@ fn gpu_sequence_play(
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
+        spread: spread
+            .as_ref()
+            .map(|t| ptr(t, "b0_spread_hz", device, "float32", 3 * n))
+            .transpose()?
+            .unwrap_or(0),
         coils: ptr(coils, "coil maps", device, "complex64", blocks * n)?,
         nodes: table("nodes", "float64", 4 * nodes)?,
         routes: table("routes", "int32", 4 * routes)?,

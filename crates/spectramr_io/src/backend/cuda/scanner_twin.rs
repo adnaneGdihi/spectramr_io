@@ -74,6 +74,8 @@ pub struct Sums {
     pub rows: u64,
     pub a: u64,
     pub out: u64,
+    /// `(3, cell)` float32 intravoxel spread, Hz; 0 for none.
+    pub spread: u64,
 }
 
 /// The k-space of the `S` of [`signal`] by `method` (`Separable` or `Direct`).
@@ -105,6 +107,7 @@ pub fn kspace(
             u(p.os),
             Arg::D(p.dwell_s),
             Arg::D(p.g.field_t),
+            Arg::P(b.spread),
         ];
         l.run("st_readout", grid_checked(h * n_coils * nx)?, BLOCK, &mut a)
     };
