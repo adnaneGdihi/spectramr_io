@@ -20,6 +20,7 @@ OPTIONS = {
     "fast_spin_echo": {"tr_ms": 3000.0, "te_ms": 40.0, "echo_train": 8, "echo_spacing_ms": 10.0},
     "gradient_echo": {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0},
     "inversion_recovery": {"tr_ms": 2000.0, "te_ms": 15.0, "ti_ms": 500.0},
+    "phase_contrast": {"tr_ms": 25.0, "te_ms": 8.0, "flip_deg": 25.0, "venc_cm_s": 100.0},
     "spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "dwell_us": 20.0},
 }
 TE = {name: o.get("te_ms", 3.0) for name, o in OPTIONS.items()}
