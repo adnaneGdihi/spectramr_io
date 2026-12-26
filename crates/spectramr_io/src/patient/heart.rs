@@ -131,7 +131,7 @@ pub fn spine(scene: &mut Scene, y: f64) {
 }
 
 /// The half-planes of the sector `mid +- half` rad seen from `c`; `half` below 90 degrees.
-fn sector(c: [f64; 3], mid: f64, half: f64) -> [Con; 2] {
+pub(super) fn sector(c: [f64; 2], mid: f64, half: f64) -> [Con; 2] {
     let edge = |angle: f64, sign: f64| {
         let (sn, cs) = angle.sin_cos();
         Con::Half {
@@ -166,7 +166,7 @@ pub fn infarct(ctx: &mut Ctx) -> Result<()> {
     let c = h.centre;
     let wedge = |half: f64, share: f64| {
         let r = h.endo + share * (h.epi - h.endo) + 0.01;
-        let [p, q] = sector(c, mid, half);
+        let [p, q] = sector([c[0], c[1]], mid, half);
         vec![solid(c, [r, r, 30.0 * r / h.epi]), p, q]
     };
     let wall = [MYOCARDIUM];

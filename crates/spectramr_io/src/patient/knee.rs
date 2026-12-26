@@ -2,6 +2,7 @@
 //! posterior, y superior (negative) to inferior, z medial-lateral; the joint line is near y = 0.
 //! The articular surfaces are circles, so each cartilage has one thickness.
 
+use super::body::column as oval;
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
@@ -29,14 +30,6 @@ pub fn hole(c: [f64; 2], r: f64) -> Con {
     Con::Out {
         c: [c[0], c[1], 0.0],
         a: [r, r, 1e6],
-        rot: 0.0,
-    }
-}
-
-fn oval(x: f64, y: f64, ax: f64, ay: f64) -> Con {
-    Con::In {
-        c: [x, y, 0.0],
-        a: [ax, ay, 1e6],
         rot: 0.0,
     }
 }

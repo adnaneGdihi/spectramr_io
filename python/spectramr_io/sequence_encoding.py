@@ -13,12 +13,16 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
 
 __all__ = ["Encoding", "encode", "is_cartesian", "played_kspace"]
 
 #: Grid steps a sample of a Cartesian sequence may lie off its grid point.
 OFF_GRID = 0.02
+#: Where the samples of an encoding lie, which every scan of its protocol asks for. Entries are by
+#: the identity of the encoding: its arrays must not change after the first use.
+_AT = Kept(32)
 
 
 @dataclass(frozen=True)
@@ -105,7 +109,8 @@ def _nearest(encoding: Encoding, fov_mm: tuple[float, float]) -> tuple[np.ndarra
 
 def is_cartesian(encoding: Encoding, fov_mm: tuple[float, float]) -> bool:
     """Whether every sample lies on the grid of ``fov_mm``; else it needs a gridding NUFFT."""
-    return _nearest(encoding, fov_mm)[1] <= OFF_GRID
+    worst = _AT.of(encoding, tuple(fov_mm), lambda: _nearest(encoding, fov_mm)[1])
+    return worst <= OFF_GRID
 
 
 def played_kspace(
@@ -117,6 +122,18 @@ def played_kspace(
     Raises when a sample is off the grid of ``matrix`` over ``fov_mm`` (a spiral, a radial line, a
     readout on a gradient ramp) or a grid point is read twice.
     """
+    ny, nx = matrix
+    key = (ny, nx, *fov_mm, str(signal.device))
+    index, sampled = _AT.of(encoding, key, lambda: _placed(encoding, matrix, fov_mm, signal.device))
+    out = signal.new_zeros((signal.shape[0], ny * nx))
+    out[:, index] = signal
+    return out.unflatten(1, (ny, nx)), sampled.clone()
+
+
+def _placed(
+    encoding: Encoding, matrix: tuple[int, int], fov_mm: tuple[float, float], device: Any
+) -> tuple[Any, Any]:
+    """``(index, sampled)`` of :func:`played_kspace`: the flat grid point of every sample."""
     import torch
 
     (ny, nx), (fy, fx) = matrix, fov_mm
@@ -132,9 +149,7 @@ def played_kspace(
     index = row * nx + col
     if len(np.unique(index)) != len(index):
         raise ValueError("the sequence reads a k-space point twice: averages are not supported")
-    index = torch.from_numpy(index).to(signal.device)
-    out = signal.new_zeros((signal.shape[0], ny * nx))
-    out[:, index] = signal
-    sampled = torch.zeros(ny * nx, dtype=torch.bool, device=signal.device)
+    index = torch.from_numpy(index).to(device)
+    sampled = torch.zeros(ny * nx, dtype=torch.bool, device=device)
     sampled[index] = True
-    return out.unflatten(1, (ny, nx)), sampled.unflatten(0, (ny, nx))
+    return index, sampled.unflatten(0, (ny, nx))

@@ -146,3 +146,12 @@ def test_the_spoiler_of_a_thin_slice_takes_longer_and_that_of_a_thick_one_does_n
         assert (w.time > 3000) is grows
         _, amp = w._trapezoid(w.time, 5 * w.spoil)
         assert abs(amp) <= w.grad
+
+
+def test_a_kept_placement_is_not_changed_by_its_caller():
+    code = encode(written("gradient_echo"))
+    signal = torch.ones((1, len(code.k)), dtype=torch.complex64)
+    first, mask = played_kspace(signal, code, (N, N), FOV)
+    mask.zero_()
+    again, kept = played_kspace(signal, code, (N, N), FOV)
+    assert torch.equal(first, again) and kept.all()
