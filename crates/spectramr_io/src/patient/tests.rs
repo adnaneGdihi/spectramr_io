@@ -1,8 +1,9 @@
 //! The grid convention, the value table against its other owner, and determinism.
 
+use super::draw::{Rec, get};
 use super::render::{Grid, render};
 use super::tissue::{CORTEX, TISSUES, WHITE};
-use super::{Phase, Request, Spec, build};
+use super::{Disease, Phase, Request, Spec, build};
 use crate::transforms::project::lesion_tissue::{GM, WM};
 
 fn request() -> Request {
@@ -85,4 +86,68 @@ fn a_spread_that_allows_non_physical_tissue_is_refused() {
     }
     assert!(refusal([0.3, 0.3, 0.0, 0.0]).unwrap().contains("above T1"));
     assert_eq!(refusal([0.0, 0.0, 0.4, 0.4]), None);
+}
+
+fn with(spec: Spec, also: &[&str]) -> Spec {
+    let also = also.iter().map(|&p| Disease {
+        pathology: p.into(),
+        ..Disease::default()
+    });
+    Spec {
+        also: also.collect(),
+        ..spec
+    }
+}
+
+#[test]
+fn diseases_that_make_no_sense_together_are_refused_by_name() {
+    let of = |first: &str, also: &[&str]| {
+        let spec = Spec {
+            pathology: first.into(),
+            ..brain(1)
+        };
+        build(&with(spec, also), &request())
+            .err()
+            .unwrap()
+            .to_string()
+    };
+    assert!(of("tumour", &["tumour"]).contains("twice"));
+    assert!(of("tumour", &["healthy"]).contains("no other disease"));
+    assert!(of("healthy", &["stroke"]).contains("no other disease"));
+    assert!(of("stroke", &["liver_lesion"]).contains("belongs to anatomy 'abdomen'"));
+}
+
+#[test]
+fn a_further_disease_keeps_the_first_and_is_drawn_on_its_own() {
+    let spec = |also: &[&str]| {
+        let spec = Spec {
+            pathology: "tumour".into(),
+            ..brain(2)
+        };
+        // 1.75 mm: multiple sclerosis needs 2 mm.
+        let req = Request {
+            matrix: (128, 128),
+            ..request()
+        };
+        build(&with(spec, also), &req).unwrap()
+    };
+    let (alone, two) = (spec(&[]), spec(&["stroke"]));
+    let three = spec(&["multiple_sclerosis", "stroke"]);
+    let entry = |p: &super::Patient, name: &str| {
+        let Some(Rec::L(all)) = get(&p.record, "diseases") else {
+            panic!("no diseases")
+        };
+        let own = all.iter().find(|d| match d {
+            Rec::M(m) => get(m, "pathology") == Some(&Rec::S(name.into())),
+            _ => false,
+        });
+        own.cloned().expect(name)
+    };
+    assert_eq!(entry(&two, "stroke"), entry(&three, "stroke"));
+    let Rec::M(tumour) = entry(&two, "tumour") else {
+        panic!("not a record")
+    };
+    for (key, value) in &tumour[1..] {
+        assert_eq!(get(&alone.record, key), Some(value), "{key}");
+    }
 }

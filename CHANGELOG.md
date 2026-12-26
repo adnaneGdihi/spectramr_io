@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Patient twin: several diseases in one patient (`PatientSpec.also`, `patient_twin.Disease`,
+  `disease_masks`). `course` and `with_tumour` refuse such maps.
 - Patient twin: `PatientSpec.tissue_cv` sets the between-patient spread of T1, T2, PD and ADC (0.04
   when unset, unchanged); a spread that allows zero values or T2 above T1 is refused.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.

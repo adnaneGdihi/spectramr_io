@@ -18,7 +18,7 @@ from typing import Any
 from spectramr_io.growth_step import Step, advance
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
-from spectramr_io.tissue_ops import fill, tissue_mask
+from spectramr_io.tissue_ops import fill, refuse_several, tissue_mask
 
 __all__ = [
     "DENSITY_KNOTS",
@@ -248,6 +248,7 @@ def with_tumour(maps: TissueMaps, density: Any, *, visible: float) -> TissueMaps
         raise ValueError(f"density {tuple(density.shape)} is not on the maps' grid {maps.pd.shape}")
     if not 0 < visible < 1:
         raise ValueError(f"visible must be in (0, 1), got {visible}")
+    refuse_several(maps, "with_tumour")
     white = tissue_mask(maps, "white_matter")
     u = density.clamp(0, 1)
     knots = torch.tensor(DENSITY_KNOTS, dtype=u.dtype, device=u.device)
