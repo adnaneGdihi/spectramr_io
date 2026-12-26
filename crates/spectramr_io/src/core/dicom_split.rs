@@ -1,13 +1,15 @@
 //! The volumes of a set of DICOM headers. Frames belong to one volume when they share the series,
 //! the image size and sample type, the orientation, the image type and part (magnitude, phase,
-//! real, imaginary) and every acquisition parameter (`dicom_acq.rs`): echo, inversion and
-//! repetition time, flip angle, b-value and direction. Frames that agree in all of these and lie at
-//! the same position are repeats: the k-th repeat at each position, in the order of temporal
-//! position, acquisition number, instance number and frame, is time point k. Positions with
-//! different numbers of repeats raise, since an incomplete time point cannot be told from a gap.
-//! Names are in `dicom_names.rs`.
+//! real, imaginary) and every acquisition parameter (`dicom_acq.rs`): echo and repetition time,
+//! flip angle, b-value and direction. The inversion time separates them only when some position
+//! occurs at several, since the slices of one volume may each have their own. Frames that agree in
+//! all of these and lie at the same position are repeats: the k-th repeat at each position, in the
+//! order of temporal position, acquisition number, instance number and frame, is time point k.
+//! Positions with different numbers of repeats raise, since an incomplete time point cannot be told
+//! from a gap. Names are in `dicom_names.rs`.
 
 use super::dicom::{Error, Header, bad};
+use super::dicom_acq::Acq;
 use super::dicom_geometry::{SAME_POS_MM, Slice, all_slices, dot, normal};
 use super::dicom_names::name_all;
 use std::collections::HashMap;
@@ -46,11 +48,15 @@ fn orientations(slices: &[Slice]) -> Vec<usize> {
     slices.iter().map(&mut index).collect()
 }
 
-/// Everything two frames of one volume share, spelled exactly.
+/// Everything two frames of one volume share, spelled exactly; [`inversions`] adds its part.
 fn key(h: &Header, s: &Slice, plane: usize) -> String {
     let l = h.label(s.frame);
+    let acq = Acq {
+        ti: None,
+        ..h.acq(s.frame).clone()
+    };
     format!(
-        "{}|{}x{}|{:?}/{}|{:?}|{plane}|{}|{:?}|{:?}",
+        "{}|{}x{}|{:?}/{}|{:?}|{plane}|{}|{:?}|{acq:?}",
         h.series_uid,
         h.rows,
         h.cols,
@@ -59,21 +65,17 @@ fn key(h: &Header, s: &Slice, plane: usize) -> String {
         h.photometric,
         l.image_type,
         l.part,
-        h.acq(s.frame)
     )
 }
 
-/// The k-th repeat at every position of `g`, for each k.
-fn repeats(files: &[Header], mut g: Vec<Slice>) -> Res<Vec<Vec<Slice>>> {
+/// `g` by position along the slice normal; `None` when a slice has no position.
+fn positions(g: &[Slice]) -> Res<Option<Vec<Vec<Slice>>>> {
     let (Some(iop), true) = (g[0].plane.iop, g.iter().all(|s| s.plane.ipp.is_some())) else {
-        return Ok(vec![g]);
+        return Ok(None);
     };
     let n = normal(&iop)?;
     let proj = |s: &Slice| s.plane.ipp.map_or(0.0, |p| dot(&p, &n));
-    let when = |s: &Slice| {
-        let (h, l) = (&files[s.file], files[s.file].label(s.frame));
-        (l.time, l.acquisition, h.instance, s.file, s.frame)
-    };
+    let mut g = g.to_vec();
     g.sort_by(|a, b| proj(a).total_cmp(&proj(b)));
     let mut stacks: Vec<Vec<Slice>> = Vec::new();
     for s in g {
@@ -82,6 +84,38 @@ fn repeats(files: &[Header], mut g: Vec<Slice>) -> Res<Vec<Vec<Slice>>> {
             _ => stacks.push(vec![s]),
         }
     }
+    Ok(Some(stacks))
+}
+
+/// `g` by inversion time when a position occurs at several, else `g` whole.
+fn inversions(files: &[Header], g: Vec<Slice>) -> Res<Vec<Vec<Slice>>> {
+    let ti = |s: &Slice| files[s.file].acq(s.frame).ti;
+    if g.iter().all(|s| ti(s) == ti(&g[0])) {
+        return Ok(vec![g]);
+    }
+    let stacks = positions(&g)?.unwrap_or_default();
+    if stacks.iter().all(|v| v.iter().all(|s| ti(s) == ti(&v[0]))) {
+        return Ok(vec![g]);
+    }
+    let mut sets: Vec<Vec<Slice>> = Vec::new();
+    for s in g {
+        match sets.iter_mut().find(|v| ti(&v[0]) == ti(&s)) {
+            Some(v) => v.push(s),
+            None => sets.push(vec![s]),
+        }
+    }
+    Ok(sets)
+}
+
+/// The k-th repeat at every position of `g`, for each k.
+fn repeats(files: &[Header], g: Vec<Slice>) -> Res<Vec<Vec<Slice>>> {
+    let Some(mut stacks) = positions(&g)? else {
+        return Ok(vec![g]);
+    };
+    let when = |s: &Slice| {
+        let (h, l) = (&files[s.file], files[s.file].label(s.frame));
+        (l.time, l.acquisition, h.instance, s.file, s.frame)
+    };
     let most = stacks.iter().map(Vec::len).max().unwrap_or(0);
     if let Some(v) = stacks.iter().find(|v| v.len() != most) {
         return bad(format!(
@@ -116,15 +150,17 @@ pub fn split(files: &[Header]) -> Res<Vec<Group>> {
     }
     let mut groups = Vec::new();
     for (plane, set) in sets {
-        let times = repeats(files, set)?;
-        let repeats = times.len();
-        groups.extend(times.into_iter().enumerate().map(|(repeat, slices)| Group {
-            name: String::new(),
-            slices,
-            plane,
-            repeat,
-            repeats,
-        }));
+        for set in inversions(files, set)? {
+            let times = repeats(files, set)?;
+            let repeats = times.len();
+            groups.extend(times.into_iter().enumerate().map(|(repeat, slices)| Group {
+                name: String::new(),
+                slices,
+                plane,
+                repeat,
+                repeats,
+            }));
+        }
     }
     groups.sort_by_cached_key(|g| {
         let first = g.slices.iter().map(|s| (files[s.file].instance, s.frame));

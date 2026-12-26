@@ -93,3 +93,17 @@ fn an_incomplete_time_point_raises() {
         .to_string();
     assert!(e.contains("incomplete"), "{e}");
 }
+
+#[test]
+fn an_inversion_time_per_slice_does_not_split_a_volume() {
+    let ti = |v| Acq {
+        ti: Some(v),
+        ..Acq::default()
+    };
+    let mut files = vec![image(0.0, 1, ti(50.0), None), image(3.0, 2, ti(90.0), None)];
+    assert_eq!(names_of(&files), ["volume"]);
+    for (z, t) in [(0.0, 90.0), (3.0, 50.0)] {
+        files.push(image(z, files.len() as i64 + 1, ti(t), None));
+    }
+    assert_eq!(names_of(&files), ["ti1", "ti2"]);
+}

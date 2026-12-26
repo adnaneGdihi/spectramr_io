@@ -6,10 +6,20 @@ import spectramr_io as sio
 from spectramr_io import _native
 from spectramr_io.read import list_dicom, read_dicom_volumes
 from spectramr_io.testing.dicom import ds, rotation, write
+from test_dicom_compressed import RLE, rle
 
 pydicom = pytest.importorskip("pydicom")
 
 SHAPE = (6, 5)
+
+
+def geometry(z, rot=np.eye(3)):
+    """The plane of slice `z`, 3 mm apart along the normal of `rot`'s first two rows."""
+    return {
+        "ImageOrientationPatient": [ds(c) for c in (*rot[0], *rot[1])],
+        "ImagePositionPatient": [ds(c) for c in 3.0 * z * np.cross(rot[0], rot[1])],
+        "PixelSpacing": [ds(1.5), ds(0.75)],
+    }
 
 
 def folder_of(path, kinds, n=3, oblique=False):
@@ -17,19 +27,15 @@ def folder_of(path, kinds, n=3, oblique=False):
     volume's first slice, then every second one. Returns the stored pixels of each volume."""
     path.mkdir()
     rot = rotation(2) if oblique else np.eye(3)
-    normal = np.cross(rot[0], rot[1])
     r = np.random.default_rng(0)
     px = r.integers(0, 4000, (len(kinds), n, *SHAPE)).astype(np.uint16)
     count = 0
     for z in range(n):
         for v, tags in enumerate(kinds):
             count += 1
-            geometry = {
-                "ImageOrientationPatient": [ds(c) for c in (*rot[0], *rot[1])],
-                "ImagePositionPatient": [ds(c) for c in 3.0 * z * normal],
-                "PixelSpacing": [ds(1.5), ds(0.75)],
-            }
-            write(path / f"{count:04d}.dcm", px[v, z], instance=count, **{**geometry, **tags})
+            write(
+                path / f"{count:04d}.dcm", px[v, z], instance=count, **{**geometry(z, rot), **tags}
+            )
     return px
 
 
@@ -118,6 +124,20 @@ def test_magnitude_phase_inversion_flip_and_series(tmp_path):
     np.testing.assert_array_equal(sio.load(tmp_path / "s", key="s7").array, px[0])
 
 
+def test_inversion_time_separates_volumes_only_at_one_position(tmp_path):
+    px = folder_of(tmp_path / "s", [{}])
+    for k, f in enumerate(sorted((tmp_path / "s").iterdir())):
+        write(f, px[0, k], instance=k + 1, **geometry(k), InversionTime=ds(100 * (k + 1)))
+    (v,) = list_dicom(tmp_path / "s")
+    assert (v["name"], v["shape"]) == ("volume", (3, *SHAPE))
+    for key in (None, "volume"):
+        np.testing.assert_array_equal(sio.load(tmp_path / "s", key=key).array, px[0])
+    folder_of(tmp_path / "ti", [{"InversionTime": ds(t)} for t in (50, 400)])
+    assert names(tmp_path / "ti") == ["ti1", "ti2"]
+    with pytest.raises(ValueError, match="2 volumes: ti1, ti2"):
+        sio.load(tmp_path / "ti")
+
+
 def test_time_points_follow_temporal_position_then_instance(tmp_path):
     px = folder_of(tmp_path / "t", [{"TemporalPositionIdentifier": 3 - k} for k in range(3)])
     got = read_dicom_volumes(tmp_path / "t")
@@ -136,20 +156,21 @@ def test_orientations_of_a_localizer(tmp_path):
     folder.mkdir()
     frames = [(1, 0, 0, 0, 1, 0), (0, 1, 0, 0, 0, -1), (1, 0, 0, 0, 0, -1)]
     for k, iop in enumerate(frames):
-        geometry = {
+        plane = {
             "ImageOrientationPatient": [ds(v) for v in iop],
             "ImagePositionPatient": [ds(0)] * 3,
             "PixelSpacing": [ds(1), ds(1)],
             "SliceThickness": ds(5),
         }
-        write(folder / f"{k}.dcm", np.full(SHAPE, k, np.uint16), instance=k + 1, **geometry)
+        write(folder / f"{k}.dcm", np.full(SHAPE, k, np.uint16), instance=k + 1, **plane)
     assert names(folder) == ["plane1", "plane2", "plane3"]
     array, attrs = sio.load(folder, key="plane2")
     assert array.shape == (1, *SHAPE) and (array == 1).all()
     np.testing.assert_allclose(attrs["affine"][:3, 1], (0, 1, 0))
 
 
-def test_an_enhanced_file_with_two_echoes(tmp_path):
+@pytest.mark.parametrize("ts", [None, RLE])
+def test_an_enhanced_file_with_two_echoes(tmp_path, ts):
     from pydicom.dataset import Dataset
 
     def seq(**kw):
@@ -175,10 +196,12 @@ def test_an_enhanced_file_with_two_echoes(tmp_path):
         SOPClassUID="1.2.840.10008.5.1.4.1.1.4.1",
         SharedFunctionalGroupsSequence=[shared],
         PerFrameFunctionalGroupsSequence=frames,
+        **({} if ts is None else {"ts": ts, "encoded": [rle(x) for x in px]}),
     )
     got = read_dicom_volumes(f)
     assert list(got) == ["echo1", "echo2"]
-    np.testing.assert_array_equal(got["echo2"][0], px[1::2])
+    for k, name in enumerate(got):
+        np.testing.assert_array_equal(got[name][0], px[k::2])
     assert got["echo2"][1]["volume"]["echo_time"] == 6
     assert got["echo2"][1]["affine"][2, 2] == 2
     np.testing.assert_array_equal(_native.read_dicom(f.read_bytes(), volume="echo1")[0], px[::2])

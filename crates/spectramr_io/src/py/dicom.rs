@@ -155,12 +155,7 @@ fn acq_of(d: Option<&Bound<'_, PyDict>>) -> PyResult<Acq> {
 
 fn part_of(name: Option<&str>) -> PyResult<Option<Part>> {
     const PARTS: Names<Part> = Names::pairs(
-        &[
-            ("magnitude", Part::Magnitude),
-            ("phase", Part::Phase),
-            ("real", Part::Real),
-            ("imaginary", Part::Imaginary),
-        ],
+        &Part::NAMES,
         "part is one of {names}; got {name:?}",
         List::Plain,
     );

@@ -11,9 +11,9 @@
 
 use super::dicom::{Error, Header, bad};
 use super::dicom_bytes::parse;
-use super::dicom_codec::{Codec, Fragments, codec};
+use super::dicom_codec::{Codec, Fragments, FrameSpec, codec};
 use super::dicom_mosaic::untile;
-use super::dicom_pixels::Frame;
+use super::dicom_pixels::{Frame, decoded};
 use super::dicom_source::Handle;
 use super::dicom_tags::err_at;
 use dicom_core::value::{PrimitiveValue, Value};
@@ -119,10 +119,7 @@ pub fn pixel_samples(h: &Header) -> Res<Samples> {
         None => samples_of(parse(&src, &h.framing, false)?, h, need)?,
     };
     let s = s.for_header(h);
-    match h.tiles {
-        0 => Ok(s),
-        _ => untile(s, h),
-    }
+    Ok(if h.tiles == 0 { s } else { untile(s, h) })
 }
 
 fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize) -> Res<Samples> {
@@ -167,9 +164,16 @@ fn coded<I>(c: Codec, v: Value<I>, h: &Header) -> Res<Samples> {
     let (table, parts) = seq.into_parts();
     // A mosaic is one stored image, whatever number of slices it holds.
     let images = if h.tiles == 0 { h.frames } else { 1 };
-    Fragments::new(c, &table, parts.into_vec(), images)
-        .map(Samples::Coded)
-        .map_err(|e| err_at(h.path(), e))
+    let c = Fragments::new(c, &table, parts.into_vec(), images).map_err(|e| err_at(h.path(), e))?;
+    if h.tiles == 0 {
+        return Ok(Samples::Coded(c));
+    }
+    let whole = FrameSpec {
+        rows: h.rows * h.tiles,
+        cols: h.cols * h.tiles,
+        ..h.spec()
+    };
+    Ok(Samples::Bytes(decoded(&c, h, 0, whole)?))
 }
 
 #[cfg(test)]

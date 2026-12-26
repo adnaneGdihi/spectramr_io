@@ -104,23 +104,11 @@ fn gather<T: Copy>(src: &[T], h: &Header, item: usize) -> Vec<T> {
     out
 }
 
-/// The samples of a mosaic picture as consecutive tiles, so that frame `t` is tile `t`.
-pub fn untile(s: Samples, h: &Header) -> Res<Samples> {
-    let size = h.kind().0;
-    Ok(match s {
-        Samples::Bytes(b) => Samples::Bytes(gather(&b, h, size)),
+/// The samples of a decoded mosaic picture as consecutive tiles, so that frame `t` is tile `t`.
+pub fn untile(s: Samples, h: &Header) -> Samples {
+    match s {
+        Samples::Bytes(b) => Samples::Bytes(gather(&b, h, h.kind().0)),
         Samples::Words(w) => Samples::Words(gather(&w, h, 1)),
-        Samples::Coded(c) => {
-            let whole = Header {
-                rows: h.rows * h.tiles,
-                cols: h.cols * h.tiles,
-                ..h.clone()
-            };
-            let px = Samples::Coded(c).with(&whole, 0, |f| match f {
-                super::dicom_pixels::Frame::Bytes(b) => gather(b, h, size),
-                super::dicom_pixels::Frame::Words(_) => Vec::new(),
-            })?;
-            Samples::Bytes(px)
-        }
-    })
+        coded => coded,
+    }
 }

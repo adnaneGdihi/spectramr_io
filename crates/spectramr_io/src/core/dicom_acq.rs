@@ -8,7 +8,8 @@
 //! b-value and the direction (patient axes) in the documented private (0019,xx0C) and (0019,xx0E).
 
 use super::dicom_tags::{
-    err_at, fixed, floats, group_items, item, private, private_doubles, private_number, text,
+    err_at, fixed, floats, group_items, item, per_frame, private, private_doubles, private_number,
+    text,
 };
 use super::error::Error;
 use super::reader::Attr;
@@ -115,11 +116,7 @@ pub fn acquisitions(obj: &Obj, path: &Path) -> Res<Vec<Acq>> {
         .iter()
         .map(|f| Ok(overlay(&acq, from(f, obj, path)?)))
         .collect::<Res<Vec<Acq>>>()?;
-    Ok(match all.first() {
-        None => vec![acq],
-        Some(a) if all.iter().all(|b| a == b) => vec![a.clone()],
-        Some(_) => all,
-    })
+    Ok(per_frame(acq, all))
 }
 
 /// Refuse a file read as one volume whose frames differ in a parameter [`differs`] compares.

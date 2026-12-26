@@ -5,9 +5,12 @@
 //! string holds, and the samples are made with the rounded one, so a reader computes the same
 //! product. No value moves by more than half a slope; the error is also measured on every value.
 
+use super::cast_kernel::cast_bytes;
+use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::Error;
 use super::half::{BF16, F16};
+use super::scoped_par;
 use super::strided::View;
 
 type Res<T> = Result<T, Error>;
@@ -42,39 +45,32 @@ pub fn decimal(v: f64) -> String {
 }
 
 impl Pixels<'_> {
+    /// The stored bytes of slice `k`.
+    fn bytes(&self, k: usize) -> Vec<u8> {
+        let n = self.pixels();
+        let mut b = vec![0u8; n * self.dtype.size()];
+        self.view.gather(k * n, &mut b);
+        b
+    }
+
     /// The values of slice `k`, as f64 (exact for every
     /// type but 64-bit integers beyond 2^53, which `plan` refuses).
     fn slice(&self, k: usize) -> Vec<f64> {
-        let n = self.pixels();
-        let size = self.dtype.size();
-        let mut b = vec![0u8; n * size];
-        self.view.gather(k * n, &mut b);
-        if self.big && size > 1 {
-            super::convert::swap_in_place(&mut b, size);
-        }
-        macro_rules! read {
-            ($t:ty, $f:expr) => {
-                b.as_chunks::<{ std::mem::size_of::<$t>() }>()
-                    .0
-                    .iter()
-                    .map(|c| $f(<$t>::from_ne_bytes(*c)))
-                    .collect()
-            };
-        }
-        match self.dtype {
-            DType::Bool | DType::U8 => b.iter().map(|&v| f64::from(v)).collect(),
-            DType::I8 => read!(i8, f64::from),
-            DType::U16 => read!(u16, f64::from),
-            DType::I16 => read!(i16, f64::from),
-            DType::U32 => read!(u32, f64::from),
-            DType::I32 => read!(i32, f64::from),
-            DType::U64 => read!(u64, |v| v as f64),
-            DType::I64 => read!(i64, |v| v as f64),
-            DType::F16 => read!(u16, |v| F16(v).to_f64()),
-            DType::BF16 => read!(u16, |v| f64::from(BF16(v).to_f32())),
-            DType::F32 => read!(f32, f64::from),
-            DType::F64 | DType::C64 | DType::C128 => read!(f64, |v| v),
-        }
+        let b = self.bytes(k);
+        let mut out = vec![0f64; self.pixels()];
+        super::super::by_src!(self.dtype, S => {
+            cast_bytes::<S, f64>(&b, self.big, &mut out, (0, 0), None);
+        }, _ => match self.dtype {
+            DType::Bool => out.iter_mut().zip(&b).for_each(|(o, &v)| *o = f64::from(v)),
+            half => for (o, c) in out.iter_mut().zip(b.as_chunks::<2>().0) {
+                let v = if self.big { u16::from_be_bytes(*c) } else { u16::from_le_bytes(*c) };
+                *o = match half {
+                    DType::F16 => F16(v).to_f64(),
+                    _ => f64::from(BF16(v).to_f32()),
+                };
+            },
+        });
+        out
     }
 
     fn pixels(&self) -> usize {
@@ -87,18 +83,21 @@ impl Pixels<'_> {
 
     /// `(min, max)` over the volume; a NaN or infinity raises.
     fn range(&self) -> Res<(f64, f64)> {
-        let mut r = (f64::INFINITY, f64::NEG_INFINITY);
-        for k in 0..self.slices() {
-            for v in self.slice(k) {
+        let start = (f64::INFINITY, f64::NEG_INFINITY);
+        let all: Vec<usize> = (0..self.slices()).collect();
+        let spans = scoped_par::try_map(&all, |&k| {
+            self.slice(k).into_iter().try_fold(start, |r, v| {
                 if !v.is_finite() {
                     return Err(Error::Value(format!(
                         "slice {k} holds {v}; a DICOM image stores finite values only"
                     )));
                 }
-                r = (r.0.min(v), r.1.max(v));
-            }
-        }
-        Ok(r)
+                Ok((r.0.min(v), r.1.max(v)))
+            })
+        })?;
+        Ok(spans
+            .into_iter()
+            .fold(start, |r, v| (r.0.min(v.0), r.1.max(v.1))))
     }
 
     /// How the volume is stored.
@@ -144,6 +143,13 @@ impl Pixels<'_> {
 
     /// Slice `k` as little-endian samples, and the largest error of a stored value.
     pub fn encode(&self, k: usize, s: Stored) -> (Vec<u8>, f64) {
+        if s.slope.is_none() && self.dtype.size() == s.size {
+            let mut b = self.bytes(k);
+            if self.big && s.size > 1 {
+                swap_in_place(&mut b, s.size);
+            }
+            return (b, 0.0);
+        }
         let slope = s.slope.unwrap_or(1.0);
         let (lo, hi) = if s.signed {
             (-32768.0, 32767.0)
@@ -151,7 +157,7 @@ impl Pixels<'_> {
             (0.0, 65535.0)
         };
         let v = self.slice(k);
-        let mut out = Vec::with_capacity(v.len() * s.size + 1);
+        let mut out = Vec::with_capacity(v.len() * s.size);
         let mut worst = 0f64;
         for x in v {
             let q = (x / slope).round().clamp(lo, hi);

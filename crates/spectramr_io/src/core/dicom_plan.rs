@@ -3,9 +3,8 @@
 //!
 //! Peak memory: output + per thread one file's pixel samples (+ one decoded frame when the
 //! selection is a part of each frame). A multi-frame file read whole holds its samples once,
-//! shared by the threads; fewer frames are read one by one. Picked slices decode on scoped threads
-//! (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes its own slab, so the bytes do
-//! not depend on the thread count. The sample loop masks bits per element, without SIMD.
+//! shared by the threads and by the plans of its volumes; fewer frames are read one by one. Picked
+//! slices decode on scoped threads (`scoped_par`), each into its own slab.
 //!
 //! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
 //! selection. `fill` reads each picked file's PixelData with one `pread` at the offset that pass
@@ -46,7 +45,7 @@
 //! then `+ f32(inter)`, each rounded. The output is the caller's float, so the route casts
 //! nothing.
 
-use super::dicom::{Error, Header, Kind, read_header, series_headers};
+use super::dicom::{Error, Header, Kind, Samples, read_header, series_headers};
 pub use super::dicom_fill::fill;
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_source::Source;
@@ -103,6 +102,8 @@ pub struct Plan {
     pub rescale: bool,
     /// The record of the volume a caller named (`dicom_volumes.rs`), else empty.
     pub volume: Attrs,
+    /// All samples of the file, when several plans share one read of them.
+    pub samples: Option<Arc<Samples>>,
 }
 
 pub(super) fn not_bare(sel: &Selector) -> Res<()> {
@@ -216,13 +217,13 @@ pub fn plan_files(
         shape_on_disk: on_disk,
         rescale,
         volume: Attrs::new(),
+        samples: None,
     })
 }
 
 impl Plan {
-    /// [`Reader::open`] of a path or an in-memory file (`dicom_source.rs`), with every sample in
-    /// `float` when given; `force` relaxes the framing (`dicom_bytes.rs`). The selector's key names
-    /// one volume of a file or folder that holds several.
+    /// [`Reader::open`] of a path or an in-memory file, with every sample in `float` when given;
+    /// `force` relaxes the framing (`dicom_bytes.rs`). The selector's key names one volume.
     pub fn open_source(
         src: &Source,
         sel: &Selector,
@@ -235,12 +236,11 @@ impl Plan {
             return plan(src, &sel.items, float, force, rescale);
         };
         if force {
-            return Err(Error::Value(
-                "force=True does not apply to a named volume".into(),
-            ));
+            let m = "force=True does not apply to a named volume";
+            return Err(Error::Value(m.into()));
         }
-        let names = std::slice::from_ref(name);
-        let mut one = super::dicom_volumes::open(src, Some(names), sel, float, rescale)?;
+        let one = Some(std::slice::from_ref(name));
+        let mut one = super::dicom_volumes::open(src, one, sel, float, rescale)?;
         Ok(one.remove(0).1)
     }
 }

@@ -129,6 +129,17 @@ pub fn group_items(obj: &Obj) -> (Option<&Obj>, &[Obj]) {
     )
 }
 
+/// The per-frame values `all`, one entry when they are equal; `base` when there are no frames.
+pub fn per_frame<T: PartialEq>(base: T, mut all: Vec<T>) -> Vec<T> {
+    if all.is_empty() {
+        return vec![base];
+    }
+    if all.iter().all(|v| *v == all[0]) {
+        all.truncate(1);
+    }
+    all
+}
+
 /// The item of macro `seq` for one frame: per-frame, else shared; in both groups it raises.
 fn macro_item<'a>(
     frame: Option<&'a Obj>,

@@ -4,7 +4,7 @@
 //! functional groups (PS3.3 C.8.13.3.1, C.7.6.16.2.2). A part not written in a public element is
 //! read from GE's documented private Raw Data Type (0043,xx2F) of the block "GEMS_PARM_01".
 
-use super::dicom_tags::{group_items, item, private, text};
+use super::dicom_tags::{group_items, item, per_frame, private, text};
 use dicom_core::Tag;
 use dicom_dictionary_std::tags;
 use dicom_object::InMemDicomObject as Obj;
@@ -19,10 +19,15 @@ pub enum Part {
 
 impl Part {
     /// In a file's `Raw Data Type` order (GE): 0 magnitude, 1 phase, 2 real, 3 imaginary.
-    pub const ALL: [Part; 4] = [Part::Magnitude, Part::Phase, Part::Real, Part::Imaginary];
+    pub const NAMES: [(&str, Part); 4] = [
+        ("magnitude", Part::Magnitude),
+        ("phase", Part::Phase),
+        ("real", Part::Real),
+        ("imaginary", Part::Imaginary),
+    ];
 
     pub fn name(self) -> &'static str {
-        ["magnitude", "phase", "real", "imaginary"][self as usize]
+        Part::NAMES[self as usize].0
     }
 
     /// ImageType value 3 of a classic MR image: `M`, `P`, `R`, `I`.
@@ -33,7 +38,7 @@ impl Part {
     /// One ImageType value or a ComplexImageComponent: `M`, `M_FFE`, `MAGNITUDE`, `PHASE MAP`, ...
     fn of(v: &str) -> Option<Part> {
         let v = v.trim();
-        Part::ALL.into_iter().find(|p| {
+        Part::NAMES.map(|(_, p)| p).into_iter().find(|p| {
             let c = p.code();
             v == c
                 || v.eq_ignore_ascii_case(p.name())
@@ -65,7 +70,7 @@ fn top(obj: &Obj) -> Label {
     let raw = || {
         let el = private(obj, 0x0043, "GEMS_PARM_01", 0x2F)?;
         let code: usize = el.value().to_int().ok()?;
-        Part::ALL.get(code).copied()
+        Part::NAMES.get(code).map(|p| p.1)
     };
     Label {
         part: part.or_else(raw),
@@ -97,12 +102,8 @@ pub fn labels(obj: &Obj) -> Vec<Label> {
     if let Some(s) = shared {
         base = overlay(&base, s);
     }
-    let all: Vec<Label> = frames.iter().map(|f| overlay(&base, f)).collect();
-    match all.first() {
-        None => vec![base],
-        Some(a) if all.iter().all(|b| a == b) => vec![a.clone()],
-        Some(_) => all,
-    }
+    let all = frames.iter().map(|f| overlay(&base, f)).collect();
+    per_frame(base, all)
 }
 
 #[cfg(test)]

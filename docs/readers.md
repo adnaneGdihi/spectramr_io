@@ -248,8 +248,9 @@ and `read.read_dicom_volumes(path)` returns `{name: (array, attrs)}`. A plain `l
 raises and lists the names.
 
 Images belong to one volume when they share series, size, sample type, orientation, image type and
-part (magnitude, phase, real, imaginary), echo, repetition and inversion time, flip angle, field,
-b-value and direction. Images that agree in all of these at one position are time points, in the order
+part (magnitude, phase, real, imaginary), echo and repetition time, flip angle, field, b-value and
+direction. Inversion times separate volumes only where one position occurs at several, so a volume
+with one inversion time per slice stays whole, as `load` reads it. Images that agree in all of these at one position are time points, in the order
 of temporal position, acquisition number and instance number; a time point with a missing slice raises.
 Names hold what differs: `echo1`, `ti2`, `fa15`, `b1000_dir3`, `b0_t2`, `phase`, `s5_echo1`, `t01`
 (echo, TI and TR are ranks; flip angle and b are values). Read the numbers from the record, not from

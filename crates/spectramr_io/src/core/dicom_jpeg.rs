@@ -26,12 +26,7 @@ fn check(data: &[u8], spec: FrameSpec) -> Res<()> {
         at = s.end;
         match s.code {
             0xC3 => {
-                let parts = byte(s.body, 5)?;
-                if parts != 1 {
-                    return bad(format!("{parts} components; only one is read"));
-                }
-                let p = usize::from(byte(s.body, 0)?);
-                spec.check(be16(s.body, 1)?, be16(s.body, 3)?, p)?;
+                spec.frame_header("JPEG lossless", s.body)?;
                 sized = true;
             }
             0xC0..=0xCF if !matches!(s.code, 0xC4 | 0xC8 | 0xCC) => {
@@ -63,7 +58,9 @@ pub fn decode(data: &[u8], spec: FrameSpec) -> Res<Vec<u8>> {
     let mut d = Decoder::new(data);
     let px = d.decode().map_err(fail)?;
     match d.info().map(|i| i.pixel_format) {
+        Some(PixelFormat::L8) if spec.size == 1 => Ok(px),
         Some(PixelFormat::L8) => Ok(spec.pack(px.iter().map(|&v| u16::from(v)))),
+        Some(PixelFormat::L16) if spec.size == 2 && cfg!(target_endian = "little") => Ok(px),
         Some(PixelFormat::L16) => {
             let words = px.as_chunks::<2>().0;
             Ok(spec.pack(words.iter().map(|w| u16::from_ne_bytes(*w))))

@@ -7,6 +7,7 @@ use super::dicom_pixels::{Frame, Sample, decode};
 use super::dicom_plan::Plan;
 use super::scoped_par;
 use super::select::gather;
+use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
@@ -45,7 +46,10 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
                 with_frame(&src, h0, at, s.frame, |f| put(h0, s, f, dst))
             });
         }
-        let samples = pixel_samples(h0)?;
+        let samples = match &plan.samples {
+            Some(s) => s.clone(),
+            None => Arc::new(pixel_samples(h0)?),
+        };
         return scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
             one(h0, s, &samples, dst)
         });

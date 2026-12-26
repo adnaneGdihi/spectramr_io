@@ -8,7 +8,7 @@
 //! left-handed (row, column, slice) frame, a reflection of the first, and no FSL sign convention
 //! is applied.
 
-use super::dicom::{Error, Header, read_header, series_headers};
+use super::dicom::{Error, Header, pixel_samples, read_header, series_headers};
 use super::dicom_geometry::{Slice, dot, normal};
 use super::dicom_plan::{Float, Plan, no_ellipsis, not_bare, plan_files};
 use super::dicom_source::Source;
@@ -156,15 +156,21 @@ pub fn open(
         Some(w) => w.iter().map(find).collect::<Res<_>>()?,
         None => groups.iter().collect(),
     };
-    picked
-        .into_iter()
-        .map(|g| {
-            Ok((
-                g.name.clone(),
-                plan_of(src, &files, g, index, float, rescale)?,
-            ))
-        })
-        .collect()
+    let plan = |g: &Group| {
+        let p = plan_of(src, &files, g, index, float, rescale)?;
+        Ok((g.name.clone(), p))
+    };
+    let mut plans = picked.into_iter().map(plan).collect::<Res<Vec<_>>>()?;
+    if let [h] = &files[..]
+        && h.pixel_at.is_none()
+        && plans.len() > 1
+    {
+        let samples = Arc::new(pixel_samples(h)?);
+        plans
+            .iter_mut()
+            .for_each(|(_, p)| p.samples = Some(samples.clone()));
+    }
+    Ok(plans)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! Peak memory: the decoded samples (2 bytes each) and two lines.
 
 use super::dicom_codec::FrameSpec;
-use super::dicom_jpegls_scan::{Params, scan};
+use super::dicom_jpegls_scan::{Params, RESET, scan};
 use super::error::Error;
 use super::jpeg_markers::{be16, byte, segment};
 
@@ -20,10 +20,9 @@ fn bad<T>(msg: String) -> Res<T> {
 /// The nonzero thresholds of an LSE preset (`MAXVAL, T1, T2, T3, RESET`), else the defaults of
 /// C.2.4.1.1.1 for lossless coding.
 fn params(precision: usize, lse: [usize; 5]) -> Res<Params> {
-    let top = (1i32 << precision) - 1;
-    let maxval = top;
+    let maxval = (1i32 << precision) - 1;
     // No independent decoder at hand takes other values, so nothing could confirm them here.
-    if ![0, top as usize].contains(&lse[0]) || ![0, 64].contains(&lse[4]) {
+    if ![0, maxval as usize].contains(&lse[0]) || ![0, RESET as usize].contains(&lse[4]) {
         return Err(Error::Unsupported(format!(
             "a JPEG-LS preset with MAXVAL {} and RESET {}",
             lse[0], lse[4]
@@ -45,7 +44,6 @@ fn params(precision: usize, lse: [usize; 5]) -> Res<Params> {
     let p = Params {
         maxval,
         t: [pick(1, t1), pick(2, t2), pick(3, t3)],
-        reset: 64,
     };
     let [a, b, c] = p.t;
     if !(1 <= a && a <= b && b <= c && c <= maxval) {
@@ -63,14 +61,7 @@ pub fn decode(data: &[u8], spec: FrameSpec) -> Res<Vec<u8>> {
         let s = segment(data, at)?;
         at = s.end;
         match s.code {
-            0xF7 => {
-                let parts = byte(s.body, 5)?;
-                if parts != 1 {
-                    return bad(format!("{parts} components; only one is read"));
-                }
-                precision = usize::from(byte(s.body, 0)?);
-                spec.check(be16(s.body, 1)?, be16(s.body, 3)?, precision)?;
-            }
+            0xF7 => precision = spec.frame_header("JPEG-LS", s.body)?,
             0xF8 => match byte(s.body, 0)? {
                 1 => {
                     for (k, v) in lse.iter_mut().enumerate() {

@@ -3,6 +3,7 @@
 
 use super::dicom_codec::FrameSpec;
 use super::error::Error;
+use super::le::u32_at;
 
 type Res<T> = Result<T, Error>;
 
@@ -52,15 +53,7 @@ pub fn decode(data: &[u8], spec: FrameSpec) -> Res<Vec<u8>> {
     let Some((head, _)) = data.split_first_chunk::<64>() else {
         return bad(format!("{} bytes hold no 64-byte header", data.len()));
     };
-    let word = |k: usize| {
-        let b = [
-            head[4 * k],
-            head[4 * k + 1],
-            head[4 * k + 2],
-            head[4 * k + 3],
-        ];
-        u32::from_le_bytes(b) as usize
-    };
+    let word = |k: usize| u32_at(head, 4 * k) as usize;
     let n = word(0);
     if n != spec.size {
         return bad(format!("{n} segments for {}-byte samples", spec.size));

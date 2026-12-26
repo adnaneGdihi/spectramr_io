@@ -13,11 +13,12 @@
 //! not exist or be an empty folder, since images of two series in one folder do not read back.
 //! Peak memory: one slice per thread.
 
+use super::dicom_geometry::dot;
 use super::dicom_quantise::{Pixels, Stored};
 use super::dicom_write_tags::{Series, common, new_uid, put, put_ds};
 use super::error::Error;
 use super::geometry::Affine;
-use super::publish::{publish, temp_sibling, write_err};
+use super::publish::{publish, publish_dir, write_err};
 use super::scoped_par;
 use dicom_core::VR;
 use dicom_core::value::PrimitiveValue;
@@ -46,8 +47,7 @@ fn grid(a: &Affine) -> Res<Grid> {
         return bad(format!("{a:?} is not a finite 4x4 ending in 0, 0, 0, 1"));
     }
     let col = |j: usize| [a[0][j], a[1][j], a[2][j]];
-    let dot = |u: [f64; 3], v: [f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-    let len = [0, 1, 2].map(|j| dot(col(j), col(j)).sqrt());
+    let len = [0, 1, 2].map(|j| dot(&col(j), &col(j)).sqrt());
     if len.contains(&0.0) {
         return bad("a column is zero".into());
     }
@@ -57,7 +57,7 @@ fn grid(a: &Affine) -> Res<Grid> {
         (0, 2, "row and slice"),
         (1, 2, "column and slice"),
     ] {
-        let c = dot(unit[i], unit[j]);
+        let c = dot(&unit[i], &unit[j]);
         if c.abs() > SHEAR {
             return bad(format!(
                 "the {what} directions are not orthogonal (cosine {c:.2e}); resample onto a \
@@ -84,35 +84,14 @@ pub struct Report {
     pub max_error: f64,
 }
 
-/// Removes a half-written folder unless it was renamed into place.
-struct Staged(Option<PathBuf>);
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        if let Some(p) = &self.0 {
-            let _ = fs::remove_dir_all(p);
-        }
-    }
-}
-
 fn image(base: &Obj, g: &Grid, k: usize, px: Vec<u8>, s: Stored) -> Res<Obj> {
     let mut o = base.clone();
     let at = std::array::from_fn::<f64, 3, _>(|i| g.origin[i] + g.step[i] * k as f64);
     put_ds(&mut o, tags::IMAGE_POSITION_PATIENT, &at);
     put(&mut o, tags::SOP_INSTANCE_UID, VR::UI, new_uid()?);
     put(&mut o, tags::INSTANCE_NUMBER, VR::IS, (k + 1).to_string());
-    let (vr, v) = if s.size == 1 {
-        let mut px = px;
-        if !px.len().is_multiple_of(2) {
-            px.push(0);
-        }
-        (VR::OB, PrimitiveValue::U8(px.into()))
-    } else {
-        let w = px.as_chunks::<2>().0;
-        let w: Vec<u16> = w.iter().map(|b| u16::from_le_bytes(*b)).collect();
-        (VR::OW, PrimitiveValue::U16(w.into()))
-    };
-    put(&mut o, tags::PIXEL_DATA, vr, v);
+    let vr = if s.size == 1 { VR::OB } else { VR::OW };
+    put(&mut o, tags::PIXEL_DATA, vr, PrimitiveValue::U8(px.into()));
     Ok(o)
 }
 
@@ -222,14 +201,11 @@ pub fn write(path: &Path, p: &Pixels<'_>, affine: &Affine, series: &Series) -> R
         return Ok(report(vec![path.to_owned()], err));
     }
     let io = |at: &Path, e: std::io::Error| Error::Io(format!("{}: {e}", at.display()));
-    let temp = temp_sibling(path)?;
-    fs::create_dir_all(&temp).map_err(|e| io(&temp, e))?;
-    let mut staged = Staged(Some(temp.clone()));
     let width = shape[0].to_string().len().max(4);
     let names: Vec<(usize, String)> = (0..shape[0])
         .map(|k| (k, format!("IM{:0width$}.dcm", k + 1)))
         .collect();
-    let errors = scoped_par::try_map(&names, |(k, name)| {
+    let slice = |temp: &Path, (k, name): &(usize, String)| {
         let (px, err) = p.encode(*k, stored);
         let o = image(&base, &g, *k, px, stored)?;
         let at = temp.join(name);
@@ -237,9 +213,8 @@ pub fn write(path: &Path, p: &Pixels<'_>, affine: &Affine, series: &Series) -> R
         emit(o, &mut f, name)?;
         f.sync_all().map_err(|e| io(&at, e))?;
         Ok::<f64, Error>(err)
-    })?;
-    fs::rename(&temp, path).map_err(|e| io(path, e))?;
-    staged.0 = None;
+    };
+    let errors = publish_dir(path, |temp| scoped_par::try_map(&names, |n| slice(temp, n)))?;
     let files = names.iter().map(|(_, n)| path.join(n)).collect();
     Ok(report(files, errors.into_iter().fold(0.0, f64::max)))
 }

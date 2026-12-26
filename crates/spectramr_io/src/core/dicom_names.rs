@@ -36,7 +36,7 @@ fn order<K: Hash + Eq>(seen: &Seen<K>, k: &K) -> Option<usize> {
     seen.get(k).copied().filter(|_| seen.len() > 1)
 }
 
-/// The first frame's header, parameters and labels stand for the volume: all its frames agree.
+/// The first frame's header, parameters and labels stand for the volume.
 struct Of<'a>(&'a Header, &'a Group);
 
 impl<'a> Of<'a> {

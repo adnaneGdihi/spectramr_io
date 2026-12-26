@@ -8,6 +8,7 @@
 //! Peak memory per thread: one decoded frame (plus the working planes of the JPEG decoders).
 
 use super::error::Error;
+use super::jpeg_markers::{be16, byte};
 use super::{dicom_j2k, dicom_jpeg, dicom_jpegls, dicom_rle};
 use std::borrow::Cow;
 
@@ -78,10 +79,25 @@ impl FrameSpec {
     /// Samples of at most 16 bits as little-endian bytes of this size.
     pub fn pack(self, v: impl Iterator<Item = u16>) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.pixels() * self.size);
-        for x in v {
-            out.extend_from_slice(&u32::from(x).to_le_bytes()[..self.size]);
+        match self.size {
+            1 => out.extend(v.map(|x| x as u8)),
+            2 => v.for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+            _ => v.for_each(|x| out.extend_from_slice(&u32::from(x).to_le_bytes())),
         }
         out
+    }
+
+    /// The precision of a JPEG or JPEG-LS frame header of one component, checked against `self`.
+    pub fn frame_header(self, what: &str, body: &[u8]) -> Res<usize> {
+        let parts = byte(body, 5)?;
+        if parts != 1 {
+            return Err(Error::Value(format!(
+                "{what}: {parts} components; only one is read"
+            )));
+        }
+        let precision = usize::from(byte(body, 0)?);
+        self.check(be16(body, 1)?, be16(body, 3)?, precision)?;
+        Ok(precision)
     }
 }
 

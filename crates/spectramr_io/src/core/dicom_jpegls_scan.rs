@@ -4,11 +4,14 @@ use super::error::Error;
 
 type Res<T> = Result<T, Error>;
 
+/// The default RESET of C.2.4.1.1, the only one decoded.
+pub const RESET: i32 = 64;
+
 pub struct Params {
+    /// `2^bits - 1`, so that `& maxval` is the modulo reduction of A.4.5.
     pub maxval: i32,
     /// The gradient thresholds T1, T2, T3.
     pub t: [i32; 3],
-    pub reset: i32,
 }
 
 /// The run-length orders J of A.2.1.
@@ -103,7 +106,6 @@ struct Ctx {
 struct Scan<'a> {
     bits: Bits<'a>,
     p: Params,
-    range: i32,
     qbpp: u32,
     limit: i32,
     ctx: Vec<Ctx>,
@@ -136,7 +138,7 @@ impl Scan<'_> {
     }
 
     fn wrap(&self, v: i32) -> i32 {
-        v.rem_euclid(self.range).min(self.p.maxval)
+        v & self.p.maxval
     }
 
     fn regular(&mut self, q: i32, ra: i32, rb: i32, rc: i32) -> Res<i32> {
@@ -164,7 +166,7 @@ impl Scan<'_> {
         }
         b += e;
         a += e.abs();
-        if n == self.p.reset {
+        if n == RESET {
             (a, b, n) = (a >> 1, b >> 1, n >> 1);
         }
         n += 1;
@@ -203,7 +205,7 @@ impl Scan<'_> {
             nn += 1;
         }
         a += (em + 1 - same) >> 1;
-        if n == self.p.reset {
+        if n == RESET {
             (a, nn, n) = (a >> 1, nn >> 1, n >> 1);
         }
         n += 1;
@@ -244,10 +246,10 @@ impl Scan<'_> {
 
 /// The `rows * cols` samples of a scan whose bytes begin at `data[0]`.
 pub fn scan(data: &[u8], rows: usize, cols: usize, p: Params) -> Res<Vec<u16>> {
-    let range = p.maxval + 1;
-    let bpp = (32 - (range - 1).leading_zeros()).max(2) as i32;
+    let qbpp = 32 - p.maxval.leading_zeros();
+    let bpp = qbpp.max(2) as i32;
     let start = Ctx {
-        a: ((range + 32) / 64).max(2),
+        a: ((p.maxval + 33) / 64).max(2),
         b: 0,
         c: 0,
         n: 1,
@@ -260,8 +262,7 @@ pub fn scan(data: &[u8], rows: usize, cols: usize, p: Params) -> Res<Vec<u16>> {
             have: 0,
             after_ff: false,
         },
-        range,
-        qbpp: 32 - (range - 1).leading_zeros(),
+        qbpp,
         limit: 2 * (bpp + bpp.max(8)),
         ctx: vec![start; 367],
         run_index: 0,
