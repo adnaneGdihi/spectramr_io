@@ -1,0 +1,43 @@
+"""The gradient table and the voxels of a diffusion series, shared by the diffusion fits."""
+
+from __future__ import annotations
+
+from typing import Any
+
+#: Voxels solved at once, to bound memory.
+CHUNK = 65536
+
+
+def voxels(signal: Any, what: str) -> tuple[Any, tuple[int, ...]]:
+    """``signal (E, *spatial)`` real as float64 ``(N, E)`` and the spatial shape."""
+    import torch
+
+    if not isinstance(signal, torch.Tensor) or signal.is_complex() or signal.dim() < 2:
+        raise ValueError(f"{what}: the series must be a real tensor (E, *spatial)")
+    if signal.requires_grad:
+        raise ValueError(f"{what}: takes no tensor that requires grad")
+    spatial = tuple(signal.shape[1:])
+    return signal.reshape(signal.shape[0], -1).T.double(), spatial
+
+
+def gradients(bvals: Any, bvecs: Any, n: int, device: Any, what: str) -> tuple[Any, Any]:
+    """``b (E,)`` and unit ``g (E, 3)`` in float64 on ``device``, checked."""
+    import torch
+
+    b = torch.as_tensor(bvals).to(device).double()
+    g = torch.as_tensor(bvecs).to(device).double()
+    if b.shape != (n,) or g.shape != (n, 3):
+        raise ValueError(f"{what}: needs bvals ({n},) and bvecs ({n}, 3)")
+    if not (torch.isfinite(b).all() and torch.isfinite(g).all() and (b >= 0).all()):
+        raise ValueError(f"{what}: bvals must be finite and >= 0, bvecs finite")
+    size = g.norm(dim=1)
+    weighted = b > 0.01 * b.max()
+    if ((size - 1).abs()[weighted] > 1e-2).any():
+        raise ValueError(f"{what}: every bvec of a diffusion weighted volume must have length 1")
+    return b, g / size.clamp(min=1e-12)[:, None]
+
+
+def unflatten(x: Any, spatial: tuple[int, ...]) -> Any:
+    """``(N, *tail)`` as ``(*tail, *spatial)``."""
+    n = x.dim() - 1
+    return x.movedim(0, -1).reshape(*x.shape[1:], *spatial) if n else x.reshape(spatial)

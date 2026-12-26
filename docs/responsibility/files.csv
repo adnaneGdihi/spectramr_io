@@ -2284,3 +2284,7 @@ crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,90,cpu,impl,R-SOLVER
 crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
 crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
 python/spectramr_io/thermometry.py,40,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
+python/spectramr_io/diffusion/kurtosis.py,146,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
+python/spectramr_io/diffusion/__init__.py,5,py,glue,R-SPATIAL-010,Exports.
+python/spectramr_io/diffusion/sphere.py,58,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
+python/spectramr_io/diffusion/table.py,43,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.

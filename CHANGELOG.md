@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `spectramr_io.diffusion.kurtosis`: diffusion kurtosis maps (MD, FA, MK, AK, RK). CPU and CUDA. See
+  `docs/diffusion.md`.
 - Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
   `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
   Levenberg-Marquardt engine now holds up to 8 parameters.
