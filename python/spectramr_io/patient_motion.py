@@ -31,6 +31,7 @@ __all__ = [
     "draw_physiology",
     "phases",
     "play_moving",
+    "scan_moving_volume",
 ]
 
 #: Shares of the RR interval: end-systole, and the end of the early filling after it.
@@ -149,12 +150,8 @@ def play_moving(
     the caller has it, which then is not repeated."""
     from spectramr_io import scanner_twin
 
-    events = seq.timeline()
-    if not events:
-        raise ValueError("the sequence reads no sample")
-    at = phases([e.t_excitation_s for e in events], physiology, events[0].tr_s)
-    distinct, which = np.unique(at, axis=0, return_inverse=True)
-    of_sample = np.repeat(which.reshape(-1), [len(e.k) for e in events])
+    distinct, which, counts = _states(seq, physiology)
+    of_sample = np.repeat(which, counts)
     exact = replace(scanner, digitiser=None)
     signal, last = None, None
     for i, state in enumerate(distinct):
@@ -163,8 +160,9 @@ def play_moving(
         total = None
         if rest is not None and not state.any():
             layers, last, total = layers[:1], rest, rest.signal
+        taken = (which.reshape(-1) == i).tolist()
         for layer in layers if total is None else ():
-            last = scanner_twin.play(seq, layer, exact, noise_seed=None, **play)
+            last = scanner_twin.play(seq, layer, exact, noise_seed=None, readouts=taken, **play)
             total = last.signal if total is None else total + last.signal
         if signal is None:
             signal = total.new_zeros(total.shape)
@@ -174,6 +172,75 @@ def play_moving(
         empty = replace(layers[0], pd=layers[0].pd.new_zeros(layers[0].pd.shape))
         signal = signal + scanner_twin.play(seq, empty, exact, noise_seed=noise_seed, **play).signal
     return scanner_twin._convert(replace(last, signal=signal), scanner)
+
+
+def _states(seq: PulseqSequence, physiology: Physiology) -> tuple[Any, Any, list[int]]:
+    """The distinct phases of a scan, the one of each readout, and the samples of each readout."""
+    events = seq.timeline()
+    if not events:
+        raise ValueError("the sequence reads no sample")
+    at = phases([e.t_excitation_s for e in events], physiology, events[0].tr_s)
+    distinct, which = np.unique(at, axis=0, return_inverse=True)
+    return distinct, which.reshape(-1), [len(e.k) for e in events]
+
+
+def scan_moving_volume(
+    seq: PulseqSequence,
+    render: Callable[[tuple[float, float]], Any],
+    scanner: Any,
+    physiology: Physiology,
+    *,
+    noise_seed: int | None,
+    image: Callable[..., Any] | None = None,
+    condition: Callable[[tuple[float, float]], Any] | None = None,
+    lines: Any = None,
+    **scan: Any,
+) -> Any:
+    """A volume of a patient that moves as ``physiology`` says: each readout is that of the layers
+    ``render((breath, beat))`` gives at its excitation, and only the readouts of a phase are sampled.
+
+    ``image`` is ``scan_volume``, the default, or ``play_volume``; their arguments follow.
+    ``condition``, if given, returns the scanner of a phase, whose fields may follow the gas;
+    ``scanner`` sets the noise and the converter. ``lines`` as in ``scan_volume``."""
+    from spectramr_io import scanner_twin
+    from spectramr_io.scanner_closed import noisy, scan_volume
+
+    image = scan_volume if image is None else image
+    distinct, which, counts = _states(seq, physiology)
+    if lines is not None:
+        if noise_seed is not None:
+            raise ValueError("volume: the noise is that of a whole scan; add it after the lines")
+        which = which[np.asarray(lines)]
+    if len(set(counts)) > 1:
+        raise ValueError("scan_moving_volume: the readouts differ in length")
+    n, total = counts[0], len(which)
+    signal, out = None, None
+    k, t_s = np.zeros((total, n, 3)), np.zeros((total, n))
+    for i, state in enumerate(distinct):
+        rows = np.flatnonzero(which == i)
+        if not len(rows):
+            continue
+        phase = (float(state[0]), float(state[1]))
+        at = replace(scanner if condition is None else condition(phase), digitiser=None)
+        given = rows if lines is None else np.asarray(lines)[rows]
+        part = image(seq, render(phase), at, noise_seed=None, lines=given, **scan)
+        if signal is None:
+            out = part
+            signal = part.signal.new_zeros((part.signal.shape[0], total, n))
+        index = _index(which == i, signal)
+        signal[:, index] = part.signal.unflatten(1, (len(rows), n))
+        k[rows], t_s[rows] = part.k.reshape(-1, n, 3), part.t_s.reshape(-1, n)
+        states, dropped = max(out.states, part.states), max(out.dropped, part.dropped)
+        out = replace(out, states=states, dropped=dropped)
+    std = float(out.noise_std[0])
+    signal = signal.flatten(1)
+    if noise_seed is not None:
+        signal = noisy(signal, std, noise_seed, scan.get("threads"))
+    out = replace(
+        out, signal=signal, k=k.reshape(-1, 3), t_s=t_s.reshape(-1), samples=[n] * total,
+        noise_std=np.full(total, std), k_played=None,
+    )  # fmt: skip
+    return scanner_twin._convert(out, scanner)
 
 
 def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = None) -> Any:

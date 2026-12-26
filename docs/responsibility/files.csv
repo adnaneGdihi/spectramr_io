@@ -165,7 +165,7 @@ crates/spectramr_io/src/backend/cuda/runtime/warp.cu,28,cuda,impl,R-KERN-025,"At
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,121,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,169,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
 crates/spectramr_io/src/backend/cuda/sequence.cu,328,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.rs,472,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence.rs,478,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
 crates/spectramr_io/src/backend/cuda/solvers/bssfp.cu,239,cuda,impl,R-SOLVERS-013,Kernel of the phase-cycled bSSFP fits; the arithmetic of `cpu_bssfp.rs` and `bssfp_planet.rs`
 crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-001,Strides and the chunked reduction every solver module shares
 crates/spectramr_io/src/backend/cuda/solvers/complex.cuh,7,cuda,impl,R-SOLVERS-013,"Complex products of double2 for the kernels of qmri, krylov, sparsity and the basis fits"
@@ -1307,7 +1307,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,307,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,309,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -1343,8 +1343,9 @@ crates/spectramr_io/src/py/runtime.rs,117,py,owner,R-PYAPI-040,"Thread pool and 
 crates/spectramr_io/src/py/sample.rs,271,py,owner,R-PYAPI-038,"Bindings of `sample/`: layout conversions, complex encodings, the on-disk -> TorchIO rule, image geometry and the `Image` constructo..."
 crates/spectramr_io/src/py/scanner_twin.rs,195,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,145,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,407,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
-crates/spectramr_io/src/py/sequence_cuda.rs,186,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence.rs,431,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence_cuda.rs,197,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
 crates/spectramr_io/src/py/solver_probe.rs,180,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/py/solver_steps.rs,114,cpu,shim,R-SOLVERS-005,Bindings: a stepped solve on the host
@@ -2160,7 +2161,7 @@ python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options 
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/dispatch.py,311,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/dispatch.py,326,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
@@ -2182,12 +2183,13 @@ python/spectramr_io/masks/_traj.py,38,py,shim,R-MASKCOIL-016,"``masks.trajectory
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
+python/spectramr_io/nufft_3d.py,142,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,304,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,77,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
-python/spectramr_io/patient_motion.py,213,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
-python/spectramr_io/patient_susceptibility.py,129,py,owner,R-TWIN-008,Field of the gas in a patient
+python/spectramr_io/patient_motion.py,280,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
+python/spectramr_io/patient_susceptibility.py,201,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,137,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,50,py,impl,R-TWIN-003,A virtual patient as a stack of slices
@@ -2196,18 +2198,20 @@ python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:perce
 python/spectramr_io/read.py,25,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
-python/spectramr_io/scanner_closed.py,327,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
+python/spectramr_io/scanner_closed.py,337,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_entries.py,130,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
-python/spectramr_io/scanner_errors.py,283,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
+python/spectramr_io/scanner_errors.py,293,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
+python/spectramr_io/scanner_factor.py,139,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
 python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
-python/spectramr_io/scanner_sequence.py,192,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
-python/spectramr_io/scanner_twin.py,337,py,impl,R-TWIN-001,The scanner twin
-python/spectramr_io/scanner_volume.py,326,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
+python/spectramr_io/scanner_lines.py,293,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
+python/spectramr_io/scanner_sequence.py,206,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
+python/spectramr_io/scanner_twin.py,340,py,impl,R-TWIN-001,The scanner twin
+python/spectramr_io/scanner_volume.py,380,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
 python/spectramr_io/sequence_blocks.py,213,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,140,py,impl,R-TWIN-002,What a Pulseq file encodes
-python/spectramr_io/sequence_entries.py,200,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
+python/spectramr_io/sequence_entries.py,202,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,219,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"

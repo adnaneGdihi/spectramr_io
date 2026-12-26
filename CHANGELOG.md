@@ -8,6 +8,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   Faster slice profiles in the sequence engine. With the new options off, 8 of 18 reference cases
   differ from before by up to 1e-7 (max abs/max) in float32.
 - `ScannerErrors.gradient_nonlinearity`: nonlinear gradient coils in `play` and `play_volume`.
+- `play(readouts=...)` samples some readouts only, bit for bit those of the whole play; `play_moving`
+  uses it.
+- `scan_volume` takes scanner errors, rigid motion and concomitant fields of a gradient echo, and
+  `lines=` as `play_volume` does. `nufft_3d`: a 3-D non-uniform Fourier transform on CPU and CUDA.
+- `patient_motion.scan_moving_volume` and `patient_susceptibility.volume_b0`: breathing, heartbeat and
+  the field of gas for a volume.
 - `sequence_library`: `gradient_echo` takes `partitions` for a 3-D acquisition.
 
 ## [0.1.0]

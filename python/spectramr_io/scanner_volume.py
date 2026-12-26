@@ -20,7 +20,7 @@ from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.tissue_maps import Slab
 
-__all__ = ["play_slice", "play_volume"]
+__all__ = ["play_slice", "play_volume", "slab_layout"]
 
 
 def _layered(name: str, v: Any, shape: tuple[int, int, int], device: Any) -> Any:
@@ -82,6 +82,7 @@ def _play_stack(
     threads: int | None,
     coil_at: Any,
     pairs: Any = None,
+    readouts: list[bool] | None = None,
 ) -> Any:
     """``voxel_z`` is ``(layers per voxel, nz, voxel_mm, centre_mm)`` of the stack's grid.
     ``pairs`` are ``(flip scales, mm)`` bins that the engine carries itself: they differ from the
@@ -165,6 +166,7 @@ def _play_stack(
             warp=warp,
             noise_std=noise_std_of,
             layers=pairs,
+            readouts=readouts,
             **gradients,
         )
         total, out = res["signal"], res
@@ -183,6 +185,7 @@ def play_slice(
     t2_prime_ms: Any,
     offset_mm: float,
     min_amplitude: float,
+    readouts: list[bool] | None,
     threads: int | None,
 ) -> Any:
     """``play`` of one slice under ``scanner.errors``."""
@@ -243,6 +246,7 @@ def play_slice(
         threads=threads,
         coil_at=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
+        readouts=readouts,
     )
 
 
@@ -253,6 +257,41 @@ def _noise_std(seq: Any, maps: Any, scanner: Any, matrix: tuple, voxel_z_mm: flo
     gain = _native.scanner_snr_gain(float(maps.field_t), float(scanner.noise_crossover_t))
     count = math.prod(matrix)
     return [scanner.snr0_at_3t * gain * voxel, count]
+
+
+def slab_layout(
+    seq: PulseqSequence,
+    layers: Sequence[Any],
+    scanner: Any,
+    matrix: tuple,
+    slab_mm: float,
+    offset_mm: float,
+) -> tuple[list, int, float, list[float], Any]:
+    """``(layers, layers per voxel, voxel_mm, z of each layer in mm, flip scales or None)`` of a slab
+    of ``matrix[0]`` voxels, checked. The arguments are those of ``play_volume``."""
+    if not isinstance(seq, PulseqSequence):
+        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    layers, nz = list(layers.layers if isinstance(layers, Slab) else layers), matrix[0]
+    if not layers or len(layers) % nz:
+        raise ValueError(f"volume: {len(layers)} layers are not a whole number per {nz} voxels")
+    first = layers[0]
+    for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
+        if len({getattr(m, name) for m in layers}) > 1:
+            raise ValueError(f"volume: the layers differ in {name}")
+    if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
+        raise ValueError("volume: the layers differ in shape or device")
+    dz = float(first.slice_mm)
+    if not math.isclose(dz * len(layers), float(slab_mm), rel_tol=1e-6):
+        raise ValueError(f"volume: {len(layers)} layers of {dz} mm are not {slab_mm} mm")
+    per, voxel = len(layers) // nz, float(slab_mm) / nz
+    z = [offset_mm + ((i + 0.5) / per - nz // 2 - 0.5) * voxel for i in range(len(layers))]
+    errors, scales = scanner.errors, None
+    if errors is not None and errors.slice_profile != "uniform":
+        if errors.motion is not None and scanner_errors._pose_table(errors.motion)[:, 2:5].any():
+            raise ValueError("volume: a slab profile with through-plane motion is not modelled")
+        rel = [v - offset_mm for v in z]
+        scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
+    return layers, per, voxel, z, scales
 
 
 def play_volume(
@@ -266,6 +305,7 @@ def play_volume(
     t2_prime_ms: Any = None,
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
+    lines: Sequence[int] | None = None,
     threads: int | None = None,
 ) -> Any:
     """Play ``seq``, whose z gradients encode, through a stack of ``layers`` of tissue maps for an
@@ -275,52 +315,66 @@ def play_volume(
     ``L`` lies where voxel ``n // 2`` of ``nz`` is centred at ``offset_mm``. ``b0_hz``,
     ``b1_scale`` and ``t2_prime_ms`` may be ``(L, h, w)`` and ``coil_maps``
     ``(coil, L, h, w)``. The signal is scaled for an orthonormal 3-D transform, and the noise is
-    that of the whole acquisition with the voxel ``slab_mm / nz`` thick. Returns a ``Played``.
+    that of the whole acquisition with the voxel ``slab_mm / nz`` thick. ``lines`` picks readouts in
+    play order: only they are sampled and returned, without noise. Returns a ``Played``.
     """
-    if not isinstance(seq, PulseqSequence):
-        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
-    layers = list(layers.layers if isinstance(layers, Slab) else layers)
-    nz, ny, nx = (int(n) for n in matrix)
-    if not layers or len(layers) % nz:
-        raise ValueError(
-            f"play_volume: {len(layers)} layers are not a whole number per {nz} voxels"
-        )
+    nz, ny, nx = matrix = tuple(int(n) for n in matrix)
+    layers, per, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     first = layers[0]
-    for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
-        if len({getattr(m, name) for m in layers}) > 1:
-            raise ValueError(f"play_volume: the layers differ in {name}")
-    if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
-        raise ValueError("play_volume: the layers differ in shape or device")
     dz = float(first.slice_mm)
-    if not math.isclose(dz * len(layers), float(slab_mm), rel_tol=1e-6):
-        raise ValueError(f"play_volume: {len(layers)} layers of {dz} mm are not {slab_mm} mm")
-    per = len(layers) // nz
-    voxel = float(slab_mm) / nz
-    z = [offset_mm + ((i + 0.5) / per - nz // 2 - 0.5) * voxel for i in range(len(layers))]
-    errors = scanner.errors or scanner_errors.ScannerErrors()
-    scales = None
-    if errors.slice_profile != "uniform":
-        if errors.motion is not None and scanner_errors._pose_table(errors.motion)[:, 2:5].any():
-            raise ValueError(
-                "play_volume: a slab profile with through-plane motion is not modelled"
-            )
-        rel = [v - offset_mm for v in z]
-        scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
     shape = (len(layers), *first.pd.shape)
-    return _play_stack(
+    out = _play_stack(
         seq,
         layers,
-        scanner,
+        scanner if lines is None else replace(scanner, digitiser=None),
         matrix=(ny, nx),
         z_mm=z,
         layer_mm=dz,
         weight=dz / voxel / math.sqrt(nz),
         scales=scales,
         voxel_z=(per, nz, voxel, float(offset_mm)),
-        noise_std_of=_noise_std(seq, first, scanner, (nz, ny, nx), voxel),
+        noise_std_of=_noise_std(seq, first, scanner, matrix, voxel),
         noise_seed=noise_seed,
         t2_prime_ms=t2_prime_ms,
         min_amplitude=min_amplitude,
         threads=threads,
         coil_at=_coils(scanner, first, shape, (ny, nx), threads),
+        readouts=_taken(seq, lines, noise_seed),
     )
+    return out if lines is None else _only(out, lines, scanner)
+
+
+def _taken(seq: PulseqSequence, lines: Sequence[int] | None, noise_seed: int | None) -> Any:
+    """One bool per readout, or None for all of them."""
+    if lines is None:
+        return None
+    if noise_seed is not None:
+        raise ValueError("volume: the noise is that of a whole scan; add it after the lines")
+    count = len(seq.timeline())
+    if not len(lines) or min(lines) < 0 or max(lines) >= count:
+        raise ValueError(f"volume: lines must be indices of the {count} readouts")
+    chosen = {int(i) for i in lines}
+    return [i in chosen for i in range(count)]
+
+
+def _only(out: Any, lines: Sequence[int], scanner: Any) -> Any:
+    """The readouts ``lines`` of ``out``, whose samples are all of one length."""
+    import numpy as np
+    import torch
+
+    from spectramr_io.scanner_twin import _convert
+
+    pick, n = np.asarray(lines, dtype=np.int64), out.samples[0]
+    rows = torch.from_numpy(pick).to(out.signal.device)
+    host = {
+        name: np.asarray(value)
+        .reshape(-1, n, *np.shape(value)[1:])[pick]
+        .reshape(-1, *np.shape(value)[1:])
+        for name in ("k", "t_s", "k_played")
+        if (value := getattr(out, name)) is not None
+    }
+    out = replace(
+        out, signal=out.signal.unflatten(1, (-1, n))[:, rows].flatten(1), samples=[n] * len(pick),
+        noise_std=np.asarray(out.noise_std)[pick], **host,
+    )  # fmt: skip
+    return _convert(out, scanner)

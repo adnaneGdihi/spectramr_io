@@ -189,7 +189,8 @@ struct Pass<'a> {
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
-/// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`.
+/// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`. `taken`
+/// names the readouts to sample, all by default; the samples of the others stay 0.
 #[allow(clippy::too_many_arguments)]
 pub fn play(
     p: &Program,
@@ -200,6 +201,7 @@ pub fn play(
     frame: (i32, u64),
     n_coils: usize,
     capacity: usize,
+    taken: Option<&[bool]>,
     b: Buffers,
 ) -> Result<()> {
     if layers.is_empty() {
@@ -211,7 +213,7 @@ pub fn play(
             layers: &own,
             combine: false,
         };
-        return run(p, g, grid, motion, frame, n_coils, pass, b);
+        return run(p, g, grid, motion, frame, n_coils, pass, taken, b);
     }
     let combine = combinable(p, grid);
     for chunk in layers.chunks(if combine { capacity.max(1) } else { 1 }) {
@@ -219,7 +221,7 @@ pub fn play(
             layers: chunk,
             combine,
         };
-        run(p, g, grid, motion, frame, n_coils, pass, b)?;
+        run(p, g, grid, motion, frame, n_coils, pass, taken, b)?;
     }
     Ok(())
 }
@@ -233,6 +235,7 @@ fn run(
     (device, stream): (i32, u64),
     n_coils: usize,
     pass: Pass<'_>,
+    taken: Option<&[bool]>,
     b: Buffers,
 ) -> Result<()> {
     let l = Launch::new(&MODULE, device, stream)?;
@@ -339,6 +342,9 @@ fn run(
             for s in &r.segments {
                 cycles(node + done, node + s.nodes, false, pose)?;
                 done = s.nodes;
+                if taken.is_some_and(|t| !t[i]) {
+                    continue;
+                }
                 for (j, seen) in g.seen[i].iter().enumerate() {
                     let kz = seen.k[2] + r.q.first().map_or(0.0, |q| q[2]);
                     for (k, (layer, &amp)) in pass.layers.iter().zip(&amps).enumerate() {
