@@ -63,8 +63,11 @@ NO_THREADS = {
     "spatial:deform",
     "spatial:mask",
     "spatial:brain",
+    "cleanup:deface",
     "cleanup:n4",
     "cleanup:unring",
+    "cleanup:susceptibility",
+    "cleanup:unwarp",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 

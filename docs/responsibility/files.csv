@@ -2153,10 +2153,13 @@ python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading
 python/spectramr_io/_kept.py,42,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/blood_flow.py,253,py,owner,R-TWIN-016,Flowing blood
-python/spectramr_io/cleanup/__init__.py,10,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
-python/spectramr_io/cleanup/bspline.py,32,py,impl,R-CLEANUP-001,Cubic B-spline basis matrices and their separable product
+python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
+python/spectramr_io/cleanup/bspline.py,32,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
+python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
+python/spectramr_io/cleanup/diffusion.py,99,py,owner,R-CLEANUP-005,Per-volume registration and b-vector rotation
 python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift unringing of two k-space shares
 python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
+python/spectramr_io/cleanup/susceptibility.py,240,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,148,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.

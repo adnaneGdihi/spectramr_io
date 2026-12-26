@@ -57,3 +57,58 @@ one voxel per sample, so that the ringing has the period of two voxels.
 On a phantom drawn eight times finer and cut to 96 x 96 in k-space, the RMS error against the voxel
 averages falls from 0.0198 to 0.0089, and the oscillation in a flat part beside an edge from 0.0086 to
 0.0016. No acquired k-space has tested it.
+
+## Defacing
+
+`deface(volume, grid, brain=None, margin_mm=5.0, angle_deg=20.0)` clears what lies in front of and below
+the brain. A plane whose normal points forward, tilted `angle_deg` downwards, is laid against the brain
+mask and moved out by `margin_mm`; every voxel beyond it is set to `fill`. The rule uses the mask and
+the patient directions of the grid, with no atlas and no registration. No voxel of the mask is removed.
+
+**This is not a certified anonymisation.** Ears, forehead and scalp stay, and parts of the orbits can
+stay where the mask reaches far forward. A header with wrong directions, or a head far from upright,
+cuts in the wrong place. Look at every result before it is shared. `volume` may have leading axes
+(a series), given one `brain`.
+
+On three real T1 heads (3 T at 1 mm, 3 T defaced once already, 64 mT) eyes, nose and mouth were gone
+on the 3 T scan by eye; a bright spot by the orbit stayed on the 64 mT scan.
+
+## Susceptibility distortion (reversed phase-encode pair)
+
+```python
+fix = cleanup.estimate_susceptibility(up, down, axis=1)      # up, down: opposite phase encoding
+dwi = cleanup.unwarp(series_up, fix.field, axis=1)           # every volume encoded as `up`
+```
+
+The model is that of Andersson, Skare and Ashburner (NeuroImage 2003): one field `h` in voxels along
+the phase-encode axis with `up(y + h) (1 + h') = down(y - h) (1 - h')`. `h` is a cubic B-spline fitted
+on four levels by damped Gauss-Newton steps with a bending penalty (`smooth`). `field` is the
+off-resonance in Hz times the total readout time in seconds, with the sign of `up`'s encoding.
+
+It is not FSL `topup`: there is no head motion between the two images (register them first), one field
+for one pair, and the images must have one contrast and scale. Where neither has signal the field is
+extrapolated, and where signal piled up in one image cannot be recovered from the other.
+
+On a synthetic head of 64 x 80 x 40 with shifts of up to 5 voxels, the RMS field error in the brain is
+0.11 voxels (1.53 uncorrected), also with noise of 2 % of the signal, and the image error falls from
+0.055 to 0.009. **No acquired pair has tested it.** A volume of this size takes about 15 s on one CPU
+core.
+
+## Motion and eddy currents in a diffusion series
+
+`correct_diffusion(series, grid, bvals, bvecs, reference=None, kind="affine")` registers each volume of
+`(N, X, Y, Z)` to a b = 0 volume by mutual information (`spatial.register`), resamples it once, and turns
+its gradient direction by the rotation of the transform (Leemans and Jones, Magn. Reson. Med. 2009).
+`kind="rigid"` corrects motion only.
+
+`bvecs` are LPS directions. FSL's files hold voxel axes, with x negated when the affine's determinant is
+positive: undo that sign, multiply by the unit columns of the RAS affine, and negate x and y.
+
+**This is not FSL `eddy`.** `eddy` (Andersson and Sotiropoulos, NeuroImage 2016) predicts each volume
+with a Gaussian process, models the eddy field to higher order, and handles motion between slices,
+outlier slices and the susceptibility field. Here each volume gets one affine; intensities are not
+scaled by its Jacobian, and high b-values, which carry little to register on, are less reliable.
+
+On a synthetic series moved and stretched by known transforms the error is 0.33 mm at 70 mm from the
+centre and the directions are within 0.04 degrees (4.9 uncorrected). On a real 3 T series (three
+b = 700 volumes) a rigid move added to the data was recovered to 0.3 mm; its true motion is unknown.

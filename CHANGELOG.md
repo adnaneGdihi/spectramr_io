@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
   (`unring`), CPU and CUDA. See `docs/cleanup.md`.
+- `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
+  phase-encode pair), and `cleanup.correct_diffusion` (affine per volume with b-vector rotation).
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.

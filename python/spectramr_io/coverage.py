@@ -30,8 +30,15 @@ from spectramr_io import (
     transform_entries,
     window_entries,
 )
+from spectramr_io.cleanup.deface import DEFACE, deface_run
 from spectramr_io.cleanup.gibbs import UNRING, unring_run
 from spectramr_io.cleanup.n4 import N4, n4_run
+from spectramr_io.cleanup.susceptibility import (
+    SUSCEPTIBILITY,
+    UNWARP,
+    susceptibility_run,
+    unwarp_run,
+)
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
@@ -147,8 +154,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     MASK: {"cpu": mask_run, "cuda": mask_run},
     BRAIN: {"cpu": brain_run, "cuda": brain_run},
     # Image clean-up (``spectramr_io.cleanup``): likewise.
+    DEFACE: {"cpu": deface_run, "cuda": deface_run},
     N4: {"cpu": n4_run, "cuda": n4_run},
     UNRING: {"cpu": unring_run, "cuda": unring_run},
+    SUSCEPTIBILITY: {"cpu": susceptibility_run, "cuda": susceptibility_run},
+    UNWARP: {"cpu": unwarp_run, "cuda": unwarp_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.
