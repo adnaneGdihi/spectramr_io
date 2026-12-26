@@ -242,8 +242,12 @@ def scan_moving_volume(
         index = _index(which == i, signal)
         signal[:, index] = part.signal.unflatten(1, (len(rows), n))
         k[rows], t_s[rows] = part.k.reshape(-1, n, 3), part.t_s.reshape(-1, n)
-        states, dropped = max(out.states, part.states), max(out.dropped, part.dropped)
-        out = replace(out, states=states, dropped=dropped)
+        worst = {
+            name: max(v for p in (out, part) if (v := getattr(p, name)) is not None)
+            for name in ("states", "dropped", "merged", "fit_error")
+            if getattr(part, name, None) is not None
+        }
+        out = replace(out, **worst)
     std = float(out.noise_std[0])
     signal = signal.flatten(1)
     if noise_seed is not None:

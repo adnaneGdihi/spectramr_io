@@ -53,6 +53,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   closed-form volumes of `scan_volume` and `scan_moving_volume` under motion or gradient errors, differ
   from before by up to `1.8e-7` of the largest.
 
+- `Played.merged` is set for `method="cells"` under a rotation too, where `dropped` now also counts the
+  coherences a readout was too weak to see; `scan_moving_volume` keeps the largest `merged` and
+  `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
+  states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
+  object that turns, and the cost of a smaller one.
+
 ## [0.1.0]
 
 First release.
