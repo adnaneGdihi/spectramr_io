@@ -106,7 +106,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,307,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,309,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -236,7 +236,7 @@ python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: 
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
-python/spectramr_io/dispatch.py,311,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/dispatch.py,326,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."

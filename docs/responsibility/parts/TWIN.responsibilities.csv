@@ -14,3 +14,4 @@ R-TWIN-012,TWIN,Receiver digitiser,"Gain, clipping and quantisation of received 
 R-TWIN-013,TWIN,Tissue maps of a measured brain,"Tissue shares of a real scan turned into relaxation, diffusion and flow maps.",tissue maps;segmentation;relaxation,python/spectramr_io/measured_maps.py,owned,
 R-TWIN-014,TWIN,Lesion placed in tissue maps,Writes a lesion of a given shape into the maps of a subject.,lesion;insert,python/spectramr_io/lesion_insert.py,owned,
 R-TWIN-015,TWIN,Course of a disease,"A patient at several times, with and without treatment.",course;treatment;follow-up,python/spectramr_io/patient_course.py,owned,
+R-TWIN-019,TWIN,3-D non-uniform Fourier transform,Samples of the Fourier transform of a volume at any points or on a lattice of lines.,nufft;3-D;kaiser-bessel;gridding,python/spectramr_io/nufft_3d.py,owned,

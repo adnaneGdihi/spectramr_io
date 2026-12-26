@@ -76,6 +76,11 @@ echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
 playing the wait. Blood does not flow while it is scanned, and there is no real-time or navigator gating.
 
+`scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
+same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
+`play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
+scanner.
+
 Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
 span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
 last refocusing pulse and one plug velocity per patient of 10 to 30 cm/s (an assumption). Without that
@@ -88,6 +93,9 @@ in stomach, colon and rectum and the air outside, for `ScannerCondition.b0_hz`: 
 coarse stack (5 mm), with a polynomial shim in the slice. Tissue is -9.4 ppm relative to air and lung
 -2.4 ppm (assumptions). Not modelled: dephasing inside a voxel or through the slice, so no signal is lost
 next to gas and the lung has no short T2*.
+
+`volume_b0(spec, slices=..., slice_mm=...)` is the field of a slab, `(slices, h, w)`, with a shim that also
+has terms along z.
 
 ## Measured brains and tumour growth
 
