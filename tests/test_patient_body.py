@@ -7,6 +7,7 @@ import pytest
 from _patient import healthy, label, render, spin_echo
 from spectramr_io import patient_twin as pt
 from spectramr_io.patient_volume import render_volume
+from spectramr_io.tissue_ops import stack
 
 SEEDS = range(12)
 SHOWN = {
@@ -108,6 +109,8 @@ def test_a_fatty_liver_is_water_and_fat_that_add_up():
     assert (fat.t1_ms.numpy()[liver] < water.t1_ms.numpy()[liver]).all()
     with pytest.raises(ValueError, match="no volume"):
         render_volume(spec, matrix=32, fov_mm=400, slices=3, slice_mm=5, field_t=3.0)
+    with pytest.raises(ValueError, match="pools of one slice"):
+        stack(slab, "course")
 
 
 def test_the_heart_contracts_at_constant_wall_and_the_seed_keeps_its_draws():

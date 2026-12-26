@@ -7,7 +7,7 @@ the host sampler, a CUDA device the kernel; nothing is copied between them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
@@ -106,9 +106,11 @@ def render_slice(
         return _sampled(built, fov, field_t, oversample, dev)
     if z_mm is not None:
         raise ValueError(f"{op}: a slice of a fatty liver is two pools already; it has no volume")
-    return slab(
+    pools = slab(
         [_sampled(b, fov, field_t, oversample, dev) for b in (built, {**built, "table": fat})]
     )
+    # ``pools`` tells ``tissue_ops.stack`` that the layers are not z slices.
+    return replace(pools, record={**pools.record, "pools": "water_fat"})
 
 
 def _sampled(built: dict, fov: tuple, field_t: float, oversample: int, dev: Any) -> TissueMaps:
