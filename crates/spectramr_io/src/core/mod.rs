@@ -148,6 +148,11 @@ mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
 pub mod orientation;
+pub mod parrec;
+mod parrec_geometry;
+mod parrec_header;
+pub mod philips;
+mod philips_list;
 pub mod pil_resize;
 pub mod plane_stack;
 pub mod png_luma;

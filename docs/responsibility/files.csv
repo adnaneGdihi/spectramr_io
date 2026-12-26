@@ -617,6 +617,11 @@ crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header 
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
 crates/spectramr_io/src/core/orientation.rs,205,cpu,owner,R-CORE-021,nibabel orientation codes and canonical transform
 crates/spectramr_io/src/core/orientation_tests.rs,145,cpu,test-support,R-CORE-021,Orientation tests
+crates/spectramr_io/src/core/parrec.rs,299,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
+crates/spectramr_io/src/core/parrec_geometry.rs,70,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
+crates/spectramr_io/src/core/parrec_header.rs,210,cpu,impl,R-CORE-146,.par general information and image rows
+crates/spectramr_io/src/core/philips.rs,249,cpu,owner,R-CORE-145,Philips .list/.data Reader
+crates/spectramr_io/src/core/philips_list.rs,291,cpu,impl,R-CORE-145,".list text index: columns by name, vectors grouped into lines"
 crates/spectramr_io/src/core/pil_resize.rs,210,cpu,owner,R-CORE-083,Pillow thumbnail reproduced
 crates/spectramr_io/src/core/pil_resize_tests.rs,62,cpu,test-support,R-CORE-083,Thumbnail tests
 crates/spectramr_io/src/core/plane_stack.rs,161,cpu,owner,R-CORE-144,"Planes with their own slope and intercept, under a selection"
@@ -1336,6 +1341,7 @@ crates/spectramr_io/src/py/nufft_toeplitz.rs,197,py,shim,R-KERN-041,"Python bind
 crates/spectramr_io/src/py/patient.rs,175,cpu,glue,R-TWIN-003,Python bindings of patient
 crates/spectramr_io/src/py/patient_cuda.rs,193,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/percentile.rs,49,py,shim,R-PYAPI-030;R-KERN-035,Production bindings of numpy's linear percentile: percentile_numpy and the index plan the CUDA path gathers.
+crates/spectramr_io/src/py/philips.rs,67,py,shim,R-CORE-145;R-CORE-146,Python shims of the Philips readers
 crates/spectramr_io/src/py/plane.rs,329,py,owner,R-PYAPI-002,"Shared plumbing of the data-plane bindings (`math.rs`, `arith.rs`, `sample.rs`, `precision.rs`): numpy float16 as an element type, d..."
 crates/spectramr_io/src/py/plane_spec.rs,117,py,shim,R-SAMP-026,"Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`, the spec check and the read-plan check of..."
 crates/spectramr_io/src/py/precision.rs,279,py,shim,R-SAMP-016,"Bindings of `sample/precision`: the plan's answers per dtype, the casts and the float16 pair encoding, for parity against `data/prec..."
@@ -2257,6 +2263,7 @@ python/spectramr_io/spatial/resample.py,63,py,owner,R-SPATIAL-002,resample_to: f
 python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
+python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values

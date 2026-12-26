@@ -53,7 +53,8 @@ sio.save("out.png", image_u8)                         # also .webp, .npz (a mapp
 ```
 
 `load` reads `FORMATS_READ` (npy/npz, NIfTI, DICOM, HDF5, ISMRMRD, MAT, NRRD, MetaImage, GIPL,
-BART cfl, PyTorch pt, PNG, JPEG, TWIX, Bruker ParaVision) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
+BART cfl, PyTorch pt, PNG, JPEG, TWIX, Bruker ParaVision,
+Philips list/data and PAR/REC) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
 unknown format or a `key` on a format without members raises; nothing falls back. Options of one
 format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
 (`sio.read_nifti`, ...) remain for anything beyond this layer.
@@ -107,7 +108,7 @@ were combined, degraded and reconstructed with this library.
 | [Python guide](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/python-guide.md) | using the package on its own: files, masks, reconstruction, training loops |
 | [architecture](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
-| [raw data of other vendors](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/vendor-raw.md) | Bruker ParaVision raw data and images |
+| [raw data of other vendors](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/vendor-raw.md) | Bruker ParaVision and Philips raw data and images |
 | [writers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/writers.md) | the file writers and their parity |
 | [spatial](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/spatial.md) | resampling onto a grid, rigid, affine and deformable registration, mask tools and skull stripping on CPU and CUDA |
 | [solvers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/solvers.md) | named reconstructions (CG-SENSE, L1-wavelet, ...) on CPU and CUDA, their metadata and checks |

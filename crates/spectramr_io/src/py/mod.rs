@@ -83,6 +83,7 @@ mod patient;
 #[cfg(feature = "cuda")]
 mod patient_cuda;
 mod percentile;
+mod philips;
 mod plane;
 mod plane_spec;
 mod precision;
@@ -230,6 +231,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pt::register(m)?;
     bart::register(m)?;
     bruker::register(m)?;
+    philips::register(m)?;
     mat::register(m)?;
     read_cache::register(m)?;
     read_cache_device::register(m)?;
