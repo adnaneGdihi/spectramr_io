@@ -18,6 +18,8 @@ __all__ = ["add"]
 
 #: Volumes transformed at once, and coherences fitted at once.
 _VOLUMES, _TOGETHER = 16, 8192
+#: Complex values of one coil, sample and coherence each that are held while they are added up.
+_HELD = 1 << 26
 #: A coherence is left out of the images that hold less than this of the strongest one.
 _WEAK = 1e-5
 
@@ -35,8 +37,9 @@ def add(
     keep = np.ones(len(readout), bool) if readouts is None else np.asarray(readouts)[readout]
     if not keep.any():
         return 0.0
+    together = min(_TOGETHER, max(1, _HELD // (len(out) * out.shape[2])))
     # Readouts apart, which see fewer poses each.
-    parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / _TOGETHER))
+    parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / together))
     fov = [step[2 - i] * shape[2 - i] for i in range(3)]
     where = got["k"][:, None, :3] + got["q"][readout, ::4]
     size = np.abs(got["amplitude"]).sum(1) / (1.0 + np.square(where * fov).sum(2).min(1))
@@ -121,10 +124,25 @@ def _part(
         terms = points.lines(mine).forward(volume.flatten(0, 1).unflatten(1, shape))
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
         samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
-    # The coherences of a readout side by side: ``index_add_`` has no fixed order on a GPU.
-    used, line = np.unique(readout, return_inverse=True)
-    slot = np.arange(len(readout)) - np.searchsorted(readout, readout)
-    apart = out.new_zeros((len(out), len(used), int(slot.max()) + 1, out.shape[2]))
-    apart[:, on(line), on(slot)] = samples
-    out[:, on(used)] += apart.sum(2)
+    _add_up(out, samples, readout, _HELD)
     return left * check.peak, check.peak, len(images)
+
+
+def _add_up(out: Any, samples: Any, readout: Any, held: int) -> None:
+    """Adds the ``samples`` ``(coil, coherence, sample)`` of every ``readout`` ``(coherence,)``, sorted,
+    to its row of ``out``, with no more than ``held`` values, or one per readout, side by side at a
+    time: ``index_add_`` has no fixed order on a GPU."""
+    import numpy as np
+    import torch
+
+    on = lambda v: torch.as_tensor(v, device=out.device)  # noqa: E731
+    used, row = np.unique(readout, return_inverse=True)
+    slot = np.arange(len(readout)) - np.searchsorted(readout, readout)
+    deep = max(1, held // (len(out) * len(used) * out.shape[2]))
+    for first in range(0, int(slot.max()) + 1, deep):
+        some = np.flatnonzero((slot >= first) & (slot < first + deep))
+        wide = int(slot[some].max()) + 1 - first
+        apart = out.new_zeros((len(out), len(used), wide, out.shape[2]))
+        apart[:, on(row[some]), on(slot[some] - first)] = samples[:, on(some)]
+        out[:, on(used)] += apart.sum(2)
+        del apart  # before the next block is made

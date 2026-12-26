@@ -8,6 +8,7 @@ import pytest
 import torch
 from _error_problems import HEAD, blob_maps, cells, gradient_lines, selective, volume_lines
 from spectramr_io import scanner_tissue_check as check
+from spectramr_io import scanner_tissue_sum
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import GradientNonlinearity, Motion, ScannerErrors
 from spectramr_io.scanner_errors import excitations as count
@@ -210,6 +211,19 @@ def test_what_it_does_not_serve_is_refused_by_name(monkeypatch):
     monkeypatch.setattr(check, "CHECKED", 0.0)
     with pytest.raises(ValueError, match="a sample may be off by"):
         play(echo_lines(8), patient(8), head(8), matrix=(8, 8), noise_seed=None, method="tissues")
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("held", [1, 2 * 3 * 4 * 5, 1 << 20])
+def test_the_coherences_of_a_readout_add_up_in_blocks_of_any_size(held, device):
+    draw = torch.Generator().manual_seed(0)
+    readout = np.repeat([0, 2, 3, 6], [1, 7, 2, 4])
+    samples = torch.randn(3, len(readout), 5, dtype=torch.complex64, generator=draw).to(device)
+    out = torch.ones(3, 8, 5, dtype=torch.complex64, device=device)
+    scanner_tissue_sum._add_up(out, samples, readout, held)
+    for i in range(8):
+        want = 1.0 + samples[:, torch.from_numpy(readout == i).to(device)].sum(1)
+        torch.testing.assert_close(out[:, i], want)
 
 
 def test_what_is_held_against_the_largest_sample_is_the_error_of_a_whole_readout():
