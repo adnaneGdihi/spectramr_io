@@ -7,16 +7,47 @@ the host sampler, a CUDA device the kernel; nothing is copied between them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
 from spectramr_io.tissue_maps import TissueMaps, slab
 
-__all__ = ["PatientSpec", "TissueMaps", "list_patients", "render_patient", "tissue_table"]
+__all__ = [
+    "Disease",
+    "PatientSpec",
+    "TissueMaps",
+    "disease_masks",
+    "list_patients",
+    "render_patient",
+    "tissue_table",
+]
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 RENDER = "patient_twin:render"
+#: The labels of the lesion of each pathology.
+LESION_LABELS = {
+    "multiple_sclerosis": ("ms_lesion", "ms_enhancing"),
+    "stroke": ("stroke",),
+    "tumour": ("tumour_rim", "tumour_core", "oedema"),
+    "cartilage_damage": ("cartilage_damage",),
+    "infarct": ("infarct", "infarct_oedema"),
+    "liver_lesion": ("liver_lesion",),
+    "fatty_liver": ("fatty_liver",),
+    "cancer": ("prostate_cancer",),
+}
+
+
+@dataclass(frozen=True)
+class Disease:
+    """A further disease of a :class:`PatientSpec`, with the options of its own pathology."""
+
+    pathology: str
+    stage: str | None = None
+    severity: float | None = None
+    hours: float | None = None
+    territory: str | None = None
+    contrast_agent: bool = False
 
 
 @dataclass(frozen=True)
@@ -33,6 +64,11 @@ class PatientSpec:
     contrast_agent: bool = False
     #: Give a knee its ADC map (assumed values); without it a knee has none.
     knee_adc: bool = False
+    #: Between-patient coefficient of variation of the tissue values, one number for T1, T2, PD
+    #: and ADC or ``(t1, t2, pd, adc)``; None is 0.04 for all four.
+    tissue_cv: float | tuple[float, float, float, float] | None = None
+    #: Further diseases of the same patient, as :class:`Disease`.
+    also: tuple[Disease, ...] = ()
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -53,6 +89,37 @@ def _pair(value: Any, kind: type) -> tuple:
         y, x = value
         return kind(y), kind(x)
     return kind(value), kind(value)
+
+
+def _spread(value: Any) -> tuple[float, ...] | None:
+    if value is None:
+        return None
+    four = tuple(value) if isinstance(value, (tuple, list)) else (value,) * 4
+    if len(four) != 4:
+        raise ValueError(f"patient_twin: tissue_cv is a number or (t1, t2, pd, adc), got {value!r}")
+    return tuple(float(v) for v in four)
+
+
+def disease_masks(maps: TissueMaps) -> dict[str, Any]:
+    """For each disease of the patient ``maps`` the cells that show its lesion, on the maps'
+    device; empty where the slice misses it. A cell belongs to one disease at most."""
+    record = maps.record
+    listed = record.get("diseases", [record])
+    out = {}
+    for name in (d["pathology"] for d in listed):
+        if name != "healthy":
+            mask = maps.labels != maps.labels
+            for label in LESION_LABELS[name]:
+                if label in maps.label_names:
+                    mask = mask | (maps.labels == maps.label_names.index(label))
+            out[name] = mask
+    return out
+
+
+def _further(also: Any) -> list[tuple]:
+    if any(not isinstance(d, Disease) for d in also):
+        raise TypeError(f"patient_twin: also holds Disease entries, got {also!r}")
+    return [astuple(d) for d in also]
 
 
 def render_patient(
@@ -100,7 +167,8 @@ def render_slice(
         spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
         spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t), slice_index,
         oversample, z_mm, spec.knee_adc,
-        phase=(float(phase[0]), float(phase[1])),
+        phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
+        also=_further(spec.also),
     )  # fmt: skip
     if (fat := built.get("fat_table")) is None:
         return _sampled(built, fov, field_t, oversample, dev)

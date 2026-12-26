@@ -8,6 +8,8 @@ use super::tissue::*;
 
 /// float32 per material.
 pub const COLS: usize = 7;
+/// Deviations at which a patient's drawn value is clipped.
+pub(super) const CLIP: f64 = 2.0;
 
 pub struct Course {
     /// Hours since onset (acute stroke only).
@@ -20,6 +22,8 @@ pub struct Course {
     pub no_adc: bool,
     /// Share of a fatty liver's proton density that is fat.
     pub fat_fraction: Option<f64>,
+    /// Coefficient of variation of `t1, t2, pd, adc` between patients.
+    pub cv: [f64; 4],
 }
 
 /// What the cells of a table hold: everything, or, of a patient whose liver mixes the two in one cell,
@@ -31,8 +35,8 @@ pub enum Pool {
     Fat,
 }
 
-/// One drawn factor per tissue and quantity: `1 + CV z`, `z` clipped to two deviations.
-fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
+/// One drawn factor per tissue and quantity: `1 + cv z`, `z` clipped to two deviations.
+fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
     let mut dr = Draws::new(seed, Block::Values);
     let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
     // Tissues and states added later draw later, so a brain or knee keeps its values.
@@ -41,7 +45,7 @@ fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
         (N_FIRST..N_TISSUE, N_FIRST_STATE..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
-            std::array::from_fn(|_| 1.0 + CV.0 * dr.normal().clamp(-2.0, 2.0))
+            std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))
         }));
         for i in states.clone() {
             t1[i] = dr.range(STATES[i].t1[0].0, STATES[i].t1[1].0);
@@ -54,7 +58,7 @@ fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
 }
 
 pub fn table(seed: u64, c: &Course, pool: Pool) -> Vec<f32> {
-    let (f, r1, r2) = factors(seed);
+    let (f, r1, r2) = factors(seed, c.cv);
     let of = if c.brain { relaxation } else { from_3t };
     let normal: Vec<_> = (0..N_TISSUE).map(|t| of(t, c.field_t)).collect();
     let mut out = Vec::with_capacity(N_STATE * N_TISSUE * COLS);

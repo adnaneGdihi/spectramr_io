@@ -122,7 +122,7 @@ def _play_stack(
     bend = None if bend is None or bend.linear() else bend
     spread = _spread(scanner, pd, len(z_mm))
     total, out = None, None
-    states, dropped = 0, 0.0
+    worst: dict[str, Any] = {}
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
         tensors = _object(maps, replace(scanner, b0_hz=b0[i], b1_scale=b1[i], errors=None))
         layer_coils = coils[:, i]
@@ -179,8 +179,9 @@ def _play_stack(
             **gradients,
         )
         total, out = res["signal"], res
-        states, dropped = max(states, res["states"]), max(dropped, res["dropped"])
-    out = {**out, "states": states, "dropped": dropped}
+        for name in {"states", "dropped", "merged"} & res.keys():
+            worst[name] = max(worst.get(name, 0), res[name])
+    out = {**out, **worst}
     return _convert(Played(**out), scanner)
 
 

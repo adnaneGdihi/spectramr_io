@@ -18,6 +18,20 @@ at `(j + 0.5) d/oversample - (N/2 + 0.5) d` for pixel size `d`. `record` holds e
 One spec gives identical bits on one device. A CUDA device samples in a CUDA kernel; folded
 boundaries may differ from the CPU by the last bit of `sin`, `cos`, `atan2` and `pow`.
 
+## Between-patient spread
+
+Each patient multiplies T1, T2, PD and ADC of every tissue by `1 + cv z`, `z` standard normal and
+clipped at two deviations. `cv` is 0.04 (an **assumption**). `PatientSpec(tissue_cv=...)` sets it,
+one number for the four or `(t1, t2, pd, adc)`; the record then holds `tissue_cv`. Unset is 0.04,
+bit for bit. The draws `z` do not depend on `cv`, so two spreads give the same patient scaled about
+the table values. Chemical shift does not vary.
+
+Refused: `cv` below 0 or at 0.5 and above (a value could reach zero), and a T1/T2 spread under which
+the two extreme draws would put T2 above T1 in a tissue or lesion of the patient. The test uses the
+extremes, not the seed's draws, so it does not depend on the seed. CSF limits a brain to about 0.18
+when T1 and T2 have the same `cv`. Where the table's own values already have T2 above T1 (blood at
+the lowest fields) no spread is refused for it.
+
 ## Anatomies
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
@@ -57,10 +71,56 @@ and that of muscle, an assumption, for the rest.
 | `fatty_liver` | abdomen | fat in the whole liver, with the T1, T2 and chemical shift of fat; a `Slab` of water and fat, which `scan` adds. No volume | fat fraction, 5 to 35 percent |
 | `cancer` [49] | prostate | one ball in the peripheral zone: low T1, T2 and ADC | diameter, 8 to 20 mm |
 
+`severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
+0 to 9) and `territory` act on stroke only. `hours` without `stage` is refused when the seed draws
+another stage than acute, so give `stage="acute"` with it. A slice that misses the lesion has an
+empty mask.
+
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
 anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
 `multiple_sclerosis`, 3.2 mm for `cancer` or 3.6 mm for `infarct`.
+
+## Several diseases in one patient
+
+```python
+spec = pt.PatientSpec(
+    "brain", "tumour", seed=3,
+    also=(pt.Disease("stroke", stage="acute", hours=2.0), pt.Disease("multiple_sclerosis")),
+)
+maps = pt.render_patient(spec, matrix=128, fov_mm=224, field_t=3.0)
+pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour": mask}
+```
+
+The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
+`pathology`; each `Disease` in `also` has its own. Possible combinations: any of
+`multiple_sclerosis`, `stroke` and `tumour` in a brain, and `liver_lesion` with `fatty_liver`.
+Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
+anatomy. A pixel must be fine enough for every disease.
+
+**Overlap (assumption).** A cell holds one lesion, so where two overlap the one painted later wins:
+`fatty_liver` first, then `multiple_sclerosis`, `stroke`, `tumour`, `liver_lesion`. So a focal liver
+lesion holds no fat, a stroke replaces MS lesions and a tumour, oedema included, replaces both. A
+disease can therefore be partly or wholly hidden. No interaction of the diseases is modelled. The
+tumour's mass effect moves the anatomy, not the other lesions, which show only where their host
+tissue is afterwards.
+
+`maps.lesion` is the union. The labels differ between diseases, and `disease_masks(maps)` gives one
+mask per disease, empty where the slice misses it. The record has `pathology` joined with `+` in the
+painted order, `diseases` (one record per disease, with what a single-disease record holds),
+`overlap_rule`, and `contrast_agent` if a tumour has it.
+
+The first disease (`pathology`) draws exactly what it draws alone. Each further one has its own draws,
+which do not depend on the other diseases or their order, and differ from those of a patient who has
+it alone. One disease gives the maps and record of before, bit for bit.
+
+What the rest of the library does with such maps:
+
+* `render_volume`: every disease is a body in 3-D, as alone. A combination with `fatty_liver` has no
+  volume.
+* `insert_lesion`: adds its lesion on top.
+* `course` and `tumour_growth.with_tumour`: **refused**, since they rewrite the one lesion of the
+  maps and would lose the others. Growth densities (`grow_tumour`) can be computed but not applied.
 
 ## Breathing and the heartbeat (`patient_motion`)
 
@@ -105,9 +165,75 @@ twice the mean, as in a round vessel) or `plug`.
 The blood is run a second time on its own, so a scan with flow costs about one more play of the blood
 cells. Not modelled: velocity within a readout, the history that earlier repetitions leave in moving
 transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
-gradient echo (refused), vessels in plane beyond one direction, turbulence, 3-D acquisitions (refused).
+gradient echo (refused), vessels in plane beyond one direction (see the velocity per cell below),
+turbulence, 3-D acquisitions (refused).
 Checked: inflow against 4000 spins followed one by one (2e-3 relative), the moment of a pair of gradient
 lobes against area times distance (1e-6), the laminar loss against its closed form (2e-3).
+
+### A velocity per cell (`velocity_field`, `vessel_flow`)
+
+`replace(maps, flow=VelocityField(v))` gives each cell its own velocity, `v` float32 `(3, h, w)` or
+`(T, 3, h, w)` in cm/s along x, y, z, `T` frames over a beat. `play` serves it; `scan` and the volume
+players refuse it. A cell carries `exp(-2 pi i v . M1)` with the first moment of the played gradients
+of each readout; readouts differ in `M1` (phase encoding), so the moving cells are played at a few
+moments and combined by interpolation (phase factor within 1e-6). This costs a few extra plays.
+
+`vessel_flow.vessel_velocity(maps, frames=16, profile="laminar")` fills the vessels and chambers of a
+`heart` or `abdomen`. A brain has none: `add_cerebral_vessels(maps)` paints four (two middle cerebral
+arteries, an anterior cerebral artery, the superior sagittal sinus) with the blood values of the heart;
+without that call a brain is unchanged. Every number here is an **assumption**:
+
+| Vessel | Peak systole / diastole, cm/s | Direction (x, y, z) |
+| --- | --- | --- |
+| `aorta` | 100 / 15 | -z |
+| `vena_cava` | 30 / 20 | +z |
+| `liver_vein` | 20 / 18 | +z |
+| `left_ventricle` | 80 / 50 | +z in systole, back in diastole |
+| `right_ventricle` | 60 / 40 | as the left |
+| `middle_cerebral_left`, `_right` | 80 / 35 | +x, -x |
+| `anterior_cerebral` | 60 / 25 | +z |
+| `sagittal_sinus` | 20 / 15 | -z |
+
+Systole is the first 0.35 of a beat; an artery or vein rises from its diastolic speed by a half sine, a
+chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r/R` from the distance
+to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
+stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
+over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
+spins between cells, velocity within a readout, acceleration, turbulence, motion (refused).
+
+## Phase contrast
+
+The `phase_contrast` sequence family is a spoiled gradient echo of one slice with a pair of lobes of
+opposite area after the excitation. It changes a first moment and no other. `venc_state="encoded"`
+and `"reference"` differ by `-1 / (2 venc)` on `venc_axis`, so the phase difference is
+`pi v / venc` and velocities beyond `venc` wrap. `venc_reference="compensated"` (default) also nulls
+the moments of all three axes at the central echo; `"opposite"` adds `+-1 / (4 venc)`. The lobes are
+the shortest within the gradient limits; a `venc` that does not fit into `te_ms` is refused.
+
+```python
+from dataclasses import replace
+from spectramr_io import patient_twin as pt
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.phase_contrast import acquire_phase_contrast, reconstruct_velocity
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.vessel_flow import vessel_velocity
+
+maps = pt.render_patient(pt.PatientSpec("abdomen", "healthy", 1), matrix=64, fov_mm=360.0, field_t=3.0)
+maps = replace(maps, flow=vessel_velocity(maps, frames=8, heartbeat=Heartbeat(900.0)))
+data = acquire_phase_contrast(
+    maps, ScannerCondition(3.0, 4, coil_seed=0), matrix=(64, 64), venc_cm_s=150.0,
+    tr_ms=20.0, te_ms=6.0, flip_deg=20.0, noise_seed=1, axes=("z",),
+)
+velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.velocity_cm_s
+```
+
+`data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
+follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel,
+unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density) and `record` come with it.
+With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
+phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
+their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
+removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`.
 
 ## Gas (`patient_susceptibility`)
 
@@ -355,7 +481,7 @@ The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fl
 all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
 contrast agent; fat and marrow at -3.4 ppm; ADC 0 for fat; knee ADC (only with `knee_adc`); no
 signal from cortical bone and air; fat values away from 3 T; the 4 percent variation; every
-shape, size and folding range. In the trunk also all PD, the ADC of every tissue but the peripheral
+shape, size and folding range. The `tissue_cv` of a spec is the caller's assumption. In the trunk also all PD, the ADC of every tissue but the peripheral
 zone, T1 and T2 of lung, spleen, bowel, urine and the transition zone, and the values of the oedema
 around an infarct, of a liver lesion and of a fatty liver's water.
 

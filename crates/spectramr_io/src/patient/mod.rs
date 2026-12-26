@@ -7,6 +7,7 @@ pub mod abdomen;
 pub mod body;
 pub mod brain;
 mod cartilage;
+mod diseases;
 pub mod draw;
 pub mod heart;
 pub mod knee;
@@ -16,6 +17,7 @@ mod relaxation;
 pub mod render;
 mod rows;
 pub mod shape;
+mod spread;
 pub mod states;
 mod stroke;
 pub mod tissue;
@@ -23,6 +25,7 @@ mod tumour;
 pub mod values;
 
 use crate::core::error::{Error, Result};
+pub use diseases::Disease;
 use draw::{Block, Draws, Rec, Record, put};
 use render::Grid;
 use rows::{ANATOMIES, Anatomy, PATHOLOGIES, Pathology};
@@ -43,6 +46,11 @@ pub struct Spec {
     pub contrast_agent: bool,
     /// Give a knee its (assumed) ADC map.
     pub knee_adc: bool,
+    /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
+    /// [`states::CV`] for all four.
+    pub tissue_cv: Option<[f64; 4]>,
+    /// Further diseases of the same patient.
+    pub also: Vec<Disease>,
 }
 
 /// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
@@ -168,7 +176,8 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 }
 
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
-    let (a, p) = rows(spec)?;
+    let (a, parts) = diseases::parts(spec)?;
+    let cv = spread::check(spec.tissue_cv)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
             "{} has no cited values at {} T; it has {} to {} T",
@@ -193,7 +202,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         return refuse("matrix, fov_mm and oversample must be positive".into());
     }
     let pixel = (fy / ny as f64).max(fx / nx as f64);
-    if pixel > p.max_pixel_mm {
+    if let Some(p) = parts.iter().map(|p| p.row).find(|p| pixel > p.max_pixel_mm) {
         return refuse(format!(
             "{} needs a pixel of at most {} mm, got {pixel:.3} mm",
             p.name, p.max_pixel_mm
@@ -203,7 +212,8 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let mut record = Record::new();
     put(&mut record, "simulated", Rec::S("SIMULATED".into()));
     put(&mut record, "anatomy", Rec::S(a.name.into()));
-    put(&mut record, "pathology", Rec::S(p.name.into()));
+    let names: Vec<&str> = parts.iter().map(|p| p.row.name).collect();
+    put(&mut record, "pathology", Rec::S(names.join("+")));
     put(&mut record, "seed", Rec::I(spec.seed as i64));
     put(&mut record, "slice_z_mm", Rec::F(z));
     let (brain, knee) = (a.name == "brain", a.name == "knee");
@@ -212,6 +222,11 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         false => tissue::Status::Assumption.name(),
     };
     put(&mut record, "relaxation_status", Rec::S(known.into()));
+    if spec.tissue_cv.is_some() {
+        put(&mut record, "tissue_cv", draw::floats(&cv));
+        let status = tissue::Status::Assumption.name();
+        put(&mut record, "tissue_cv_status", Rec::S(status.into()));
+    }
     let mut scene = Scene::default();
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
@@ -225,7 +240,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         anat: &anat,
         z,
         scene: &mut scene,
-        draws: Draws::new(spec.seed, Block::Pathology),
+        draws: parts[0].draws(),
         record: &mut record,
         course: values::Course {
             hours: 0.0,
@@ -234,11 +249,35 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             brain,
             fat_fraction: None,
             no_adc: knee && !spec.knee_adc,
+            cv,
         },
         volume: req.z_mm.is_some(),
     };
-    (p.apply)(&mut ctx)?;
+    let mut listed = Vec::new();
+    for part in &parts {
+        ctx.spec = &part.spec;
+        ctx.draws = part.draws();
+        let start = ctx.record.len();
+        (part.row.apply)(&mut ctx)?;
+        if parts.len() > 1 {
+            let mut own = Record::new();
+            put(&mut own, "pathology", Rec::S(part.row.name.into()));
+            own.extend(ctx.record.split_off(start));
+            listed.push(Rec::M(own));
+        }
+    }
+    if parts.len() > 1 {
+        put(ctx.record, "diseases", Rec::L(listed));
+        let rule = "where lesions overlap, the disease listed later wins (assumption)";
+        put(ctx.record, "overlap_rule", Rec::S(rule.into()));
+        if parts.iter().any(|p| p.spec.contrast_agent) {
+            put(ctx.record, "contrast_agent", Rec::S("yes".into()));
+        }
+    }
     let course = ctx.course;
+    if spec.tissue_cv.is_some() {
+        spread::physical(&scene, &course)?;
+    }
     let of = |pool| values::table(spec.seed, &course, pool);
     let (table, fat_table) = match course.fat_fraction {
         Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),

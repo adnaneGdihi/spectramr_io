@@ -16,9 +16,18 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("anatomy,pathology,stage", pt.list_patients())
-def test_cuda_matches_cpu(anatomy, pathology, stage):
-    spec = pt.PatientSpec(anatomy, pathology, 11, stage=stage)
+SEVERAL = [
+    pt.PatientSpec(
+        "brain", "tumour", 11, tissue_cv=0.1,
+        also=(pt.Disease("stroke"), pt.Disease("multiple_sclerosis")),
+    ),
+    pt.PatientSpec("abdomen", "liver_lesion", 11, also=(pt.Disease("fatty_liver"),)),
+]  # fmt: skip
+ALL = [pt.PatientSpec(a, p, 11, stage=s) for a, p, s in pt.list_patients()] + SEVERAL
+
+
+@pytest.mark.parametrize("spec", ALL, ids=lambda s: f"{s.anatomy}-{s.pathology}-{s.stage}")
+def test_cuda_matches_cpu(spec):
     host, device = render(spec), render(spec, device="cuda")
     assert device.labels.device.type == "cuda"
     # Folded boundaries use the device's libm: a cell on an edge may take the other tissue.

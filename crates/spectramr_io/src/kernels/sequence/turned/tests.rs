@@ -102,6 +102,7 @@ fn a_pose_held_all_along_splits_nothing() {
     let written = graph(&p, &g, 1e-4).unwrap();
     let split = turned(&p, &written, &g, &poses, 1e-4, &[]).unwrap();
     assert_eq!(split.held, written.held);
+    assert_eq!((split.merged, split.dropped), (0.0, written.dropped));
     let count = |g: &Graph| -> Vec<usize> { g.routes.iter().map(Vec::len).collect() };
     assert_eq!(count(&split)[..4], count(&written)[..4]);
 }

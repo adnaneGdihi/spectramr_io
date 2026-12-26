@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 __all__ = ["Geometry", "Writer"]
@@ -59,6 +60,8 @@ class Writer:
     def __init__(self, g: Geometry) -> None:
         self.g = g
         self.time = 0
+        #: Gradients played between an excitation of ``gradient_echo`` and its prephaser.
+        self.after_excitation: Callable[[], None] = lambda: None
         self._blocks: list[tuple[int, int, tuple[int, int, int], int]] = []
         self._rf: list[str] = []
         self._trap: list[str] = []
@@ -163,7 +166,7 @@ class Writer:
         # The shortest ramp r with r (us - r) >= area / slew.
         root = us * us / 4 - abs(area) * 1e6 / self.slew
         ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
-        return ramp, area * 1e6 / (us - ramp) if 2 * ramp <= us else math.inf
+        return ramp, area * 1e6 / (us - ramp) if ramp > 0 and 2 * ramp <= us else math.inf
 
     def spoiler(self, turns: float) -> None:
         """``turns`` times ``spoil`` on z in 3 ms, or in the shortest time a thinner slice needs."""
