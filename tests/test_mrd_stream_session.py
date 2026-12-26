@@ -1,5 +1,7 @@
 """Scanner-twin raw data streams to a loopback server, which returns the image."""
 
+import socket
+
 import numpy as np
 import pytest
 import spectramr_io.mrd_stream as mrd
@@ -53,19 +55,34 @@ def test_replies_during_a_large_upload_do_not_deadlock():
     assert n == 512 and results == [True]
 
 
-def test_a_failing_handler_is_reported_and_the_server_goes_on():
-    def fails_on_radial(config, header, data):
-        yield from (
-            mrd.image_like(np.zeros((4, 4), "f4"), g) for g in mrd.cartesian_grids(header.xml, data)
-        )
+def test_a_failing_handler_raises_on_the_client_without_its_paths(caplog):
+    def fails_the_first_time(config, header, data):
+        yield mrd.Text("ERROR   a log line of another server")
+        if config.name == "bad":
+            raise FileNotFoundError("/secret/site/weights.pt")
 
-    k = np.ones((1, 4, 4), np.complex64)
-    with serving(fails_on_radial, sessions=2) as (port, results):
-        bad = list(mrd.stream(lines(k), port=port, header=header_xml(4, 4, trajectory="radial")))
-        good = list(mrd.stream(lines(k), port=port, header=header_xml(4, 4)))
+    got = []
+    with serving(fails_the_first_time, sessions=2) as (port, results):
+        with pytest.raises(mrd.RemoteError) as caught:
+            got.extend(mrd.stream([], port=port, header="<a/>", config="bad"))
+        good = list(mrd.stream([], port=port, header="<a/>"))
     assert results == [False, True]
-    assert isinstance(bad[0], mrd.Text) and "radial" in bad[0].text
-    assert isinstance(good[0], mrd.Image)
+    assert (
+        [t.text for t in got] == [t.text for t in good] == ["ERROR   a log line of another server"]
+    )
+    report = str(caught.value)
+    assert report.startswith("ERROR ") and report.endswith("FileNotFoundError")
+    assert "secret" not in report and "/" not in report
+    assert caught.value.session in caplog.text and "/secret/site/weights.pt" in caplog.text
+
+
+def test_a_protocol_error_is_reported_with_its_text():
+    with serving(lambda config, header, data: data) as (port, results):
+        sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        with sock:
+            sock.sendall(b"\x09\x00")
+            report = mrd.Channel(sock).receive()
+    assert results == [False] and "unknown MRD message identifier 9" in report.text
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "192.0.2.1", "::", ""])

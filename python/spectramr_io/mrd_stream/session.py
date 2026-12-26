@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import secrets
 import socket
 import threading
 import time
@@ -23,7 +24,17 @@ logger = logging.getLogger(__name__)
 PORT = 9002
 # A client waits while the server reconstructs, so it is more patient than a server.
 CLIENT_LIMITS = Limits(idle_timeout_s=600.0, message_timeout_s=900.0)
+# Marks the report of a failed session, after the ``ERROR`` prefix other servers use.
+FAILED = "ERROR [spectramr_io session "
 Handler = Callable[[m.Message, m.Header, Iterator[m.Message]], Iterable[m.Message]]
+
+
+class RemoteError(RuntimeError):
+    """The server reported that the session failed. ``session`` names it in the server's log."""
+
+    def __init__(self, report: str) -> None:
+        super().__init__(report)
+        self.session = report[len(FAILED) :].partition("]")[0]
 
 
 def _address(host: str, port: int, allow_remote: bool) -> tuple[int, tuple]:
@@ -123,8 +134,8 @@ class MrdServer:
             )
 
     def serve_one(self) -> bool:
-        """Accept and serve one session. A failed session is reported to the peer and logged, and
-        returns False."""
+        """Accept and serve one session. A failed session returns False: the log gets the detail,
+        the peer only the exception type, a session id and the text of a ``ProtocolError``."""
         conn, peer = self._sock.accept()
         with conn:
             channel = Channel(conn, self.limits)
@@ -132,9 +143,12 @@ class MrdServer:
                 serve_session(channel, self.handler)
                 return True
             except Exception as exc:  # one bad session must not stop the server
-                logger.error("MRD session from %s failed", peer, exc_info=True)
+                session = secrets.token_hex(4)
+                logger.error("MRD session %s from %s failed", session, peer, exc_info=True)
+                # Other messages may hold local paths.
+                detail = f": {exc}" if isinstance(exc, ProtocolError) else ""
                 try:
-                    channel.send(m.Text(f"ERROR {type(exc).__name__}: {exc}"))
+                    channel.send(m.Text(f"{FAILED}{session}] {type(exc).__name__}{detail}"))
                     channel.send(m.Close())
                     conn.shutdown(socket.SHUT_WR)
                     conn.settimeout(1.0)
@@ -169,7 +183,8 @@ def stream(
     limits: Limits | None = None,
 ) -> Iterator[m.Message]:
     """Send ``config`` (a configuration name), ``header`` and ``messages`` to a server and yield
-    what it returns, up to its ``Close``. Sending runs on a second thread, so a server that answers
+    what it returns, up to its ``Close``. A session the server reports as failed raises
+    ``RemoteError`` after the messages that came before. Sending runs on a second thread, so a server that answers
     while data arrives cannot deadlock the two."""
     family, addr = _address(host, port, allow_remote)
     failure: list[BaseException] = []
@@ -196,7 +211,10 @@ def stream(
         sender = threading.Thread(target=send, daemon=True)
         sender.start()
         try:
-            yield from channel.data()
+            for reply in channel.data():
+                if isinstance(reply, m.Text) and reply.text.startswith(FAILED):
+                    raise RemoteError(reply.text)
+                yield reply
         except (OSError, ProtocolError) as exc:
             sender.join(1.0)
             raise (failure[0] if failure else exc) from exc

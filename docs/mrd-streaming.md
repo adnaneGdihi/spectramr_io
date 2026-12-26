@@ -34,7 +34,10 @@ images = list(mrd.stream(acqs, config="rss", header=header_xml))
 ```
 
 `MrdServer` serves one session at a time. A session that fails is answered with a text message that
-starts with `ERROR`, and the server goes on. `mrd.encode` and `mrd.Decoder` work on any byte stream.
+starts with `ERROR [spectramr_io session <id>]` and names the exception type, and the server goes
+on. `stream` raises `RemoteError` on it, after yielding what came before; other texts, `ERROR` log
+lines included, are yielded. The exception's message stays in the server's log under that id, since
+it may hold local paths; a `ProtocolError` is sent with its text. `mrd.encode` and `mrd.Decoder` work on any byte stream.
 `spectramr_io._native.ismrmrd_header(header.xml)` gives the header fields.
 
 ## The session

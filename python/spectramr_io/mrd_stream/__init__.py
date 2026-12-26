@@ -28,11 +28,18 @@ from spectramr_io.mrd_stream.messages import (
     encode,
     image,
 )
-from spectramr_io.mrd_stream.session import PORT, Channel, MrdServer, serve_session, stream
+from spectramr_io.mrd_stream.session import (
+    PORT,
+    Channel,
+    MrdServer,
+    RemoteError,
+    serve_session,
+    stream,
+)
 
 __all__ = [
     "PORT", "Acquisition", "Channel", "Close", "ConfigFile", "ConfigText", "Decoder", "Grid",
-    "Header", "Image", "Limits", "Message", "MrdServer", "ProtocolError", "Text", "Waveform",
+    "Header", "Image", "Limits", "Message", "MrdServer", "ProtocolError", "RemoteError", "Text", "Waveform",
     "acquisition", "cartesian_grids", "crop_to_recon", "encode", "image", "image_like", "is_imaging",
     "serve_session", "stream",
 ]  # fmt: skip
