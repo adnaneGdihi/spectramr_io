@@ -33,10 +33,34 @@ fn record<'py>(py: Python<'py>, r: &Record) -> PyResult<Bound<'py, PyDict>> {
     Ok(d)
 }
 
+/// `(pathology, stage, severity, hours, territory, contrast_agent)` of a further disease.
+type Further = (
+    String,
+    Option<String>,
+    Option<f64>,
+    Option<f64>,
+    Option<String>,
+    bool,
+);
+
+fn disease(
+    (pathology, stage, severity, hours, territory, contrast_agent): Further,
+) -> patient::Disease {
+    patient::Disease {
+        pathology,
+        stage,
+        severity,
+        hours,
+        territory,
+        contrast_agent,
+    }
+}
+
 #[pyfunction]
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
                     matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
-                    phase = (0.0, 0.0)))]
+                    phase = (0.0, 0.0), tissue_cv = None,
+                    also = Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -56,6 +80,8 @@ fn patient_build<'py>(
     z_mm: Option<f64>,
     knee_adc: bool,
     phase: (f64, f64),
+    tissue_cv: Option<[f64; 4]>,
+    also: Vec<Further>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -67,6 +93,8 @@ fn patient_build<'py>(
         territory,
         contrast_agent,
         knee_adc,
+        tissue_cv,
+        also: also.into_iter().map(disease).collect(),
     };
     let req = Request {
         matrix,

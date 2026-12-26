@@ -75,6 +75,13 @@ def stack(maps: Any, op: str) -> tuple[TissueMaps, Callable]:
     return volume, restore
 
 
+def refuse_several(maps: TissueMaps, op: str) -> None:
+    """``op`` rewrites the one lesion of ``maps``: with several it would lose the others."""
+    if "diseases" in maps.record:
+        names = maps.record["pathology"]
+        raise ValueError(f"{op}: the maps hold several diseases ({names}); give one disease")
+
+
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:
     """Bool cells whose label is one of ``names``."""
     mask = maps.labels != maps.labels
