@@ -12,7 +12,8 @@
 //! and a `2dseq` without `visu_pars` (before ParaVision 5). The parameters follow
 //! brukerapi-python (MIT). Not verified on a scanner's own binary file.
 
-use super::bruker_geometry;
+use super::bruker_attrs::list;
+use super::bruker_geometry::{self, Group, frame_groups};
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::jcampdx::Params;
@@ -43,13 +44,14 @@ fn missing(key: &str) -> Error {
 
 /// One value per frame, a single value standing for all.
 fn per_frame(visu: &Params, key: &str, frames: usize) -> Result<Vec<f64>> {
-    let v = visu.floats(key)?.ok_or_else(|| missing(key))?;
+    let mut v = visu.floats(key)?.ok_or_else(|| missing(key))?;
     if v.len() != 1 && v.len() != frames {
         return Err(Error::Value(format!(
             "visu_pars: ##${key} has {} values for {frames} frames",
             v.len()
         )));
     }
+    v.resize(frames, v[0]);
     Ok(v)
 }
 
@@ -146,26 +148,17 @@ impl Image {
         self.shape[self.shape.len() - 1]
     }
 
-    /// `(name, length)` of each frame group, fastest first.
-    fn groups(&self) -> Result<Attr> {
-        let mut out = Vec::new();
-        let mut n = 1usize;
-        for g in self.visu.structs("VisuFGOrderDesc")?.unwrap_or_default() {
-            let len = g.first().and_then(|n| n.parse::<usize>().ok());
-            let (Some(len), Some(name)) = (len, g.get(1)) else {
-                return Err(Error::Value(format!("VisuFGOrderDesc record {g:?}")));
-            };
-            n = n.saturating_mul(len);
-            let name = Attr::from(name.as_str());
-            out.push(Attr::Tuple(vec![name, Attr::Int(len as i64)]));
-        }
-        if !out.is_empty() && n != self.frames() {
+    /// The frame groups, which must hold every frame.
+    fn groups(&self) -> Result<Vec<Group>> {
+        let groups = frame_groups(&self.visu)?;
+        let n = groups.iter().fold(1usize, |n, g| n.saturating_mul(g.0));
+        if !groups.is_empty() && n != self.frames() {
             return Err(Error::Value(format!(
                 "the frame groups of visu_pars hold {n} frames, VisuCoreFrameCount is {}",
                 self.frames()
             )));
         }
-        Ok(Attr::Tuple(out))
+        Ok(groups)
     }
 }
 
@@ -187,22 +180,11 @@ impl Reader for Image {
 
     fn attrs(&self) -> Result<Attrs> {
         let frame = &self.dims[self.dims.len() - 1];
-        let scale = |v: &[f64]| {
-            let one = v.len() == 1;
-            Attr::Tuple(
-                frame
-                    .indices()
-                    .map(|f| Attr::Float(v[if one { 0 } else { f }]))
-                    .collect(),
-            )
-        };
-        let text =
-            |k: &str| -> Result<Attr> { Ok(self.visu.string(k)?.map_or(Attr::None, Attr::Str)) };
-        let floats = |k: &str| -> Result<Attr> {
-            Ok(self.visu.floats(k)?.map_or(Attr::None, |v| {
-                Attr::Tuple(v.into_iter().map(Attr::Float).collect())
-            }))
-        };
+        let scale = |v: &[f64]| Attr::Tuple(frame.indices().map(|f| v[f].into()).collect());
+        let text = |k: &str| -> Result<Attr> { Ok(self.visu.string(k)?.into()) };
+        let floats = |k: &str| -> Result<Attr> { Ok(list(self.visu.floats(k)?)) };
+        let groups = self.groups()?;
+        let named = |(n, name): &Group| Attr::Tuple(vec![name.as_str().into(), (*n as i64).into()]);
         let mut out: Attrs = vec![
             ("source_format".into(), "bruker_2dseq".into()),
             ("disk_dtype".into(), Attr::Dtype(self.dtype.name().into())),
@@ -213,7 +195,10 @@ impl Reader for Image {
             ),
             ("scl_slopes".into(), scale(&self.slope)),
             ("scl_inters".into(), scale(&self.offset)),
-            ("frame_groups".into(), self.groups()?),
+            (
+                "frame_groups".into(),
+                Attr::Tuple(groups.iter().map(named).collect()),
+            ),
             (
                 "transposed".into(),
                 transposed(&self.visu, &self.shape[..self.shape.len() - 1])?.into(),
@@ -233,7 +218,12 @@ impl Reader for Image {
             ),
         ];
         let size = &self.shape[..self.shape.len() - 1];
-        out.extend(bruker_geometry::attrs(&self.visu, size, self.frames())?);
+        out.extend(bruker_geometry::attrs(
+            &self.visu,
+            size,
+            &groups,
+            self.frames(),
+        )?);
         out.push(("protocol_text".into(), self.visu.text().into()));
         Ok(out)
     }
@@ -246,15 +236,13 @@ impl Reader for Image {
             shape: &self.shape,
         };
         // A plane is two axes, so a 3-D frame has size[2] of them.
-        let inner = 2.min(self.shape.len() - 1);
-        let bytes = self.shape[..inner].iter().product::<usize>() * self.dtype.size();
-        let per_frame: usize = self.shape[inner..self.shape.len() - 1].iter().product();
-        let at = |v: &[f64], p: usize| v[if v.len() == 1 { 0 } else { p / per_frame }];
+        let outer = planes.inner()..self.shape.len() - 1;
+        let per_frame: usize = self.shape[outer].iter().product();
         planes.read(
             &self.dims,
             self.values,
-            |p| p as u64 * bytes as u64,
-            |p| (at(&self.slope, p), at(&self.offset, p)),
+            |p| p,
+            |p| (self.slope[p / per_frame], self.offset[p / per_frame]),
             out,
         )
     }

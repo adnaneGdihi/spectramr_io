@@ -173,11 +173,11 @@ impl Twix {
             ("lines".into(), Attr::Dict(counts)),
             ("protocol_text".into(), Attr::Bytes(self.header.clone())),
             ("protocol_channels".into(), Attr::None),
-            ("base_resolution".into(), opt_int(p.base_resolution)),
+            ("base_resolution".into(), Attr::from(p.base_resolution)),
             ("readout_fov_mm".into(), Attr::from(p.readout_fov_mm)),
             ("phase_fov_mm".into(), Attr::from(p.phase_fov_mm)),
-            ("tr_us".into(), opt_int(p.tr_us)),
-            ("te_us".into(), opt_int(p.te_us)),
+            ("tr_us".into(), Attr::from(p.tr_us)),
+            ("te_us".into(), Attr::from(p.te_us)),
             ("flip_deg".into(), Attr::from(p.flip_deg)),
             ("field_strength_t".into(), Attr::from(p.field_strength_t)),
             (
@@ -208,10 +208,6 @@ fn format_name(fmt: Format) -> &'static str {
         Format::Vb => "VB",
         Format::Vd => "VD/VE",
     }
-}
-
-fn opt_int(v: Option<i64>) -> Attr {
-    v.map_or(Attr::None, Attr::Int)
 }
 
 fn array(dt: DType, shape: &[usize], bytes: Vec<u8>) -> Attr {

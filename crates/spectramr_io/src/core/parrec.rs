@@ -16,7 +16,7 @@ use super::geometry::{Frame, affine_attr};
 use super::parrec_geometry;
 use super::parrec_header::{Image, Par};
 use super::plane_stack::{Planes, Values};
-use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
+use super::reader::{Attr, Attrs, Layout, Order, Reader, f64_array, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
 use super::staged;
 use std::collections::HashMap;
@@ -216,11 +216,9 @@ impl Reader for ParRec {
     fn attrs(&self) -> Result<Attrs> {
         let [x, y, slices, volumes] = self.shape;
         let scale = |pick: fn((f64, f64)) -> f64| {
-            let b = (0..volumes)
-                .flat_map(|v| (0..slices).map(move |s| (s, v)))
-                .flat_map(|(s, v)| pick(self.scaling.of(self.image(s, v))).to_ne_bytes())
-                .collect();
-            Attr::Array(DType::F64, vec![volumes, slices], b)
+            let images = (0..volumes).flat_map(|v| (0..slices).map(move |s| (s, v)));
+            let values = images.map(|(s, v)| pick(self.scaling.of(self.image(s, v))));
+            f64_array(&[volumes, slices], values)
         };
         let geometry = parrec_geometry::volume(&self.par, [x, y, slices]);
         let text = |k: &str| self.par.general(k).map_or(Attr::None, Attr::from);
@@ -286,12 +284,11 @@ impl Reader for ParRec {
             big_endian: false,
             shape: &self.shape,
         };
-        let bytes = (self.shape[0] * self.shape[1] * self.dtype.size()) as u64;
         let image = |p: usize| &self.par.images[self.rows[p]];
         planes.read(
             &self.dims,
             self.values,
-            |p| image(p).index as u64 * bytes,
+            |p| image(p).index as usize,
             |p| self.scaling.of(image(p)),
             out,
         )

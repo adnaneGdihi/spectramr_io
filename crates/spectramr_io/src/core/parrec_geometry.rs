@@ -6,13 +6,8 @@
 //! it. Both conventions are nibabel's (`parrec.py`, MIT), found there by comparison with converted scans.
 
 use super::geometry::{Affine, affine};
+use super::orientation::{M3, mul};
 use super::parrec_header::Par;
-
-type M3 = [[f64; 3]; 3];
-
-fn mul(a: &M3, b: &M3) -> M3 {
-    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
-}
 
 /// Rotation by `deg` about axis `k`.
 fn rotation(k: usize, deg: f64) -> M3 {

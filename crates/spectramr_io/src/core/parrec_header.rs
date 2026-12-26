@@ -6,7 +6,6 @@
 use super::error::{Error, Result};
 use super::staged;
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::Path;
 
 /// Largest header accepted; a real one is a few megabytes at most.
@@ -115,15 +114,7 @@ fn image(line: &str, count: usize) -> Result<Image> {
 
 impl Par {
     pub fn read(path: &Path) -> Result<Self> {
-        let mut bytes = Vec::new();
-        staged::open(path)?
-            .take(MAX_FILE + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE {
-            return Err(Error::Value(format!(
-                "the .par file is larger than {MAX_FILE} bytes"
-            )));
-        }
+        let bytes = staged::read_bounded(staged::open(path)?, MAX_FILE, "the .par file")?;
         Self::parse(String::from_utf8_lossy(&bytes).into_owned())
     }
 

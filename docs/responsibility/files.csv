@@ -467,13 +467,13 @@ crates/spectramr_io/src/core/advise.rs,170,cpu,owner,R-CORE-018,posix_fadvise WI
 crates/spectramr_io/src/core/base64.rs,69,cpu,impl,R-CORE-107,Strict base64 decoder for GIFTI Data text
 crates/spectramr_io/src/core/base64_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the base64 decoder
 crates/spectramr_io/src/core/body.rs,297,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
-crates/spectramr_io/src/core/bruker.rs,132,cpu,owner,R-CORE-142,Bruker fid and rawdata Reader
-crates/spectramr_io/src/core/bruker_attrs.rs,185,cpu,impl,R-CORE-142,The record of a Bruker raw read
-crates/spectramr_io/src/core/bruker_geometry.rs,151,cpu,impl,R-CORE-143,LPS affine of 2dseq frames from visu_pars
-crates/spectramr_io/src/core/bruker_image.rs,261,cpu,owner,R-CORE-143,Bruker 2dseq Reader
+crates/spectramr_io/src/core/bruker.rs,125,cpu,owner,R-CORE-142,Bruker fid and rawdata Reader
+crates/spectramr_io/src/core/bruker_attrs.rs,163,cpu,impl,R-CORE-142,The record of a Bruker raw read
+crates/spectramr_io/src/core/bruker_geometry.rs,157,cpu,impl,R-CORE-143,LPS affine of 2dseq frames from visu_pars
+crates/spectramr_io/src/core/bruker_image.rs,249,cpu,owner,R-CORE-143,Bruker 2dseq Reader
 crates/spectramr_io/src/core/bruker_layout.rs,291,cpu,impl,R-CORE-142,"Number type, channels, padding and count of the stored scans"
 crates/spectramr_io/src/core/bruker_order.rs,194,cpu,impl,R-CORE-142,"Phase encoding, object and repetition of each scan"
-crates/spectramr_io/src/core/bruker_tests.rs,107,cpu,test-support,R-CORE-142,Bruker raw reader tests
+crates/spectramr_io/src/core/bruker_tests.rs,108,cpu,test-support,R-CORE-142,Bruker raw reader tests
 crates/spectramr_io/src/core/cast_kernel.rs,248,cpu,owner,R-CORE-008,The one typed element cast with numpy rounding and clip
 crates/spectramr_io/src/core/cfl.rs,207,cpu,owner,R-CORE-069,BART cfl/hdr column-major complex64 reader
 crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit tests of the cfl reader
@@ -505,7 +505,7 @@ crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,
 crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
 crates/spectramr_io/src/core/ge.rs,168,cpu,owner,R-CORE-147,GE P-file Reader
 crates/spectramr_io/src/core/ge_header.rs,151,cpu,impl,R-CORE-147,P-file header fields by revision
-crates/spectramr_io/src/core/geometry.rs,42,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
+crates/spectramr_io/src/core/geometry.rs,47,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gifti.rs,237,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
 crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
 crates/spectramr_io/src/core/gifti_spec.rs,98,cpu,impl,R-CORE-105,GIFTI DataArray attribute validation
@@ -551,7 +551,7 @@ crates/spectramr_io/src/core/ismrmrd_heap.rs,133,cpu,impl,R-CORE-059,Variable-le
 crates/spectramr_io/src/core/ismrmrd_matrix.rs,158,cpu,impl,R-CORE-060,Encoded and recon matrix from first XML encoding
 crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisitions of one slice
 crates/spectramr_io/src/core/ismrmrd_xml.rs,285,cpu,owner,R-CORE-060,XML header scalar scanner
-crates/spectramr_io/src/core/jcampdx.rs,191,cpu,owner,R-CORE-140,ParaVision parameter file: records and typed getters
+crates/spectramr_io/src/core/jcampdx.rs,184,cpu,owner,R-CORE-140,ParaVision parameter file: records and typed getters
 crates/spectramr_io/src/core/jcampdx_tests.rs,79,cpu,test-support,R-CORE-140,JCAMP-DX parser tests
 crates/spectramr_io/src/core/jcampdx_values.rs,136,cpu,impl,R-CORE-140,"Words, strings, structs and runs of one JCAMP-DX value"
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
@@ -573,7 +573,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,225,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,242,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -619,14 +619,14 @@ crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header 
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
 crates/spectramr_io/src/core/orientation.rs,205,cpu,owner,R-CORE-021,nibabel orientation codes and canonical transform
 crates/spectramr_io/src/core/orientation_tests.rs,145,cpu,test-support,R-CORE-021,Orientation tests
-crates/spectramr_io/src/core/parrec.rs,299,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
-crates/spectramr_io/src/core/parrec_geometry.rs,70,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
-crates/spectramr_io/src/core/parrec_header.rs,210,cpu,impl,R-CORE-146,.par general information and image rows
-crates/spectramr_io/src/core/philips.rs,249,cpu,owner,R-CORE-145,Philips .list/.data Reader
+crates/spectramr_io/src/core/parrec.rs,296,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
+crates/spectramr_io/src/core/parrec_geometry.rs,65,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
+crates/spectramr_io/src/core/parrec_header.rs,201,cpu,impl,R-CORE-146,.par general information and image rows
+crates/spectramr_io/src/core/philips.rs,228,cpu,owner,R-CORE-145,Philips .list/.data Reader
 crates/spectramr_io/src/core/philips_list.rs,291,cpu,impl,R-CORE-145,".list text index: columns by name, vectors grouped into lines"
 crates/spectramr_io/src/core/pil_resize.rs,210,cpu,owner,R-CORE-083,Pillow thumbnail reproduced
 crates/spectramr_io/src/core/pil_resize_tests.rs,62,cpu,test-support,R-CORE-083,Thumbnail tests
-crates/spectramr_io/src/core/plane_stack.rs,161,cpu,owner,R-CORE-144,"Planes with their own slope and intercept, under a selection"
+crates/spectramr_io/src/core/plane_stack.rs,151,cpu,owner,R-CORE-144,"Planes with their own slope and intercept, under a selection"
 crates/spectramr_io/src/core/png_luma.rs,249,cpu,owner,R-CORE-082,PNG to Pillow L
 crates/spectramr_io/src/core/png_read.rs,187,cpu,owner,R-CORE-081,PNG Reader
 crates/spectramr_io/src/core/png_writer.rs,91,cpu,owner,R-CORE-084,Lossless PNG encoder
@@ -654,7 +654,7 @@ crates/spectramr_io/src/core/py_float.rs,122,shared,owner,R-CORE-094,Python floa
 crates/spectramr_io/src/core/py_json.rs,326,shared,owner,R-CORE-095,Python json dumps and strict loads
 crates/spectramr_io/src/core/py_parse.rs,44,shared,owner,R-CORE-093,"Python float, int, isspace parsing"
 crates/spectramr_io/src/core/pyrepr.rs,44,cpu,owner,R-CORE-108,Python repr of a str
-crates/spectramr_io/src/core/raw_vectors.rs,119,cpu,owner,R-CORE-141,Batched parallel read of complex vectors at given offsets
+crates/spectramr_io/src/core/raw_vectors.rs,146,cpu,owner,R-CORE-141,Batched parallel read of complex vectors at given offsets
 crates/spectramr_io/src/core/read_cache.rs,318,cpu,owner,R-CORE-014,Per-process reader cache block LRU
 crates/spectramr_io/src/core/read_cache_ahead.rs,179,cpu,impl,R-CORE-018,Schedule-driven read-ahead hint thread
 crates/spectramr_io/src/core/read_cache_ahead_tests.rs,110,cpu,test-support,R-CORE-018,Hint thread tests
@@ -672,7 +672,7 @@ crates/spectramr_io/src/core/read_cache_store.rs,248,cpu,impl,R-CORE-014,"File i
 crates/spectramr_io/src/core/read_cache_tests.rs,111,cpu,test-support,R-CORE-014,LRU accounting tests
 crates/spectramr_io/src/core/read_cache_tier.rs,210,cpu,impl,R-CORE-015,Item tier configure and schedule API
 crates/spectramr_io/src/core/read_cache_tier_tests.rs,175,cpu,test-support,R-CORE-015,Belady and LRU tests on planted schedules
-crates/spectramr_io/src/core/reader.rs,180,shared,owner,R-CORE-001,Reader trait and Layout
+crates/spectramr_io/src/core/reader.rs,209,shared,owner,R-CORE-001,Reader trait and Layout
 crates/spectramr_io/src/core/refusal.rs,291,shared,owner,R-CORE-003,Structured refusals and texts
 crates/spectramr_io/src/core/refusal_replay.rs,70,shared,impl,R-CORE-003,Replay store refusal faults
 crates/spectramr_io/src/core/refusal_tests.rs,118,shared,test-support,R-CORE-003,Refusal tests
@@ -695,7 +695,7 @@ crates/spectramr_io/src/core/strided_tests.rs,119,shared,test-support,R-CORE-007
 crates/spectramr_io/src/core/tests_ismrmrd_header.rs,102,cpu,test-support,R-CORE-110,Tests of the ISMRMRD header dict
 crates/spectramr_io/src/core/tests_ismrmrd_matrix.rs,124,cpu,test-support,R-CORE-060,Tests of ISMRMRD matrix scanner
 crates/spectramr_io/src/core/text_header.rs,82,cpu,owner,R-CORE-023,Bounded text header line reader
-crates/spectramr_io/src/core/twix.rs,219,cpu,owner,R-CORE-064,TWIX Reader
+crates/spectramr_io/src/core/twix.rs,215,cpu,owner,R-CORE-064,TWIX Reader
 crates/spectramr_io/src/core/twix_header.rs,299,cpu,owner,R-CORE-065,TWIX protocol header parse
 crates/spectramr_io/src/core/twix_mdh.rs,181,cpu,owner,R-CORE-067,TWIX MDH layout and EvalInfoMask
 crates/spectramr_io/src/core/twix_meas.rs,175,cpu,owner,R-CORE-066,TWIX layout and measurement ranges
@@ -1328,7 +1328,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,309,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,317,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -1435,7 +1435,7 @@ crates/spectramr_io/src/sample/cast_output.rs,231,shared,owner,R-SAMP-018,numpy-
 crates/spectramr_io/src/sample/cast_output_oracle_tests.rs,253,shared,test-support,R-SAMP-018,Oracle element-path tests for output cast.
 crates/spectramr_io/src/sample/cast_output_tests.rs,160,shared,test-support,R-SAMP-018,Output cast tests.
 crates/spectramr_io/src/sample/concat.rs,83,shared,owner,R-SAMP-019,torch.cat of float arrays with promotion.
-crates/spectramr_io/src/sample/geometry.rs,134,shared,owner,R-SAMP-014,"Spacing, origin, orientation from affine."
+crates/spectramr_io/src/sample/geometry.rs,131,shared,owner,R-SAMP-014,"Spacing, origin, orientation from affine."
 crates/spectramr_io/src/sample/image.rs,185,shared,owner,R-SAMP-012,"Image: 4-D array plus affine, kind, domain."
 crates/spectramr_io/src/sample/itk_grid.rs,83,shared,impl,R-SAMP-014,SimpleITK LPS grid and affine round-trip.
 crates/spectramr_io/src/sample/layout.rs,231,shared,owner,R-SAMP-015,"Volume layouts, conversions, complex encodings."
