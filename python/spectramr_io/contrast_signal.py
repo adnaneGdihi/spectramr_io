@@ -1,10 +1,12 @@
 """The signal per unit density of one contrast, from a protocol, and the check that keeps a
 frozen-contrast object from being scanned with another.
 
-Three families, all magnitude at the echo: ``spin_echo`` and ``gradient_echo`` are the steady state
+Four families, all magnitude at the echo: ``spin_echo`` and ``gradient_echo`` are the steady state
 of :mod:`scanner_sequence` with the transverse magnetisation spoiled; ``inversion_recovery`` is an
-inverted spin echo with an ideal 180 degree inversion and refocusing in its recovery. An echo train
-is taken as one echo at its effective TE, an ``assumption``. Float64, on the maps' device.
+inverted spin echo with an ideal 180 degree inversion and refocusing in its recovery;
+``fast_spin_echo`` is the echo at the effective TE of the extended phase graph of
+:mod:`scanner_closed_echo`, after an ideal inversion if ``ti_ms`` is given. Float64, on the maps'
+device.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.scanner_closed_echo import steady_train
 from spectramr_io.scanner_sequence import read_cartesian, steady_mz
 
 __all__ = [
@@ -63,9 +66,23 @@ def _inversion_recovery(c: Contrast, t1_s: Any, angle: Any, turn: Any) -> Any:
     )
 
 
+def _fast_spin_echo(c: Contrast, t1_ms: Any, t2_ms: Any) -> Any:
+    import torch
+
+    t1, t2 = (v.double().flatten() * 1e-3 for v in torch.broadcast_tensors(t1_ms, t2_ms))
+    a = {
+        "flip": c.flip_deg, "refocus": [c.refocus_deg] * c.etl, "esp": c.esp_ms * 1e-3,
+        "tr": c.tr_ms * 1e-3, "inversion": None if c.ti_ms is None else 180.0,
+        "ti": 0.0 if c.ti_ms is None else c.ti_ms * 1e-3,
+    }  # fmt: skip
+    echoes = steady_train(a, t1, t2, torch.ones_like(t1))[0]
+    return echoes[c.echo - 1].abs().reshape(torch.broadcast_shapes(t1_ms.shape, t2_ms.shape))
+
+
 @dataclass(frozen=True)
 class Contrast:
-    """One protocol: times in ms, ``flip_deg`` the excitation, ``b_value`` in s/mm^2."""
+    """One protocol: times in ms, ``flip_deg`` the excitation, ``b_value`` in s/mm^2. A
+    ``fast_spin_echo`` needs ``etl`` and ``esp_ms``; its ``te_ms`` is the effective TE."""
 
     family: str
     tr_ms: float
@@ -74,17 +91,37 @@ class Contrast:
     refocus_deg: float = 180.0
     ti_ms: float | None = None
     b_value: float = 0.0
+    etl: int | None = None
+    esp_ms: float | None = None
+
+    @property
+    def echo(self) -> int:
+        """The echo of a train nearest the effective TE, from 1."""
+        return math.floor(self.te_ms / self.esp_ms + 0.5)
 
     def __post_init__(self) -> None:
-        if self.family not in _FAMILIES:
-            raise ValueError(f"unknown contrast family {self.family!r}; known: {sorted(_FAMILIES)}")
+        known = sorted([*_FAMILIES, "fast_spin_echo"])
+        if self.family not in known:
+            raise ValueError(f"unknown contrast family {self.family!r}; known: {known}")
         times = (self.tr_ms, self.te_ms)
         if not all(math.isfinite(v) and v > 0 for v in times) or self.te_ms >= self.tr_ms:
             raise ValueError(f"contrast: need 0 < te_ms < tr_ms, got {self.te_ms}, {self.tr_ms}")
-        if (self.ti_ms is None) == (self.family == "inversion_recovery"):
+        train = self.family == "fast_spin_echo"
+        if not train and (self.ti_ms is None) == (self.family == "inversion_recovery"):
             raise ValueError(f"contrast: ti_ms belongs to inversion_recovery, got {self.family}")
         if self.ti_ms is not None and not 0 < self.ti_ms < self.tr_ms - self.te_ms:
             raise ValueError(f"contrast: need 0 < ti_ms < tr_ms - te_ms, got {self.ti_ms}")
+        if (self.etl is None) == train or (self.esp_ms is None) == train:
+            raise ValueError(
+                f"contrast: etl and esp_ms belong to fast_spin_echo, got {self.family}"
+            )
+        if train:
+            span = (self.ti_ms or 0.0) + self.etl * self.esp_ms
+            if not (self.esp_ms > 0 and 1 <= self.echo <= self.etl and span < self.tr_ms):
+                raise ValueError(
+                    f"contrast: te_ms {self.te_ms} must be an echo of the train of {self.etl} "
+                    f"spaced {self.esp_ms} ms, which must end within tr_ms"
+                )
         if not (0 < self.flip_deg < 360 and 0 < self.refocus_deg < 360 and self.b_value >= 0):
             raise ValueError("contrast: flip_deg, refocus_deg in (0, 360) and b_value >= 0")
 
@@ -94,14 +131,17 @@ def signal(contrast: Contrast, t1_ms: Any, t2_ms: Any, adc: Any = None) -> Any:
     mm^2/s is needed when ``b_value > 0``."""
     import torch
 
-    t1_s = t1_ms.double() * 1e-3
-    angle = t1_s.new_full((), math.radians(contrast.flip_deg))
-    echo = contrast.family != "gradient_echo"
-    turn = t1_s.new_full((), math.cos(math.radians(contrast.refocus_deg))) if echo else None
-    s = _FAMILIES[contrast.family](contrast, t1_s, angle, turn) * torch.sin(angle)
-    if echo:
-        s = s * 0.5 * (1.0 - turn)
-    s = s.abs() * torch.exp(-contrast.te_ms / t2_ms.double())
+    if contrast.family == "fast_spin_echo":
+        s = _fast_spin_echo(contrast, t1_ms, t2_ms)
+    else:
+        t1_s = t1_ms.double() * 1e-3
+        angle = t1_s.new_full((), math.radians(contrast.flip_deg))
+        echo = contrast.family != "gradient_echo"
+        turn = t1_s.new_full((), math.cos(math.radians(contrast.refocus_deg))) if echo else None
+        s = _FAMILIES[contrast.family](contrast, t1_s, angle, turn) * torch.sin(angle)
+        if echo:
+            s = s * 0.5 * (1.0 - turn)
+        s = s.abs() * torch.exp(-contrast.te_ms / t2_ms.double())
     if contrast.b_value > 0:
         if adc is None:
             raise ValueError(f"contrast: b = {contrast.b_value} s/mm^2 needs an ADC map")

@@ -83,7 +83,7 @@ python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density f
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
 python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
 python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
-python/spectramr_io/contrast_signal.py,181,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
+python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
 python/spectramr_io/nufft_3d.py,142,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,304,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
@@ -95,7 +95,7 @@ python/spectramr_io/patient_twin.py,139,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/scanner_closed.py,297,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
-python/spectramr_io/scanner_closed_echo.py,261,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
+python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,293,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about

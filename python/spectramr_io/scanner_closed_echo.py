@@ -23,7 +23,13 @@ from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import MAX_B_SPREAD, MAX_SURVIVAL, MAX_TRANSIENT, refuse
 
-__all__ = ["check_scanner", "echo_amplitudes", "is_echo_train", "read_echo_train"]
+__all__ = [
+    "check_scanner",
+    "echo_amplitudes",
+    "is_echo_train",
+    "read_echo_train",
+    "steady_train",
+]
 
 #: Largest moment, cycles/m, by which an echo period may miss twice the excitation's.
 _BALANCE = 1e-3
@@ -206,6 +212,32 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
     return torch.stack(echoes), z[0]
 
 
+def steady_train(a: dict, t1_s: Any, t2_s: Any, b1: Any) -> tuple[Any, Any, Any, float]:
+    """``(echoes (echo, cell) per unit density, Mz before the excitation, its gain per repetition,
+    wait after the train in s)`` at the steady state of the repetition ``a`` of flat cells."""
+    import torch
+
+    rad = math.pi / 180.0
+    span = len(a["refocus"]) * a["esp"]
+    echoes, z = _train_from_unit_mz(
+        a["flip"] * rad * b1,
+        [r * rad * b1 for r in a["refocus"]],
+        torch.exp(-0.5 * a["esp"] / t1_s),
+        torch.exp(-0.5 * a["esp"] / t2_s),
+    )
+    # Mz at the excitation is lift + keep * m, with m at the start of the repetition.
+    lift, keep = torch.zeros_like(t1_s), torch.ones_like(t1_s)
+    if a["inversion"] is not None:
+        left = torch.exp(-a["ti"] / t1_s)
+        lift, keep = 1.0 - left, torch.cos(a["inversion"] * rad * b1) * left
+    wait = a["tr"] - a["ti"] - span
+    rest = torch.exp(-wait / t1_s)
+    dz = z[1] - z[0]
+    gain = rest * dz * keep
+    m = (1.0 - rest * (1.0 - z[0] - dz * lift)) / (1.0 - gain)
+    return echoes[:, 0] + (lift + keep * m) * (echoes[:, 1] - echoes[:, 0]), m, gain, wait
+
+
 def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[..., Any]:
     """``amplitude(layer, maps, b1)``: the echoes of one layer's cells, ``(echo, h, w)``
     float32, at the steady state. Empty cells are not simulated."""
@@ -217,24 +249,7 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
         if bool(((t1 <= 0) | (t2 <= 0)).any()):
             raise ValueError("closed form: a cell has pd > 0 but t1_ms or t2_ms <= 0")
         t1, t2 = t1 * 1e-3, t2 * 1e-3
-        rad = math.pi / 180.0
-        span = len(a["refocus"]) * a["esp"]
-        echoes, z = _train_from_unit_mz(
-            a["flip"] * rad * b1,
-            [r * rad * b1 for r in a["refocus"]],
-            torch.exp(-0.5 * a["esp"] / t1),
-            torch.exp(-0.5 * a["esp"] / t2),
-        )
-        # Mz at the excitation is lift + keep * m, with m at the start of the repetition.
-        lift, keep = torch.zeros_like(t1), torch.ones_like(t1)
-        if a["inversion"] is not None:
-            left = torch.exp(-a["ti"] / t1)
-            lift, keep = 1.0 - left, torch.cos(a["inversion"] * rad * b1) * left
-        wait = a["tr"] - a["ti"] - span
-        rest = torch.exp(-wait / t1)
-        dz = z[1] - z[0]
-        gain = rest * dz * keep
-        m = (1.0 - rest * (1.0 - z[0] - dz * lift)) / (1.0 - gain)
+        unit, m, gain, wait = steady_train(a, t1, t2, b1)
         if at.numel():
             away = (1.0 - m).abs() * gain.abs() ** a["first"] / m.abs().clamp_min(1e-12)
             if not float(away.max()) <= MAX_TRANSIENT:
@@ -250,7 +265,7 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
                         f"repetition (at most {MAX_SURVIVAL}); ideal_spoiling=True takes the "
                         "signal as if none did"
                     )
-        s = pd * (echoes[:, 0] + (lift + keep * m) * (echoes[:, 1] - echoes[:, 0]))
+        s = pd * unit
         if adc_known and a["b"] > 0:
             b = s.new_tensor(a["b_echo"])
             s = s * torch.exp(-b[:, None] * maps.adc.flatten()[at])

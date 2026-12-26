@@ -30,8 +30,10 @@ result = scan(seq, obj.maps, ScannerCondition(3.0, 1, coil_seed=None), noise_see
 `Contrast(family, tr_ms, te_ms, flip_deg, refocus_deg, ti_ms, b_value)` is the protocol that made an
 image; `flip_deg` is the excitation. A `PulseqSequence` that the closed form reads (spin echo,
 spoiled gradient echo) can be given instead. The families are `spin_echo`, `gradient_echo` and
-`inversion_recovery`, all with the transverse magnetisation spoiled and an ideal inversion. An echo
-train is taken as a spin echo at its effective TE (assumption).
+`inversion_recovery`, all with the transverse magnetisation spoiled and an ideal inversion, and
+`fast_spin_echo`: the echo nearest `te_ms` of a train of `etl` echoes spaced `esp_ms`, from the
+extended phase graph of `scanner_closed_echo`, after an ideal inversion if `ti_ms` is given. It has
+no slice profile, and one echo stands for the whole image: the blur of a train is not in it.
 
 ## The density, and where it is not measured
 
