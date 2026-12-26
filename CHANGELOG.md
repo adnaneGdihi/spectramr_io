@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `mrd_stream`: the ISMRMRD (MRD) streaming session protocol, with a TCP server and client, decoding
+  under length and time limits, and 2-D Cartesian gridding. No authentication or encryption; loopback
+  unless `allow_remote=True`. Not tested against a scanner. See `docs/mrd-streaming.md`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
