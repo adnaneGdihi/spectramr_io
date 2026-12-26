@@ -99,6 +99,15 @@ def test_the_two_stream_spellings_agree_and_frame_uses_the_raw_one():
 
 
 @needs_cuda
+def test_require_cuda_applies_the_lazy_conj_and_neg_flags():
+    z = torch.tensor([1 + 2j, 3 - 4j], device="cuda")
+    for lazy in (z.conj(), z.conj().imag):
+        got = dispatch.require_cuda(lazy)
+        assert not got.is_conj() and not got.is_neg()
+        assert torch.equal(got, lazy)
+
+
+@needs_cuda
 def test_a_cuda_tensor_of_an_op_without_a_cuda_entry_raises(monkeypatch, echo):
     x = torch.zeros(1, device="cuda")
     with pytest.raises(NotImplementedError, match="t:echo has no cuda path"):
