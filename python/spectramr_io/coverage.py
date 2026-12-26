@@ -32,6 +32,7 @@ from spectramr_io import (
 )
 from spectramr_io.diffusion.csd import CSD, RESPONSE, csd_run, response_run
 from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
+from spectramr_io.diffusion.noddi import NODDI, noddi_run
 from spectramr_io.diffusion.peaks import PEAKS, peaks_run
 from spectramr_io.diffusion.tracking import TRACK, TRACK_FOD, track_fod_run, track_run
 from spectramr_io.solvers import SOLVE, STEPS
@@ -153,6 +154,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     RESPONSE: {"cpu": response_run, "cuda": response_run},
     CSD: {"cpu": csd_run, "cuda": csd_run},
     PEAKS: {"cpu": peaks_run, "cuda": peaks_run},
+    NODDI: {"cpu": noddi_run, "cuda": noddi_run},
     TRACK: {"cpu": track_run, "cuda": track_run},
     TRACK_FOD: {"cpu": track_fod_run, "cuda": track_fod_run},
 }

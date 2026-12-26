@@ -49,3 +49,26 @@ Seeds and returned points are voxel indices of `grid`. Peaks and distributions m
 along the voxel axes, which is so when `bvecs` were (note that FSL `bvecs` flip the first axis when
 the affine has a positive determinant). No anatomical constraints, filtering of streamlines,
 higher-order integration or `.trk` output.
+
+## NODDI
+
+`noddi(signal, bvals, bvecs)` fits the model of Zhang et al. (NeuroImage 61:1000, 2012): sticks
+(intrinsic diffusivity 1.7e-3 mm^2/s) with a Watson orientation distribution, an extracellular
+tensor with tortuosity, and free water (3.0e-3). It returns `vic`, `odi`, `kappa`, `viso`, `s0`,
+`direction` and `residual`, and needs `b = 0` volumes and two shells. The direction is the principal
+eigenvector of the tensor of the lowest shell; `vic` and `kappa` come from a grid search with three
+refinements, `viso` in closed form for each candidate. No Rician correction, no ex vivo
+compartment, one fibre population.
+
+Mean absolute errors over 60 voxels of numerically integrated signals (6 `b = 0`, 45 directions at
+b = 700 and 2000), with Rician noise:
+
+| SNR at b = 0 | vic | ODI | viso |
+|---|---|---|---|
+| noiseless | 0.0003 | 0.0003 | 0.0002 |
+| 40 | 0.020 | 0.030 | 0.021 |
+| 20 | 0.047 | 0.055 | 0.045 |
+
+Single voxels err by up to 0.27 at SNR 20, and noise biases `vic` and ODI upward by about 0.02. These
+are errors against the model's own assumptions, not against tissue; not compared with the authors'
+toolbox or run on a real scan.

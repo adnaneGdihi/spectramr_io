@@ -10,6 +10,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   CPU and CUDA.
 - `spectramr_io.diffusion`: deterministic (`track`) and probabilistic (`track_fod`) streamlines and
   `write_tck`. CPU and CUDA; the writer is host only.
+- `spectramr_io.diffusion.noddi`: NODDI maps (intracellular fraction, orientation dispersion, free
+  water). CPU and CUDA.
 - Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
   `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
   Levenberg-Marquardt engine now holds up to 8 parameters.
