@@ -295,7 +295,10 @@ class Played:
     the maps' device. ``k`` ``(sample, 3)`` in cycles/m and ``t_s`` ``(sample,)`` count from the
     last RF pulse, ``samples`` is the length of each readout and ``noise_std`` its noise level.
     ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out.
-    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did."""
+    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did.
+    Of ``method="tissues"``: ``merged``, the largest amplitude (of the equilibrium) that motion or
+    gradient errors set apart and that is played in one place, times the radians between the two,
+    and ``fit_error``, what the sum over the cells may put a checked sample off, over the largest."""
 
     signal: Any
     k: Any
@@ -307,6 +310,8 @@ class Played:
     digitised: Digitised | None = None
     simulated: bool = True
     k_played: Any = None
+    merged: float | None = None
+    fit_error: float | None = None
 
 
 def play(

@@ -71,7 +71,11 @@ def off(seq, maps, scanner, device="cpu", *, run=play, n=N, **kw):
     """Largest difference of the two methods over the largest sample."""
     layers = [put(m, device) for m in maps] if isinstance(maps, list) else put(maps, device)
     kw = {"matrix": (n, n), "noise_seed": None, "min_amplitude": 1e-4} | kw
-    a, b = (run(seq, layers, put(scanner, device), method=m, **kw) for m in ("cells", "tissues"))
+    a = run(seq, layers, put(scanner, device), method="cells", **kw)
+    if scanner.errors is not None:  # a setting of the cells
+        plain = dataclasses.replace(scanner.errors, eddy_merge_per_m=0.05)
+        scanner = dataclasses.replace(scanner, errors=plain)
+    b = run(seq, layers, put(scanner, device), method="tissues", **kw)
     assert b.signal.device.type == device and b.signal.shape == a.signal.shape
     np.testing.assert_array_equal(b.k, a.k)
     np.testing.assert_allclose(b.noise_std, a.noise_std)
@@ -203,5 +207,5 @@ def test_what_it_does_not_serve_is_refused_by_name(monkeypatch):
     with pytest.raises(ValueError, match="B1 map"):
         run(dataclasses.replace(HEAD, b1_scale=ramp), motion=Motion(0 * turn, turn))
     monkeypatch.setattr(fit, "CHECKED", 0.0)
-    with pytest.raises(ValueError, match="relative error"):
+    with pytest.raises(ValueError, match="a sample may be off by"):
         play(echo_lines(8), patient(8), head(8), matrix=(8, 8), noise_seed=None, method="tissues")

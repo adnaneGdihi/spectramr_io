@@ -79,8 +79,8 @@ pub fn tabulate(
     }
     if !layers.is_empty() && !combinable(p, grid) {
         return Err(Error::Value(
-            "a slice profile with kz changing during a readout is not served by tissues; play the \
-             cells"
+            "play by tissue: a slice profile with kz changing during a readout is not in it; use \
+             method='cells'"
                 .into(),
         ));
     }

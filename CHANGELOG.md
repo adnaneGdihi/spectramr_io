@@ -36,10 +36,15 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - `play` and `play_volume` take `method="tissues"`: the phase graph once per tissue and a non-uniform
   transform over the cells, about 12 times faster for a patient of a few tissues with gradient errors and
-  motion (`docs/scanner-twin.md` states the bounds). The default, `"cells"`, is unchanged, and no longer
-  propagates states that no readout sees.
-- `nufft_3d` interpolates about 8 times faster on CUDA; samples differ from before by up to 1e-7 of the
-  largest.
+  motion. The error of the sum over the cells is checked in every occupied cell and reported as
+  `Played.fit_error`, at most `1e-3` of the largest sample, or the play is refused; `Played.merged` is what
+  merged coherences leave. `docs/scanner-twin.md` states the differences from `"cells"`: up to `9e-4` at
+  b = 1000 s/mm^2 and in single samples after a change of pose in a strong off-resonance. Eddy currents with
+  unspoiled states (balanced SSFP, unspoiled gradient echo) have no reference at ordinary train lengths. The
+  default, `"cells"`, is unchanged, and no longer propagates states that no readout sees.
+- `nufft_3d` interpolates about 8 times faster on CUDA, in another order of summation: its samples, and the
+  closed-form volumes of `scan_volume` and `scan_moving_volume` under motion or gradient errors, differ
+  from before by up to `1.8e-7` of the largest.
 
 ## [0.1.0]
 

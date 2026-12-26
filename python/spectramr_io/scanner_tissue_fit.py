@@ -2,7 +2,7 @@
 
 A sample sees of a cell the amplitude of its tissue, the decay, off-resonance and coils at the cell's
 place, and a phase linear in that place. The first three together are fitted by a few of the rows
-themselves (``scanner_factor.skeleton``) on some of the cells, and the fit is checked on others.
+themselves (``scanner_factor.skeleton``) on some of the cells, and the fit is checked on all of them (``scanner_tissue_check``).
 """
 
 from __future__ import annotations
@@ -16,14 +16,15 @@ from spectramr_io.scanner_factor import skeleton
 
 __all__ = ["Cells", "Rows", "Seen", "expansion", "refuse"]
 
-#: Relative error the expansion may leave on the cells it is fitted on, and on others in the worst
-#: coherence, over the largest one.
-TOLERANCE, CHECKED = 3e-5, 1e-3
-#: Coherences and cells it is fitted on, tried one after the other, and samples of a readout.
-_SIZES, _SAMPLES = ((256, 256), (512, 1024), (1024, 2048)), 12
-#: Coherences and cells it is checked on, and combinations of the cells the rows are chosen by, of
-#: which at most three eighths are.
-_CHECK, _SKETCHES = (128, 128), (128, 384, 1024)
+#: Relative error the expansion may leave on the cells it is fitted on; what it may put a checked
+#: sample off, over the largest sample, without being fitted again; and the most it may at the end.
+TOLERANCE, AIM, CHECKED = 3e-5, 5e-4, 1e-3
+#: Coherences and cells it is fitted on, tried one after the other with the worst of the ones before,
+#: samples of a readout, and cells spread over the range of a map.
+_SIZES = ((256, 256),) * 4 + ((512, 1024),) * 2 + ((1024, 2048),) * 2
+_SAMPLES, _COVER = 12, 24
+#: Combinations of the cells the rows are chosen by, of which at most three eighths are.
+_SKETCHES = (128, 384, 1024)
 #: Values fitted at once, and poses the fields are kept for.
 _CHUNK, _KEPT_POSES = 1 << 25, 8
 
@@ -175,10 +176,24 @@ class Rows:
         return out.unflatten(0, (-1, len(at)))
 
 
-def _choice(weight: Any, cells: Cells, b0: Any, nx: int, size: tuple[int, int]) -> tuple[Any, ...]:
+def _spread_over(v: Any, count: int) -> Any:
+    """Cells whose values of ``v`` lie evenly between the ends of its range, both ends among them:
+    cells of an unusual value are met however few they are."""
+    import torch
+
+    values, order = v.contiguous().sort()
+    share = torch.linspace(0, 1, count, dtype=values.dtype, device=v.device)
+    want = values[0] + share * (values[-1] - values[0])
+    at = torch.searchsorted(values, want).clamp(1, max(1, len(v) - 1)) if len(v) > 1 else want * 0
+    if len(v) > 1:
+        at = at - (want - values[at - 1] < values[at] - want).long()
+    return order[at.long()]
+
+
+def _choice(weight: Any, cells: Cells, seen: Seen, nx: int, size: tuple[int, int]) -> tuple:
     """Coherences, samples and cells to fit the expansion on: the strongest and random ones, and of
-    the cells some of every tissue and the extreme ones. Then those to check it on: coherences by
-    their size, other samples and other cells. ``weight`` ``(coherence,)``."""
+    the cells some of every tissue and some all over the range of what sets their phase and decay.
+    ``weight`` ``(coherence,)``."""
     import torch
 
     device, g, (most, many) = weight.device, torch.Generator().manual_seed(0), size
@@ -190,10 +205,14 @@ def _choice(weight: Any, cells: Cells, b0: Any, nx: int, size: tuple[int, int]) 
     rows = torch.unique(torch.cat([strong, drawn(len(weight), most)]))
     samples = torch.linspace(0, nx - 1, min(nx, _SAMPLES), device=device).round().long()
     x, y, z = cells.where
-    far = torch.stack([x, y, z, x + y, x - y, b0.flatten()[cells.index].double()])
+    far = torch.stack([x, y, z, x + y, x - y])
+    ends = [far.argmin(1), far.argmax(1)]
+    hz = seen.b0.flatten()[cells.index].double() + cells.ppm_hz
+    rate = None if cells.t2_prime_s is None else 1.0 / cells.t2_prime_s
+    spread = None if cells.spread is None else cells.spread.norm(dim=0)
+    ends += [_spread_over(v, _COVER) for v in (hz, rate, spread) if v is not None]
     # A shuffled stable sort by tissue, of which every tissue's first eight are taken.
     order = drawn(len(x), len(x))
-    others = order[-_CHECK[1] :]
     # Half of the random cells by proton density, for a small bright object on a large faint one.
     bright = cells.pd.abs().double().cumsum(0)
     at = torch.rand(many // 2, generator=g, dtype=bright.dtype).to(device) * bright[-1]
@@ -203,23 +222,17 @@ def _choice(weight: Any, cells: Cells, b0: Any, nx: int, size: tuple[int, int]) 
     kind = cells.kind[order].contiguous()
     first = torch.searchsorted(kind, kind)
     some = order[torch.arange(len(x), device=device) - first < 8]
-    ends = torch.cat([far.argmin(1), far.argmax(1)])
-    picked = torch.unique(torch.cat([random, ends, some]))
-    by_size = weight.sqrt().cumsum(0)
-    at = torch.rand(_CHECK[0], generator=g, dtype=by_size.dtype).to(device) * by_size[-1]
-    checked = torch.searchsorted(by_size, at).clamp_max(len(weight) - 1)
-    return rows, samples, picked, checked, drawn(nx, 4), others
+    return rows, samples, torch.cat([random, *ends, some])
 
 
 def _fitted(
-    seen: Seen, rows: Rows, cells: Cells, b0: Any, size: tuple[int, int]
-) -> tuple[Any, ...]:
-    """The ``expansion`` fitted on so many coherences and cells, and the error the check finds."""
+    seen: Seen, rows: Rows, cells: Cells, some: Any, samples: Any, picked: Any
+) -> tuple[Any, Any]:
+    """The ``expansion`` fitted on so many coherences ``some`` and cells ``picked``."""
     import torch
 
-    nx, count, weight = rows.t.shape[1], len(rows.group), rows.amp.abs().square().sum(1)
-    some, samples, picked, checked, instants, others = _choice(weight, cells, b0, nx, size)
-    few, rest = cells.take(picked), cells.take(others)
+    nx, count = rows.t.shape[1], len(rows.group)
+    few = cells.take(picked)
     start = rows.start(seen, torch.arange(count, device=some.device), few)
     table = rows.factor(seen, rows.group[some], samples, few) * start[some][:, None, None]
     parts, table = table.shape[2:], table.flatten(2).flatten(0, 1)
@@ -230,8 +243,6 @@ def _fitted(
         chosen, error = skeleton((table @ mixed).to(torch.complex128), TOLERANCE, 3 * width // 8)
         if error <= TOLERANCE:
             break
-    else:
-        raise refuse(f"{len(chosen)} transforms leave a relative error of {error:.1e}")
     # Small, so solved on the host in double precision: rows = lower @ basis.
     basis, upper = torch.linalg.qr(table[chosen].to(torch.complex128).cpu().mH)
     mix = torch.linalg.inv(upper.mH).to(table)
@@ -254,22 +265,35 @@ def _fitted(
         side[at, where] = start[order[mine]]
         weights[order[mine]] = (side @ after.flatten(2))[at, where].unflatten(1, (nx, -1))
     at_row, at_sample = some[chosen // len(samples)], samples[chosen % len(samples)]
-    images = torch.einsum("nm,mcr->ncr", mix, rows.image(seen, at_row, at_sample, rest, True))
-    true = rows.factor(seen, rows.group[checked], instants, rest)
-    true = true * rows.start(seen, checked, rest)[:, None, None]
-    fit = torch.einsum("smn,ncr->smcr", weights[checked][:, instants], images)
-    miss, whole = ((v.abs().square().sum((1, 2, 3)).amax()) for v in (true - fit, true))
-    left = math.sqrt(float(miss / whole.clamp_min(1e-30)))
-    return (at_row, at_sample, mix, weights), left
+    # In every cell, in parts: a row of a moving object holds its coils too.
+    some = torch.arange(len(at_row), device=order.device)
+    wide = _CHUNK // (len(cells.pd) * parts[0])
+    images = [
+        rows.image(seen, at_row[v], at_sample[v], cells, True) for v in some.split(max(1, wide))
+    ]
+    return torch.einsum("nm,mcr->ncr", mix, torch.cat(images)), weights
 
 
-def expansion(seen: Seen, rows: Rows, cells: Cells, b0: Any) -> tuple[Any, Any, Any, Any]:
-    """``(coherence (n,), sample (n,), mix (n, n), weights (coherence, sample, n))``: a sample sees
-    ``weights`` of the images ``mix`` makes of the ``n`` rows. They are orthonormal on the cells the
-    expansion is chosen on, so what a transform leaves out is not multiplied: the rows themselves are
-    nearly alike, and one is a large combination of the others."""
+def expansion(seen: Seen, rows: Rows, cells: Cells, check: Any) -> tuple[Any, Any, float]:
+    """``(images (n, coil or 1, cell), weights (coherence, sample, n), bound)``: a sample sees
+    ``weights`` of the images, which are orthonormal on the cells the expansion is chosen on, so
+    what a transform leaves out is not multiplied. ``check`` bounds what they put a sample off
+    (``scanner_tissue_check``); where it is worst is fitted too, until the bound is met."""
+    import torch
+
+    weight = rows.amp.abs().square().sum(1)
+    more = [weight.new_zeros(0, dtype=torch.long)] * 2
     for size in _SIZES:
-        out, left = _fitted(seen, rows, cells, b0, size)
-        if left <= CHECKED:
-            return out
-    raise refuse(f"{len(out[0])} transforms leave a relative error of {left:.1e}")
+        some, samples, picked = _choice(weight, cells, seen, rows.t.shape[1], size)
+        picked, some = (torch.unique(torch.cat(v)) for v in zip((picked, some), more, strict=True))
+        images, weights = _fitted(seen, rows, cells, some, samples, picked)
+        left, *worst = check.of(weights, images)
+        if left <= AIM:
+            break
+        more = [torch.cat(v) for v in zip(more, worst, strict=True)]
+    if left <= CHECKED:
+        return images, weights, left
+    raise refuse(
+        f"{len(images)} images do not span what the readouts see of the field, decay and motion of "
+        f"this object: a sample may be off by {left:.1e} of the largest, more than {CHECKED:.0e}"
+    )

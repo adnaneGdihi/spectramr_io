@@ -284,7 +284,7 @@ impl Places {
         if next.len() > MAX_PLACES {
             return Err(Error::Value(format!(
                 "play by tissue: the motion sets {} coherences apart after RF pulse {period}, more \
-                 than {MAX_PLACES}; play the cells or raise min_amplitude",
+                 than {MAX_PLACES}; use method='cells' or raise min_amplitude",
                 next.len()
             )));
         }

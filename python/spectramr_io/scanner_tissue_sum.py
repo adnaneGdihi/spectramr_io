@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 from spectramr_io.nufft_3d import points_of
+from spectramr_io.scanner_tissue_check import Check
 from spectramr_io.scanner_tissue_fit import Cells, Rows, Seen, expansion
 
 __all__ = ["add"]
@@ -22,24 +23,33 @@ _WEAK = 1e-5
 
 
 def add(
-    out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, b0: Any, step: Any,
-    centre: Any, shape: tuple[int, int, int], readouts: Any,
-) -> None:  # fmt: skip
+    out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
+    centre: Any, shape: tuple[int, int, int], readouts: Any, peak: float = 0.0,
+) -> tuple[float, float]:  # fmt: skip
     """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``. ``times``
-    ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y and x."""
+    ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y and x.
+    Returns by how much a checked sample may be off over the largest one, and a sample they reach
+    at least, or ``peak``."""
     import numpy as np
     import torch
 
     device, readout = out.device, got["readout"]
     keep = np.ones(len(readout), bool) if readouts is None else np.asarray(readouts)[readout]
     if keep.sum() > _TOGETHER:  # readouts apart, which see fewer poses each
-        for some in np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / _TOGETHER)):
+        fov = [step[2 - i] * shape[2 - i] for i in range(3)]
+        parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / _TOGETHER))
+        where = got["k"][:, None, :3] + got["q"][got["readout"], ::4]
+        size = np.abs(got["amplitude"]).sum(1) / (1.0 + np.square(where * fov).sum(2).min(1))
+        left = 0.0
+        # The part of the largest sample first: the others are measured against it.
+        for some in sorted(parts, key=lambda v: -size[v].max()):
             part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
             part["q"] = got["q"]
-            add(out, part, times, pose, seen, cells, b0, step, centre, shape, None)
-        return
+            off, peak = add(out, part, times, pose, seen, cells, step, centre, shape, None, peak)
+            left = max(left, off)
+        return left, peak
     if not keep.any():
-        return
+        return 0.0, peak
     on = lambda v: torch.as_tensor(v, device=device)  # noqa: E731
     readout, k, tau = readout[keep], on(got["k"][keep]), got["tau_s"][keep]
     window = np.rint(times * 1e12)
@@ -59,7 +69,6 @@ def add(
         on(got["amplitude"][keep]), on(pose[readout]), on(tau), None if past is None else on(past),
         on(group.reshape(-1)), on(pose[here]), on(tau[at] * (not apart)), on(times[here]),
     )  # fmt: skip
-    at_row, at_sample, mix, weights = expansion(seen, rows, cells, b0)
 
     q, line = on(got["q"])[on(readout)], on(readout)
     turns = k[:, None, 3]
@@ -80,11 +89,16 @@ def add(
     turns = turns - sum(whole[i] * centre[i] for i in range(3))
     angle = -2.0 * math.pi * (turns - turns.round())
     share = torch.polar(size.abs(), angle + math.pi * (size < 0)).to(torch.complex64)
+    origin = at.new_tensor(centre)[:, None]
+    place = torch.stack(torch.unravel_index(cells.index, shape)).double() - origin
+    # ``share`` holds the phase of the whole turns.
+    check = Check(seen, rows, cells, readout, at - whole, share, place, peak)
+    images, weights, left = expansion(seen, rows, cells, check)
+    if seen.poses is None:
+        images = images * seen.fields(None, cells)[1][0]
     weights = weights * share[..., None]
     points = points_of(at - whole, shape, centre)
-    many = torch.arange(len(at_row), device=device).split(max(1, _VOLUMES // len(out)))
-    images = torch.cat([rows.image(seen, at_row[some], at_sample[some], cells) for some in many])
-    images = torch.einsum("nm,mcr->ncr", mix, images)
+    many = torch.arange(len(images), device=device).split(max(1, _VOLUMES // len(out)))
     size = torch.stack([weights[:, :, some].abs().square().sum(-1).amax(1) for some in many])
     seen_by = (size > _WEAK**2 * size.sum(0).amax()).cpu()
     samples = out.new_zeros((len(out), *share.shape))
@@ -103,3 +117,4 @@ def add(
     apart = out.new_zeros((len(out), out.shape[1], int(slot.max()) + 1, out.shape[2]))
     apart[:, line, on(slot)] = samples
     out += apart.sum(2)
+    return left, check.peak

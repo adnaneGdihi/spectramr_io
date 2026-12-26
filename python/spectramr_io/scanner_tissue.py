@@ -5,7 +5,8 @@ The coherences of a cell depend on its T1, T2, ADC and flip angle alone, so an o
 (at most ``MAX_TISSUES``) needs the state graph once for each, on the host. A readout then samples
 the Fourier transform of a few weighted images, ``scanner_factor.skeleton`` rows of what the readouts
 see of the cells, wherever gradient errors and motion put its samples. The states and what is left out
-of them are those of ``play`` for the sequence as written; the expansion leaves ``TOLERANCE``.
+of them are those of ``play`` for the sequence as written; ``Played.fit_error`` bounds what the
+expansion adds.
 Refused by name: concomitant fields, nonlinear gradients, more tissues. The result is SIMULATED data.
 """
 
@@ -26,6 +27,7 @@ __all__ = ["MAX_TISSUES", "play_stack_tissues"]
 #: Tissues one play may hold: above it the engine's own sum over the cells is the better one.
 MAX_TISSUES = 64
 _PLANS = Kept(16)
+_MERGE = scanner_errors.ScannerErrors.eddy_merge_per_m
 
 
 def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
@@ -91,6 +93,11 @@ def play_stack_tissues(
     bend = errors.gradient_nonlinearity
     if scanner.concomitant or (bend is not None and not bend.linear()):
         raise refuse("concomitant fields and nonlinear gradients are not in it")
+    if any(a for a, _ in errors.eddy) and errors.eddy_merge_per_m != _MERGE:
+        raise refuse(
+            f"eddy_merge_per_m={errors.eddy_merge_per_m} is a setting of the cells, which merge the "
+            f"states of an eddy current; leave it at {_MERGE}"
+        )
     if scales is not None:
         raise refuse("a slice profile that is not symmetric, or that of a slab, is not in it")
     first = layers[0]
@@ -122,6 +129,7 @@ def play_stack_tissues(
         **grid, "slice_mm": layer_mm, "noise_std": noise_std_of, "snr0": scanner.snr0_at_3t,
         "noise_crossover_t": float(scanner.noise_crossover_t),
     })  # fmt: skip
+    merged = fit_error = 0.0
     count, k_played = len(samples), info["k"].copy() if any(delay) or eddy else None
     out = coils.new_zeros((len(coils), count, samples[0]))
     if index.numel():
@@ -149,20 +157,20 @@ def play_stack_tissues(
             plan, seq.native, table, delay, eddy, seen.reach(cells),
             [[*r.reshape(-1), *(d * 1e-3)] for r, d in moves] or None, of_excitation or None,
         )  # fmt: skip
+        merged = float(got["merged"])
         k_played = None if k_played is None else got["q"].reshape(-1, 3)
         pose = np.asarray(of_excitation or [0])[
             info["excitation"] if moves else np.zeros(count, int)
         ]
         step = [v * 1e-3 for v in (layer_mm, fov[0] / shape[1], fov[1] / shape[2])]
         centre = (-z_mm[0] / layer_mm, *((n // 2 + 0.5) * os - 0.5 for n in matrix))
-        add(
+        fit_error, _ = add(
             out,
             got,
             info["t_s"].reshape(count, -1),
             pose,
             seen,
             cells,
-            b0,
             step,
             centre,
             shape,
@@ -179,5 +187,6 @@ def play_stack_tissues(
     played = Played(
         signal=signal, k=info["k"].copy(), t_s=info["t_s"].copy(), samples=list(samples),
         noise_std=std, states=info["states"], dropped=info["dropped"], k_played=k_played,
+        merged=merged, fit_error=fit_error,
     )  # fmt: skip
     return _convert(played, scanner)
