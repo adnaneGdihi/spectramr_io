@@ -108,6 +108,7 @@ were combined, degraded and reconstructed with this library.
 | [architecture](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
 | [writers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/writers.md) | the file writers and their parity |
+| [MRD streaming](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mrd-streaming.md) | the Gadgetron/OpenRecon session protocol, server and client |
 | [solvers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/solvers.md) | named reconstructions (CG-SENSE, L1-wavelet, ...) on CPU and CUDA, their metadata and checks |
 | [kernels](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/kernels.md) | random streams, FFT, NUFFT, Toeplitz, selection, convolution, resampling |
 | [masks, normalization, coils](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/masks-normalization-coils.md) | k-space masks, intensity normalization, coil operations |

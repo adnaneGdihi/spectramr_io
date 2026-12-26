@@ -2259,3 +2259,9 @@ tests/test_solvers_krylov_cuda.py,138,py,test-support,R-SOLVERS-007,CUDA against
 tests/test_solvers_krylov_stops.py,115,py,test-support,R-SOLVERS-007,the residual the relaxed and split ADMM and spdhg_tv_sense report and a diverging vdamp against float64
 tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
+python/spectramr_io/mrd_stream/__init__.py,38,py,glue,R-PYAPI-098,Re-exports of the MRD streaming package.
+python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
+python/spectramr_io/mrd_stream/messages.py,167,py,impl,R-PYAPI-098,Message records and their encoding.
+python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
+python/spectramr_io/mrd_stream/session.py,205,py,owner,R-PYAPI-098,TCP server and client.
+python/spectramr_io/mrd_stream/grid.py,146,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
