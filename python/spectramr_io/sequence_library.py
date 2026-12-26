@@ -15,17 +15,19 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import fields
+from dataclasses import fields, replace
 from typing import Any
 
-from spectramr_io.pulseq import SpinEchoProtocol, write_spin_echo
+from spectramr_io._kept import Kept, frozen
+from spectramr_io.pulseq import PulseqSequence, SpinEchoProtocol, read_pulseq, write_spin_echo
 from spectramr_io.sequence_blocks import Geometry, Writer, raster
 
-__all__ = ["families", "family_options", "write_sequence"]
+__all__ = ["families", "family_options", "parsed_sequence", "write_sequence"]
 
 #: Family to its options and the writer that takes them.
 _FAMILIES: dict[str, tuple[set[str], Callable[..., str]]] = {}
 _GEOMETRY = {f.name for f in fields(Geometry)}
+_PARSED = Kept(32)
 
 
 def _family(build: Callable[..., None]) -> Callable[..., None]:
@@ -67,6 +69,22 @@ def write_sequence(family: str, **options: Any) -> str:
     if unknown := sorted(set(options) - set(known)):
         raise ValueError(f"{family} has no option {unknown}; it takes {list(known)}")
     return _FAMILIES[family][1](**options)
+
+
+def _typed(value: Any) -> Any:
+    """``value`` as part of a key that tells 1 from 1.0 and True, which some options refuse."""
+    if isinstance(value, (list, tuple)):
+        return tuple(_typed(v) for v in value)
+    return type(value), frozen(value)
+
+
+def parsed_sequence(family: str, **options: Any) -> PulseqSequence:
+    """``read_pulseq`` of :func:`write_sequence`. The last few files are kept, so that scans of one
+    protocol also share what is kept of a parsed sequence, such as the plan of a play."""
+    key = family, tuple((name, _typed(options[name])) for name in sorted(options))
+    make = lambda: read_pulseq(write_sequence(family, **options).encode())  # noqa: E731
+    kept = _PARSED.of(None, key, make)
+    return replace(kept, definitions=dict(kept.definitions))
 
 
 def _dummies(given: int | None, tr_ms: float) -> int:

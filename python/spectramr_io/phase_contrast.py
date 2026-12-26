@@ -12,10 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from spectramr_io.blood_flow import echo_moments
-from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
-from spectramr_io.sequence_library import write_sequence
+from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.velocity_field import VelocityField
 
 __all__ = ["PhaseContrast", "acquire_phase_contrast", "reconstruct_velocity"]
@@ -27,7 +28,9 @@ class PhaseContrast:
     ``(phase, axis, ny, nx)`` along ``axes``, the mean over the lumen in each voxel, unwrapped;
     ``vessel_mask`` bool and ``blood_fraction`` ``(ny, nx)``; ``magnitude`` the proton density on the
     image grid; ``coil_maps`` ``(coil, ny * os, nx * os)``. ``venc_cm_s`` follows from the played
-    first moments. ``encodings`` names the k-space entries, the reference first."""
+    first moments. ``encodings`` names the k-space entries, the reference first. ``noise_std`` float64
+    ``(phase, encoding, ny)`` is the noise level of each line, as ``Played.noise_std``: what
+    ``noise_seed`` draws from, and given without a seed too."""
 
     kspace: Any
     velocity_cm_s: Any
@@ -40,6 +43,7 @@ class PhaseContrast:
     axes: tuple[str, ...]
     record: dict
     simulated: bool = True
+    noise_std: Any = None
 
 
 def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:
@@ -90,12 +94,12 @@ def acquire_phase_contrast(
     states = [("reference", axes[0])] + [("encoded", a) for a in axes]
     files = []
     for state, axis in states:
-        text = write_sequence(
+        seq = parsed_sequence(
             "phase_contrast", matrix=(ny, nx), fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm),
             tr_ms=tr_ms, te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s, venc_axis=axis,
             venc_state=state, venc_reference=reference, **sequence,
         )  # fmt: skip
-        files.append(read_pulseq(text.encode()))
+        files.append(seq)
     # venc from the played moments: pi per venc of difference to the reference.
     moments = [echo_moments(s, maps.field_t)[0][ny // 2] for s in files]
     played = [
@@ -105,7 +109,7 @@ def acquire_phase_contrast(
     coils = object_coils(scanner, maps, (ny, nx), threads)
     fixed = replace(scanner, coil_maps=coils, coil_seed=None)
     frames = list(range(field.frames)) if field.heartbeat is not None else [field.frame]
-    kspace, truth = [], []
+    kspace, truth, levels = [], [], []
     for p, frame in enumerate(frames):
         still = replace(field, heartbeat=None, frame=frame)
         shots = []
@@ -116,6 +120,7 @@ def acquire_phase_contrast(
                 min_amplitude=min_amplitude, threads=threads,
             )  # fmt: skip
             shots.append(out.signal.reshape(out.signal.shape[0], ny, nx))
+            levels.append(out.noise_std)
         kspace.append(torch.stack(shots))
         truth.append(still.at(frame))
     velocity, share, pd = _truth(maps, torch.stack(truth), axes)
@@ -131,6 +136,7 @@ def acquire_phase_contrast(
         kspace=torch.stack(kspace), velocity_cm_s=velocity, vessel_mask=share >= 0.5,
         blood_fraction=share, magnitude=pd, coil_maps=coils, venc_cm_s=float(played[0]),
         encodings=("reference", *axes), axes=axes, record=record,
+        noise_std=np.reshape(levels, (len(frames), len(files), ny)),
     )  # fmt: skip
 
 

@@ -14,8 +14,10 @@ crates/spectramr_io/src/kernels/scanner_twin/noise.rs,31,cpu,impl,R-TWIN-001,Rec
 crates/spectramr_io/src/kernels/scanner_twin/plan.rs,213,cpu,impl,R-TWIN-001,The host-side reading of a timeline
 crates/spectramr_io/src/kernels/scanner_twin/signal.rs,115,cpu,impl,R-TWIN-001,S_l per object cell
 crates/spectramr_io/src/kernels/scanner_twin/tests.rs,106,cpu,test-support,R-TWIN-001,Unit tests
+crates/spectramr_io/src/kernels/sequence/amps.rs,118,cpu,impl,R-TWIN-002,The amplitudes of the states over the reference tissues while the graph is built
 crates/spectramr_io/src/kernels/sequence/field.rs,43,cpu,impl,R-TWIN-002,The field magnitude under a gradient
 crates/spectramr_io/src/kernels/sequence/graph.rs,319,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph/tests.rs,250,cpu,test-support,R-TWIN-002,The state graph against a plain builder to the bit
 crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
 crates/spectramr_io/src/kernels/sequence/mod.rs,295,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,65,cpu,impl,R-TWIN-002,Rigid motion
