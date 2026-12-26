@@ -146,11 +146,7 @@ class Writer:
             if abs(area) < 1e-9:
                 ids.append(0)
                 continue
-            # The shortest ramp r with r (us - r) >= area / slew.
-            need = abs(area) * 1e6 / self.slew
-            root = us * us / 4 - need
-            ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
-            amp = area * 1e6 / (us - ramp) if 2 * ramp <= us else math.inf
+            ramp, amp = self._trapezoid(us, area)
             if abs(amp) > self.grad:
                 raise ValueError(
                     f"{what}: {us} us are too short for a moment of {area:.0f} cycles/m on {axis} "
@@ -159,6 +155,20 @@ class Writer:
             ids.append(self._id(self._trap, f"{amp!r} {ramp} {us - 2 * ramp} {ramp} 0"))
         if us > 0:
             self._add(us, 0, tuple(ids))
+
+    def _trapezoid(self, us: int, area: float) -> tuple[int, float]:
+        """Ramp and amplitude of the moment ``area`` in ``us``; infinite when the slew rate forbids it."""
+        # The shortest ramp r with r (us - r) >= area / slew.
+        root = us * us / 4 - abs(area) * 1e6 / self.slew
+        ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
+        return ramp, area * 1e6 / (us - ramp) if 2 * ramp <= us else math.inf
+
+    def spoiler(self, turns: float) -> None:
+        """``turns`` times ``spoil`` on z in 3 ms, or in the shortest time a thinner slice needs."""
+        us, area = 3000, turns * self.spoil
+        while abs(self._trapezoid(us, area)[1]) > self.grad:
+            us += RASTER
+        self.move(us, "the spoiler", z=area)
 
     def wait(self, us: int, what: str) -> None:
         if us < 0:

@@ -28,6 +28,12 @@ the sampled time of the full matrix in s. `g` is the SNR over that at 3 T: signa
 noise as `B` and coil noise as `B^(1/4)` (Hoult and Lauterbur 1979), so SNR goes as `B^(7/4)` where the
 coil dominates and as `B` where the body does. They are equal at `noise_crossover_t`, 0.5 T by default;
 published values lie between 0.25 and 1 T and depend on the coil. The default `snr0` is an assumption.
+
+Do not carry the 3 T default down to low field: at 47 mT it gives an SNR about 20 to 40 times below that
+of a real head coil. `snr0_field_t` names the field `snr0` was measured at. On nine people scanned at
+46.6 mT (Zenodo 19661402, one coil, 3-D fast spin echo) `snr0` is 0.6 to 1.3 at that field, with a
+range of 0.4 to 2.3 over people and contrasts; it rests on literature T1, T2 and proton density.
+Another 47 mT scanner, with a phantom, gave about 0.1: measure your own.
 Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
 
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant

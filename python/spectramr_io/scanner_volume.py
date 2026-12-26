@@ -154,7 +154,7 @@ def _play_stack(
             offset_mm=float(z),
             concomitant=scanner.b0_axis if scanner.concomitant else None,
             min_amplitude=float(min_amplitude),
-            snr0=float(scanner.snr0),
+            snr0=scanner.snr0_at_3t,
             noise_crossover_t=float(scanner.noise_crossover_t),
             noise_seed=_seed("noise_seed", noise_seed) if last else None,
             threads=threads,
@@ -254,7 +254,7 @@ def _noise_std(seq: Any, maps: Any, scanner: Any, matrix: tuple, voxel_z_mm: flo
     voxel = maps.fov_mm[0] / ny * maps.fov_mm[1] / nx * voxel_z_mm
     gain = _native.scanner_snr_gain(float(maps.field_t), float(scanner.noise_crossover_t))
     count = math.prod(matrix)
-    return [float(scanner.snr0) * gain * voxel, count]
+    return [scanner.snr0_at_3t * gain * voxel, count]
 
 
 def play_volume(

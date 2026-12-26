@@ -8,6 +8,7 @@ import pytest
 import torch
 from _twin_helpers import image, uniform_maps
 from spectramr_io.scanner_twin import ScannerCondition, play
+from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
 from spectramr_io.sequence_library import families, family_options, write_sequence
 
@@ -136,3 +137,12 @@ def test_a_trajectory_off_the_grid_or_read_twice_is_refused():
     code.k[0] = code.k[1]
     with pytest.raises(ValueError, match="twice"):
         played_kspace(signal, code, (N, N), FOV)
+
+
+def test_the_spoiler_of_a_thin_slice_takes_longer_and_that_of_a_thick_one_does_not():
+    for slice_mm, grows in ((5.0, False), (3.0, True), (2.0, True)):
+        w = Writer(Geometry(matrix=(16, 16), fov_mm=(224.0, 224.0), slice_mm=slice_mm))
+        w.spoiler(5)
+        assert (w.time > 3000) is grows
+        _, amp = w._trapezoid(w.time, 5 * w.spoil)
+        assert abs(amp) <= w.grad

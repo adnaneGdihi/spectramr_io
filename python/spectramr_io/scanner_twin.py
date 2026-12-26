@@ -18,6 +18,7 @@ gradient and readout of the file in its order, with T2' and concomitant fields i
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -43,6 +44,8 @@ class ScannerCondition:
     ``b0_axis`` is the direction of the static field, across the bore in a Halbach magnet.
     ``concomitant`` adds the exact concomitant fields of the gradients, which only ``play`` does.
     ``digitiser`` converts the samples after the noise; ``None`` keeps them exact.
+    ``snr0`` is the SNR of unit signal for 1 mm^3 and 1 s at ``snr0_field_t``, so that a value measured
+    on a low-field scanner is used as it is and not scaled down from 3 T.
     ``errors`` are the imperfections of ``scanner_errors``, unknown to the reconstruction.
     """
 
@@ -58,6 +61,17 @@ class ScannerCondition:
     concomitant: bool = False
     digitiser: Digitiser | None = None
     errors: ScannerErrors | None = None
+    snr0_field_t: float = 3.0
+
+    @property
+    def snr0_at_3t(self) -> float:
+        """``snr0`` on the scale the kernels take."""
+        if self.snr0_field_t == 3.0:
+            return float(self.snr0)
+        if not (math.isfinite(self.snr0_field_t) and self.snr0_field_t > 0):
+            raise ValueError(f"snr0_field_t must be positive, got {self.snr0_field_t}")
+        crossover = float(self.noise_crossover_t)
+        return float(self.snr0) / _native.scanner_snr_gain(float(self.snr0_field_t), crossover)
 
 
 @dataclass(frozen=True)
@@ -202,7 +216,7 @@ def scan(
         slice_mm=float(maps.slice_mm),
         field_t=float(maps.field_t),
         adc_known=bool(maps.adc_known),
-        snr0=float(scanner.snr0),
+        snr0=scanner.snr0_at_3t,
         noise_crossover_t=float(scanner.noise_crossover_t),
         n_coils=int(scanner.n_coils),
         coil_seed=_seed("coil_seed", scanner.coil_seed),
@@ -315,7 +329,7 @@ def play(
         offset_mm=float(offset_mm),
         concomitant=scanner.b0_axis if scanner.concomitant else None,
         min_amplitude=float(min_amplitude),
-        snr0=float(scanner.snr0),
+        snr0=scanner.snr0_at_3t,
         noise_crossover_t=float(scanner.noise_crossover_t),
         noise_seed=_seed("noise_seed", noise_seed),
         threads=threads,

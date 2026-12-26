@@ -178,7 +178,7 @@ def _fast_spin_echo(
             w.move(before, "echo_spacing_ms", y=ky, z=w.crush)
             w.read(sampled=shot >= 0)
             w.move(after, "echo_spacing_ms", x=w.read_pre - w.read_post, y=-ky, z=w.crush)
-        w.move(3000, "the spoiler", z=5 * w.spoil)
+        w.spoiler(5)
         _until(w, start, tr, "tr_ms")
 
 
@@ -214,6 +214,6 @@ def _echo_planar(
             w.read(sign=1 - 2 * (i % 2), sampled=shot == 0)
             if i < ny - 1:
                 w.move(blip, "the blip", y=w.ky(1) - w.ky(0))
-        w.move(3000, "the spoiler", z=5 * w.spoil)
+        w.spoiler(5)
         if tr_ms is not None:
             _until(w, start, raster("tr_ms", tr_ms), "tr_ms")

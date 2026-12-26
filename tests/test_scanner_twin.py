@@ -231,3 +231,21 @@ def test_cuda_scans_what_the_cpu_scans(method):
     assert torch.equal(dev.line_index.cpu(), host.line_index)
     with pytest.raises(ValueError, match="threads"):
         _scan(seq, maps, scanner, threads=2)
+
+
+def test_snr0_is_the_snr_at_the_field_it_was_measured_at():
+    seq = sequence(ny=16, nx=16)
+
+    def std(field_t, **kw):
+        maps = uniform_maps(16, 16, field_t=field_t)
+        condition = ScannerCondition(field_t=field_t, n_coils=1, coil_seed=None, **kw)
+        return _scan(seq, maps, condition).noise_std
+
+    # At the field of the measurement no scaling is left, whatever the crossover.
+    plain = std(3.0, snr0=0.7)
+    for crossover in (0.25, 0.5, 1.0):
+        low = std(0.0466, snr0=0.7, snr0_field_t=0.0466, noise_crossover_t=crossover)
+        assert low == pytest.approx(plain, rel=1e-12)
+    assert std(0.0466, snr0=0.7) > 100 * plain
+    with pytest.raises(ValueError, match="snr0_field_t"):
+        std(0.0466, snr0_field_t=0.0)
