@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `spectramr_io.measures`: organ volume, surface area and extents from label maps, ventricular
+  function and wall thickness by heart segment, and vessel flow from phase-contrast velocities.
+  Research calculations, not clinical measurements. See `docs/measures.md`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.

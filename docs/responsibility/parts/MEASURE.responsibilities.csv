@@ -1,0 +1,5 @@
+id,area,name,definition,keywords,canonical_file,status,notes
+R-MEASURE-001,MEASURE,Label-map organ measures,"Volume, surface area, centroid and extents of each label in mm; it does not segment.",organ;volume;surface area;extent;label map;Crofton,python/spectramr_io/measures/organ.py,owned,
+R-MEASURE-002,MEASURE,Ventricular function,"Volumes over the cycle, ED and ES, stroke volume, ejection fraction, output and mass from labels.",ejection fraction;stroke volume;cardiac output;myocardial mass;ventricle,python/spectramr_io/measures/cardiac.py,owned,
+R-MEASURE-003,MEASURE,Segmental wall thickness,Left ventricular wall thickness by AHA segment from a short-axis label frame.,wall thickness;AHA;segments;bullseye,python/spectramr_io/measures/wall.py,owned,
+R-MEASURE-004,MEASURE,Vessel flow from velocities,"Flow rate and volumes from through-plane velocities and a mask; it does not reconstruct velocity (phase_contrast does).",flow;phase contrast;regurgitant fraction;cardiac output;velocity,python/spectramr_io/measures/flow.py,owned,
