@@ -257,7 +257,8 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
                                       double b, double mid, double gx, double gy, double gz,
                                       double turn, const double* table, const double* pose,
                                       const float* warp, double bxx, double byy, double bzz,
-                                      double bxy, double bxz, double byz) {
+                                      double bxy, double bxz, double byz,
+                                      const float* spread) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     Place p = read_place(table);
     u32 ny = ncell / p.w, group = idx / (ny * count);
@@ -279,9 +280,14 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
                      across * (t - mid);
         double e = t / ((double)t2[i] * 1e-3) + weighting(warp, i, ncell, b, bt) * (double)adc[i];
         if (t2p) e += fabs(tau + t) / ((double)t2p[i] * 1e-3);
+        double left = 1.0;  // the mean phase factor of the spread across the voxel
+        for (u32 a = 0; spread && a < 3; ++a) {
+            double x = 0.5 * TWO_PI_D * (double)spread[(size_t)a * ncell + i] * (tau + t);
+            if (fabs(x) >= 1e-9) left *= sin(x) / x;
+        }
         // The phase is reduced in double; float32 then holds its sine, cosine and the decay to
         // the precision of the amplitudes.
-        float s, cs, size = (float)((double)pd[i] * exp(-e));
+        float s, cs, size = (float)((double)pd[i] * exp(-e) * left);
         sincosf((float)(-TWO_PI_D * (cyc - rint(cyc)) + turn), &s, &cs);
         float zr = size * (a.x * cs - a.y * s), zi = size * (a.x * s + a.y * cs);
         for (u32 c = 0; c < here; ++c) {

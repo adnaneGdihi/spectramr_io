@@ -160,6 +160,8 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
 pub struct Buffers {
     pub maps: [u64; 7],
     pub t2_prime: u64,
+    /// `(3, cell)` float32 intravoxel spread, Hz; 0 for none.
+    pub spread: u64,
     pub coils: u64,
     pub nodes: u64,
     pub routes: u64,
@@ -402,6 +404,7 @@ fn run(
                             Arg::D(seen.bt[3]),
                             Arg::D(seen.bt[4]),
                             Arg::D(seen.bt[5]),
+                            Arg::P(b.spread),
                         ];
                         let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
                         l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;

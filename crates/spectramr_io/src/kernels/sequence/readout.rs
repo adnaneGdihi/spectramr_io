@@ -4,7 +4,7 @@
 use super::field::concomitant_hz;
 use super::graph::Graph;
 use super::propagate::Block;
-use super::{C32, C64, Grid};
+use super::{C32, C64, Grid, dephased};
 use crate::pulseq::Program;
 use std::f64::consts::TAU;
 
@@ -129,6 +129,13 @@ pub(super) fn add(
                             // The echo falls between two samples.
                             after * ((dt - (2.0 * tau + dt)) * r2p).exp()
                         };
+                    }
+                }
+                if let Some(&hz) = block.spread.get(j) {
+                    for ((re, im), t) in re.iter_mut().zip(&mut im).zip(&r.t_s) {
+                        let left = dephased(hz, seen.tau + t) as f32;
+                        *re *= left;
+                        *im *= left;
                     }
                 }
                 let e = &x_phase[block.cell[j] % w * ns..][..ns];

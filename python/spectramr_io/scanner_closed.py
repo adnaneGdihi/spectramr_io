@@ -33,6 +33,7 @@ def _kspace(
     weight: float,
     scales: Any,
     t2_prime: Any,
+    spread: Any,
     adc_known: bool,
     ideal_spoiling: bool,
 ) -> Any:
@@ -98,6 +99,10 @@ def _kspace(
         # exp(-rate - 2 pi i f tau) ex: a few hundred turns at most, which float32 holds to 1e-5.
         angle = (-2.0 * math.pi) * (f[..., None] * dephasing.float())
         time = torch.polar(torch.exp(-rate), angle) * ex
+        if spread is not None:
+            # The mean phase factor of the spread across the voxel along x, y and z.
+            width = spread[:, i] if spread.ndim == 4 else spread
+            time = time * torch.sinc(width.permute(1, 2, 0)[..., None] * dephasing.float()).prod(2)
         time = torch.where(occupied[..., None], time, 0.0)
         # The readout sum of every row, (kz or 1, h, coil, nx).
         coil = coils[:, i].permute(1, 0, 2)  # (h, coil, w)
@@ -134,6 +139,7 @@ def _run(
 ) -> tuple[Any, dict, float, tuple[int, float]]:
     """``((coil, line, nx) k-space, what read_cartesian found, noise level of a sample, (transforms,
     error) of scanner_lines)``."""
+    from spectramr_io.scanner_twin import _spread
     from spectramr_io.scanner_volume import _layered
 
     if not isinstance(seq, PulseqSequence):
@@ -175,13 +181,16 @@ def _run(
         "matrix": matrix, "z_mm": z_mm, "layer_mm": layer_mm, "weight": weight, "scales": scales,
         "t2_prime": t2_prime_ms, "adc_known": known, "ideal_spoiling": ideal_spoiling,
     }  # fmt: skip
+    spread = _spread(scanner, pd, len(layers))
     found = (0, 0.0)
     if _per_line(scanner):
+        if spread is not None:
+            raise refuse("b0_spread_hz with gradient errors, motion or concomitant fields")
         kspace, *found = scanner_lines.played_kspace(
             seq, a, layers, (coils, b0, b1), scanner, **given
         )
     else:
-        kspace = _kspace(a, layers, (coils, b0, b1), **given)
+        kspace = _kspace(a, layers, (coils, b0, b1), spread=spread, **given)
     level, size = noise
     gain = 1.0 / (level * math.sqrt(size * a["dwell"]))
     if noise_seed is not None:

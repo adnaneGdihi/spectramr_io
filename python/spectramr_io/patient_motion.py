@@ -6,8 +6,9 @@ to the next, and every cell has the magnetisation it would have had it always be
 the memory a moving spin keeps between excitations is lost. With transverse coherences spoiled in
 every repetition the two agree for a rigid shift, which ``Motion`` simulates exactly.
 
-No spin flows and no gradient encodes velocity; ``blood_outflow`` darkens the blood of a spin echo
-instead. Everything is SIMULATED; periods and the
+A moving wall does not make its spins flow: ``blood_outflow`` darkens the blood that leaves the
+slice of a spin echo, and ``blood_flow.blood_flow_factors`` gives the inflow and the velocity phase
+of flowing blood. Everything is SIMULATED; periods and the
 shape of the contraction are assumptions. The breathing trace is that of ``respiratory_motion``.
 """
 
@@ -29,6 +30,7 @@ __all__ = [
     "Physiology",
     "blood_outflow",
     "draw_physiology",
+    "in_systole",
     "phases",
     "play_moving",
     "scan_moving_volume",
@@ -125,13 +127,22 @@ def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
     if (b := physiology.breathing) is not None:
         out[:, 0] = _native.patient_breathing(times.tolist(), b.period_s, b.start)
     if (h := physiology.heartbeat) is not None:
-        rr = h.rr_ms * 1e-3
-        share = times / rr + h.start
-        if h.gate_ms is not None:
-            shot = np.arange(len(times)) % h.shots_per_beat
-            share = (h.gate_ms * 1e-3 + shot * tr_s) / rr
-        out[:, 1] = contraction(share)
+        out[:, 1] = contraction(_shares(times, h, tr_s))
     return physiology._rounded(out)
+
+
+def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
+    """Whether the excitations at ``times_s`` fall before end-systole (:data:`END_SYSTOLE`)."""
+    return _shares(np.asarray(times_s, dtype=np.float64), heartbeat, tr_s) % 1.0 < END_SYSTOLE
+
+
+def _shares(times: Any, h: Heartbeat, tr_s: float) -> Any:
+    """The share of its beat at which each excitation lies."""
+    rr = h.rr_ms * 1e-3
+    if h.gate_ms is None:
+        return times / rr + h.start
+    shot = np.arange(len(times)) % h.shots_per_beat
+    return (h.gate_ms * 1e-3 + shot * tr_s) / rr
 
 
 def play_moving(
@@ -169,7 +180,8 @@ def play_moving(
         pick = _index(of_sample == i, signal)
         signal[:, pick] = total[:, pick] / len(layers)
     if noise_seed is not None:
-        empty = replace(layers[0], pd=layers[0].pd.new_zeros(layers[0].pd.shape))
+        pd = layers[0].pd.new_zeros(layers[0].pd.shape)
+        empty = replace(layers[0], pd=pd, flow=None)
         signal = signal + scanner_twin.play(seq, empty, exact, noise_seed=noise_seed, **play).signal
     return scanner_twin._convert(replace(last, signal=signal), scanner)
 
@@ -249,8 +261,9 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
 
     Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
     one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
-    assumption). Not modelled: inflow of fresh blood, flow in the slice, flow during the readout, the
-    beat. The record holds the velocity and the share.
+    assumption; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
+    here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
+    the share.
     """
     import torch
 

@@ -63,7 +63,10 @@ def scan_cpu(*maps: Any, **kw: Any) -> dict:
         coils, pixel = given.numpy(), _pixels(given, info["oversample"])
     shape = (kw["n_coils"], len(info["line_index"]), info["matrix"][1])
     out = np.empty(shape, dtype=np.complex64)
-    method = plan.scan_cpu(arrays, coils, out, kw["method"], seed, threads)
+    spread = kw.get("spread")
+    if spread is not None:
+        spread = resolved(spread.detach().contiguous()).numpy()
+    method = plan.scan_cpu(arrays, coils, out, kw["method"], seed, threads, spread)
     return _result(
         info,
         torch.from_numpy(out),
@@ -121,8 +124,11 @@ def scan_cuda(*maps: Any, frame: tuple[int, int], **kw: Any) -> dict:
     scratch = torch.empty((maps[0].shape[0], n_coils, nx), dtype=torch.complex64, device=device)
     out = torch.empty((n_coils, lines, nx), dtype=torch.complex64, device=device)
     _, t2, _, _, ppm, b0, _ = maps
+    spread = kw.get("spread")
+    if spread is not None:
+        spread = resolved(spread.detach().contiguous())
     _native.gpu_scanner_kspace(
-        plan, *frame, method, n_coils, signal, t2, ppm, b0, coils, rows, scratch, out
+        plan, *frame, method, n_coils, signal, t2, ppm, b0, coils, rows, scratch, out, spread
     )
     if kw["noise_seed"] is not None:
         passes = up(info["passes"])

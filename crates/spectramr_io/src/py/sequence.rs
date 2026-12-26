@@ -87,7 +87,7 @@ impl PySequencePlan {
     }
 
     /// Plays into `out` `(coil, sample)`; `noise_std` holds one level per readout.
-    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None, readouts=None))]
+    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None, readouts=None, spread=None))]
     #[allow(clippy::too_many_arguments)]
     fn play_cpu(
         &self,
@@ -101,6 +101,7 @@ impl PySequencePlan {
         threads: Option<usize>,
         warp: Option<PyReadonlyArray2<'_, f32>>,
         readouts: Option<Vec<bool>>,
+        spread: Option<PyReadonlyArray3<'_, f32>>,
     ) -> PyResult<()> {
         self.one_per_readout(readouts.as_deref())?;
         // A readout that sees no coherence adds nothing.
@@ -126,6 +127,10 @@ impl PySequencePlan {
             ppm,
             b0_hz,
             b1,
+            spread: spread
+                .as_ref()
+                .map(|m| c_slice("b0_spread_hz", m))
+                .transpose()?,
         };
         let t2_prime = t2_prime
             .as_ref()
@@ -214,7 +219,8 @@ fn sequence_sample_noise(
 
 /// The played `seq` without a state graph: `(periods, readouts)`, one period per RF pulse with its
 /// flip angle, phase and length, and per readout its period, receiver phase, dwell, the sample
-/// times from that pulse's centre and the gradient moment from it (cycles/m).
+/// times from that pulse's centre and the gradient moment from it (cycles/m). `m1` is `int q dt`
+/// (cycles s / m) over the period, and for a readout up to its middle sample.
 #[pyfunction]
 fn sequence_periods<'py>(
     py: Python<'py>,
@@ -232,6 +238,7 @@ fn sequence_periods<'py>(
             d.set_item("phase_rad", v.phase_rad)?;
             d.set_item("dt_s", v.dt_s)?;
             d.set_item("q", v.q)?;
+            d.set_item("m1", v.m1)?;
             Ok(d)
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -246,6 +253,7 @@ fn sequence_periods<'py>(
             d.set_item("t_s", PyArray1::from_vec(py, r.t_s.clone()))?;
             let q = Array2::from_shape_fn((r.q.len(), 3), |(i, j)| r.q[i][j]);
             d.set_item("q", q.into_pyarray(py))?;
+            d.set_item("m1", r.m1)?;
             Ok(d)
         })
         .collect::<PyResult<Vec<_>>>()?;

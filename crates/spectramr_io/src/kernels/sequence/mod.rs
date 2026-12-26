@@ -32,7 +32,7 @@ pub use graph::{Graph, Route, SAME_K, Seen, graph, graph_layers, graph_merging};
 pub use layers::{Layer, combinable, play_layers};
 pub use pose::{Pose, Poses};
 
-use super::scanner_twin::{Object, check, position};
+use super::scanner_twin::{Object, check, check_spread, dephased, position};
 use crate::core::error::{Error, Result, positive};
 use crate::core::scoped_par;
 use crate::pulseq::Program;
@@ -126,7 +126,8 @@ impl Grid {
 }
 
 /// The noise-free samples `(coil, sample)`, every readout in play order. `t2_prime_ms` adds
-/// reversible dephasing; without it `T2* = T2` apart from the maps' off-resonance.
+/// reversible dephasing; without it `T2* = T2` apart from the maps' off-resonance and, when
+/// `object.spread` gives it, the dephasing across a voxel.
 pub fn play(
     p: &Program,
     graph: &Graph,
@@ -187,6 +188,7 @@ pub fn play_posed(
             "play: every map must hold {cells} cells"
         )));
     }
+    check_spread(object.spread, cells)?;
     if warp.is_some_and(|m| m.iter().any(|v| !v.is_finite())) {
         return Err(Error::Value(
             "play: the gradient nonlinearity is not finite".into(),

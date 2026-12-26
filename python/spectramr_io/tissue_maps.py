@@ -16,7 +16,8 @@ class TissueMaps:
 
     ``t1_ms``, ``t2_ms`` in ms; ``pd`` relative to CSF; ``adc`` in mm^2/s (all zero, and
     meaningless, when ``adc_known`` is false); ``ppm`` the chemical shift; ``labels`` uint8
-    indexing ``label_names``; ``lesion`` 1 inside a lesion. ``fov_mm`` is ``(y, x)``.
+    indexing ``label_names``; ``lesion`` 1 inside a lesion. ``fov_mm`` is ``(y, x)``. ``flow``
+    (a ``blood_flow.BloodFlow``) makes the blood move; None: it rests.
     """
 
     t1_ms: Any
@@ -34,6 +35,7 @@ class TissueMaps:
     record: dict = field(default_factory=dict)
     oversample: int = 2
     simulated: bool = True
+    flow: Any = None
 
 
 @dataclass(frozen=True)

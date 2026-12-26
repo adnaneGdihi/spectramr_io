@@ -89,7 +89,7 @@ the largest of them.
 | B1+ | `b1_scale`, a number or a map |
 | B1- | `coil_maps`, or `coil_seed`; `scanner_fields.coil_maps` makes them from wire loops |
 | Concomitant fields | `concomitant=True`: the exact field magnitude, without expansion in 1 / B0 |
-| T2* | `t2_prime_ms`, a map |
+| T2* | `t2_prime_ms`, a map; `b0_spread_hz` of the scanner, the field's change across a voxel |
 | Gradients, pulses, readouts | the `.seq` file |
 
 Limits:
@@ -102,8 +102,8 @@ Limits:
   electromagnetic solver there, or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil
-  coupling.
+* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, coil
+  coupling. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.

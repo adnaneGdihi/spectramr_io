@@ -61,11 +61,17 @@ extern "C" __global__ void st_signal(const double* reps, const double* lines, co
     if (hi > 0.0f) atomicMax(status, __float_as_int((hi - lo) / hi));
 }
 
+// sin(pi x) / (pi x), kernels/scanner_twin's `dephased` of one axis.
+__device__ __forceinline__ double st_sinc(double x) {
+    double a = 0.5 * TWO_PI_D * x;
+    return fabs(a) < 1e-9 ? 1.0 : sin(a) / a;
+}
+
 // A[row][coil][n] = sum over x of C S_line exp(-(t-TE)/T2) exp(-2 pi i (f (t-TE) + k x)).
 extern "C" __global__ void st_readout(const float* S, const float* t2_ms, const float* ppm,
                                       const float* b0, const float2* coils, float2* A, u32 h,
                                       u32 w, u32 nc, u32 nx, u32 nline, u32 line, u32 os,
-                                      double dwell, double field) {
+                                      double dwell, double field, const float* spread) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= h * nc * nx) return;
     u32 n = idx % nx, c = (idx / nx) % nc, y = idx / (nx * nc);
@@ -80,6 +86,7 @@ extern "C" __global__ void st_readout(const float* S, const float* t2_ms, const 
         double cs, sn;
         phasor((f * dwell + position(x, nx, os)) * m, &cs, &sn);
         double e = amp * exp(-(m * dwell) / ((double)t2_ms[i] * 1e-3));
+        for (u32 a = 0; spread && a < 3; ++a) e *= st_sinc((double)spread[a * cells + i] * m * dwell);
         float zr = (float)(e * cs), zi = (float)(e * sn);
         float2 q = coils[c * cells + i];
         ar += q.x * zr - q.y * zi;
