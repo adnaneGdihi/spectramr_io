@@ -94,6 +94,7 @@ python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a
 python/spectramr_io/patient_twin.py,139,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/rf_design.py,292,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/scanner_closed.py,297,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile

@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `rf_design`: Shinnar-Le Roux pulses (small tip, excitation, inversion, refocusing; linear, minimum
+  and maximum phase) and multiband sums with Schroeder phases. See `docs/rf-design.md`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
