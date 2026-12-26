@@ -71,7 +71,10 @@ def test_asl_cbf_m0_recovery_and_noise(solve):
     out = solve(
         "asl_cbf",
         dm,
-        {"label": np.ones(30, np.float32), "m0": (m0 * (1 - np.exp(-2.0 / 1.3))).astype(np.float32)},
+        {
+            "label": np.ones(30, np.float32),
+            "m0": (m0 * (1 - np.exp(-2.0 / 1.3))).astype(np.float32),
+        },
         labelling="pcasl",
         tau=TAU,
         delay=1.8,
@@ -112,9 +115,9 @@ def test_buxton_model_is_the_convolution_and_recovers(solve):
     rng = np.random.default_rng(2)
     cbf, att = rng.uniform(20, 90, 24), rng.uniform(0.6, 1.8, 24)
     m0 = rng.uniform(800, 1200, 24)
-    y = np.stack([buxton(c, a, m, PLDS) for c, a, m in zip(cbf, att, m0)], 1)[:, None]
+    y = np.stack([buxton(c, a, m, PLDS) for c, a, m in zip(cbf, att, m0, strict=True)], 1)[:, None]
     arrays = {"delay": PLDS, "m0": m0[None].astype(np.float32)}
-    kw = dict(labelling="pcasl", tau=TAU, t1_blood=T1B, t1_tissue=T1T)
+    kw = {"labelling": "pcasl", "tau": TAU, "t1_blood": T1B, "t1_tissue": T1T}
     out = solve("asl_buxton", y, arrays, **kw)
     assert (out["valid"] == 1).all(), out["reason"]
     np.testing.assert_allclose(out["cbf"][0], cbf, rtol=2e-3)
@@ -126,10 +129,10 @@ def test_buxton_noisy_is_scipy(solve):
     n = 60
     cbf, att = rng.uniform(30, 80, n), rng.uniform(0.7, 1.6, n)
     m0 = np.full(n, 1000.0)
-    clean = np.stack([buxton(c, a, m, PLDS) for c, a, m in zip(cbf, att, m0)], 1)
+    clean = np.stack([buxton(c, a, m, PLDS) for c, a, m in zip(cbf, att, m0, strict=True)], 1)
     y = (clean + rng.normal(0, 0.05 * clean.max(), clean.shape)).astype(np.float32)
     arrays = {"delay": PLDS, "m0": m0[None].astype(np.float32)}
-    kw = dict(labelling="pcasl", tau=TAU, t1_blood=T1B, t1_tissue=T1T)
+    kw = {"labelling": "pcasl", "tau": TAU, "t1_blood": T1B, "t1_tissue": T1T}
     out = solve("asl_buxton", y[:, None], arrays, **kw)
     ok = out["valid"][0] == 1
     assert ok.mean() > 0.9
