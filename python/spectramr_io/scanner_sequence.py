@@ -11,7 +11,7 @@ from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady"]
+__all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady", "steady_mz"]
 
 #: Fewest turns across a voxel of the slice axis that the net moment of a repetition must make.
 MIN_TURNS = 1.5
@@ -148,6 +148,23 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
     }
 
 
+def steady_mz(a: dict, t1_s: Any, angle: Any, turn: Any) -> tuple[Any, Any]:
+    """``(Mz before the excitation, its gain per repetition)``; ``turn`` is the cosine of the
+    refocusing angle of a spin echo and unused otherwise."""
+    import torch
+
+    if a["spin_echo"]:
+        ea = torch.exp(-a["tau"] / t1_s)
+        eb = torch.exp(-(a["tr"] - a["tau"]) / t1_s)
+        g = torch.cos(angle) * turn * ea * eb
+        h = 1.0 + eb * (turn * (1.0 - ea) - 1.0)
+    else:
+        e1 = torch.exp(-a["tr"] / t1_s)
+        g = torch.cos(angle) * e1
+        h = 1.0 - e1
+    return h / (1.0 - g), g
+
+
 def echo_amplitude(
     a: dict, maps: Any, b1: Any, scale: Any, adc_known: bool, ideal_spoiling: bool, checks: list
 ) -> Any:
@@ -160,17 +177,10 @@ def echo_amplitude(
     broken = (occupied & ~((maps.t1_ms > 0) & (maps.t2_ms > 0))).any()
     t1 = torch.where(occupied, t1, torch.ones_like(t1))
     angle = torch.deg2rad(a["flip"] * b1.double() * scale[0])
+    turn = None
     if a["spin_echo"]:
         turn = torch.cos(torch.deg2rad(a["refocus"] * b1.double() * scale[1]))
-        ea = torch.exp(-a["tau"] / t1)
-        eb = torch.exp(-(a["tr"] - a["tau"]) / t1)
-        g = torch.cos(angle) * turn * ea * eb
-        h = 1.0 + eb * (turn * (1.0 - ea) - 1.0)
-    else:
-        e1 = torch.exp(-a["tr"] / t1)
-        g = torch.cos(angle) * e1
-        h = 1.0 - e1
-    mz = h / (1.0 - g)
+    mz, g = steady_mz(a, t1, angle, turn)
     away = (1.0 - mz).abs() * g.abs() ** a["first"] / mz.abs().clamp_min(1e-12)
     away = torch.where(occupied, away, torch.zeros_like(away)).max()
     left = torch.zeros_like(away)

@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
+from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.tissue_maps import Slab
 
@@ -276,6 +277,8 @@ def slab_layout(
     layers, nz = list(layers.layers if isinstance(layers, Slab) else layers), matrix[0]
     if not layers or len(layers) % nz:
         raise ValueError(f"volume: {len(layers)} layers are not a whole number per {nz} voxels")
+    for m in layers:
+        require_contrast(m, seq)
     first = layers[0]
     for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
         if len({getattr(m, name) for m in layers}) > 1:

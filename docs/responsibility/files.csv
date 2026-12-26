@@ -2182,6 +2182,12 @@ python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R
 python/spectramr_io/masks/_family.py,246,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
 python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"
 python/spectramr_io/masks/_traj.py,38,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
+python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
+python/spectramr_io/measured_labels.py,211,py,impl,R-TWIN-020,Density of a measured image from tissue classes
+python/spectramr_io/measured_fit.py,300,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
+python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
+python/spectramr_io/measured_noise.py,74,py,impl,R-TWIN-020,Noise a later scan still has to add
+python/spectramr_io/contrast_signal.py,181,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."

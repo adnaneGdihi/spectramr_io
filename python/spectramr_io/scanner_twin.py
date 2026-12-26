@@ -26,6 +26,7 @@ from typing import Any
 
 from spectramr_io import _native, dispatch
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
+from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, fat_suppressed
 from spectramr_io.tissue_maps import Slab
@@ -214,6 +215,7 @@ def scan(
     spoiled gradient echoes are served too."""
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    require_contrast(maps, seq)
     if scanner.concomitant:
         raise ValueError("scan: the closed form has no concomitant fields; use play()")
     if getattr(maps, "flow", None) is not None and not isinstance(maps, Slab):
@@ -332,6 +334,7 @@ def play(
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if isinstance(maps, Slab):
         raise ValueError("play: a Slab is served by scan() or play_volume()")
+    require_contrast(maps, seq)
     if getattr(maps, "flow", None) is not None:
         from spectramr_io.blood_flow import flowing
 

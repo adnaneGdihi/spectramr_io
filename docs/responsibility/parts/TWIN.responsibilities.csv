@@ -16,3 +16,4 @@ R-TWIN-014,TWIN,Lesion placed in tissue maps,Writes a lesion of a given shape in
 R-TWIN-015,TWIN,Course of a disease,"A patient at several times, with and without treatment.",course;treatment;follow-up,python/spectramr_io/patient_course.py,owned,
 R-TWIN-016,TWIN,Flowing blood,Inflow and velocity phase of blood in a 2-D scan; the washout of a spin echo is patient_motion's and perfusion tissue_flow's.,flow;inflow;time of flight;velocity;phase contrast,python/spectramr_io/blood_flow.py,owned,
 R-TWIN-019,TWIN,3-D non-uniform Fourier transform,Samples of the Fourier transform of a volume at any points or on a lattice of lines.,nufft;3-D;kaiser-bessel;gridding,python/spectramr_io/nufft_3d.py,owned,
+R-TWIN-020,TWIN,A measured image as the object,"Density or T1 and T2 of a real magnitude image or several, as TissueMaps; it segments and registers nothing.",measured image;object;relaxometry fit;proton density;frozen contrast,python/spectramr_io/measured_object.py,owned,
