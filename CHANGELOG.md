@@ -4,6 +4,14 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- DICOM writing: `save(folder, array, format="dicom", affine=...)` and `write.write_dicom` store a volume
+  as a series of MR images, integers exactly and floats in 16 bits with a reported error bound. Patient and
+  study come only from a `source` file the caller names. `write.to_dicom_axes` takes a NIfTI volume over.
+- DICOM folders and files of several volumes (echoes, b-values and directions, inversion times, flip
+  angles, time points, magnitude and phase, series): `read.list_dicom` names them, `load(folder, key=name)`
+  reads one and `read.read_dicom_volumes` all. Siemens mosaics are cut into their slices.
+- DICOM pixels compressed with RLE, JPEG lossless, JPEG-LS lossless and JPEG 2000 lossless are read.
+- The minimum Rust version is 1.92 (was 1.89), which the new dependency `hayro-jpeg2000` needs.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.

@@ -46,10 +46,12 @@ sio.load("series_dir")                                # a directory is a DICOM s
 sio.load("k.h5", format="ismrmrd", key="dataset")     # ISMRMRD shares the .h5 suffix: name it
 sio.load("big.npy", selector=(slice(0, 8),))          # reads only those bytes
 sio.load("a.npz", key="x")                            # key picks a member: npz array, HDF5 dataset, .mat variable
+sio.load("series_dir", key="echo1")                   # one volume of a folder that holds several
 
 sio.save("out.npy", array)
 sio.save("out.nii.gz", array, affine=affine)          # nifti needs a 4x4 affine
 sio.save("out.png", image_u8)                         # also .webp, .npz (a mapping of arrays)
+sio.save("out_series", volume, format="dicom", affine=lps_affine)    # a new folder of MR images
 ```
 
 `load` reads `FORMATS_READ` (npy/npz, NIfTI, DICOM, HDF5, ISMRMRD, MAT, NRRD, MetaImage, GIPL,
