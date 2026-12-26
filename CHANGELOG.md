@@ -15,7 +15,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `patient_motion.scan_moving_volume` and `patient_susceptibility.volume_b0`: breathing, heartbeat and
   the field of gas for a volume.
 - `sequence_library`: `gradient_echo` takes `partitions` for a 3-D acquisition.
-- `sequence_library`: `fast_spin_echo` takes `partitions`, `selective` and one `refocus_deg` per echo.
+- `sequence_library`: `fast_spin_echo` takes `partitions`, `selective`, one `refocus_deg` per echo and
+  `view_order` (`radial`, the default, or `linear` in ky; 3-D only).
   `scan_volume` serves CPMG echo trains in closed form (extended phase graph). `encode` finds the
   centre sample of a 3-D file over all three axes. New: `sequence_encoding.volume_kspace`.
 

@@ -86,7 +86,7 @@ python/spectramr_io/patient_twin.py,137,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,50,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/scanner_closed.py,288,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
-python/spectramr_io/scanner_closed_echo.py,248,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
+python/spectramr_io/scanner_closed_echo.py,261,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,130,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,293,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
@@ -100,7 +100,7 @@ python/spectramr_io/scanner_volume.py,380,py,impl,R-TWIN-001,"A sequence played 
 python/spectramr_io/sequence_blocks.py,215,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,152,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,202,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,255,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,278,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,79,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values

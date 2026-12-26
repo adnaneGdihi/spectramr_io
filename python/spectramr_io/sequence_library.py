@@ -160,18 +160,37 @@ def _views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[in
     return [[near[rank[e] * shots + s] for e in range(echo_train)] for s in range(shots)]
 
 
+def _linear_views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[int, int]]]:
+    """``_views`` with the lines ranked by ``ky`` (ties by ``kz``): the echo number rises with ``ky``
+    and wraps once, away from the centre line, which is read at echo ``centre``."""
+    if not 0 < centre < echo_train - 1:
+        raise ValueError(
+            f"view_order linear needs te_ms from 2 to {echo_train - 1} echo spacings: at the first "
+            "or last echo its wrap falls on the k-space centre; radial serves those"
+        )
+    lines = [(k, r) for r in range(ny) for k in range(nz)]
+    shots = ny * nz // echo_train
+    middle = lines.index((nz // 2, ny // 2)) // shots
+    group = {e: (e - centre + middle) % echo_train for e in range(echo_train)}
+    return [[lines[group[e] * shots + s] for e in range(echo_train)] for s in range(shots)]
+
+
+_VIEW_ORDERS = {"radial": _views, "linear": _linear_views}
+
+
 @_family
 def _fast_spin_echo(
     w: Writer, *, tr_ms: float, te_ms: float, echo_train: int, echo_spacing_ms: float,
     refocus_deg: float | Sequence[float] = 180.0, ti_ms: float | None = None,
-    dummies: int | None = None, partitions: int | None = None, selective: bool = True,
+    dummies: int | None = None, partitions: int | None = None, selective: bool = True, view_order: str = "radial",
 ) -> None:  # fmt: skip
     """A CPMG train. The centre of k-space is read at ``te_ms``, a multiple of the echo spacing, and
     lines farther out at echoes farther from it. ``ti_ms`` adds an inversion (FLAIR, STIR), counted
     from the inversion to the excitation. ``refocus_deg`` is one angle or one per echo. With
     ``partitions`` it is a 3-D acquisition as ``gradient_echo``'s: ``slice_mm`` is the slab, kz is
     encoded before and rewound after every readout, crushers turn across a partition, and
-    ``selective=False`` drops the slab-select gradient of every pulse."""
+    ``selective=False`` drops the slab-select gradient of every pulse; ``view_order`` is ``radial``
+    (``_views``) or ``linear`` (``_linear_views``)."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     esp, ny = raster("echo_spacing_ms", echo_spacing_ms), w.g.matrix[0]
     nz = _partitions(partitions)
@@ -186,11 +205,15 @@ def _fast_spin_echo(
         )
     if not isinstance(selective, bool) or (partitions is None and not selective):
         raise ValueError(f"selective must be a bool, False only with partitions, got {selective!r}")
+    if view_order not in _VIEW_ORDERS:
+        raise ValueError(f"unknown view_order {view_order!r}; known: {sorted(_VIEW_ORDERS)}")
+    if partitions is None and view_order != "radial":
+        raise ValueError(f"view_order {view_order!r} needs partitions; a slice is read radially")
     half, crush = (w.half if selective else 0.0), w.crush
     if partitions is not None:
         turn = nz * 1e3 / w.g.slice_mm
         crush = math.ceil(half / turn + 3) * turn - half
-    views = _views(ny, nz, echo_train, te // esp - 1)
+    views = _VIEW_ORDERS[view_order](ny, nz, echo_train, te // esp - 1)
     before = int(esp // 2 - w.after_pulse - w.to_echo) // 10 * 10
     after = esp - 2 * w.after_pulse - before - w.read_us
     if min(before, after) < 100:

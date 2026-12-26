@@ -11,6 +11,7 @@ import torch
 from _error_problems import HEAD, blob_maps, relative
 from _twin_helpers import uniform_maps
 from spectramr_io import patient_motion as pm
+from spectramr_io import scanner_closed_echo
 from spectramr_io.digitiser import Digitiser
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_closed import scan_volume
@@ -68,6 +69,66 @@ def test_the_slice_files_are_those_of_before_partitions():
     )
 
 
+@pytest.mark.parametrize(
+    "te, options, digest",
+    [(40, {}, "42aa18b7e18462fc6c1c4c9302856eb22c5bd4f0c1489d1a38d42f2d1f3adb39"),
+     (10, {}, "32caf2d1d39730f1465ac66b4f285e363d4883f3addb813f3ef278ec4a3e2ef8"),
+     (80, {"refocus_deg": 150, "selective": False, "ti_ms": 800.0},
+      "d7e8e0d461ca18435093a9654e4342cf75260a8214beb02e29c5082b1facb67c")],
+)  # fmt: skip
+def test_the_radial_order_is_the_default_and_its_files_are_unchanged(te, options, digest):
+    for named in ({}, {"view_order": "radial"}):
+        out = text(te_ms=float(te), **options, **named)
+        assert hashlib.sha256(out.encode()).hexdigest() == digest
+
+
+def test_the_linear_order_reads_its_centre_at_the_echo_time_and_rises_with_ky():
+    for centre in (2, 4, 7):
+        code = encode(text(te_ms=10.0 * centre, view_order="linear"))
+        assert code.te_ms == pytest.approx(10.0 * centre, abs=0.02)
+        k = code.k.reshape(-1, N, 3)[:, N // 2]
+        ky = np.rint(k[:, 1] * 0.224).astype(int) + N // 2
+        kz = np.rint(k[:, 2] * SLAB * 1e-3).astype(int) + NZ // 2
+        assert sorted(kz * N + ky) == list(range(NZ * N))
+        echo = np.tile(np.arange(8), len(ky) // 8)
+        assert echo[(ky == N // 2) & (kz == NZ // 2)] == [centre - 1]
+        by_ky = echo[np.lexsort((kz, ky))]
+        steps = np.diff(by_ky)
+        assert np.count_nonzero(~np.isin(steps, [0, 1])) == 1  # the one wrap
+
+
+def _ripple(view_order, n=32, nz=8, depth=24.0):
+    """Standard deviation in the core of a flat ellipsoid of its image over the one without T2
+    decay (which holds the truncation ripple), over the mean. 16 echoes, TE at the eighth."""
+    y, x = torch.meshgrid(*[(torch.arange(2 * n) + 0.5) / (2 * n) - 0.5] * 2, indexing="ij")
+    images = []
+    for t2 in (80.0, 1e7):
+        stack = []
+        for i in range(nz):
+            m = uniform_maps(n, n, t1=800.0, t2=t2, pd=1.0, adc=0.0)
+            z = (i + 0.5) / nz - 0.5
+            m.pd = m.pd * ((z / 0.4) ** 2 + (y / 0.35) ** 2 + (x / 0.3) ** 2 < 1.0)
+            m.slice_mm = depth / nz
+            stack.append(m)
+        seq = written(
+            matrix=(n, n), slice_mm=depth, partitions=nz, te_ms=64.0, dummies=4, echo_train=16, echo_spacing_ms=8.0,
+            refocus_deg=150.0 if t2 < 1e3 else 180.0, view_order=view_order,
+        )  # fmt: skip
+        head = dataclasses.replace(HEAD, n_coils=1, coil_seed=None)
+        got = scan_volume(
+            seq, stack, head, matrix=(nz, n, n), slab_mm=depth, noise_seed=None, ideal_spoiling=True
+        )
+        k = volume_kspace(got.signal, got.k, (nz, n, n))[0]
+        images.append(torch.fft.fftshift(torch.fft.ifftn(torch.fft.ifftshift(k))).abs())
+    core = slice(nz // 2 - 1, nz // 2 + 1), slice(3 * n // 8, 5 * n // 8), slice(13 * n // 32, 19 * n // 32)
+    ratio = images[0][core] / images[1][core]
+    return float(ratio.std() / ratio.mean())
+
+
+def test_the_linear_order_leaves_less_ripple_than_the_radial_one():
+    assert _ripple("linear") < 0.5 * _ripple("radial")
+
+
 def test_the_volume_covers_ky_kz_with_the_centre_at_the_echo_time():
     for centre in (1, 4, 8):
         code = encode(text(te_ms=10.0 * centre))
@@ -88,8 +149,8 @@ def test_the_volume_covers_ky_kz_with_the_centre_at_the_echo_time():
 @pytest.mark.parametrize(
     "options",
     [{"refocus_deg": 180.0}, {"refocus_deg": VARIABLE}, {"refocus_deg": 150.0, "selective": False},
-     {"refocus_deg": 150.0, "ti_ms": 800.0}],
-    ids=["180", "variable", "nonselective", "inversion"],
+     {"refocus_deg": 150.0, "ti_ms": 800.0}, {"refocus_deg": 150.0, "view_order": "linear"}],
+    ids=["180", "variable", "nonselective", "inversion", "linear"],
 )  # fmt: skip
 def test_the_closed_train_is_the_played_train(device, options):
     seq, stack, at = written(**options), layers(device), scanner(device)
@@ -111,6 +172,20 @@ def test_a_180_train_decays_with_t2_and_the_lines_come_back_in_grid_order():
     centre = abs(complex(k[0, NZ // 2, N // 2, N // 2])) / math.sqrt(NZ * N * N)
     mz = 1.0 - math.exp(-(3000.0 - 80.0) / t1)
     assert centre == pytest.approx(mz * math.exp(-40.0 / t2), rel=0.02)
+
+
+def test_a_second_scan_reads_the_sequence_once_and_is_the_first(monkeypatch):
+    seq, stack = written(), layers()
+    first = scan_volume(seq, stack, HEAD, **KW)
+
+    def reads_again(*_):
+        raise AssertionError("the sequence is read again")
+
+    monkeypatch.setattr(scanner_closed_echo, "_is_echo_train", reads_again)
+    monkeypatch.setattr(scanner_closed_echo, "_read_echo_train", reads_again)
+    second = scan_volume(seq, stack, HEAD, **KW)
+    assert torch.equal(first.signal, second.signal)
+    np.testing.assert_array_equal(first.k, second.k)
 
 
 def test_what_the_closed_train_leaves_out_is_refused_by_name():
@@ -176,6 +251,10 @@ def test_what_the_writer_cannot_play_is_refused_by_name():
         ({"partitions": 3}, "partitions"),
         ({"partitions": None, "selective": False}, "selective"),
         ({"selective": 0}, "selective"),
+        ({"view_order": "spiral"}, "unknown view_order"),
+        ({"view_order": "linear", "te_ms": 10.0}, "view_order linear needs te_ms"),
+        ({"view_order": "linear", "te_ms": 80.0}, "view_order linear needs te_ms"),
+        ({"view_order": "linear", "partitions": None}, "needs partitions"),
     ):
         with pytest.raises(ValueError, match=match):
             text(**options)

@@ -257,18 +257,23 @@ delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fie
 `play_volume` serves. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
 partition.
 
-The view order of `sequence_library`'s train: lines are ranked by their distance from the centre of
+The default view order of `sequence_library`'s train: lines are ranked by their distance from the centre of
 k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train` groups of one line
 per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
 neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
 
-With `te_ms` in the middle of the train the echoes before and after it alternate outwards, so the T2
-filter steps up and down near the centre of k-space and leaves ripple in flat regions. This follows
-from the view order, not from the closed form (the engine agrees). For T2 80 ms, 150 degrees, 16
-echoes of 8 ms and `te_ms` 96 on 128 x 128 x 32, the filter alone leaves 4.2 % standard deviation in
-the core of a flat ellipsoid (none unfiltered); an order linear in signed `ky` would leave 0.7 % but
-is not offered. With `te_ms` at the first or last echo the filter is monotonic in the radius.
-The 2-D train of the same family uses the same order.
+`view_order` (3-D only) picks the order: `radial`, the one above and the default, or `linear`,
+which ranks the lines by signed `ky` (ties by `kz`) so that the echo number rises with `ky` and wraps
+once. `radial` alternates echoes before and after `te_ms`, so with `te_ms` mid-train its T2 filter
+steps up and down near the centre of k-space and leaves ripple in flat regions, which `linear`
+reduces several fold. Filter alone, flat ellipsoid on 128 x 128 x 32, T2 80 ms, 150 degrees, 16
+echoes of 8 ms (standard deviation over mean in the core, radial / linear): `te_ms` 32: 2.5 % /
+0.6 %; 64: 5.5 % / 0.5 %; 96: 4.2 % / 0.7 %; 16 (second echo): 0.6 % / 0.9 %; 120: 1.9 % / 2.0 %.
+What `linear` costs: the filter is one-sided along `ky`, so the complex image gets a quadrature part
+(3 to 12 % of the real part there, under 1 % with `radial`) that a magnitude image folds into edges
+along `ky`; the wrap is a step at high `ky`; and `te_ms` cannot be the first or last echo, where the
+wrap would fall on the centre (refused). Use `radial` for a `te_ms` near either end of the train.
+Both orders agree with `play_volume`. The 2-D train of the family reads radially only.
 
 The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
 

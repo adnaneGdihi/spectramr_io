@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import MAX_B_SPREAD, MAX_SURVIVAL, MAX_TRANSIENT, refuse
 
@@ -26,10 +27,16 @@ __all__ = ["check_scanner", "echo_amplitudes", "is_echo_train", "read_echo_train
 
 #: Largest moment, cycles/m, by which an echo period may miss twice the excitation's.
 _BALANCE = 1e-3
+#: What depends on the sequence alone: the scans of one protocol read it once.
+_IS_TRAIN, _READ = Kept(8), Kept(4)
 
 
 def is_echo_train(seq: PulseqSequence) -> bool:
     """Whether some excitation is followed by more than one refocusing pulse."""
+    return _IS_TRAIN.of(seq.native, None, lambda: _is_echo_train(seq))
+
+
+def _is_echo_train(seq: PulseqSequence) -> bool:
     count = 0
     for p in _native.sequence_pulses(seq.native):
         count = 0 if p["excitation"] else count + bool(p["refocusing"])
@@ -49,6 +56,12 @@ def check_scanner(scanner: Any) -> None:
 def read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
     """The acquisition of ``seq`` with the keys of ``read_cartesian`` that the readout sum uses,
     and ``echo``, the echo of every line."""
+    key = (float(field_t), float(voxel_mm))
+    kept = _READ.of(seq.native, key, lambda: _read_echo_train(seq, field_t, voxel_mm))
+    return {k: v.copy() if hasattr(v, "copy") else v for k, v in kept.items()}
+
+
+def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
     import numpy as np
 
     pulses = _native.sequence_pulses(seq.native)
