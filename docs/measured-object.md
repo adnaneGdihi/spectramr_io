@@ -39,7 +39,8 @@ no slice profile, and one echo stands for the whole image: the blur of a train i
 
 `object_from_labels` divides the image by the signal of each voxel's tissues at the original protocol
 and field. T1 and T2 come from `patient_twin.tissue_table` at both fields; PD and ADC are those of
-its 3 T rows at every field (assumption). A voxel is ill-conditioned when its signal is below
+its 3 T rows at every field (assumption). `tissue_values={tissue: {"t1_ms", "t2_ms"}}` replaces T1 and T2
+of every tissue with effective values, at one field only. A voxel is ill-conditioned when its signal is below
 `min_signal` of the strongest class's (a nulled tissue) or it is half background or more.
 `MeasuredObject.ill_conditioned` marks it. Its density is 0 (`unresolved="zero"`) or the table's
 (`"tissue_pd"`); neither is measured. Probabilities give a `Slab` with one layer per class, which

@@ -207,3 +207,15 @@ def test_noise_of_a_voxel_partly_background_is_that_of_its_signal() -> None:
     p[0], p[1] = 0.25, 0.75
     obj = _labelled(_image(), seq, labels=p, noise_std=0.5)
     assert present_noise(obj) == pytest.approx(0.5 / obj.unit, rel=1e-4)
+
+
+def test_effective_values_replace_the_table_at_one_field() -> None:
+    seq, image = spin_echo(*T1W), _image()
+    values = {n: {"t1_ms": 800.0, "t2_ms": 90.0} for n in NAMES if n != "background"}
+    obj = _labelled(image, seq, tissue_values=values)
+    assert set(obj.maps.t1_ms[obj.maps.pd > 0].tolist()) == {800.0}
+    assert "effective" in obj.maps.record["assumed"][1]
+    with pytest.raises(ValueError, match="one field|field_t only"):
+        _labelled(image, seq, target=3.0, tissue_values=values)
+    with pytest.raises(ValueError, match="exactly"):
+        _labelled(image, seq, tissue_values=dict(list(values.items())[:1]))

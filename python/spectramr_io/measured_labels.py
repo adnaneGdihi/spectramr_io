@@ -9,7 +9,7 @@ labels are right. CPU and CUDA follow the image's device.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -51,6 +51,22 @@ def class_values(name: str, field_t: float) -> dict[str, float | None]:
     return out
 
 
+def _effective(values: Mapping, tissues: list, rows: list, field_t: float, target: float) -> list:
+    """``rows`` with the caller's T1 and T2 of every tissue."""
+    if target != field_t:
+        raise ValueError("object_from_labels: effective values hold at field_t only")
+    if set(values) != set(tissues) or any(set(v) != {"t1_ms", "t2_ms"} for v in values.values()):
+        raise ValueError(
+            f"object_from_labels: tissue_values need t1_ms and t2_ms of exactly {tissues}"
+        )
+    if not all(math.isfinite(x) and x > 0 for v in values.values() for x in v.values()):
+        raise ValueError("object_from_labels: tissue_values must be positive times in ms")
+    return [
+        row | {"t1": float(values[n]["t1_ms"]), "t2": float(values[n]["t2_ms"])}
+        for n, row in zip(tissues, rows, strict=True)
+    ]
+
+
 def _fractions(labels: Any, names: Sequence[str], shape: Any) -> Any:
     """``(class, y, x)`` shares that sum to 1, from a uint8 label map or from probabilities."""
     import torch
@@ -87,6 +103,7 @@ def object_from_labels(
     oversample: int = 1,
     min_signal: float = 0.05,
     unresolved: str = "zero",
+    tissue_values: Mapping[str, Mapping[str, float]] | None = None,
 ) -> MeasuredObject:
     """The image ``(y, x)`` and its tissues as an object at ``target_field_t``.
 
@@ -97,6 +114,8 @@ def object_from_labels(
     ``min_signal`` of the strongest class's, or it is half background or more; its density is then
     0 (``unresolved='zero'``) or the table's, at this image's ``unit`` (``'tissue_pd'``).
     ``unit`` defaults to the median of the measured density over the table's, which makes CSF 1.
+    ``tissue_values`` replaces the table's ``t1_ms`` and ``t2_ms`` of every tissue with effective values,
+    which hold at one field, so ``target_field_t`` must equal ``field_t``.
     """
     import torch
 
@@ -115,6 +134,8 @@ def object_from_labels(
     protocol = as_contrast(contrast, field_t, float(slice_mm))
     old = [class_values(n, field_t) for n in tissues]
     new = [class_values(n, target_field_t) for n in tissues]
+    if tissue_values is not None:
+        old = new = _effective(tissue_values, tissues, old, field_t, target_field_t)
     adc_known = all(v["adc"] is not None for v in new)
     if protocol.b_value > 0 and not all(v["adc"] is not None for v in old):
         raise ValueError(f"object_from_labels: b > 0 needs an ADC for every one of {tissues}")
@@ -142,7 +163,8 @@ def object_from_labels(
         "measured": ["magnitude image"] + ([] if phase is None else ["phase, as receive phase"]),
         "assumed": [
             "tissue labels",
-            f"T1 and T2 of each class at {field_t} T and {target_field_t} T (tissue table)",
+            f"T1 and T2 of each class at {field_t} T and {target_field_t} T "
+            + ("(tissue table)" if tissue_values is None else "(the caller's effective values)"),
             "PD and ADC of the 3 T rows at every field",
             f"density of ill-conditioned voxels: {unresolved}",
         ],
@@ -150,6 +172,9 @@ def object_from_labels(
         "original_contrast": protocol.__dict__.copy(),
         "original_field_t": float(field_t),
         "min_signal": float(min_signal),
+        "tissue_values": None
+        if tissue_values is None
+        else {n: dict(v) for n, v in tissue_values.items()},
     }
 
     def build(share_k: Any, pd_k: Any, values_k: dict, label: Any, rec: dict) -> TissueMaps:

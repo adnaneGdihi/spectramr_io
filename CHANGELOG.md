@@ -14,7 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Fixed: a tabulated growth law (`GrowthLaw`) did not multiply the diffusivity through z, so a 3-D
   growth with a law differs from before (CPU and CUDA).
 - A measured scan as the object of the scanner twin: `measured_object.object_from_image` (contrast
-  frozen), `measured_labels.object_from_labels` (tissue classes), `measured_fit.fit_contrasts`
+  frozen), `measured_labels.object_from_labels` (tissue classes, table or effective values), `measured_fit.fit_contrasts`
   (several contrasts) and `measured_noise`. `Contrast` has a `fast_spin_echo` family. `scan` and `play` refuse frozen-contrast maps with a
   sequence of another contrast. See `docs/measured-object.md`.
 - `scanner_closed.scan_volume`: spoiled 3-D volumes in closed form, and `scan` with a slice profile.
