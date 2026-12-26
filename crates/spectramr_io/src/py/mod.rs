@@ -46,6 +46,7 @@ mod degrade_twin_cuda;
 mod degrade_volume;
 #[cfg(feature = "cuda")]
 mod degrade_volume_cuda;
+mod dicom;
 #[cfg(feature = "cuda")]
 mod eigh_cuda;
 mod fft;
@@ -223,6 +224,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     interp_cuda::register(m)?;
     freesurfer::register(m)?;
     surface::register(m)?;
+    dicom::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
     twix::register(m)?;

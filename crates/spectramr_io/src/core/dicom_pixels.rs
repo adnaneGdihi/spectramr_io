@@ -1,6 +1,9 @@
 //! Stored samples to output samples: bit masking, sign extension and the frame's rescale.
 
 use super::dicom::{Error, Header, Samples};
+use super::dicom_tags::err_at;
+
+type Res<T> = Result<T, Error>;
 
 /// An output sample: the stored integer itself, or `x * slope + inter` in float32 or float64.
 pub trait Sample: Copy + Send + Sync + Default {
@@ -37,7 +40,7 @@ pub enum Frame<'a> {
 impl Samples {
     /// Normalise: OW words for a sample size other than 16 bits become a byte stream. A word's
     /// first 8-bit sample is its low byte (PS3.5 8.1.1), so 8-bit streams are little endian.
-    pub fn for_header(self, h: &Header) -> Samples {
+    pub(super) fn for_header(self, h: &Header) -> Samples {
         match self {
             Samples::Words(w) if h.kind().0 != 2 => {
                 Samples::Bytes(if h.big_endian() && h.kind().0 != 1 {
@@ -50,8 +53,9 @@ impl Samples {
         }
     }
 
-    /// Frame `f`'s samples; out of range raises instead of panicking.
-    pub fn frame(&self, h: &Header, f: usize) -> Result<Frame<'_>, Error> {
+    /// `read` applied to frame `f`'s samples; out of range raises instead of panicking. A
+    /// compressed frame is decoded here, on the caller's thread.
+    pub fn with<T>(&self, h: &Header, f: usize, read: impl FnOnce(Frame<'_>) -> T) -> Res<T> {
         let fl = h.frame_len().unwrap_or(usize::MAX);
         let oob = || {
             Error::Value(format!(
@@ -62,8 +66,17 @@ impl Samples {
         let lo = f.checked_mul(fl).ok_or_else(oob)?;
         let hi = lo.checked_add(fl).ok_or_else(oob)?;
         match self {
-            Samples::Bytes(b) => Ok(Frame::Bytes(b.get(lo..hi).ok_or_else(oob)?)),
-            Samples::Words(w) => Ok(Frame::Words(w.get(lo / 2..hi / 2).ok_or_else(oob)?)),
+            Samples::Bytes(b) => Ok(read(Frame::Bytes(b.get(lo..hi).ok_or_else(oob)?))),
+            Samples::Words(w) => Ok(read(Frame::Words(w.get(lo / 2..hi / 2).ok_or_else(oob)?))),
+            Samples::Coded(c) => {
+                let v = c.frame(f, h.spec()).ok_or_else(oob)?;
+                Ok(read(Frame::Bytes(&v.map_err(|e| match e {
+                    Error::Unsupported(m) => {
+                        Error::Unsupported(format!("{}: frame {f}: {m}", h.path().display()))
+                    }
+                    e => err_at(h.path(), format!("frame {f}: {e}")),
+                })?)))
+            }
         }
     }
 }

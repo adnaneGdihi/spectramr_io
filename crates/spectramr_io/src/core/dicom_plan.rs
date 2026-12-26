@@ -3,10 +3,9 @@
 //!
 //! Peak memory: output + per thread one file's pixel samples (+ one decoded frame when the
 //! selection is a part of each frame). A multi-frame file read whole holds its samples once,
-//! shared by the threads; fewer frames are read one by one. The PixelData element is moved out of
-//! the parsed object, not copied. Picked slices decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
-//! its own slab, so the bytes do not depend on the thread count. The sample loop masks bits per
-//! element and has no SIMD variant.
+//! shared by the threads; fewer frames are read one by one. Picked slices decode on scoped threads
+//! (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes its own slab, so the bytes do
+//! not depend on the thread count. The sample loop masks bits per element, without SIMD.
 //!
 //! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
 //! selection. `fill` reads each picked file's PixelData with one `pread` at the offset that pass
@@ -24,24 +23,22 @@
 //! - the slice spacing is the mean IPP gap along the normal, required uniform, not the distance
 //!   between the first two files (`test_inconsistent_series_raise_naming_the_value`);
 //! - several volumes in one folder or one Enhanced file (multi-echo, multi-b DWI, fMRI: slices
-//!   sharing a position) raise; so does a folder of multi-frame files
-//!   (`coincident`, `test_a_folder_of_multiframe_files_raises`);
+//!   sharing a position) raise, listing them; `volume=` names one (`dicom_volumes.rs`);
 //! - the affine describes the on-disk volume, not the first picked file
 //!   (`test_selection_does_not_move_the_affine`);
 //! - a legacy multi-frame file (no functional groups) has no per-frame position, so no affine
-//!   (`test_legacy_multiframe_has_no_per_frame_position`); PixelSpacing without position still
-//!   gives the in-plane spacing (`test_pixel_spacing_without_position_keeps_the_in_plane_spacing`);
-//! - Enhanced MR is rescaled and positioned from its functional groups, and its frames are
-//!   ordered along the normal (`test_enhanced_mr_per_frame_rescale`);
+//!   (`test_legacy_multiframe_has_no_per_frame_position`), but keeps the in-plane spacing;
+//! - Enhanced MR is rescaled and positioned from its functional groups, along the normal;
 //! - without a float option the output is float64 when any slice of the volume is rescaled,
 //!   not only a picked one (`test_dtype_follows_the_volume_not_the_selection`);
 //! - a lone RescaleSlope or RescaleIntercept is applied with the other at its identity, where
 //!   `apply_rescale` needs both (`test_dicom_golden.py::test_lone_rescale_tag_is_applied_and_reported`,
 //!   `test_dicom_scaling.py::test_lone_rescale_tag_differs_from_the_library_reader`);
 //! - attrs add `frame: "LPS"`, `photometric` and the MR acquisition parameters
-//!   (`test_mr_acquisition_attrs`); an absent or wrong HighBit, mosaics, palette images and
-//!   mixed series raise;
-//! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`).
+//!   (`test_mr_acquisition_attrs`); an absent or wrong HighBit, palette images and mixed
+//!   series raise;
+//! - the lossless compressed syntaxes of `dicom_codec.rs` decode; any other raises naming its UID
+//!   (`test_compressed_syntax_raises_naming_the_uid`).
 //!
 //! The float option (`Float`) returns what the retired `DicomStrategy` pydicom path returned,
 //! bitwise (frozen in native/tests/goldens/dicom_strategy.npz): every sample as float32 or
@@ -104,9 +101,11 @@ pub struct Plan {
     pub reference: Slice,
     /// Whether the slices' RescaleSlope / RescaleIntercept are applied; false keeps stored samples.
     pub rescale: bool,
+    /// The record of the volume a caller named (`dicom_volumes.rs`), else empty.
+    pub volume: Attrs,
 }
 
-fn not_bare(sel: &Selector) -> Res<()> {
+pub(super) fn not_bare(sel: &Selector) -> Res<()> {
     if sel.form == Form::Bare {
         return Err(Error::Type(format!(
             "a DICOM selector is a tuple of ints and slices; got {}",
@@ -116,7 +115,7 @@ fn not_bare(sel: &Selector) -> Res<()> {
     Ok(())
 }
 
-fn no_ellipsis(index: &[Ax]) -> Res<()> {
+pub(super) fn no_ellipsis(index: &[Ax]) -> Res<()> {
     if index.iter().any(|a| matches!(a, Ax::Ellipsis)) {
         return Err(Error::Value(
             "a DICOM series selector indexes (slice, row, col) explicitly; no Ellipsis".into(),
@@ -143,19 +142,30 @@ pub fn plan(
         }
         None => (Arc::new(vec![read_header(src, force)?]), false),
     };
-    plan_files(files, src.label(), series, index, float, rescale)
+    plan_files(
+        files.clone(),
+        None,
+        src.label(),
+        series,
+        index,
+        float,
+        rescale,
+    )
+    .map_err(|e| super::dicom_volumes::listed(e, &files))
 }
 
-/// [`plan`] over headers already read: `path` only names the source in messages.
+/// [`plan`] over headers already read: `path` only names the source in messages, and `slices` are
+/// those of one volume when the headers hold several.
 pub fn plan_files(
     files: Arc<Vec<Header>>,
+    slices: Option<Vec<Slice>>,
     path: &Path,
     series: bool,
     index: &[Ax],
     float: Option<Float>,
     rescale: bool,
 ) -> Res<Plan> {
-    let vol = volume(&files, series)?;
+    let vol = volume(&files, slices, series)?;
     let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());
     let (lead, rest, on_disk) = if series {
         let k = index.len().min(1);
@@ -205,12 +215,14 @@ pub fn plan_files(
         spacing: vol.spacing,
         shape_on_disk: on_disk,
         rescale,
+        volume: Attrs::new(),
     })
 }
 
 impl Plan {
     /// [`Reader::open`] of a path or an in-memory file (`dicom_source.rs`), with every sample in
-    /// `float` when given; `force` relaxes the framing (`dicom_bytes.rs`).
+    /// `float` when given; `force` relaxes the framing (`dicom_bytes.rs`). The selector's key names
+    /// one volume of a file or folder that holds several.
     pub fn open_source(
         src: &Source,
         sel: &Selector,
@@ -219,7 +231,17 @@ impl Plan {
         rescale: bool,
     ) -> Res<Self> {
         not_bare(sel)?;
-        plan(src, &sel.items, float, force, rescale)
+        let Some(name) = &sel.key else {
+            return plan(src, &sel.items, float, force, rescale);
+        };
+        if force {
+            return Err(Error::Value(
+                "force=True does not apply to a named volume".into(),
+            ));
+        }
+        let names = std::slice::from_ref(name);
+        let mut one = super::dicom_volumes::open(src, Some(names), sel, float, rescale)?;
+        Ok(one.remove(0).1)
     }
 }
 

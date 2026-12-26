@@ -5,9 +5,14 @@
 //! bytes in the transfer syntax's order, 8-bit samples in big-endian OW words put back in sample
 //! order, so the decoded samples are bitwise the same (`Frame::Bytes` and the parser's host-order
 //! words give the same values, `dicom_pixels::decode`).
+//!
+//! Compressed PixelData always goes through the parser, which splits it into fragments
+//! (`dicom_codec.rs`), whatever the selection. A mosaic's tiles are laid out as frames here.
 
 use super::dicom::{Error, Header, bad};
 use super::dicom_bytes::parse;
+use super::dicom_codec::{Codec, Fragments, codec};
+use super::dicom_mosaic::untile;
 use super::dicom_pixels::Frame;
 use super::dicom_source::Handle;
 use super::dicom_tags::err_at;
@@ -22,6 +27,8 @@ pub enum Samples {
     Bytes(Vec<u8>),
     /// OW: 16-bit words already in host order (the parser byte-swapped them).
     Words(Vec<u16>),
+    /// Compressed frames, decoded one at a time by [`Samples::with`].
+    Coded(Fragments),
 }
 
 /// The PixelData value's offset, and whether its byte pairs are swapped (8-bit samples in
@@ -30,6 +37,9 @@ pub enum Samples {
 /// checked byte for byte (tag, OB/OW VR and reserved bytes when explicit, length); anything else,
 /// such as trailing padding after PixelData, is `None` and reads through the parser.
 pub fn pixel_at(src: &Handle<'_>, have: u64, h: &Header) -> Option<(u64, bool)> {
+    if codec(&h.ts).is_some() {
+        return None;
+    }
     let need = h.pixel_len()? as u64;
     let explicit = h.ts.trim_end_matches(['\0', ' ']) != "1.2.840.10008.1.2";
     let big = h.big_endian();
@@ -104,16 +114,24 @@ pub fn pixel_samples(h: &Header) -> Res<Samples> {
         .pixel_len()
         .ok_or_else(|| err_at(h.path(), "the declared image size overflows"))?;
     let src = h.src.open()?;
-    if let Some(at) = h.pixel_at {
-        return Ok(Samples::Bytes(stored(&src, h, at, 0, need)?));
+    let s = match h.pixel_at {
+        Some(at) => Samples::Bytes(stored(&src, h, at, 0, need)?),
+        None => samples_of(parse(&src, &h.framing, false)?, h, need)?,
+    };
+    let s = s.for_header(h);
+    match h.tiles {
+        0 => Ok(s),
+        _ => untile(s, h),
     }
-    samples_of(parse(&src, &h.framing, false)?, h, need)
 }
 
 fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize) -> Res<Samples> {
     let el = obj
         .take_element(tags::PIXEL_DATA)
         .map_err(|_| err_at(h.path(), "no PixelData (7FE0,0010)"))?;
+    if let Some(c) = codec(&h.ts) {
+        return coded(c, el.into_value(), h);
+    }
     let (s, have) = match el.into_value() {
         Value::Primitive(PrimitiveValue::U8(b)) => {
             let n = b.len();
@@ -137,6 +155,21 @@ fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize
         ));
     }
     Ok(s)
+}
+
+fn coded<I>(c: Codec, v: Value<I>, h: &Header) -> Res<Samples> {
+    let Value::PixelSequence(seq) = v else {
+        return bad(format!(
+            "{}: PixelData of a compressed transfer syntax is not encapsulated",
+            h.path().display()
+        ));
+    };
+    let (table, parts) = seq.into_parts();
+    // A mosaic is one stored image, whatever number of slices it holds.
+    let images = if h.tiles == 0 { h.frames } else { 1 };
+    Fragments::new(c, &table, parts.into_vec(), images)
+        .map(Samples::Coded)
+        .map_err(|e| err_at(h.path(), e))
 }
 
 #[cfg(test)]

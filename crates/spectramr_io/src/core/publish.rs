@@ -52,17 +52,22 @@ fn host() -> String {
     name.split('.').next().unwrap_or("host").to_owned()
 }
 
-fn token() -> Result<String> {
+/// Sixteen bytes from the kernel's random source.
+pub(super) fn random16() -> Result<[u8; 16]> {
     let mut b = [0u8; 16];
     // SAFETY: `b` is writable for its length.
     let n = unsafe { libc::getrandom(b.as_mut_ptr().cast(), b.len(), 0) };
     if n != b.len() as isize {
         return Err(Error::Io(format!(
-            "getrandom for the temp name failed: {}",
+            "getrandom failed: {}",
             io::Error::last_os_error()
         )));
     }
-    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+    Ok(b)
+}
+
+fn token() -> Result<String> {
+    Ok(random16()?.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 /// The unique temp sibling of `path` (the owner's `_temp_sibling`).

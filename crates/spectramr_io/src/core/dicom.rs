@@ -1,18 +1,22 @@
-//! One DICOM file's header and stored samples. Only native (uncompressed) transfer syntaxes
-//! decode here; a compressed one raises naming its UID. Geometry and series ordering are in
-//! `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
+//! One DICOM file's header and stored samples. The native (uncompressed) transfer syntaxes and the
+//! lossless compressed ones of `dicom_codec.rs` decode; any other raises naming its UID. Geometry
+//! and series ordering are in `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
 
-use super::dicom_acq::{Acq, acquisition};
+use super::dicom_acq::{Acq, acquisitions};
 use super::dicom_bytes::{Framing, first_framing, parse};
+use super::dicom_codec::{CODED_SYNTAXES, FrameSpec, codec, max_decoded};
+use super::dicom_label::{Label, labels};
+use super::dicom_mosaic;
 use super::dicom_pixel_at::pixel_at;
 pub use super::dicom_pixel_at::{Samples, pixel_samples};
 pub use super::dicom_series::series_headers;
 use super::dicom_source::{Handle, Source};
-use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
+use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, top_plane, uint};
 use super::shape::count;
 use dicom_dictionary_std::tags;
 use dicom_object::DefaultDicomObject;
 use std::path::Path;
+use std::sync::Arc;
 
 pub const NATIVE_SYNTAXES: [&str; 3] = [
     "1.2.840.10008.1.2",   // implicit VR little endian
@@ -49,8 +53,14 @@ pub struct Header {
     pub thickness: Option<f64>,
     pub series_uid: String,
     /// One per frame: position, orientation, pixel spacing and rescale (`dicom_tags::planes`).
-    pub planes: Vec<Plane>,
-    pub acq: Acq,
+    pub planes: Arc<[Plane]>,
+    /// One, or one per frame where frames differ; so too `labels`.
+    pub acqs: Arc<[Acq]>,
+    pub labels: Arc<[Label]>,
+    pub series_number: Option<i64>,
+    pub series_text: Option<String>,
+    /// Tiles along each side of a Siemens mosaic, whose tiles are the frames; else 0.
+    pub tiles: usize,
     /// Offset in the source of the PixelData value when it is the last element (`dicom_pixel_at`).
     pub pixel_at: Option<u64>,
     /// Whether the bytes there are 8-bit samples in big-endian OW words, each pair swapped.
@@ -87,12 +97,6 @@ fn header_of(
             "a Modality LUT Sequence is not supported natively",
         ));
     }
-    if let Some(why) = mosaic(obj) {
-        return Err(err_at(
-            path,
-            format!("{why}; a mosaic is not unpacked natively"),
-        ));
-    }
     let samples = uint(obj, tags::SAMPLES_PER_PIXEL, path)?.unwrap_or(1);
     if samples != 1 {
         return Err(err_at(
@@ -118,7 +122,9 @@ fn header_of(
     }
     // PixelData is not read yet: the file length bounds every allocation sized from the header.
     let declared = count(&[rows, cols, frames, bits_alloc.div_ceil(8) as usize]);
-    if !declared.is_some_and(|n| n as u64 <= have) {
+    let ts = obj.meta().transfer_syntax().to_string();
+    let most = codec(&ts).map_or(have, |_| max_decoded(have));
+    if !declared.is_some_and(|n| n as u64 <= most) {
         return bad(format!(
             "{}: Rows x Columns x NumberOfFrames x BitsAllocated/8 = {} bytes exceeds the \
              file's {have} bytes",
@@ -146,10 +152,28 @@ fn header_of(
             ));
         }
     };
+    let tiled = match mosaic(obj) {
+        Some(why) => Some(dicom_mosaic::mosaic(obj, &why, path)?),
+        None => None,
+    };
+    let (rows, cols, frames, planes) = match &tiled {
+        Some(m) if frames != 1 => {
+            return bad(format!(
+                "{}: a mosaic of {} tiles with {frames} frames",
+                path.display(),
+                m.count
+            ));
+        }
+        Some(m) => {
+            let (r, c) = m.tile(rows, cols, path)?;
+            (r, c, m.count, m.planes(top_plane(obj, path)?, r, c))
+        }
+        None => (rows, cols, frames, planes(obj, frames, path)?),
+    };
     Header {
         src: h.src.clone(),
         framing: framing.clone(),
-        ts: obj.meta().transfer_syntax().to_string(),
+        ts,
         instance,
         rows,
         cols,
@@ -161,8 +185,12 @@ fn header_of(
         photometric: text(obj, tags::PHOTOMETRIC_INTERPRETATION),
         thickness: one(obj, tags::SLICE_THICKNESS, path)?,
         series_uid: text(obj, tags::SERIES_INSTANCE_UID).unwrap_or_default(),
-        planes: planes(obj, frames, path)?,
-        acq: acquisition(obj, path)?,
+        planes: planes.into(),
+        acqs: acquisitions(obj, path)?.into(),
+        labels: labels(obj).into(),
+        series_number: one(obj, tags::SERIES_NUMBER, path)?.map(|v| v as i64),
+        series_text: text(obj, tags::SERIES_DESCRIPTION),
+        tiles: tiled.map_or(0, |m| m.grid),
         pixel_at: None,
         swapped_pairs: false,
     }
@@ -201,13 +229,34 @@ impl Header {
     pub fn big_endian(&self) -> bool {
         self.ts == NATIVE_SYNTAXES[2]
     }
+    /// The acquisition parameters of frame `f`.
+    pub fn acq(&self, f: usize) -> &Acq {
+        &self.acqs[f.min(self.acqs.len() - 1)]
+    }
+    pub fn label(&self, f: usize) -> &Label {
+        &self.labels[f.min(self.labels.len() - 1)]
+    }
+    /// What a compressed frame must decode to.
+    pub fn spec(&self) -> FrameSpec {
+        FrameSpec {
+            rows: self.rows,
+            cols: self.cols,
+            size: self.kind().0,
+        }
+    }
     /// Bytes of one frame's stored samples; `None` when the product overflows.
     pub fn frame_len(&self) -> Option<usize> {
         count(&[self.rows, self.cols, self.kind().0])
     }
     /// Bytes of stored samples the header declares; `None` when the product overflows.
     pub fn pixel_len(&self) -> Option<usize> {
-        self.frame_len()?.checked_mul(self.frames)
+        // A mosaic stores its blank tiles too.
+        let stored = if self.tiles == 0 {
+            self.frames
+        } else {
+            self.tiles * self.tiles
+        };
+        self.frame_len()?.checked_mul(stored)
     }
 }
 
@@ -232,15 +281,16 @@ pub(super) fn header_in(h: &Handle<'_>, head: &[u8], have: u64, force: bool) -> 
     })
 }
 
-/// Only native syntaxes decode here. Checked before the size bound, which a compressed file
-/// fails by design, so the error names the syntax.
+/// Refuses a transfer syntax that does not decode here, before the size bound, so the error names
+/// the syntax.
 pub fn check_syntax(path: &Path, ts: &str) -> Res<()> {
     let ts = ts.trim_end_matches(['\0', ' ']);
-    if !NATIVE_SYNTAXES.contains(&ts) {
+    if !NATIVE_SYNTAXES.contains(&ts) && codec(ts).is_none() {
         return bad(format!(
-            "{}: transfer syntax {ts} is compressed or not native; this reader decodes only {:?}",
+            "{}: transfer syntax {ts} is compressed in a way this reader does not decode; it reads \
+             {NATIVE_SYNTAXES:?} and the lossless {:?}",
             path.display(),
-            NATIVE_SYNTAXES
+            CODED_SYNTAXES.map(|c| c.0)
         ));
     }
     Ok(())
