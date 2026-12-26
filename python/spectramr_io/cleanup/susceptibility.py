@@ -153,11 +153,12 @@ def susceptibility_run(
 
     from spectramr_io.quantiles import percentile
 
-    a, b = up.detach().float().movedim(axis, -1), down.detach().float().movedim(axis, -1)
+    raw_up, raw_down = (x.detach().float().movedim(axis, -1).contiguous() for x in (up, down))
+    a, b = raw_up, raw_down
     top = percentile(torch.maximum(a, b), (99.0,)).to(a.dtype)[0]
     if not (torch.isfinite(a).all() & torch.isfinite(b).all() & (top > 0)):  # one host read
         raise ValueError(f"{SUSCEPTIBILITY}: the images must be finite and mostly non-negative")
-    a, b = (a / top).contiguous(), (b / top).contiguous()
+    a, b = a / top, b / top
     h = torch.zeros_like(a)
     for blur, spacing, steps in levels:
         if blur:
@@ -175,7 +176,6 @@ def susceptibility_run(
             for n in a.shape
         ]
         h = separable(_fit(thin[0], thin[1], h, mats, smooth, steps), *mats)
-    raw_up, raw_down = (x.detach().float().movedim(axis, -1).contiguous() for x in (up, down))
     fixed_up, fixed_down = _warped(raw_up, h), _warped(raw_down, -h)
     out = (0.5 * (fixed_up + fixed_down), h, fixed_up, fixed_down)
     return Unwarped(*(x.movedim(-1, axis).contiguous() for x in out))

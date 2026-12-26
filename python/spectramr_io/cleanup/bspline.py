@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from spectramr_io.spatial.similarity import cubic_weights
+
 __all__ = ["basis", "separable"]
 
 
@@ -15,10 +17,7 @@ def basis(positions: Any, mesh: int) -> Any:
 
     at = positions.double() * mesh
     low = at.floor().clamp(0, mesh - 1)
-    f = (at - low)[:, None]
-    g = 1 - f
-    middle = (4 - 6 * f * f + 3 * f**3, 4 - 6 * g * g + 3 * g**3)
-    weights = torch.cat((g**3, *middle, f**3), 1) / 6
+    weights = cubic_weights((at - low)[:, None])
     out = weights.new_zeros((len(at), mesh + 3))
     return out.scatter_(1, low.long()[:, None] + torch.arange(4, device=at.device), weights).float()
 
