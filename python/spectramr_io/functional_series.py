@@ -30,8 +30,7 @@ from spectramr_io.functional_nuisance import Nuisance, draw_nuisance, draw_poses
 from spectramr_io.functional_paradigm import Rest, hrf_kernel, region_courses, task_response
 from spectramr_io.functional_regions import FunctionalSpec, draw_regions, truth_maps
 from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, t2_prime_map
-from spectramr_io.pulseq import read_pulseq
-from spectramr_io.sequence_library import write_sequence
+from spectramr_io.sequence_library import parsed_sequence
 
 __all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
 
@@ -84,7 +83,7 @@ class FunctionalProtocol:
             "dwell_us": self.dwell_us, "te_ms": self.te_ms, "flip_deg": self.flip_deg,
             "tr_ms": self.tr_s * 1e3 if self.family == "echo_planar" else self.line_tr_ms,
         }  # fmt: skip
-        return read_pulseq(write_sequence(self.family, **options).encode())
+        return parsed_sequence(self.family, **options)
 
 
 @dataclass(frozen=True)

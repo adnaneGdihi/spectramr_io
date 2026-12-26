@@ -12,7 +12,7 @@ from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
-from spectramr_io.sequence_library import families, family_options, write_sequence
+from spectramr_io.sequence_library import families, family_options, parsed_sequence, write_sequence
 
 N, FOV = 32, (224.0, 224.0)
 GEOMETRY = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
@@ -168,3 +168,18 @@ def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
     assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
     refocused = {"spin_echo", "fast_spin_echo", "inversion_recovery"}
     assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)
+
+
+def test_a_parsed_sequence_is_kept_per_option_and_not_changed_by_its_caller():
+    options = GEOMETRY | OPTIONS["gradient_echo"]
+    first = parsed_sequence("gradient_echo", dummies=1, **options)
+    again = parsed_sequence("gradient_echo", dummies=1, **options)
+    assert again.native is first.native
+    assert first == read_pulseq(written("gradient_echo", dummies=1).encode())
+    first.definitions["FOV"] = "changed"
+    assert parsed_sequence("gradient_echo", dummies=1, **options) == again
+    other = parsed_sequence("gradient_echo", dummies=2, **options)
+    assert other.native is not again.native and other.md5 != again.md5
+    # Equal to 1 as a key, and refused by the family.
+    with pytest.raises(ValueError, match="dummies"):
+        parsed_sequence("gradient_echo", dummies=True, **options)
