@@ -42,8 +42,8 @@ def centre(family, maps, **options):
 
 
 def test_every_family_covers_the_grid_once_with_its_stated_timing():
-    assert set(OPTIONS) == set(families())
-    for family in families():
+    assert set(OPTIONS) == set(families()) - {"radial", "spiral"}  # test_sequence_noncartesian
+    for family in sorted(OPTIONS):
         code = encode(written(family))
         assert code.sequence.signature == "verified", family
         samples = torch.arange(len(code.k), dtype=torch.float32)[None].to(torch.complex64)
@@ -102,8 +102,8 @@ def test_the_signals_follow_their_closed_forms():
 
 
 def test_what_a_family_cannot_play_is_refused_by_name():
-    with pytest.raises(ValueError, match=r"unknown sequence family 'spiral'"):
-        write_sequence("spiral")
+    with pytest.raises(ValueError, match=r"unknown sequence family 'rosette'"):
+        write_sequence("rosette")
     with pytest.raises(ValueError, match=r"gradient_echo has no option \['ti_ms'\]"):
         written("gradient_echo", ti_ms=100.0)
     assert "ti_ms" in family_options("inversion_recovery")

@@ -2220,10 +2220,12 @@ python/spectramr_io/scanner_sequence.py,206,py,impl,R-TWIN-002,What the closed f
 python/spectramr_io/scanner_twin.py,378,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,384,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
-python/spectramr_io/sequence_blocks.py,215,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,295,py,impl,R-TWIN-040,The blocks of a Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,207,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,278,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,278,py,owner,R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
+python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log

@@ -395,6 +395,8 @@ common family, which `play` and Pulseq interpreters read:
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
+| `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
+| `spiral` | `tr_ms`, `te_ms`, `flip_deg`, `interleaves`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
 option a family does not have is refused, and so is a timing the gradients cannot play.
@@ -416,6 +418,33 @@ code = encode(flair)
 out = play(code.sequence, maps, scanner, matrix=(128, 128), noise_seed=1)
 kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 ```
+
+### Radial and spiral
+
+Both need a square matrix and field of view and reach `k = matrix / (2 fov)`; a disk of k-space is
+covered. They are not Cartesian: grid the samples of `play` at `encode(text).k` with a NUFFT and
+Pipe-Menon density compensation (`nufft2d_dcf_into`, `nufft2d_adjoint_into`; the trajectory is
+`(ky, kx) * 2 pi fov / matrix`, fov in m).
+
+* `radial`: diameters over pi, evenly or by the golden angle of 111.25 degrees (Winkelmann et al.,
+  IEEE TMI 26:68, 2007). `spokes` defaults to `pi / 2 * nx`, rounded up. With `half_spokes` each
+  readout runs from the centre over 2 pi (golden step 222.5 degrees), sampled from the start of the
+  ramp; `te_ms` is then the time from the RF centre to the gradient's start, and `selective=False`
+  drops the slice gradient and its rephaser. **This is not a full ultrashort-TE sequence**: the
+  half-pulse or VERSE slice selection of one is not written, and dead time and ramp delays of a
+  receiver are not modelled.
+* `spiral`: Archimedean, neighbouring turns `1 / fov` apart, `interleaves` rotated evenly. The
+  gradient is run as fast as the slew rate and amplitude limits allow from rest, by integrating the
+  speed forward along the path (Lustig, Kim and Pauly, IEEE TMI 27:866, 2008), and ramps to 0 after
+  `kmax`. Both limits bound the length of the gradient vector. The amplitude is also held to
+  `1 / (fov dwell_us)`, so that samples along the arm are at most `1 / fov` apart: the default
+  dwell of 20 us allows about 5 mT/m at 224 mm, so pass a short `dwell_us` (4 us allows 26 mT/m).
+  The gradient raster is 10 us; `te_ms` is the time from the RF centre to the spiral's start.
+  No variable density, spiral-in or concomitant-field compensation.
+
+In a test with a smooth phantom at matrix 32 the gridded images differ from the object by an NRMSE of
+0.035 (radial), 0.041 (golden angle), 0.061 (half spokes) and 0.008 (spiral), after one complex
+scale. pypulseq and scanners have not read these files in our tests.
 
 ## Functional experiments
 

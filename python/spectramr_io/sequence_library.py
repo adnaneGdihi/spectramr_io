@@ -6,7 +6,8 @@
 ``pulse_ms``, gradient limits) and its own; :func:`family_options` lists them. An option a family does
 not have is refused by name, and so is a timing the gradients cannot play.
 
-Every family samples the full Cartesian matrix. Pulses are slice selective, crushers and spoilers whole
+``radial`` and ``spiral`` (``sequence_noncartesian``) need a gridding NUFFT; the other families
+sample the full Cartesian matrix. Pulses are slice selective, crushers and spoilers whole
 turns across the slice (of a 3-D fast spin echo: across a partition). ``dummies`` repetitions precede the first line; by default they last 3 s.
 """
 
@@ -19,7 +20,8 @@ from dataclasses import fields
 from typing import Any
 
 from spectramr_io.pulseq import SpinEchoProtocol, write_spin_echo
-from spectramr_io.sequence_blocks import Geometry, Writer, raster
+from spectramr_io.sequence_blocks import Geometry, Writer, dummy_count, flip_angle, raster, until
+from spectramr_io.sequence_noncartesian import radial, spiral
 
 __all__ = ["families", "family_options", "write_sequence"]
 
@@ -49,6 +51,10 @@ def _spin_echo(**options: Any) -> str:
 _FAMILIES["spin_echo"] = ({f.name for f in fields(SpinEchoProtocol)}, _spin_echo)
 
 
+_family(radial)
+_family(spiral)
+
+
 def families() -> tuple[str, ...]:
     """The names ``write_sequence`` takes."""
     return tuple(sorted(_FAMILIES))
@@ -69,31 +75,12 @@ def write_sequence(family: str, **options: Any) -> str:
     return _FAMILIES[family][1](**options)
 
 
-def _dummies(given: int | None, tr_ms: float) -> int:
-    if given is None:
-        return math.ceil(3000.0 / tr_ms)
-    if isinstance(given, bool) or not isinstance(given, int) or given < 0:
-        raise ValueError(f"dummies must be a whole number from 0, got {given!r}")
-    return given
-
-
 def _partitions(given: int | None) -> int:
     if given is None:
         return 1
     if isinstance(given, bool) or not isinstance(given, int) or given < 2 or given % 2:
         raise ValueError(f"partitions must be an even number from 2, got {given!r}")
     return given
-
-
-def _flip(name: str, deg: float, most: float = 180.0) -> float:
-    if not 0 < deg <= most:
-        raise ValueError(f"{name} must be in (0, {most:g}] degrees, got {deg}")
-    return float(deg)
-
-
-def _until(w: Writer, start: int, us: int, what: str) -> None:
-    """Waits until ``us`` after ``start``."""
-    w.wait(start + us - w.time, what)
 
 
 @_family
@@ -105,7 +92,11 @@ def _gradient_echo(
     a 3-D acquisition: ``slice_mm`` is the slab, phase-encoded along z into that many partitions,
     ``(kz, ky)`` in that nesting, and the spoiler turns across a partition."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
-    flip, skip, ny = _flip("flip_deg", flip_deg, 90.0), _dummies(dummies, tr_ms), w.g.matrix[0]
+    flip, skip, ny = (
+        flip_angle("flip_deg", flip_deg, 90.0),
+        dummy_count(dummies, tr_ms),
+        w.g.matrix[0],
+    )
     nz = _partitions(partitions)
     for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
@@ -119,14 +110,14 @@ def _gradient_echo(
         # A dummy keeps the readout gradient: every repetition must have one net moment.
         w.read(phase_deg=phase, sampled=i >= skip)
         w.move(1500, "the spoiler", y=-ky, z=nz * w.spoil - kz)
-        _until(w, start, tr, "tr_ms")
+        until(w, start, tr, "tr_ms")
 
 
 @_family
 def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | None = None) -> None:
     """Every gradient balanced, RF phase alternating, echo half way, after a half-angle pulse."""
     tr = raster("tr_ms", tr_ms)
-    flip, skip, ny = _flip("flip_deg", flip_deg), _dummies(dummies, tr_ms), w.g.matrix[0]
+    flip, skip, ny = flip_angle("flip_deg", flip_deg), dummy_count(dummies, tr_ms), w.g.matrix[0]
     if tr % 20:
         raise ValueError(f"tr_ms must be a multiple of 0.02 ms, got {tr_ms}")
     side = int(tr // 2 - w.after_pulse - w.to_echo) // 10 * 10
@@ -146,12 +137,12 @@ def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | N
 
 def _train(refocus_deg: float | Sequence[float], echo_train: int) -> list[float]:
     if isinstance(refocus_deg, (int, float)):
-        return [_flip("refocus_deg", refocus_deg)] * echo_train
+        return [flip_angle("refocus_deg", refocus_deg)] * echo_train
     if len(refocus_deg) != echo_train:
         raise ValueError(
             f"refocus_deg must be one angle or {echo_train} of them, got {len(refocus_deg)}"
         )
-    return [_flip("refocus_deg", a) for a in refocus_deg]
+    return [flip_angle("refocus_deg", a) for a in refocus_deg]
 
 
 def _views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[int, int]]]:
@@ -227,7 +218,7 @@ def _fast_spin_echo(
     after = esp - 2 * w.after_pulse - before - w.read_us
     if min(before, after) < 100:
         raise ValueError(f"echo_spacing_ms {echo_spacing_ms} is too short for this readout")
-    skip = _dummies(dummies, tr_ms)
+    skip = dummy_count(dummies, tr_ms)
     for shot in range(-skip, len(views)):
         start = w.time
         if ti_ms is not None:
@@ -236,7 +227,7 @@ def _fast_spin_echo(
                 w.move(2000, "ti_ms", z=2 * w.spoil)
             else:
                 w.spoiler(2 * nz)
-            _until(w, start, raster("ti_ms", ti_ms), "ti_ms")
+            until(w, start, raster("ti_ms", ti_ms), "ti_ms")
         w.pulse(90.0, 0.0, "e", select=selective)
         w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", x=w.read_pre, z=crush - half)
         for e, angle in enumerate(angles):
@@ -247,7 +238,7 @@ def _fast_spin_echo(
             w.read(sampled=shot >= 0)
             w.move(after, "echo_spacing_ms", x=w.read_pre - w.read_post, y=-ky, z=crush - kz)
         w.spoiler(5 if partitions is None else 2 * nz)
-        _until(w, start, tr, "tr_ms")
+        until(w, start, tr, "tr_ms")
 
 
 @_family
@@ -268,10 +259,10 @@ def _echo_planar(
 ) -> None:  # fmt: skip
     """All lines after one excitation, read in alternating directions, a gradient echo at
     ``te_ms``. Without ``tr_ms`` the only excitation starts from equilibrium."""
-    te, flip, ny = raster("te_ms", te_ms), _flip("flip_deg", flip_deg, 90.0), w.g.matrix[0]
+    te, flip, ny = raster("te_ms", te_ms), flip_angle("flip_deg", flip_deg, 90.0), w.g.matrix[0]
     if tr_ms is None and dummies:
         raise ValueError("echo_planar: dummies need a tr_ms")
-    skip, blip = (0 if tr_ms is None else _dummies(dummies, tr_ms)), 300
+    skip, blip = (0 if tr_ms is None else dummy_count(dummies, tr_ms)), 300
     for shot in range(-skip, 1):
         start = w.time
         w.pulse(flip, 0.0, "e")
@@ -284,4 +275,4 @@ def _echo_planar(
                 w.move(blip, "the blip", y=w.ky(1) - w.ky(0))
         w.spoiler(5)
         if tr_ms is not None:
-            _until(w, start, raster("tr_ms", tr_ms), "tr_ms")
+            until(w, start, raster("tr_ms", tr_ms), "tr_ms")
