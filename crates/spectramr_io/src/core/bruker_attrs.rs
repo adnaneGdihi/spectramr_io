@@ -50,7 +50,7 @@ const COUNTERS: [&str; 9] = [
 
 /// The per-line arrays, each `None` when the order of the scans is not known.
 fn counters(src: &Bruker, order: &Order) -> Result<[Attr; 9]> {
-    let lines = order.lines(src.dims[0].indices())?;
+    let lines = order.counters(src.dims[0].indices())?;
     let (objects, slices) = (src.exp.count("NI", 1)?, src.exp.count("NSLICES", 1)?);
     // `ACQ_obj_order` numbers slices, or the echoes of one slice; a mixture is left to the caller.
     let known = order.has_object_order() || objects == 1;
