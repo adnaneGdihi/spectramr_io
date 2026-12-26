@@ -45,6 +45,21 @@ impl PySequencePlan {
     }
 }
 
+/// `[R row by row, d]` of every pose, and the one of each excitation.
+pub(super) fn poses_of(rows: Option<Vec<[f64; 12]>>, of_excitation: Option<Vec<usize>>) -> Poses {
+    Poses {
+        poses: rows
+            .unwrap_or_default()
+            .iter()
+            .map(|v| Pose {
+                rot: std::array::from_fn(|a| std::array::from_fn(|b| v[3 * a + b])),
+                d: [v[9], v[10], v[11]],
+            })
+            .collect(),
+        of_excitation: of_excitation.unwrap_or_default(),
+    }
+}
+
 fn trajectory(r: &[Readout]) -> Vec<f64> {
     r.iter()
         .flat_map(|r| r.q.iter().flatten().copied())
@@ -70,7 +85,10 @@ impl PySequencePlan {
         d.set_item("samples", r.iter().map(|r| r.t_s.len()).collect::<Vec<_>>())?;
         d.set_item("dwell_s", r.iter().map(|r| r.dwell_s).collect::<Vec<_>>())?;
         d.set_item("periods", self.program.periods.len())?;
+        let excitation = |r: &Readout| self.program.periods[r.period].excitation;
+        d.set_item("excitation", r.iter().map(excitation).collect::<Vec<_>>())?;
         d.set_item("states", self.graph.states)?;
+        d.set_item("held", self.graph.held)?;
         d.set_item("combinable", engine::combinable(&self.program, &self.grid))?;
         d.set_item("dropped", self.graph.dropped)?;
         // The diffusion weighting of the least weighted coherence of each readout.
@@ -331,17 +349,7 @@ fn sequence_plan(
         delay_s: gradient_delay_s.unwrap_or([0.0; 3]),
         eddy: eddy.unwrap_or_default(),
     };
-    let poses = Poses {
-        poses: poses
-            .unwrap_or_default()
-            .iter()
-            .map(|v| Pose {
-                rot: std::array::from_fn(|a| std::array::from_fn(|b| v[3 * a + b])),
-                d: [v[9], v[10], v[11]],
-            })
-            .collect(),
-        of_excitation: pose_of_excitation.unwrap_or_default(),
-    };
+    let poses = poses_of(poses, pose_of_excitation);
     let scale = flip_scale;
     let layers: Vec<engine::Layer> = layers
         .unwrap_or_default()

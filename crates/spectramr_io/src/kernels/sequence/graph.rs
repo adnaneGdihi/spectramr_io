@@ -58,8 +58,9 @@ pub struct Graph {
     pub keys: Vec<Vec<[f64; 4]>>,
     /// Per readout.
     pub seen: Vec<Vec<Seen>>,
-    /// Largest state count of any period.
+    /// Largest state count of any period, and of the states that lead to a readout, which are kept.
     pub states: usize,
+    pub held: usize,
     /// Largest reference amplitude that was dropped anywhere.
     pub dropped: f64,
 }
@@ -88,7 +89,7 @@ fn rotate(v: [C64; 3], a: f64, p: f64) -> [C64; 3] {
 }
 
 /// `4 pi^2 int |K + q|^2 dt` in s/mm^2 from the moments of `q`.
-fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
+pub(super) fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     let k2: f64 = k.iter().map(|v| v * v).sum();
     let c: f64 = k.iter().zip(m1).map(|(a, b)| a * b).sum();
     (b + 4e-6 * PI * PI * (k2 * dt + 2.0 * c)).max(0.0)
@@ -315,5 +316,6 @@ pub fn graph_layers(
         out.routes.push(routes);
     }
     out.states = out.states.max(now.len());
-    Ok(out)
+    let readouts: Vec<_> = p.periods.iter().map(|p| p.readouts.clone()).collect();
+    Ok(super::live::pruned(out, &readouts))
 }

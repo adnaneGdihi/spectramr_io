@@ -109,6 +109,7 @@ mod sequence;
 #[cfg(feature = "cuda")]
 mod sequence_cuda;
 mod sequence_lines;
+mod sequence_tissue;
 mod shift_store;
 #[cfg(feature = "parity")]
 mod solver_probe;
@@ -293,6 +294,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     scanner_twin::register(m)?;
     sequence::register(m)?;
     sequence_lines::register(m)?;
+    sequence_tissue::register(m)?;
     #[cfg(feature = "cuda")]
     scanner_twin_cuda::register(m)?;
     #[cfg(feature = "cuda")]

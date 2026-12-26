@@ -45,15 +45,18 @@ def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
         raise ValueError(
             f"play: b = {info['b_max']:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
         )
-    # scan()'s level for an acquisition of the full matrix at each readout's dwell.
+    return plan, info, noise_levels(info["dwell_s"], kw)
+
+
+def noise_levels(dwell_s: Any, kw: dict) -> np.ndarray:
+    """``scan``'s level for an acquisition of the full matrix, at each readout's dwell."""
     ny, nx = kw["matrix"]
     voxel = kw["fov_mm"][0] / ny * kw["fov_mm"][1] / nx * kw["slice_mm"]
     gain = _native.scanner_snr_gain(kw["field_t"], kw["noise_crossover_t"])
     count, level = ny * nx, kw["snr0"] * gain * voxel
     if kw.get("noise_std") is not None:
         level, count = kw["noise_std"]  # the voxel and matrix of a whole stack
-    seconds = count * np.asarray(info["dwell_s"])
-    return plan, info, 1.0 / (level * np.sqrt(seconds))
+    return 1.0 / (level * np.sqrt(count * np.asarray(dwell_s)))
 
 
 def _prepared(shape: Any, device: Any, kw: dict) -> tuple[Any, dict, Any, dict]:
@@ -138,11 +141,11 @@ def play_cuda(
     coils = resolved(coils.detach().contiguous())
     if t2_prime is not None:
         t2_prime = resolved(t2_prime.detach().contiguous())
-    shape = (info["states"], 3, cells)
+    shape = (info["held"], 3, cells)
     layers = len(kw.get("layers") or ())
     capacity = 1
     if layers and info["combinable"]:
-        capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["states"]) - 1))
+        capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["held"]) - 1))
     amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
     scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)

@@ -8,11 +8,10 @@
 
 use super::distort::{Gradients, clip};
 use super::events::RfUse;
-use super::lines::bad;
 use super::parse::Sequence;
-use super::played::{axis_pieces, events, ps, sec};
+use super::played::{axis_pieces, events, sec};
+use super::rf_adc::{first_adc, one_rotation, phase, sampled};
 use super::walk::{Segment as Piece, walk};
-use super::{GAMMA_HZ_PER_T, Offset};
 use crate::core::error::Result;
 use std::f64::consts::TAU;
 
@@ -77,20 +76,6 @@ impl Program {
     }
 }
 
-fn phase(o: Offset, field_t: f64) -> f64 {
-    o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t
-}
-
-fn no_frequency(o: Offset, line: usize, what: &str) -> Result<()> {
-    if o.hz != 0.0 || o.freq_ppm != 0.0 {
-        return Err(bad(
-            line,
-            format!("{what} has a frequency offset, which the sequence engine does not model"),
-        ));
-    }
-    Ok(())
-}
-
 fn gradient(axes: &[Vec<Piece>; 3], t: f64) -> [f64; 3] {
     std::array::from_fn(|a| {
         let list = &axes[a];
@@ -119,33 +104,6 @@ fn nodes(out: &mut Vec<[f64; 4]>, axes: &[Vec<Piece>; 3], p: i64, q: i64) {
     }
 }
 
-struct Sampled {
-    times: Vec<i64>,
-    dwell_s: f64,
-    phase_rad: f64,
-    line: usize,
-}
-
-fn sampled(s: &Sequence, start: &[i64], field_t: f64) -> Result<Vec<Sampled>> {
-    let mut out = Vec::new();
-    for (i, b) in s.blocks.iter().enumerate().filter(|(_, b)| b.adc != 0) {
-        let a = &s.adc[&b.adc];
-        no_frequency(a.offset, a.line, "the ADC")?;
-        if a.phase_shape != 0 {
-            return Err(bad(a.line, "an ADC phase shape is not modelled"));
-        }
-        out.push(Sampled {
-            times: (0..a.n)
-                .map(|n| start[i] + ps(a.delay_s + a.dwell_s * (n as f64 + 0.5)))
-                .collect(),
-            dwell_s: a.dwell_s,
-            phase_rad: phase(a.offset, field_t),
-            line: b.line,
-        });
-    }
-    Ok(out)
-}
-
 /// The program of `s` on a scanner of `field_t`, which only scales ppm phase offsets.
 pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
     program_with(s, field_t, &Gradients::default())
@@ -162,11 +120,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
         .iter()
         .map(|p| e.start[p.block] + p.center)
         .collect();
-    if let Some(a) = adcs.first()
-        && at.first().is_none_or(|&t| a.times[0] <= t)
-    {
-        return Err(bad(a.line, "an ADC precedes the first RF pulse"));
-    }
+    first_adc(&adcs, &at)?;
     let distorted: Option<[Vec<Piece>; 3]> = if errors.is_zero() {
         None
     } else {
@@ -182,18 +136,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
     let mut excited = 0usize;
     for (i, pulse) in e.pulses.iter().enumerate() {
         let r = &s.rf[&s.blocks[pulse.block].rf];
-        no_frequency(r.offset, r.line, "the RF pulse")?;
-        if r.phase != 0
-            && s.shapes[&r.phase].iter().any(|v| {
-                let turn = (v * 2.0).rem_euclid(1.0);
-                turn.min(1.0 - turn) > 1e-3
-            })
-        {
-            return Err(bad(
-                r.line,
-                "an RF phase that turns during the pulse (adiabatic or multiband) is not modelled",
-            ));
-        }
+        one_rotation(s, r)?;
         let (t0, t1) = (at[i], at.get(i + 1).copied().unwrap_or(end));
         let last = e.pulses.get(i + 1).map_or(s.blocks.len(), |q| q.block + 1);
         excited += usize::from(pulse.use_ == RfUse::Excitation);
@@ -209,9 +152,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
         let mut cuts = Vec::new();
         for a in &adcs[mine.clone()] {
             let (lo, hi) = (a.times[0] - t0, a.times[a.times.len() - 1] - t0);
-            if hi >= t1 - t0 {
-                return Err(bad(a.line, "an ADC straddles an RF pulse"));
-            }
+            a.within(t1)?;
             points.extend(a.times.iter().map(|t| t - t0));
             let g = gradient(&axes, lo as f64 + 0.5);
             let steady = edges.iter().all(|&t| {

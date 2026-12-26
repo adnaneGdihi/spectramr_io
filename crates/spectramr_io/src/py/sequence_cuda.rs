@@ -106,7 +106,7 @@ fn gpu_sequence_play(
     let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
     let seen = p.program.readouts.iter().zip(&p.graph.seen);
     let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
-    let amps = 3 * n * p.graph.states;
+    let amps = 3 * n * p.graph.held;
     if capacity == 0 {
         return Err(PyValueError::new_err("capacity must be 1 or more"));
     }

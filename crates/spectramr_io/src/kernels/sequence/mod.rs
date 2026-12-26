@@ -19,18 +19,22 @@
 
 mod field;
 mod graph;
+mod lanes;
 mod layers;
+mod live;
+mod places;
 mod pose;
 mod propagate;
 mod readout;
-
 #[cfg(test)]
 mod tests;
-
+mod tissue;
 pub use field::{B0Axis, concomitant_hz};
 pub use graph::{Graph, Route, SAME_K, Seen, graph, graph_layers, graph_merging};
 pub use layers::{Layer, combinable, play_layers};
+pub use places::Reach;
 pub use pose::{Pose, Poses};
+pub use tissue::{Coherence, Table, Tissues, tabulate};
 
 use super::scanner_twin::{Object, check, check_spread, dephased, position};
 use crate::core::error::{Error, Result, positive};
