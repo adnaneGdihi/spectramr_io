@@ -11,6 +11,7 @@ import hashlib
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 __all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "until"]
 
@@ -65,11 +66,11 @@ class Writer:
         #: Gradients played between an excitation of ``gradient_echo`` and its prephaser.
         self.after_excitation: Callable[[], None] = lambda: None
         self._blocks: list[tuple[int, int, tuple[int, int, int], int]] = []
-        self._rf: list[str] = []
+        self._rf: dict[str, int] = {}
         #: Trapezoids and sampled gradients share their ids.
-        self._grads: list[tuple[str, str]] = []
-        self._shapes: list[tuple[float, ...]] = []
-        self._adc: list[str] = []
+        self._grads: dict[tuple[str, str], int] = {}
+        self._shapes: dict[tuple[float, ...], int] = {}
+        self._adc: dict[str, int] = {}
         self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
         self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
         self.rf_us = raster("pulse_ms", g.pulse_ms)
@@ -126,10 +127,9 @@ class Writer:
         self.read_post = self.read_total - self.read_pre
 
     @staticmethod
-    def _id(table: list[str], row: str) -> int:
-        if row not in table:
-            table.append(row)
-        return table.index(row) + 1
+    def _id(table: dict[Any, int], row: Any) -> int:
+        """The number of ``row``, counted from 1 in the order of first use."""
+        return table.setdefault(row, len(table) + 1)
 
     def _trap(self, row: str) -> int:
         return self._id(self._grads, ("TRAP", row))
