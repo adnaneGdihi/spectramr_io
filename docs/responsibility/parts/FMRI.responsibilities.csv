@@ -1,0 +1,6 @@
+id,area,name,definition,keywords,canonical_file,status,notes
+R-FMRI-001,FMRI,Slice timing correction,"Slice times from a NIfTI header and the Fourier shift of each voxel's course to one reference time; it does not correct motion.",slice timing;slice_code;slice_duration;SliceTiming;temporal interpolation,python/spectramr_io/fmri/slice_timing.py,owned,
+R-FMRI-002,FMRI,First-level design matrix,"Task regressors, cosine drift and confounds as columns; the haemodynamic response is that of the functional twin.",design matrix;GLM;drift;high pass;regressor,python/spectramr_io/fmri/design.py,owned,HRF owner is functional_paradigm
+R-FMRI-003,FMRI,First-level GLM,"Least-squares and AR(1)-prewhitened fit and contrasts per voxel; no group model.",GLM;AR(1);prewhitening;contrast;t statistic,python/spectramr_io/fmri/glm.py,owned,
+R-FMRI-004,FMRI,Voxelwise tail probabilities and thresholds,"Student t p and z values, FDR and Bonferroni thresholds; no cluster correction.",FDR;Benjamini Hochberg;Bonferroni;p value;student t,python/spectramr_io/fmri/thresholds.py,owned,
+R-FMRI-005,FMRI,Time series quality measures,"tSNR, framewise displacement, DVARS, percent signal change and seed correlation; it does not estimate motion.",tSNR;framewise displacement;DVARS;percent signal change;seed correlation,python/spectramr_io/fmri/quality.py,owned,
