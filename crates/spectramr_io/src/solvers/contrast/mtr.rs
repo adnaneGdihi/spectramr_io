@@ -53,8 +53,5 @@ pub fn run<S: crate::solvers::Backend>(
         len: 4,
     };
     let table = s.table(4, Some(&[1.0, -1.0, 1.0, 0.0]))?;
-    let mut planes = s.vector(job.planes() * g.plane())?;
-    s.formula(&job, &table, None, i.y.kspace()?, &mut planes)?;
-    s.unstack(g.plane(), &planes, out)?;
-    rec.done(s)
+    solve(s, &job, &table, None, i.y.kspace()?, (g, out), rec)
 }

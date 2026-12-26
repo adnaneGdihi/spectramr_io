@@ -4,6 +4,8 @@
 
 use super::fit::Ops as FitOps;
 use crate::core::error::Result;
+use crate::solvers::methods::Record;
+use crate::solvers::space::Grid;
 
 mod cpu;
 
@@ -62,6 +64,22 @@ impl Formula {
             Rule::Prf => self.e + 1,
         }
     }
+}
+
+/// Solves `job` of `y` and hands its planes to the outputs.
+fn solve<S: crate::solvers::Backend>(
+    s: &S,
+    job: &Formula,
+    table: &S::Table,
+    aux: Option<&S::Weights>,
+    y: &S::Vector,
+    (g, out): (Grid, &mut [S::Vector]),
+    rec: &Record<S>,
+) -> Result<()> {
+    let mut planes = s.vector(job.planes() * g.plane())?;
+    s.formula(job, table, aux, y, &mut planes)?;
+    s.unstack(g.plane(), &planes, out)?;
+    rec.done(s)
 }
 
 mod asl_buxton;

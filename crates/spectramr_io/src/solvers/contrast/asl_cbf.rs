@@ -113,7 +113,7 @@ pub static META: SolverMeta = SolverMeta {
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     axis_len("asl_cbf", s, "label", 1)?;
     let g = s.coils.grid;
-    let m0 = s.array("m0").map(|d| &d[d.len() - 2..]);
+    let m0 = s.plane_of("m0");
     alpha(p)?;
     let delay = p.number("delay")?;
     if m0 != Some(&[g.h, g.w]) || p.text("labelling")? == "pasl" && delay < p.number("tau")? {
@@ -186,8 +186,6 @@ pub fn run<S: crate::solvers::Backend>(
     let m0 = i
         .real("m0")
         .ok_or_else(|| Error::Value("asl_cbf: requires the array m0".into()))?;
-    let mut planes = s.vector(job.planes() * g.plane())?;
-    s.formula(&job, &table, Some(m0.0), i.y.kspace()?, &mut planes)?;
-    s.unstack(g.plane(), &planes, out)?;
-    rec.done(s)
+    let y = i.y.kspace()?;
+    solve(s, &job, &table, Some(m0.0), y, (g, out), rec)
 }
