@@ -31,7 +31,7 @@ const fn rhs(v: &'static str) -> ParamSpec {
     }
 }
 
-const RESIDUES: OutputSpec = OutputSpec {
+pub(super) const RESIDUES: OutputSpec = OutputSpec {
     name: "residues",
     real: true,
     unit: "count",
@@ -87,7 +87,7 @@ fn unwrap<S: Ops + splitting::Ops>(
 }
 
 /// The number of residues per item inside the mask, into `out` (one element per item).
-fn count<S: Ops>(
+pub(super) fn count<S: Ops>(
     s: &S,
     d: Dims,
     (z, phi): (&S::Vector, &S::Vector),

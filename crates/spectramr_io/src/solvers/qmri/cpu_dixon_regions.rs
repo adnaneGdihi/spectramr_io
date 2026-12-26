@@ -1,19 +1,17 @@
 //! The regions of `dixon_two_point` on host slices: voxels joined along the pairs whose fields
 //! settle which candidate of one goes with which of the other. The maximum spanning forest of
-//! those pairs is unique, since no two keys are equal, so `dixon_regions.cu` finds the same one.
+//! those pairs is [`crate::solvers::forest`]'s.
 
 use super::cpu_dixon::column_sums;
 use super::maps::{Dixon, Near};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use crate::solvers::fit::cpu_spectral::{C, size2};
+use crate::solvers::forest;
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, same};
 use multiversion::multiversion;
 
-/// 2^32 / golden ratio, odd: equal strengths are ordered at random, so chains stay short.
-const MIX: u32 = 0x9E37_79B1;
-const UNMIX: u32 = 0x0E8B_2F51;
 /// Fixed point of the votes, whose sums do not depend on the order.
 const ONE: f64 = 4_294_967_296.0;
 
@@ -40,7 +38,7 @@ fn relation(a: [C32; 2], b: [C32; 2]) -> f64 {
 #[inline(always)]
 fn key(k: f64, edge: u32) -> u64 {
     if k.abs() > Dixon::JOIN {
-        (((k.abs() * (1u64 << 30) as f64) as u64) << 32) | u64::from(edge.wrapping_mul(MIX))
+        forest::key((k.abs() * (1u64 << 30) as f64) as u32, edge)
     } else {
         0
     }
@@ -65,43 +63,22 @@ fn pairs((h, w): (usize, usize), both: &[C32], keys: &mut Vec<u64>) {
     }
 }
 
-/// The root of `v` and whether `v` takes the other candidate than the root.
-fn find(up: &mut [(u32, bool)], v: usize) -> (usize, bool) {
-    let (mut root, mut odd) = (v, false);
-    while up[root].0 as usize != root {
-        odd ^= up[root].1;
-        root = up[root].0 as usize;
-    }
-    let (mut at, mut left) = (v, odd);
-    while up[at].0 as usize != root {
-        let (next, step) = up[at];
-        up[at] = (root as u32, left);
-        left ^= step;
-        at = next as usize;
-    }
-    (root, odd)
-}
-
-fn forest((h, w): (usize, usize), both: &[C32], out: &mut [C32]) {
+/// The number of a voxel is odd where it takes the other candidate than its root.
+fn regions_of((h, w): (usize, usize), both: &[C32], out: &mut [C32]) {
     let hw = h * w;
     let mut keys = Vec::with_capacity(4 * hw);
     pairs((h, w), both, &mut keys);
-    keys.sort_unstable_by(|a, b| b.cmp(a));
-    let mut up: Vec<(u32, bool)> = (0..hw as u32).map(|v| (v, false)).collect();
-    for k in keys {
-        let edge = (k as u32).wrapping_mul(UNMIX) as usize;
-        let (a, b) = (edge / 4, edge / 4 + [1, 2, w, 2 * w][edge % 4]);
-        let ((ra, oa), (rb, ob)) = (find(&mut up, a), find(&mut up, b));
-        if ra != rb {
-            let differ = relation([both[a], both[hw + a]], [both[b], both[hw + b]]) < 0.0;
-            up[ra.max(rb)] = (ra.min(rb) as u32, oa ^ ob ^ differ);
-        }
-    }
-    for (v, o) in out.iter_mut().enumerate() {
-        let (root, odd) = find(&mut up, v);
-        // Bits, not numbers.
-        *o = C32::new(f32::from_bits(root as u32), f32::from_bits(u32::from(odd)));
-    }
+    let ends = |edge: u32| {
+        let a = edge as usize / 4;
+        (a, a + [1, 2, w, 2 * w][edge as usize % 4])
+    };
+    let at = |v: usize| [both[v], both[hw + v]];
+    forest::join(
+        keys,
+        ends,
+        |a, b| i32::from(relation(at(a), at(b)) < 0.0),
+        out,
+    );
 }
 
 pub fn regions(s: &CpuSpace, plane: (usize, usize), both: &[C32], out: &mut [C32]) -> Result<()> {
@@ -111,7 +88,7 @@ pub fn regions(s: &CpuSpace, plane: (usize, usize), both: &[C32], out: &mut [C32
     let threads = threads_for(400 * out.len(), s.threads());
     let tasks: Vec<_> = out.chunks_mut(hw).zip(both.chunks(2 * hw)).collect();
     try_for_each_owned(tasks, threads, |(out, both)| {
-        forest(plane, both, out);
+        regions_of(plane, both, out);
         Ok::<(), Error>(())
     })
 }
@@ -142,10 +119,8 @@ fn decide_item(
 ) {
     let hw = h * w;
     let of = |v: usize| {
-        (
-            regions[v].re.to_bits() as usize,
-            regions[v].im.to_bits() != 0,
-        )
+        let (root, sum) = forest::of(regions, v);
+        (root, sum & 1 != 0)
     };
     let mut votes = vec![(0i64, 0i64); hw];
     let (mut sum, mut total) = (vec![[1.0, 0.0]; w], vec![[1.0, 0.0]; w]);

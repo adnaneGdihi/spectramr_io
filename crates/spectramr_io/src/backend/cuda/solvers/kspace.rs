@@ -50,7 +50,7 @@ pub struct DevWide {
 }
 
 impl CudaSpace {
-    fn wide_of(&self, len: usize) -> Result<DevWide> {
+    pub(super) fn wide_of(&self, len: usize) -> Result<DevWide> {
         Ok(DevWide {
             ptr: self.take(16 * len)?,
             len,
@@ -63,7 +63,7 @@ fn batch(n: usize, nt: usize, matrices: usize) -> usize {
     (SCRATCH_BYTES / (16 * n * (n + nt)).max(1)).clamp(1, matrices.max(1))
 }
 
-fn holds(what: &str, have: usize, need: usize) -> Result<()> {
+pub(super) fn holds(what: &str, have: usize, need: usize) -> Result<()> {
     super::same(what, have.min(need), need)
 }
 

@@ -1,6 +1,7 @@
 //! `cg_sense`: conjugate gradients on `(A^H A + mu I) x = A^H y + mu x_ref`.
 
 use super::super::algo::cg::{CG, Cg};
+use super::super::algo::stop::{Gate, Rule};
 use super::super::gfactor::G_FACTOR_P95;
 use super::super::meta::*;
 use super::super::ops::{Operator, sense::Sense};
@@ -92,6 +93,44 @@ pub(crate) fn cg_on<S: Space>(
     x: &mut S::Vector,
     rec: &Record<S>,
 ) -> Result<()> {
+    normal_on(s, a, (y, x_init, x_ref), p, x, rec, |s, apply, b, start| {
+        let Start {
+            n,
+            rule,
+            x,
+            from_zero,
+        } = start;
+        let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| apply(s, v, out);
+        let mut cg = Cg::start(s, n, rule, &mut apply, b, (&*x, from_zero))?;
+        cg.advance(s, rule.max_iter, &mut apply, x)?;
+        Ok(cg.gate)
+    })
+}
+
+/// `out = N v`, of a system some solver iterates on.
+pub(crate) type Apply<'a, S> =
+    dyn FnMut(&S, &<S as Space>::Vector, &mut <S as Space>::Vector) -> Result<()> + 'a;
+
+/// Where a solver of `N x = b` begins: `x`, vectors of `n` elements per item.
+pub(crate) struct Start<'a, V> {
+    pub n: usize,
+    pub rule: Rule,
+    pub x: &'a mut V,
+    /// Whether `x` is known to be 0.
+    pub from_zero: bool,
+}
+
+/// `(A^H A + mu) x = A^H y + mu x_ref` for any `solve(space, N, b, start)`, which returns the gate
+/// it stopped by.
+pub(crate) fn normal_on<S: Space>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    (y, x_init, x_ref): Data<'_, S::Vector>,
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+    solve: impl FnOnce(&S, &mut Apply<S>, &S::Vector, Start<S::Vector>) -> Result<Gate<S>>,
+) -> Result<()> {
     let n = a.image_len();
     let mut b = s.vector(n)?;
     rhs(s, a, y, &mut b)?;
@@ -122,11 +161,14 @@ pub(crate) fn cg_on<S: Space>(
         }
         Ok(())
     };
-    let rule = p.rule(S::HOST)?;
-    let start = (&*x, x_init.is_none());
-    let mut cg = Cg::start(s, n, rule, &mut apply, &b, start)?;
-    cg.advance(s, rule.max_iter, &mut apply, x)?;
-    rec.gate(s, &cg.gate)?;
+    let start = Start {
+        n,
+        rule: p.rule(S::HOST)?,
+        x: &mut *x,
+        from_zero: x_init.is_none(),
+    };
+    let gate = solve(s, &mut apply, &b, start)?;
+    rec.gate(s, &gate)?;
     // The penalty is about x_ref; b has served its purpose and holds the difference.
     s.copy(x, &mut b)?;
     if let Some(r) = x_ref {

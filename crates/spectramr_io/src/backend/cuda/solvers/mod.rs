@@ -2,11 +2,10 @@
 //! addresses, NVRTC kernels (`vec.cu`, `mri.cu`) and the shared cuFFT plan cache, enqueued on
 //! torch's stream over one workspace torch owns.
 //!
-//! A space is made *measuring* or *running*. Measuring, every operation returns at once and the
-//! space only adds up what the method takes from it: its buffers, the largest cuFFT work area and
-//! the largest reduction tree. Running, the same method carves the same buffers, in the same
-//! order, from a workspace of that size, so nothing allocates and nothing crosses to the host but
-//! `Space::read`, the seeded start of the power iteration and the filter taps (uploads in setup).
+//! A space is made *measuring* or *running*. Measuring, every operation returns at once and only
+//! adds up what the method takes: its buffers, the largest cuFFT work area and reduction tree.
+//! Running, the method carves the same buffers in the same order from a workspace of that size:
+//! nothing allocates, and only `Space::read`, the power iteration's start and the filter taps cross.
 //!
 //! Against the host space: the same float32 products and sums in the same order; the DFTs and the
 //! order of the float64 reductions differ, so a solve agrees to rounding (`RelPeak`).
@@ -23,14 +22,20 @@ pub use run::{Tensors, solve, workspace_bytes};
 mod denoised;
 mod dynamic;
 mod field;
+mod field_regions;
 mod fit;
+mod fit_lcm;
 mod fit_lm;
 mod fit_match;
 mod fit_spectral;
+#[cfg(test)]
+mod gates;
 mod ghost;
 mod gmap;
 mod gram;
 mod grog;
+mod krylov;
+mod krylov_bands;
 mod kspace;
 mod launch;
 mod lowrank;
@@ -41,11 +46,14 @@ mod planes;
 mod qmri;
 mod qmri_bssfp;
 mod qmri_maps;
+mod qmri_smooth;
 mod run;
 mod signal;
 mod sms;
 mod space;
+mod sparsity;
 mod splitting;
+mod stencil;
 #[cfg(test)]
 mod tests;
 mod unfold;
@@ -98,54 +106,8 @@ pub(crate) static MODULE: Module = Module {
 
 #[cfg(test)]
 use super::precision_tests::Row;
-
-/// The lanes' own kernel modules.
 #[cfg(test)]
-pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
-    [
-        gram::MODULES,
-        kspace::MODULES,
-        splitting::MODULES,
-        lowrank::MODULES,
-        noncart::MODULES,
-        nonlinear::MODULES,
-        signal::MODULES,
-        field::MODULES,
-        fit::MODULES,
-        dynamic::MODULES,
-        fit_spectral::MODULES,
-        qmri::MODULES,
-        qmri_maps::MODULES,
-        qmri_bssfp::MODULES,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
-}
-
-/// The lanes' own precision rows.
-#[cfg(test)]
-pub(super) fn precision() -> impl Iterator<Item = Row> {
-    [
-        gram::PRECISION,
-        kspace::PRECISION,
-        splitting::PRECISION,
-        lowrank::PRECISION,
-        noncart::PRECISION,
-        nonlinear::PRECISION,
-        signal::PRECISION,
-        field::PRECISION,
-        fit::PRECISION,
-        dynamic::PRECISION,
-        denoised::PRECISION,
-        qmri::PRECISION,
-        qmri_maps::PRECISION,
-        qmri_bssfp::PRECISION,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
-}
+pub(super) use gates::{modules, precision};
 
 /// A complex64 vector of `len` elements over all items, at `ptr`.
 pub struct DevVector {

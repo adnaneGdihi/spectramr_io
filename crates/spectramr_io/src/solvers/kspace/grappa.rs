@@ -6,17 +6,19 @@ use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{num, per, status};
 use super::KSPACE;
-use super::calib::{Calib, Ops, Systems, upload};
+use super::calib::{Calib, Systems};
 use super::fitting::{Buffers, Source, geometries, sampled, watch};
-use super::geometry::{Geometry, Pattern};
+use super::geometry::Geometry;
+use super::grappa_apply::Fit;
 use super::grappa_checks::{CALIBRATION, equations, holes, irregular, refuse};
-use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
+use super::grappa_options::{HighPass, OPTIONS, polynomial, varied};
+use super::noise::{G_FACTOR, REDUCTION, amplification};
+use super::{grappa_poly, grappa_refit};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
-use crate::solvers::dynamic;
 use crate::solvers::lowrank::dense::Dense;
 use crate::solvers::methods::{Inputs, Record, Stat};
-use std::sync::Arc;
+use crate::solvers::{dynamic, fit};
 
 const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     ParamSpec {
@@ -49,7 +51,8 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Calibrated k-space interpolation: each unsampled sample is a linear combination of the \
           sampled samples of every coil in its window, with weights fitted by ridge regression on \
           the fully sampled centre block. With the array calibration they are fitted on that and \
-          the mask is a lattice alone. Returns coil k-space; sampled points are unchanged.",
+          the mask is a lattice alone. Options: a high-pass filter around the fit, repeated \
+          fits on the filled k-space, a second-order polynomial kernel. Returns coil k-space; sampled points are unchanged.",
     citation: "Griswold et al., Magn Reson Med 47:1202 (2002)",
     family: Family::KspaceInterp,
     algorithm: Algorithm::ADJOINT,
@@ -90,51 +93,9 @@ pub static META: SolverMeta = SolverMeta {
     convergence: Convergence::Direct,
     exact_prox: true,
     draws: false,
-    params: &[PARAMS],
+    params: &[PARAMS, OPTIONS],
     refuse,
 };
-
-/// Patterns with fewer points than this are applied in one batched pass instead of one dense
-/// product each.
-const DENSE: usize = 128;
-
-/// What one mask's fit and apply need.
-struct Fit {
-    mask: usize,
-    calib: Calib,
-    geo: Arc<Geometry>,
-    /// The patterns with sources, the dense ones first.
-    order: Vec<usize>,
-    sys: Systems,
-}
-
-impl Fit {
-    fn of(mask: usize, calib: Calib, geo: Arc<Geometry>) -> Self {
-        let size = |k: &usize| geo.patterns[*k].points.len();
-        let used = |k: &usize| !geo.patterns[*k].taps.is_empty();
-        let mut order: Vec<usize> = (0..geo.patterns.len()).filter(used).collect();
-        order.sort_by_key(|k| size(k) < DENSE);
-        let found: Vec<&Pattern> = order.iter().map(|&k| &geo.patterns[k]).collect();
-        let sys = systems(&calib, &found);
-        Fit {
-            mask,
-            calib,
-            geo,
-            order,
-            sys,
-        }
-    }
-
-    fn patterns(&self) -> impl Iterator<Item = &Pattern> {
-        self.order.iter().map(|&k| &self.geo.patterns[k])
-    }
-
-    fn dense(&self) -> usize {
-        self.patterns()
-            .take_while(|p| p.points.len() >= DENSE)
-            .count()
-    }
-}
 
 /// The flat offsets of the window's taps from its centre, as two's complement.
 pub(super) fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
@@ -146,7 +107,7 @@ pub(super) fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
         .collect()
 }
 
-pub fn run<S: Ops + dynamic::Ops + Dense>(
+pub fn run<S: super::Ops + dynamic::Ops + Dense + fit::Ops>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -154,11 +115,28 @@ pub fn run<S: Ops + dynamic::Ops + Dense>(
     rec: &Record<S>,
 ) -> Result<()> {
     let x = &mut out[0];
+    let Some(c) = p.maybe("high_pass")? else {
+        return fill(s, &i, i.y.kspace()?, p, x, rec);
+    };
+    let filter = HighPass::new(s, &i, c, p.number("high_pass_width")?)?;
+    let y = filter.data(s, &i)?;
+    fill(s, &i, &y, p, x, rec)?;
+    filter.undo(s, &i, x)
+}
+
+/// The kernels fitted on `y`, and its unsampled points filled with them.
+fn fill<S: super::Ops + dynamic::Ops + Dense + fit::Ops>(
+    s: &S,
+    i: &Inputs<S>,
+    y: &S::Vector,
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+) -> Result<()> {
     let c = i.coils;
     let plane = (c.grid.h, c.grid.w);
     let (hw, items) = (c.grid.plane(), c.grid.items);
     let lam = p.number("lam")?;
-    let y = i.y.kspace()?;
     // Sampled points are copied through, everything else starts at 0.
     s.copy(y, x)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), x)?;
@@ -169,7 +147,7 @@ pub fn run<S: Ops + dynamic::Ops + Dense>(
             let shared = lead == 1 && items > 1;
             if shared {
                 let mut all = s.vector(c.coils * h * w)?;
-                s.share(v, &mut all)?;
+                dynamic::Ops::share(s, v, &mut all)?;
                 repeated = Some(all);
             }
             Source {
@@ -186,6 +164,12 @@ pub fn run<S: Ops + dynamic::Ops + Dense>(
         let window = (widest(|g| g.window.0), widest(|g| g.window.1));
         sampled(s, "grappa", v, (c.coils, h, w), window)?;
     }
+    let state = s.scalars(status::CONVERGED)?;
+    if polynomial(p)? {
+        grappa_poly::run(s, i, (&geos, lam), x, &state)?;
+        rec.put(s, Stat::Status, per(&state))?;
+        return rec.put(s, Stat::Iterations, num(0.0));
+    }
     let fits: Vec<Fit> = (geos.iter().enumerate())
         .map(|(m, g)| Fit::of(m, source.calib(c.coils, plane, g), g.clone()))
         .filter(|f| f.sys.count() > 0)
@@ -199,69 +183,41 @@ pub fn run<S: Ops + dynamic::Ops + Dense>(
             )));
         }
     }
-    let state = s.scalars(status::CONVERGED)?;
+    rec.put(s, Stat::Iterations, num(0.0))?;
     if !fits.is_empty() {
         // One set of buffers, sized for the largest mask.
         let calibs: Vec<Calib> = fits.iter().map(|f| f.calib).collect();
         let syses: Vec<Systems> = fits.iter().map(|f| f.sys.clone()).collect();
         let mut fit = Buffers::new(s, &calibs, &syses)?;
-        let dense = |f: &Fit| {
-            let sizes = f.patterns().take(f.dense());
-            let each = sizes.map(|p| (p.taps.len() + 1) * f.calib.coils * p.points.len());
-            each.max().unwrap_or(0)
-        };
-        let mut values = s.apply_scratch(fits.iter().map(dense).max().unwrap_or(0))?;
-        for f in &fits {
+        let mut values = s.apply_scratch(fits.iter().map(Fit::values).max().unwrap_or(0))?;
+        let mut ready = Vec::with_capacity(fits.len());
+        for f in fits {
             let range = if masks == 1 {
                 0..items
             } else {
                 f.mask..f.mask + 1
             };
-            let ids = upload(s, &f.sys)?;
-            let system = (&f.sys, &ids);
-            fit.solve(s, &f.calib, system, range.clone(), &source, lam)?;
+            let up = f.upload(s, plane.1)?;
+            fit.solve(s, &f.calib, (&f.sys, &up.ids), range.clone(), &source, lam)?;
             watch(s, &fit.weights, &state)?;
-            let tap = offsets(f.calib.window, plane.1);
-            let (at, dense) = (s.indices(&tap)?, f.dense());
-            let flat = |p: &Pattern| p.points.iter().map(|&q| q as u32).collect::<Vec<u32>>();
-            for (k, pattern) in f.patterns().take(dense).enumerate() {
-                let own: Vec<u32> = pattern.taps.iter().map(|&t| tap[t]).collect();
-                let (own, points) = (s.indices(&own)?, s.indices(&flat(pattern))?);
-                s.interpolate(
-                    (c.coils, hw, c.coils),
-                    (&own, pattern.taps.len()),
-                    (&points, pattern.points.len()),
-                    (&points, hw),
-                    (&fit.weights, f.sys.start[k] as usize * f.sys.nt),
-                    range.clone(),
-                    y,
-                    &mut values,
-                    x,
-                )?;
-            }
-            let (mut points, mut which) = (Vec::new(), Vec::new());
-            for (k, pattern) in f.patterns().enumerate().skip(dense) {
-                points.extend(flat(pattern));
-                which.extend(std::iter::repeat_n(k as u32, pattern.points.len()));
-            }
-            if !points.is_empty() {
-                let count = points.len();
-                let (points, which) = (s.indices(&points)?, s.indices(&which)?);
-                s.interpolate_points(
-                    (c.coils, hw),
-                    system,
-                    &at,
-                    (&points, &which, count),
-                    range,
-                    y,
-                    &fit.weights,
-                    x,
-                )?;
-            }
+            let from = (y, &fit.weights);
+            f.apply(s, &up, range.clone(), from, &mut values, (hw, x))?;
+            ready.push((f, up, range));
+        }
+        if p.count("refits")? > 0 {
+            let job = grappa_refit::Job {
+                coils: c,
+                fits: &ready,
+                masks: i.geometry,
+                y,
+                lam,
+            };
+            grappa_refit::run(s, &job, p, (&mut fit, &mut values), x, (&state, rec))?;
         }
     }
-    let gain = amplification(s, c, &source, &geos, lam)?;
-    rec.put(s, Stat::GFactorP95, per(&gain))?;
-    rec.put(s, Stat::Status, per(&state))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    if !varied(p)? {
+        let gain = amplification(s, c, &source, &geos, lam)?;
+        rec.put(s, Stat::GFactorP95, per(&gain))?;
+    }
+    rec.put(s, Stat::Status, per(&state))
 }
