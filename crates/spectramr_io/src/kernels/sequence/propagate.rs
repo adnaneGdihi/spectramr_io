@@ -214,7 +214,7 @@ impl<'a> Block<'a> {
     ) {
         let n = self.cell.len();
         let zero = C32::new(0.0, 0.0);
-        self.amp = vec![zero; 3 * n * g.states];
+        self.amp = vec![zero; 3 * n * g.held];
         let mut next = self.amp.clone();
         self.amp[Z * n..3 * n].fill(C32::new(1.0, 0.0));
         let mut states = 1;

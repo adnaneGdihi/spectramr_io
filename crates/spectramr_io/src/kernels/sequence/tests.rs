@@ -6,9 +6,9 @@ use crate::pulseq::{
 };
 use std::f64::consts::TAU;
 
-const SLICE: f64 = 5e-3;
+pub(super) const SLICE: f64 = 5e-3;
 
-fn grid(n: usize) -> Grid {
+pub(super) fn grid(n: usize) -> Grid {
     Grid {
         cells: (n, n),
         matrix: (n, n),
@@ -22,9 +22,9 @@ fn grid(n: usize) -> Grid {
 }
 
 /// A small deterministic generator, uniform in [0, 1).
-struct Lcg(u64);
+pub(super) struct Lcg(pub u64);
 impl Lcg {
-    fn next(&mut self) -> f64 {
+    pub fn next(&mut self) -> f64 {
         self.0 = self
             .0
             .wrapping_mul(6364136223846793005)
@@ -33,12 +33,12 @@ impl Lcg {
     }
 }
 
-struct Maps([Vec<f32>; 7]);
+pub(super) struct Maps([Vec<f32>; 7]);
 impl Maps {
-    fn uniform(n: usize, v: [f32; 7]) -> Self {
+    pub fn uniform(n: usize, v: [f32; 7]) -> Self {
         Maps(v.map(|v| vec![v; n * n]))
     }
-    fn object(&self) -> Object<'_> {
+    pub fn object(&self) -> Object<'_> {
         let m = &self.0;
         Object {
             t1_ms: &m[0],
@@ -54,7 +54,7 @@ impl Maps {
 }
 
 /// A period of `dt` with a constant z gradient of moment `qz` and an optional readout.
-fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<usize>) -> Period {
+pub(super) fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<usize>) -> Period {
     Period {
         excitation: 0,
         flip_deg: flip,
@@ -69,7 +69,7 @@ fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<usize>) -> Pe
     }
 }
 
-fn readout(i: usize, p: &Period, at: f64, n: usize, dwell: f64) -> Readout {
+pub(super) fn readout(i: usize, p: &Period, at: f64, n: usize, dwell: f64) -> Readout {
     let t: Vec<f64> = (0..n)
         .map(|j| at + (j as f64 - (n / 2) as f64) * dwell)
         .collect();
@@ -139,7 +139,7 @@ fn engine(p: &Program, v: [f32; 7], t2p: Option<f32>, min: f64) -> Vec<C64> {
         .collect()
 }
 
-fn assert_close(a: &[C64], b: &[C64], tol: f64) {
+pub(super) fn assert_close(a: &[C64], b: &[C64], tol: f64) {
     assert_eq!(a.len(), b.len());
     for (i, (a, b)) in a.iter().zip(b).enumerate() {
         assert!((a - b).norm() < tol, "sample {i}: {a} against {b}");

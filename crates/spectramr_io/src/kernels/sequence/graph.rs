@@ -1,7 +1,7 @@
 //! The states of a program, common to every cell: which coherence goes where in each period, and
 //! which ones a readout sees. Built once on the host by following reference tissues.
 
-use super::{C64, Grid};
+use super::{C64, Grid, Turns};
 use crate::core::error::{Error, Result};
 use crate::pulseq::{Period, Program};
 use std::collections::HashMap;
@@ -39,12 +39,14 @@ pub struct Route {
     pub bt: [f32; 6],
 }
 
-/// A coherence a readout sees: `k` and `tau` at the period's start.
+/// A coherence a readout sees: `k` and `tau` at the period's start, `k` as written and `own` as the
+/// object gathered it, in its own frame; a cell's response is that at `own`.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
     pub state: u32,
     pub from: u8,
     pub k: [f64; 3],
+    pub own: [f64; 3],
     pub tau: f64,
     pub b: f64,
     pub bt: [f64; 6],
@@ -58,8 +60,9 @@ pub struct Graph {
     pub keys: Vec<Vec<[f64; 4]>>,
     /// Per readout.
     pub seen: Vec<Vec<Seen>>,
-    /// Largest state count of any period.
+    /// Largest state count of any period, and of the states that lead to a readout, which are kept.
     pub states: usize,
+    pub held: usize,
     /// Largest reference amplitude that was dropped anywhere.
     pub dropped: f64,
 }
@@ -88,14 +91,14 @@ fn rotate(v: [C64; 3], a: f64, p: f64) -> [C64; 3] {
 }
 
 /// `4 pi^2 int |K + q|^2 dt` in s/mm^2 from the moments of `q`.
-fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
+pub(super) fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     let k2: f64 = k.iter().map(|v| v * v).sum();
     let c: f64 = k.iter().zip(m1).map(|(a, b)| a * b).sum();
     (b + 4e-6 * PI * PI * (k2 * dt + 2.0 * c)).max(0.0)
 }
 
 /// [`b_value`] as a tensor, `[xx, yy, zz, xy, xz, yz]`, which a nonlinear gradient needs.
-fn b_tensor(k: [f64; 3], dt: f64, m1: [f64; 3], bt: [f64; 6]) -> [f64; 6] {
+pub(super) fn b_tensor(k: [f64; 3], dt: f64, m1: [f64; 3], bt: [f64; 6]) -> [f64; 6] {
     let pairs = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
     std::array::from_fn(|i| {
         let (a, c) = pairs[i];
@@ -214,18 +217,20 @@ pub fn graph(p: &Program, grid: &Grid, min_amplitude: f64) -> Result<Graph> {
 /// [`graph`] with coherences whose moments differ by less than `unit_k` cycles/m held as one.
 /// Eddy currents leave each repetition a slightly different moment, and the states multiply.
 pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) -> Result<Graph> {
-    graph_layers(p, grid, min_amplitude, unit_k, &[])
+    graph_layers(p, grid, min_amplitude, unit_k, &[], Turns::None)
 }
 
 /// [`graph_merging`] for layers that share the program but not its flip angles: `flips` holds one
 /// factor per period for every layer (empty for the program's own), and a state any layer needs
-/// is kept.
+/// is kept. With `turns` a readout sees every coherence that some history of the object may bring
+/// into its cells' response; [`super::turned`] and [`super::tabulate`] tell which do.
 pub fn graph_layers(
     p: &Program,
     grid: &Grid,
     min_amplitude: f64,
     unit_k: f64,
     flips: &[Vec<f64>],
+    turns: Turns,
 ) -> Result<Graph> {
     if !(SAME_K..=1.0).contains(&unit_k) {
         return Err(Error::Value(format!(
@@ -263,7 +268,7 @@ pub fn graph_layers(
                     let k: [f64; 3] = st.k.map(|v| v * sign);
                     let weight =
                         r.q.iter()
-                            .map(|q| grid.response(std::array::from_fn(|a| k[a] + q[a])).abs())
+                            .map(|q| turns.response(grid, std::array::from_fn(|a| k[a] + q[a])))
                             .fold(0.0, f64::max);
                     if largest(&st.amp, from) * weight <= min_amplitude.max(1e-12) {
                         continue;
@@ -273,6 +278,7 @@ pub fn graph_layers(
                         state: s as u32,
                         from: from as u8,
                         k,
+                        own: k,
                         tau: st.tau * sign,
                         b: b_value(k, t, r.m1, r.b),
                         bt: b_tensor(k, t, r.m1, r.bt),
@@ -315,5 +321,6 @@ pub fn graph_layers(
         out.routes.push(routes);
     }
     out.states = out.states.max(now.len());
-    Ok(out)
+    let readouts: Vec<_> = p.periods.iter().map(|p| p.readouts.clone()).collect();
+    Ok(super::live::pruned(out, &readouts))
 }

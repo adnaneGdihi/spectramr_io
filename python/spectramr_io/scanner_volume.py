@@ -65,6 +65,16 @@ def _warp(bend: Any, where: Any, moves: Sequence[tuple[Any, Any]]) -> Any:
     return torch.cat([bend.block(p) for p in seen]).contiguous()
 
 
+def _stack_player(method: str) -> Any:
+    """The ``PLAY_METHODS`` entry ``method``."""
+    from spectramr_io.scanner_tissue import play_stack_tissues
+
+    players = {"cells": _play_stack, "tissues": play_stack_tissues}
+    if method not in players:
+        raise ValueError(f"play: method must be one of {sorted(players)}, got {method!r}")
+    return players[method]
+
+
 def _play_stack(
     seq: PulseqSequence,
     layers: Sequence[Any],
@@ -186,11 +196,12 @@ def play_slice(
     min_amplitude: float,
     readouts: list[bool] | None,
     threads: int | None,
+    method: str = "cells",
 ) -> Any:
     """``play`` of one slice under ``scanner.errors``."""
     import numpy as np
 
-    errors = scanner.errors
+    errors = scanner.errors or scanner_errors.ScannerErrors()
     if errors.motion is not None:
         table = scanner_errors._pose_table(errors.motion)
         if table[:, [2, 3, 4]].any():
@@ -227,7 +238,7 @@ def play_slice(
     b = [_layered(n, getattr(scanner, n), (1, *maps.pd.shape), maps.pd.device)[0]
          for n in ("b0_hz", "b1_scale")]  # fmt: skip
     flat = replace(scanner, b0_hz=b[0], b1_scale=b[1])
-    return _play_stack(
+    return _stack_player(method)(
         seq,
         [maps] * one,
         flat,
@@ -309,6 +320,7 @@ def play_volume(
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
     lines: Sequence[int] | None = None,
+    method: str = "cells",
     threads: int | None = None,
 ) -> Any:
     """Play ``seq``, whose z gradients encode, through a stack of ``layers`` of tissue maps for an
@@ -319,14 +331,15 @@ def play_volume(
     ``b1_scale`` and ``t2_prime_ms`` may be ``(L, h, w)`` and ``coil_maps``
     ``(coil, L, h, w)``. The signal is scaled for an orthonormal 3-D transform, and the noise is
     that of the whole acquisition with the voxel ``slab_mm / nz`` thick. ``lines`` picks readouts in
-    play order: only they are sampled and returned, without noise. Returns a ``Played``.
+    play order: only they are sampled and returned, without noise. ``method`` is that of ``play``.
+    Returns a ``Played``.
     """
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
     layers, per, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     first = layers[0]
     dz = float(first.slice_mm)
     shape = (len(layers), *first.pd.shape)
-    out = _play_stack(
+    out = _stack_player(method)(
         seq,
         layers,
         scanner if lines is None else replace(scanner, digitiser=None),

@@ -4,11 +4,13 @@
 Kaiser-Bessel window, pad to twice the cells, FFT, and interpolate each point from its ``WIDTH^3``
 neighbours. Window and oversampling are those of the 2-D ``kernels/nufft``, which has no third axis;
 the FFT is torch's. Points on the lines of a lattice need none of it: ``Lattice3d`` sums one axis
-after another, which is exact and far cheaper. The adjoints are not here.
+after another, which is exact and far cheaper. So is an axis of one cell, a phase per point. The
+adjoints are not here.
 """
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -41,14 +43,24 @@ class Points3d:
 
         if k.dtype != torch.float64 or k.ndim != 2 or k.shape[0] != 3 or len(cells) != 3:
             raise ValueError(f"Points3d: k must be float64 (3, M), got {k.dtype} {tuple(k.shape)}")
-        if not bool((k.abs() <= 8.0).all()):
+        gridded = [a for a, n in enumerate(cells) if n > 1]
+        if not bool(torch.isfinite(k).all() & (k[gridded].abs() <= 8.0).all()):
             raise ValueError("Points3d: a point is not finite or beyond 8 cycles per cell")
         self.cells, self.count, device = tuple(cells), k.shape[1], k.device
+        self.per_line = 1
         self._apod = [_apodisation(n, device) for n in cells]
         i0 = torch.special.i0(torch.tensor(_ALPHA, dtype=torch.float64, device=device))
         tap = torch.arange(WIDTH, dtype=torch.float64, device=device)
         self._weights, self._first, self._rows, self._ramp = [], [], [], []
         for a, n in enumerate(cells):
+            if n == 1:
+                first = torch.zeros(self.count, dtype=torch.long, device=device)
+                self._weights.append(torch.ones((self.count, 1), device=device))
+                self._first.append(first)
+                self._rows.append(first[:1])
+                self._ramp.append(torch.ones(1, dtype=torch.complex128, device=device))
+                self._apod[a] = torch.ones(1, device=device)
+                continue
             u = k[a] * (2 * n)
             first = torch.floor(u - WIDTH / 2) + 1
             d = (u - first)[:, None] - tap
@@ -66,6 +78,16 @@ class Points3d:
         self._ramp = [r.to(torch.complex64) for r in self._ramp]
         self._shift = self._shift.to(torch.complex64)
 
+    def lines(self, some: Any) -> Points3d:
+        """Of the points of lines, as ``points_of`` takes them, those of the lines ``some``."""
+        out = copy.copy(self)
+        out.count = len(some) * self.per_line
+        pick = lambda v: v.unflatten(0, (-1, self.per_line))[some].flatten(0, 1)  # noqa: E731
+        out._weights = [pick(v) for v in self._weights]
+        out._first = [pick(v) for v in self._first]
+        out._shift = pick(self._shift)
+        return out
+
     def forward(self, x: Any) -> Any:
         """``(C, L, h, w)`` complex64 to ``(C, M)``. A few volumes at once cost little more than one:
         their neighbours are read together."""
@@ -77,23 +99,26 @@ class Points3d:
             shape = [1, 1, 1, 1]
             shape[axis] = -1
             a = axis - 1
+            if self.cells[a] == 1:
+                continue
             x = torch.fft.fft(x * self._apod[a].view(shape), n=2 * x.shape[axis], dim=axis)
             x = x.index_select(axis, self._rows[a]) * self._ramp[a].view(shape)
         coils, _, ky, kx = x.shape
         flat = torch.view_as_real(x.flatten(1).T.contiguous()).flatten(1)
         (wz, wy, wx), (fz, fy, fx) = self._weights, self._first
-        tap = torch.arange(WIDTH, device=x.device)
-        plane = (tap[:, None] * kx + tap).flatten()
+        across, down = (torch.arange(w.shape[1], device=x.device) for w in (wx, wy))
+        plane = (down[:, None] * kx + across).flatten()
         out = flat.new_zeros((self.count, 2 * coils))
         size = max(1, _CHUNK // (coils * WIDTH**2))
         for at in range(0, self.count, size):
             s = slice(at, at + size)
             corner = (fz[s] * ky + fy[s]) * kx + fx[s]
             wyx = (wy[s][:, :, None] * wx[s][:, None, :]).flatten(1)
-            for t in range(WIDTH):
+            for t in range(wz.shape[1]):
                 index = (corner + t * ky * kx)[:, None] + plane
-                near = flat.index_select(0, index.flatten()).view(len(corner), -1, 2 * coils)
-                out[s] += torch.bmm((wyx * wz[s][:, t, None])[:, None], near)[:, 0]
+                out[s] += torch.nn.functional.embedding_bag(
+                    index, flat, mode="sum", per_sample_weights=wyx * wz[s][:, t, None]
+                )
         out = torch.view_as_complex(out.view(self.count, coils, 2).contiguous())
         return (out * self._shift[:, None]).T
 
@@ -120,6 +145,12 @@ class Lattice3d:
             self._sums.append(phasor(distinct, cells[a], origin[a]))
         self._sums.append(phasor(along, cells[2], origin[2]))
 
+    def lines(self, some: Any) -> Lattice3d:
+        """The transform of the lines ``some`` alone."""
+        out = copy.copy(self)
+        out._pick = [v[some] for v in self._pick]
+        return out
+
     def forward(self, x: Any) -> Any:
         """``(C, L, h, w)`` complex64 to ``(C, lines * nx)``."""
         ez, ey, ex = self._sums
@@ -139,4 +170,6 @@ def points_of(k: Any, cells: tuple[int, int, int], origin: tuple[float, ...]) ->
     spread = [torch.unique(v).numel() for v in line]
     if float(off.amax()) <= 1e-7 and spread[0] * spread[1] <= 4 * line.shape[1]:
         return Lattice3d(line, along, cells, origin)
-    return Points3d(k.flatten(1), cells, origin)
+    out = Points3d(k.flatten(1), cells, origin)
+    out.per_line = k.shape[2]
+    return out

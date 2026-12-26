@@ -45,6 +45,21 @@ impl PySequencePlan {
     }
 }
 
+/// `[R row by row, d]` of every pose, and the one of each excitation.
+pub(super) fn poses_of(rows: Option<Vec<[f64; 12]>>, of_excitation: Option<Vec<usize>>) -> Poses {
+    Poses {
+        poses: rows
+            .unwrap_or_default()
+            .iter()
+            .map(|v| Pose {
+                rot: std::array::from_fn(|a| std::array::from_fn(|b| v[3 * a + b])),
+                d: [v[9], v[10], v[11]],
+            })
+            .collect(),
+        of_excitation: of_excitation.unwrap_or_default(),
+    }
+}
+
 fn trajectory(r: &[Readout]) -> Vec<f64> {
     r.iter()
         .flat_map(|r| r.q.iter().flatten().copied())
@@ -70,7 +85,10 @@ impl PySequencePlan {
         d.set_item("samples", r.iter().map(|r| r.t_s.len()).collect::<Vec<_>>())?;
         d.set_item("dwell_s", r.iter().map(|r| r.dwell_s).collect::<Vec<_>>())?;
         d.set_item("periods", self.program.periods.len())?;
+        let excitation = |r: &Readout| self.program.periods[r.period].excitation;
+        d.set_item("excitation", r.iter().map(excitation).collect::<Vec<_>>())?;
         d.set_item("states", self.graph.states)?;
+        d.set_item("held", self.graph.held)?;
         d.set_item("combinable", engine::combinable(&self.program, &self.grid))?;
         d.set_item("dropped", self.graph.dropped)?;
         // The diffusion weighting of the least weighted coherence of each readout.
@@ -287,11 +305,13 @@ fn sequence_pulses<'py>(
 }
 
 /// The plan of `seq` on an object grid of `cells` `(ny os, nx os)` for an image of `matrix`.
-/// `concomitant` is the axis of B0, or None to leave the concomitant fields out.
+/// `concomitant` is the axis of B0, or None to leave the concomitant fields out. `turns` (`in_plane`
+/// or `any`) says how the poses `sequence_tissues` will be given turn: the plan stays that of an
+/// object at rest, and keeps every state they may need.
 #[pyfunction]
 #[pyo3(signature = (seq, cells, matrix, fov_mm, slice_mm, field_t, offset_mm, concomitant, min_amplitude,
     gradient_delay_s=None, eddy=None, flip_scale=None, poses=None, pose_of_excitation=None,
-    merge_per_m=None, layers=None))]
+    merge_per_m=None, layers=None, turns=None))]
 #[allow(clippy::too_many_arguments)]
 fn sequence_plan(
     py: Python<'_>,
@@ -311,6 +331,7 @@ fn sequence_plan(
     pose_of_excitation: Option<Vec<usize>>,
     merge_per_m: Option<f64>,
     layers: Option<Vec<(Vec<f64>, f64)>>,
+    turns: Option<&str>,
 ) -> PyResult<PySequencePlan> {
     let concomitant = concomitant
         .map(B0Axis::from_name)
@@ -331,17 +352,11 @@ fn sequence_plan(
         delay_s: gradient_delay_s.unwrap_or([0.0; 3]),
         eddy: eddy.unwrap_or_default(),
     };
-    let poses = Poses {
-        poses: poses
-            .unwrap_or_default()
-            .iter()
-            .map(|v| Pose {
-                rot: std::array::from_fn(|a| std::array::from_fn(|b| v[3 * a + b])),
-                d: [v[9], v[10], v[11]],
-            })
-            .collect(),
-        of_excitation: pose_of_excitation.unwrap_or_default(),
-    };
+    let poses = poses_of(poses, pose_of_excitation);
+    let turns = turns
+        .map(engine::Turns::from_name)
+        .transpose()
+        .map_err(err)?;
     let scale = flip_scale;
     let layers: Vec<engine::Layer> = layers
         .unwrap_or_default()
@@ -393,7 +408,12 @@ fn sequence_plan(
         }
         let unit = merge_per_m.unwrap_or(engine::SAME_K);
         let flips: Vec<Vec<f64>> = layers.iter().map(|l| l.flips.clone()).collect();
-        let graph = engine::graph_layers(&played, &grid, min_amplitude, unit, &flips)?;
+        let own = poses.turns();
+        let any = turns.unwrap_or(own);
+        let mut graph = engine::graph_layers(&played, &grid, min_amplitude, unit, &flips, any)?;
+        if own != engine::Turns::None {
+            graph = engine::turned(&played, &graph, &grid, &poses, min_amplitude, &flips)?;
+        }
         Ok(PySequencePlan {
             program: played,
             graph,

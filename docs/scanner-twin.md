@@ -108,6 +108,61 @@ Limits:
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
 
+### `method="tissues"`: a patient of a few tissues
+
+`play(..., method="tissues")` and `play_volume(..., method="tissues")` follow the states once per
+distinct tissue (T1, T2, ADC and flip angle, at most 64) instead of in every cell. The amplitudes come
+from the phase graph on the host; the cells are then summed by a non-uniform transform of a few
+images that span what the readouts see (decay, off-resonance and coils), so gradient errors and motion
+move the samples of that transform and nothing else. The samples are those of the default
+`method="cells"` within these limits, none of which `Played.fit_error` covers but the first:
+
+* The expansion is fitted to `3e-5`, closer where that does not do, on some cells and checked on all of
+  them. The cells it is fitted on cover the range of off-resonance, chemical shift, T2' and field spread, so a few unusual ones are
+  among them. The check evaluates three samples of up to eight readouts, and with T2' or a field spread
+  up to twelve around the instants where the static fields refocus, without the expansion in every
+  occupied cell (of a readout of many coherences in a large volume the strongest, which stand for the rest),
+  then four samples of every readout, and those of the echoes, in the 64 worst cells and in 192 random
+  ones. What
+  the coherences leave in a cell is added by phase and the cells by size, so for the samples checked it
+  bounds the error whatever the phases are; for the random cells it is an estimate. Where it is worst
+  is fitted too, at most eight times. `Played.fit_error` is that bound over the largest sample. It is
+  at most `1e-3` (`5e-4` before the last fit), or the play is refused. It is the error of the fit, at the
+  samples checked, and not that of the play: the points below, the states under `min_amplitude` and
+  what the model leaves out come on top.
+* States under `min_amplitude` are left out in both methods, but not the same ones: `"cells"` weighs them
+  after the errors of the scanner have set them apart, `"tissues"` before. With eddy currents the two
+  differed by `1.3e-3` of the largest sample at `min_amplitude=1e-3` where `fit_error` was `2.2e-4`; a
+  smaller `min_amplitude` brings them together.
+* Coherences that motion or gradient errors set apart are kept apart until an amplitude would be put
+  wrong by `2e-6` of the equilibrium. `Played.merged` is the largest such product of amplitude and radians.
+* A coherence whose k-space place lies exactly half a cycle per cell out is kept or dropped by rounding, in
+  both methods. After a change of pose one sample may differ by `9e-4` of the largest for that reason (120 Hz
+  of off-resonance, unspoiled gradient echo).
+* Gradient moments are in closed form. The default cuts an eddy-current waveform into linear pieces, so
+  the two differ more at large b: up to `9e-4` of the largest sample at b = 1000 s/mm^2, which a finer cut of `"cells"` takes to
+  `6e-5`.
+
+With eddy currents and transverse states that no gradient spoils (balanced SSFP, unspoiled gradient echo)
+or long echo trains with refocusing below 180 degrees there is no reference at ordinary train lengths:
+`"cells"` needs more than its 4096 states there. On
+trains of 4 to 6 readouts the two differ by up to `2e-4` with `eddy_merge_per_m=1e-3` in `"cells"`, `6e-4` with its
+default and `2e-2` with 1.0.
+
+Largest difference over the largest sample in 73 plays of 8 heads, 128 x 128, 4 coils, V100: `3e-5` without
+errors, `1e-4` with delay, eddy currents and a movement, and `9e-4` at b = 1000 s/mm^2. On 900 heads with
+a random hot or cold spot (30 to 800 Hz, 0.4 to 4 cells wide; 16 and 32 lines; echo planar, balanced SSFP, gradient
+echo, fast spin echo, inversion recovery) it was `2e-4`, and none was refused. With a pose per excitation at
+a short TR the difference reaches `8e-4`, and `"cells"` is faster. Five contrasts of a head with errors, TR 500 to
+4000 ms, take 0.8 s where `"cells"` takes 9.4 s; plays of several contrasts may run in threads, with the
+same samples.
+
+`threads` sets those of the coil maps and the noise; the states are followed by one thread and the sum
+is torch's. `eddy_merge_per_m` is a setting of `"cells"` and any but the default is refused with eddy currents.
+
+Concomitant fields, nonlinear gradients, a slice profile that is not symmetric about the slice, a B1 map
+under a moving object, a slice profile with kz changing during a readout (eddy currents) and more than 64 tissues (a graded B1 map gives one per cell) are refused by name.
+
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a
 translation, the scan of rotated maps, single spins carried across changes of pose, `gamma G`
@@ -158,13 +213,15 @@ errors = ScannerErrors(
 |---|---|---|
 | Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
 | Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
-| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
+| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
 | Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
 
 In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
-A pose change and gradient errors make the phase graph larger. `scan` serves fat suppression only.
+A pose change and gradient errors make the phase graph larger. Under a rotation a state is one per way
+through the poses, as far as the ways differ by more than half of `min_amplitude` in what a cell returns.
+`scan` serves fat suppression only.
 
 ## Volumes: `play_volume`
 

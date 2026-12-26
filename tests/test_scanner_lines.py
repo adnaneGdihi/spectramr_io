@@ -60,7 +60,9 @@ def test_every_error_is_that_of_the_engine(device, name):
     stack, scanner = scene(device, name, 0.02 if name in ("concomitant", "all") else 3.0)
     # The concomitant phase grows with the square of the distance from the isocentre.
     kw = KW | {"offset_mm": 60.0 if scanner.concomitant else 3.0}
-    want = play_volume(SEQ, stack, scanner, min_amplitude=1e-6, **kw).signal.cpu()
+    # A pose per excitation sets every way of a coherence apart: far too many for 1e-6.
+    least = 1e-4 if name == "walk" else 1e-6
+    want = play_volume(SEQ, stack, scanner, min_amplitude=least, **kw).signal.cpu()
     got = scan_volume(SEQ, stack, scanner, **kw)
     plain = dataclasses.replace(scanner, errors=None, concomitant=False)
     clean = scan_volume(SEQ, stack, plain, **kw).signal.cpu()

@@ -295,7 +295,12 @@ class Played:
     the maps' device. ``k`` ``(sample, 3)`` in cycles/m and ``t_s`` ``(sample,)`` count from the
     last RF pulse, ``samples`` is the length of each readout and ``noise_std`` its noise level.
     ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out.
-    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did."""
+    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did.
+    Of ``method="tissues"``: ``merged``, the largest amplitude (of the equilibrium) that motion or
+    gradient errors set apart and that is played in one place, times the radians between the two,
+    and ``fit_error``, the error of the fit alone: what the few images that stand for the cells may put
+    a checked sample off, over the largest. It is no bound on the play: ``merged``, the states below
+    ``min_amplitude``, the samples not checked and the model itself are not in it."""
 
     signal: Any
     k: Any
@@ -307,6 +312,8 @@ class Played:
     digitised: Digitised | None = None
     simulated: bool = True
     k_played: Any = None
+    merged: float | None = None
+    fit_error: float | None = None
 
 
 def play(
@@ -320,6 +327,7 @@ def play(
     offset_mm: float = 0.0,
     min_amplitude: float = 1e-4,
     readouts: list[bool] | None = None,
+    method: str = "cells",
     threads: int | None = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
@@ -329,6 +337,10 @@ def play(
     ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
     that stay below ``min_amplitude`` of the equilibrium magnetisation are left out. ``readouts``, one
     bool per readout, names those to sample; the noise-free samples of the others are 0.
+
+    ``method="cells"`` follows the states in every cell. ``"tissues"`` follows them once per distinct
+    tissue and sums the cells by a non-uniform transform (``scanner_tissue``): far cheaper for a
+    patient of a few tissues, equal up to the errors stated there, and refused where it does not serve.
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -340,16 +352,16 @@ def play(
 
         run = partial(
             play, matrix=matrix, t2_prime_ms=t2_prime_ms, offset_mm=offset_mm,
-            min_amplitude=min_amplitude, readouts=readouts, threads=threads,
+            min_amplitude=min_amplitude, readouts=readouts, method=method, threads=threads,
         )  # fmt: skip
         return flowing(run, seq, maps, scanner, noise_seed, "signal")
-    if scanner.errors is not None and scanner.errors.active():
+    if method != "cells" or (scanner.errors is not None and scanner.errors.active()):
         from spectramr_io.scanner_volume import play_slice
 
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
-            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads,
+            min_amplitude=float(min_amplitude), readouts=readouts, threads=threads, method=method,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]

@@ -8,9 +8,9 @@
 //!
 //! RF pulses mix `F_K`, `conj F_-K` and `Z_K` with the B1-scaled flip angle. `W` is the response
 //! of a cell: 1 inside the band the cell grid resolves and 0 outside, times `sinc(kz slice)` for
-//! a slice of uniform excitation. A concomitant field is not linear in `r`, so its phase is
-//! multiplied into the `F_K` of each cell. k-space scaling and position conventions are those of
-//! `kernels/scanner_twin`, whose closed form this reproduces for its spin echo.
+//! a slice of uniform excitation. Cells turn with the object, so it is that of the wavevector in
+//! the object, earlier poses included ([`turned`]). A concomitant field is not linear in `r`: its
+//! phase is multiplied into the `F_K` of each cell. Scaling and positions: `kernels/scanner_twin`.
 //!
 //! States whose largest amplitude over the [`graph::REFERENCES`] falls below `min_amplitude` are
 //! dropped. Gradient delay and eddy currents are in the program (`pulseq::Gradients`), rigid motion
@@ -19,18 +19,25 @@
 
 mod field;
 mod graph;
+mod lanes;
 mod layers;
+mod live;
+mod places;
 mod pose;
 mod propagate;
+mod reach;
 mod readout;
-
 #[cfg(test)]
 mod tests;
-
+mod tissue;
+mod turned;
 pub use field::{B0Axis, concomitant_hz};
 pub use graph::{Graph, Route, SAME_K, Seen, graph, graph_layers, graph_merging};
 pub use layers::{Layer, combinable, play_layers};
-pub use pose::{Pose, Poses};
+pub use pose::{Pose, Poses, Turns};
+pub use reach::Reach;
+pub use tissue::{Coherence, Table, Tissues, tabulate};
+pub use turned::turned;
 
 use super::scanner_twin::{Object, check, check_spread, dephased, position};
 use crate::core::error::{Error, Result, positive};
@@ -85,10 +92,9 @@ impl Grid {
         if !(self.mirror_mm >= 0.0 && self.mirror_mm.is_finite())
             || (self.mirror_mm > 0.0 && self.concomitant.is_some())
         {
-            return Err(Error::Value(
-                "play: mirrored layers need a distance of 0 or more and no concomitant field"
-                    .into(),
-            ));
+            let wrong =
+                "play: mirrored layers need a distance of 0 or more and no concomitant field";
+            return Err(Error::Value(wrong.into()));
         }
         Ok(())
     }
@@ -112,7 +118,7 @@ impl Grid {
         1.0 / (self.os() * self.os() * ((self.matrix.0 * self.matrix.1) as f64).sqrt())
     }
 
-    /// Weight of a coherence at `k` (cycles/m) in the signal of a cell.
+    /// Weight of a coherence at `k` (cycles/m, in the object's frame) in the signal of a cell.
     pub(crate) fn response(&self, k: [f64; 3]) -> f64 {
         let half = |n: usize, fov: f64| 0.5 * n as f64 / (fov * 1e-3) * (1.0 + 1e-9);
         if k[0].abs() > half(self.cells.1, self.fov_mm.1)
@@ -264,9 +270,7 @@ pub fn add_noise(
 pub fn add_sample_noise(out: &mut [C32], per: &[f32], seed: u64, threads: usize) -> Result<()> {
     let n = per.len();
     if n == 0 || !out.len().is_multiple_of(n) {
-        return Err(Error::Value(
-            "play: the samples and noise levels differ".into(),
-        ));
+        return Err(Error::Value("play: samples and noise levels differ".into()));
     }
     let nc = out.len() / n;
     let stream = Stream::from_owner_seed(seed);

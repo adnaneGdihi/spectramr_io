@@ -286,9 +286,9 @@ def played_kspace(
         terms = points.forward(volume.flatten(0, 1).view(-1, *shape)).unflatten(0, (len(some), -1))
         out += torch.einsum("ncm,mn->cm", terms, weights[:, some.to(device)])
     refuse_unsteady(checks)
-    # What a cell of finite size returns at the k its scanner plays, as in the sequence engine.
-    inside = ((k[..., :2] * on(cell_m[:0:-1])).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
-    size = torch.sinc(k[..., 2] * cell_m[0]) * inside * (weight / (os * os * math.sqrt(ny * nx)))
+    # What a cell returns, as in the sequence engine: cells turn with the object, so in its frame.
+    inside = ((seen[..., :2] * on(cell_m[:0:-1])).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
+    size = torch.sinc(seen[..., 2] * cell_m[0]) * inside * (weight / (os * os * math.sqrt(ny * nx)))
     angle = -2.0 * math.pi * (turns - turns.round())
     out = out * torch.polar(size.abs(), angle + math.pi * (size < 0)).to(torch.complex64).flatten()
     return out.view(len(coils), *k.shape[:2]), len(at_line), error

@@ -116,9 +116,12 @@ class Factor:
 
 def skeleton(rows: Any, tol: float, most: int) -> tuple[Any, float]:
     """The rows of ``rows`` ``(m, n)`` that span the others to a relative Frobenius error ``tol``,
-    greedily by what the ones before leave, and the error reached with at most ``most`` of them."""
+    greedily by what the ones before leave, and the error reached with at most ``most`` of them.
+    Rows in complex128 stay as they are and only their sizes are followed, several times faster."""
     import torch
 
+    if rows.dtype == torch.complex128:
+        return _followed(rows, tol, most)
     left = rows.clone()
     size = left.abs().square().sum(1)
     total = size.sum().clamp_min(1e-38)
@@ -134,6 +137,35 @@ def skeleton(rows: Any, tol: float, most: int) -> tuple[Any, float]:
         errors.append((size.sum() / total).sqrt())
         if i % 8 == 7 and float(errors[-1]) < tol:
             break
+    return _reached(picked, errors, tol)
+
+
+def _followed(rows: Any, tol: float, most: int) -> tuple[Any, float]:
+    """``skeleton`` by the sizes of what is left: rounding leaves them right to ``1e-16`` of all."""
+
+    square = lambda v: v.real.square() + v.imag.square()  # noqa: E731
+    size = square(rows).sum(1)
+    total = size.sum().clamp_min(1e-300)
+    most = min(most, *rows.shape)
+    basis = rows.new_zeros((most, rows.shape[1]))
+    picked, errors = [], []
+    for i in range(most):
+        best = size.argmax()
+        q = rows[best]
+        for _ in range(2):
+            q = q - (basis[:i].conj() @ q) @ basis[:i]
+        basis[i] = q / q.norm().clamp_min(1e-150)
+        picked.append(best)
+        size = (size - square(rows @ basis[i].conj())).clamp_min(0.0)
+        errors.append((size.sum() / total).sqrt())
+        if i % 8 == 7 and float(errors[-1]) < tol:
+            break
+    return _reached(picked, errors, tol)
+
+
+def _reached(picked: list[Any], errors: list[Any], tol: float) -> tuple[Any, float]:
+    import torch
+
     reached = torch.stack(errors).tolist()
     count = next((i + 1 for i, e in enumerate(reached) if e < tol), len(reached))
     return torch.stack(picked[:count]), reached[count - 1]
