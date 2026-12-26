@@ -13,7 +13,7 @@ pydicom = pytest.importorskip("pydicom")
 SHAPE = (6, 5)
 
 
-def geometry(z, rot=np.eye(3)):
+def geometry(z, rot):
     """The plane of slice `z`, 3 mm apart along the normal of `rot`'s first two rows."""
     return {
         "ImageOrientationPatient": [ds(c) for c in (*rot[0], *rot[1])],
@@ -127,7 +127,9 @@ def test_magnitude_phase_inversion_flip_and_series(tmp_path):
 def test_inversion_time_separates_volumes_only_at_one_position(tmp_path):
     px = folder_of(tmp_path / "s", [{}])
     for k, f in enumerate(sorted((tmp_path / "s").iterdir())):
-        write(f, px[0, k], instance=k + 1, **geometry(k), InversionTime=ds(100 * (k + 1)))
+        write(
+            f, px[0, k], instance=k + 1, **geometry(k, np.eye(3)), InversionTime=ds(100 * (k + 1))
+        )
     (v,) = list_dicom(tmp_path / "s")
     assert (v["name"], v["shape"]) == ("volume", (3, *SHAPE))
     for key in (None, "volume"):

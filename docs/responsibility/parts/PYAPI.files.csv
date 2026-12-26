@@ -79,7 +79,7 @@ crates/spectramr_io/src/py/degrade_twin.rs,179,py,shim,R-DEG-039,"Python binding
 crates/spectramr_io/src/py/degrade_twin_cuda.rs,91,py,shim,R-DEG-039,CUDA binding of one planned twin call with its side outputs
 crates/spectramr_io/src/py/degrade_volume.rs,158,py,shim,R-DEG-041,Python binding of the volume degradation
 crates/spectramr_io/src/py/degrade_volume_cuda.rs,121,py,shim,R-DEG-041,CUDA bindings of the volume degradations
-crates/spectramr_io/src/py/dicom.rs,241,py,owner,R-PYAPI-095,Python surface of the DICOM reader and writer
+crates/spectramr_io/src/py/dicom.rs,236,py,owner,R-PYAPI-095,Python surface of the DICOM reader and writer
 crates/spectramr_io/src/py/eigh_cuda.rs,49,py,shim,R-PYAPI-036;R-KERN-003,"CUDA binding of the batched Jacobi eigh: data_ptr() integers, torch's ordinal and raw stream."
 crates/spectramr_io/src/py/fft.rs,278,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.

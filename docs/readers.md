@@ -250,8 +250,9 @@ raises and lists the names.
 Images belong to one volume when they share series, size, sample type, orientation, image type and
 part (magnitude, phase, real, imaginary), echo and repetition time, flip angle, field, b-value and
 direction. Inversion times separate volumes only where one position occurs at several, so a volume
-with one inversion time per slice stays whole, as `load` reads it. Images that agree in all of these at one position are time points, in the order
-of temporal position, acquisition number and instance number; a time point with a missing slice raises.
+with one inversion time per slice stays whole, as `load` reads it. Images that agree in all of these
+at one position are time points, in the order of temporal position, acquisition number and instance
+number; a time point with a missing slice raises.
 Names hold what differs: `echo1`, `ti2`, `fa15`, `b1000_dir3`, `b0_t2`, `phase`, `s5_echo1`, `t01`
 (echo, TI and TR are ranks; flip angle and b are values). Read the numbers from the record, not from
 the name: `echo_time`, `repetition_time`, `inversion_time` (ms), `flip_angle`, `b_value`, and
@@ -284,7 +285,7 @@ MAXVAL or RESET, restart intervals and colour. The three compressed copies of `M
 pydicom ships (RLE, JPEG-LS, JPEG 2000) read equal to the original. A frame's decoded size may be at most 1024 times the
 stored bytes or 256 MiB, whichever is larger, so a small file cannot ask for unbounded memory. One
 256 x 256 slice (12-bit content, one thread, a shared and busy node, median of 30) takes 0.04 ms raw,
-0.25 ms RLE, 1.9 ms JPEG lossless, 3.3 ms JPEG-LS and 10.6 ms JPEG 2000; slices decode in parallel. No
+0.25 ms RLE, 1.9 ms JPEG lossless, 2.9 ms JPEG-LS and 10.6 ms JPEG 2000; slices decode in parallel. No
 compressed file from a scanner or an archive was at hand.
 
 ## Header-only reads and container probes (`read_headers`, `data/readers/containers.py`)
