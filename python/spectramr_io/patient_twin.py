@@ -33,6 +33,9 @@ class PatientSpec:
     contrast_agent: bool = False
     #: Give a knee its ADC map (assumed values); without it a knee has none.
     knee_adc: bool = False
+    #: Between-patient coefficient of variation of the tissue values, one number for T1, T2, PD
+    #: and ADC or ``(t1, t2, pd, adc)``; None is 0.04 for all four.
+    tissue_cv: float | tuple[float, float, float, float] | None = None
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -53,6 +56,15 @@ def _pair(value: Any, kind: type) -> tuple:
         y, x = value
         return kind(y), kind(x)
     return kind(value), kind(value)
+
+
+def _spread(value: Any) -> tuple[float, ...] | None:
+    if value is None:
+        return None
+    four = tuple(value) if isinstance(value, (tuple, list)) else (value,) * 4
+    if len(four) != 4:
+        raise ValueError(f"patient_twin: tissue_cv is a number or (t1, t2, pd, adc), got {value!r}")
+    return tuple(float(v) for v in four)
 
 
 def render_patient(
@@ -100,7 +112,7 @@ def render_slice(
         spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
         spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t), slice_index,
         oversample, z_mm, spec.knee_adc,
-        phase=(float(phase[0]), float(phase[1])),
+        phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
     )  # fmt: skip
     if (fat := built.get("fat_table")) is None:
         return _sampled(built, fov, field_t, oversample, dev)

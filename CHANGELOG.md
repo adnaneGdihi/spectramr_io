@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Patient twin: `PatientSpec.tissue_cv` sets the between-patient spread of T1, T2, PD and ADC (0.04
+  when unset, unchanged); a spread that allows zero values or T2 above T1 is refused.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
 - `blood_flow`: inflow and velocity phase of flowing blood (`TissueMaps.flow`), in `scan` and `play`.
 - `ScannerCondition.b0_spread_hz`: signal loss from the change of the field across a voxel, in both

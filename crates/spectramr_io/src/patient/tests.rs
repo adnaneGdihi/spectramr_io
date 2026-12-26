@@ -57,3 +57,32 @@ fn a_seed_reproduces_a_patient_and_another_does_not() {
     assert_eq!(maps(7), maps(7));
     assert_ne!(maps(7), maps(8));
 }
+
+#[test]
+fn an_unset_spread_is_four_percent_bit_for_bit() {
+    let table = |tissue_cv| {
+        let spec = Spec {
+            tissue_cv,
+            ..brain(5)
+        };
+        build(&spec, &request()).unwrap().table
+    };
+    assert_eq!(table(None), table(Some([0.04; 4])));
+    assert_ne!(table(None), table(Some([0.1; 4])));
+}
+
+#[test]
+fn a_spread_that_allows_non_physical_tissue_is_refused() {
+    let refusal = |cv: [f64; 4]| {
+        let spec = Spec {
+            tissue_cv: Some(cv),
+            ..brain(5)
+        };
+        build(&spec, &request()).err().map(|e| e.to_string())
+    };
+    for bad in [-0.01, 0.5, f64::NAN] {
+        assert!(refusal([0.0, 0.0, bad, 0.0]).unwrap().contains("zero"));
+    }
+    assert!(refusal([0.3, 0.3, 0.0, 0.0]).unwrap().contains("above T1"));
+    assert_eq!(refusal([0.0, 0.0, 0.4, 0.4]), None);
+}

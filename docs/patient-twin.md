@@ -18,6 +18,20 @@ at `(j + 0.5) d/oversample - (N/2 + 0.5) d` for pixel size `d`. `record` holds e
 One spec gives identical bits on one device. A CUDA device samples in a CUDA kernel; folded
 boundaries may differ from the CPU by the last bit of `sin`, `cos`, `atan2` and `pow`.
 
+## Between-patient spread
+
+Each patient multiplies T1, T2, PD and ADC of every tissue by `1 + cv z`, `z` standard normal and
+clipped at two deviations. `cv` is 0.04 (an **assumption**). `PatientSpec(tissue_cv=...)` sets it,
+one number for the four or `(t1, t2, pd, adc)`; the record then holds `tissue_cv`. Unset is 0.04,
+bit for bit. The draws `z` do not depend on `cv`, so two spreads give the same patient scaled about
+the table values. Chemical shift does not vary.
+
+Refused: `cv` below 0 or at 0.5 and above (a value could reach zero), and a T1/T2 spread under which
+the two extreme draws would put T2 above T1 in a tissue or lesion of the patient. The test uses the
+extremes, not the seed's draws, so it does not depend on the seed. CSF limits a brain to about 0.18
+when T1 and T2 have the same `cv`. Where the table's own values already have T2 above T1 (blood at
+the lowest fields) no spread is refused for it.
+
 ## Anatomies
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
@@ -355,7 +369,7 @@ The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fl
 all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
 contrast agent; fat and marrow at -3.4 ppm; ADC 0 for fat; knee ADC (only with `knee_adc`); no
 signal from cortical bone and air; fat values away from 3 T; the 4 percent variation; every
-shape, size and folding range. In the trunk also all PD, the ADC of every tissue but the peripheral
+shape, size and folding range. The `tissue_cv` of a spec is the caller's assumption. In the trunk also all PD, the ADC of every tissue but the peripheral
 zone, T1 and T2 of lung, spleen, bowel, urine and the transition zone, and the values of the oedema
 around an infarct, of a liver lesion and of a fatty liver's water.
 

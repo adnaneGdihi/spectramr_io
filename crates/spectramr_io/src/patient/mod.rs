@@ -16,6 +16,7 @@ mod relaxation;
 pub mod render;
 mod rows;
 pub mod shape;
+mod spread;
 pub mod states;
 mod stroke;
 pub mod tissue;
@@ -43,6 +44,9 @@ pub struct Spec {
     pub contrast_agent: bool,
     /// Give a knee its (assumed) ADC map.
     pub knee_adc: bool,
+    /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
+    /// [`states::CV`] for all four.
+    pub tissue_cv: Option<[f64; 4]>,
 }
 
 /// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
@@ -169,6 +173,7 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, p) = rows(spec)?;
+    let cv = spread::check(spec.tissue_cv)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
             "{} has no cited values at {} T; it has {} to {} T",
@@ -212,6 +217,11 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         false => tissue::Status::Assumption.name(),
     };
     put(&mut record, "relaxation_status", Rec::S(known.into()));
+    if spec.tissue_cv.is_some() {
+        put(&mut record, "tissue_cv", draw::floats(&cv));
+        let status = tissue::Status::Assumption.name();
+        put(&mut record, "tissue_cv_status", Rec::S(status.into()));
+    }
     let mut scene = Scene::default();
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
@@ -234,11 +244,15 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             brain,
             fat_fraction: None,
             no_adc: knee && !spec.knee_adc,
+            cv,
         },
         volume: req.z_mm.is_some(),
     };
     (p.apply)(&mut ctx)?;
     let course = ctx.course;
+    if spec.tissue_cv.is_some() {
+        spread::physical(&scene, &course)?;
+    }
     let of = |pool| values::table(spec.seed, &course, pool);
     let (table, fat_table) = match course.fat_fraction {
         Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),
