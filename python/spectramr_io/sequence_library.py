@@ -23,28 +23,42 @@ from spectramr_io.sequence_blocks import Geometry, Writer, raster
 
 __all__ = ["families", "family_options", "write_sequence"]
 
-_FAMILIES: dict[str, Callable[..., None]] = {}
+#: Family to its options and the writer that takes them.
+_FAMILIES: dict[str, tuple[set[str], Callable[..., str]]] = {}
 _GEOMETRY = {f.name for f in fields(Geometry)}
 
 
 def _family(build: Callable[..., None]) -> Callable[..., None]:
-    _FAMILIES[build.__name__.lstrip("_")] = build
+    name = build.__name__.lstrip("_")
+
+    def write(**options: Any) -> str:
+        w = Writer(Geometry(**{k: options.pop(k) for k in _GEOMETRY & set(options)}))
+        build(w, **options)
+        return w.text(name)
+
+    own = set(inspect.signature(build).parameters) - {"w"}
+    _FAMILIES[name] = (own | _GEOMETRY, write)
     return build
+
+
+def _spin_echo(**options: Any) -> str:
+    options.setdefault("lines", list(range(options["matrix"][0])))
+    return write_spin_echo(SpinEchoProtocol(**options))
+
+
+_FAMILIES["spin_echo"] = ({f.name for f in fields(SpinEchoProtocol)}, _spin_echo)
 
 
 def families() -> tuple[str, ...]:
     """The names ``write_sequence`` takes."""
-    return tuple(sorted((*_FAMILIES, "spin_echo")))
+    return tuple(sorted(_FAMILIES))
 
 
 def family_options(family: str) -> tuple[str, ...]:
     """The options of ``family``."""
-    if family == "spin_echo":
-        return tuple(sorted(f.name for f in fields(SpinEchoProtocol)))
     if family not in _FAMILIES:
         raise ValueError(f"unknown sequence family {family!r}; known: {list(families())}")
-    own = set(inspect.signature(_FAMILIES[family]).parameters) - {"w"}
-    return tuple(sorted(own | _GEOMETRY))
+    return tuple(sorted(_FAMILIES[family][0]))
 
 
 def write_sequence(family: str, **options: Any) -> str:
@@ -52,12 +66,7 @@ def write_sequence(family: str, **options: Any) -> str:
     known = family_options(family)
     if unknown := sorted(set(options) - set(known)):
         raise ValueError(f"{family} has no option {unknown}; it takes {list(known)}")
-    if family == "spin_echo":
-        options.setdefault("lines", list(range(options["matrix"][0])))
-        return write_spin_echo(SpinEchoProtocol(**options))
-    w = Writer(Geometry(**{k: options.pop(k) for k in _GEOMETRY & set(options)}))
-    _FAMILIES[family](w, **options)
-    return w.text(family)
+    return _FAMILIES[family][1](**options)
 
 
 def _dummies(given: int | None, tr_ms: float) -> int:
