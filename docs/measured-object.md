@@ -67,6 +67,10 @@ noise per component of each image and returns Cramer-Rao bounds, a misfit map an
   T2 in 40 to 240 ms have a second exact solution. `ranges=` narrows the search and can remove it,
   at the price of an assumption.
 
+With as many images as unknowns, a wrong assumed value is fitted exactly, no misfit shows it, and a
+protocol predicted from the fit can be wrong by orders of magnitude (seen on measured 0.3 T data
+when a T1-weighted image was predicted from a T2-weighted and an inversion-recovery one).
+
 The search starts from six bands of the first fitted time; two solutions inside one band can be
 missed. Magnitudes are fitted: the noise floor of a low signal biases it.
 
