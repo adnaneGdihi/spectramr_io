@@ -55,14 +55,17 @@ def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
     return index, kind, table, maps
 
 
-def _planned(seq: Any, layer_mm: float, min_amplitude: float, pairs: Any, **grid: Any) -> tuple:
-    """``(plan, info)`` of the sequence as written, kept: errors and motion are not in it."""
+def _planned(
+    seq: Any, layer_mm: float, min_amplitude: float, pairs: Any, turns: str | None, **grid: Any
+) -> tuple:
+    """``(plan, info)`` of the sequence as written, kept: errors and motion are not in it, except
+    for how the object ``turns``, which decides the states that a readout may see."""
     pairs = pairs or None
 
     def make() -> tuple[Any, dict]:
         plan = _native.sequence_plan(
             seq.native, slice_mm=layer_mm, offset_mm=0.0, concomitant=None,
-            min_amplitude=min_amplitude, layers=pairs, **grid,
+            min_amplitude=min_amplitude, layers=pairs, turns=turns, **grid,
         )  # fmt: skip
         return plan, plan.info()
 
@@ -70,6 +73,7 @@ def _planned(seq: Any, layer_mm: float, min_amplitude: float, pairs: Any, **grid
         float(layer_mm),
         float(min_amplitude),
         frozen(pairs),
+        turns,
         *(frozen(v) for v in grid.values()),
     )
     return _PLANS.of(seq.native, key, make)
@@ -112,7 +116,8 @@ def play_stack_tissues(
     index, kind, table, maps = _tissues(layers, b1)
     fov, (ny, nx), os = tuple(float(v) for v in first.fov_mm), matrix, shape[2] // matrix[1]
     grid = {"matrix": (ny, nx), "fov_mm": fov, "field_t": float(first.field_t)}
-    plan, info = _planned(seq, layer_mm, min_amplitude, pairs, cells=shape[1:], **grid)
+    turns = scanner_errors.turns(errors.motion)
+    plan, info = _planned(seq, layer_mm, min_amplitude, pairs, turns, cells=shape[1:], **grid)
     if info["b_max"] > 100.0 and not first.adc_known:
         raise ValueError(
             f"play: b = {info['b_max']:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"

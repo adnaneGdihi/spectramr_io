@@ -1,5 +1,6 @@
 //! Rigid motion: one pose of the object per excitation, `r_scanner = R r_object + d`.
 
+use super::Grid;
 use crate::core::error::{Error, Result};
 use crate::pulseq::{Period, Program};
 
@@ -15,9 +16,43 @@ impl Pose {
         std::array::from_fn(|a| (0..3).map(|b| self.rot[a][b] * r[b]).sum::<f64>() + self.d[a])
     }
 
+    /// `R k`.
+    pub fn unturned(&self, k: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|a| (0..3).map(|b| self.rot[a][b] * k[b]).sum())
+    }
+
     /// `R^T k`.
     pub fn turned(&self, k: [f64; 3]) -> [f64; 3] {
         std::array::from_fn(|b| (0..3).map(|a| self.rot[a][b] * k[a]).sum())
+    }
+}
+
+/// How the object turns during a play: not at all, about z only, or about any axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turns {
+    None,
+    InPlane,
+    Any,
+}
+
+impl Turns {
+    pub fn from_name(name: &str) -> Result<Self> {
+        match name {
+            "in_plane" => Ok(Turns::InPlane),
+            "any" => Ok(Turns::Any),
+            _ => Err(Error::Value(format!(
+                "play: turns must be 'in_plane' or 'any', got {name:?}"
+            ))),
+        }
+    }
+
+    /// The largest `|response|` of a cell to a coherence at `k` as written.
+    pub(super) fn response(self, grid: &Grid, k: [f64; 3]) -> f64 {
+        match self {
+            Turns::None => grid.response(k).abs(),
+            Turns::InPlane => grid.response([0.0, 0.0, k[2]]).abs(),
+            Turns::Any => 1.0,
+        }
     }
 }
 
@@ -31,6 +66,21 @@ pub struct Poses {
 impl Poses {
     pub fn count(&self) -> usize {
         self.poses.len().max(1)
+    }
+
+    pub fn turns(&self) -> Turns {
+        let far = |of: &dyn Fn(usize, usize) -> bool| {
+            self.poses.iter().any(|p| {
+                (0..9).any(|i| of(i / 3, i % 3) && p.rot[i / 3][i % 3] != f64::from(i % 4 == 0))
+            })
+        };
+        if far(&|a, b| a == 2 || b == 2) {
+            Turns::Any
+        } else if far(&|_, _| true) {
+            Turns::InPlane
+        } else {
+            Turns::None
+        }
     }
 
     /// The pose of `period`, `None` for a still object.

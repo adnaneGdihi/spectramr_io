@@ -204,13 +204,15 @@ errors = ScannerErrors(
 |---|---|---|
 | Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
 | Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
-| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
+| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
 | Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
 
 In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
-A pose change and gradient errors make the phase graph larger. `scan` serves fat suppression only.
+A pose change and gradient errors make the phase graph larger. Under a rotation a state is one per way
+through the poses, as far as the ways differ by more than half of `min_amplitude` in what a cell returns.
+`scan` serves fat suppression only.
 
 ## Volumes: `play_volume`
 

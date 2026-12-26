@@ -68,6 +68,7 @@ mod tests {
             state,
             from: 0,
             k: [0.0; 3],
+            own: [0.0; 3],
             tau: 0.0,
             b: 0.0,
             bt: [0.0; 6],

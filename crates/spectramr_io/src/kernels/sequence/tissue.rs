@@ -9,8 +9,9 @@
 
 use super::graph::{Graph, b_value};
 use super::lanes::{LANES, carry, rotate};
-use super::places::{Bounds, Places, Reach, Seen};
-use super::{C32, Grid, Layer, Poses, combinable};
+use super::places::Places;
+use super::reach::{Bounds, Reach, Rule, Seen};
+use super::{C32, Grid, Layer, Poses, Turns, combinable};
 use crate::core::error::{Error, Result};
 use crate::pulseq::Program;
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -18,6 +19,9 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 /// The weakest coherences of a readout that together add less than this share of the largest signal of
 /// any are left out.
 const FAINT: f64 = 3e-5;
+
+/// The amplitude (of the equilibrium) times radians that one place may stand in for another.
+const SPLIT: f64 = 2e-6;
 
 /// One value per tissue; `mass` is the proton density of its cells times their coil sensitivity.
 pub struct Tissues<'a> {
@@ -96,7 +100,12 @@ pub fn tabulate(
     let mut next = vec![];
     // The dephasing times in every pose matter for an object that moves.
     let np = if poses.count() > 1 { poses.count() } else { 0 };
-    let mut places = Places::new(np);
+    let rule = Rule {
+        split: SPLIT,
+        rest_apart: false,
+    };
+    let mut places = Places::new(np, rule);
+    let turns = poses.turns() != Turns::None;
     let written = as_written && poses.poses.is_empty();
     let mut turn: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0f32; w]);
     let mut decay = [vec![0f32; w], vec![0f32; w]];
@@ -131,6 +140,7 @@ pub fn tabulate(
             let (m1, _) = seen_by(read.m1);
             let kz = read.q.first().map_or(0.0, |q| q[2]);
             let demodulate = FRAC_PI_2 - read.phase_rad;
+            let q: Vec<[f64; 3]> = read.q.iter().map(|&q| seen_by(q).0).collect();
             let seen = graph.seen[r].iter().flat_map(|s| {
                 let own = places.of(s.state as usize, usize::from(s.from));
                 own.into_iter().map(move |v| (s, v))
@@ -151,7 +161,13 @@ pub fn tabulate(
                     sum[l % nt].im += left * f64::from(row[w + l]);
                 }
                 let turned = num_complex::Complex::from_polar(1.0, demodulate);
-                let depth = grid.response([0.0, 0.0, at[2] + kz]).abs();
+                let depth = match turns {
+                    false => grid.response([0.0, 0.0, at[2] + kz]).abs(),
+                    true => q
+                        .iter()
+                        .map(|q| grid.response(std::array::from_fn(|a| at[a] + q[a])).abs())
+                        .fold(0.0, f64::max),
+                };
                 let total = sum.iter().zip(tissues.mass).map(|(v, m)| v.norm() * m);
                 bound.push(depth * total.sum::<f64>());
                 out.seen.push(Coherence {
@@ -190,9 +206,11 @@ pub fn tabulate(
             adc: least(tissues.adc).max(0.0),
         };
         if written {
-            places = Places::step(graph, i, w, &mut hops);
+            places = places.step(graph, i, w, &mut hops);
         } else {
-            let (after, wrong) = places.advance(graph, i, &seen, &bounds, reach, w, &mut hops)?;
+            let (after, wrong) = places
+                .advance(graph, i, &seen, &bounds, reach, w, &mut hops)
+                .map_err(|e| Error::Value(format!("{e} or use method='cells'")))?;
             places = after;
             out.merged = out.merged.max(wrong);
         }

@@ -87,8 +87,9 @@ def off(seq, maps, scanner, device="cpu", *, run=play, n=N, **kw):
 def test_a_moving_patient_of_long_t2_at_short_tr(device, motion):
     seq = echo_lines()
     errors = ScannerErrors(motion=None if motion is None else moved(seq, **motion))
-    # Turned, the weak coherences of the last sample fall inside the band of one method only.
-    assert off(seq, patient(), dataclasses.replace(head(), errors=errors), device) < 2e-4
+    scanner = dataclasses.replace(head(), errors=errors)
+    # At 1e-4 the cells leave out coherences worth 2.4e-4 of the largest sample.
+    assert off(seq, patient(), scanner, device, min_amplitude=2e-5) < 1e-4
 
 
 @pytest.mark.parametrize("device", DEVICES)

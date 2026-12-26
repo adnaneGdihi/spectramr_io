@@ -41,7 +41,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   merged coherences leave. `docs/scanner-twin.md` states the differences from `"cells"`: up to `9e-4` at
   b = 1000 s/mm^2 and in single samples after a change of pose in a strong off-resonance. Eddy currents with
   unspoiled states (balanced SSFP, unspoiled gradient echo) have no reference at ordinary train lengths. The
-  default, `"cells"`, is unchanged, and no longer propagates states that no readout sees.
+  default, `"cells"`, no longer propagates states that no readout sees.
+- Fixed: under a rotation of the object, `play` and `play_volume` took the response of a cell (the band of
+  the cell grid, the sinc of the slice) at the wavevector of the sequence, and `scan_volume` at that of the
+  scanner. It is now that in the object, with the poses a coherence was made in. Plays with a
+  rotation differ from before: by up to `2e-2` of the largest sample in 2-D (3 degrees, TR 100 ms), and by
+  `1.4e-1` in a 3-D gradient echo at TR 30 ms whose object nods by 6 degrees. Without one they are bit for
+  bit those of before.
 - `nufft_3d` interpolates about 8 times faster on CUDA, in another order of summation: its samples, and the
   closed-form volumes of `scan_volume` and `scan_moving_volume` under motion or gradient errors, differ
   from before by up to `1.8e-7` of the largest.

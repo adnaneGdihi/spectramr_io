@@ -73,16 +73,15 @@ def add(
     q, line = on(got["q"])[on(readout)], on(readout)
     turns = k[:, None, 3]
     if seen.poses is None:
-        where = played = k[:, None, :3] + q
+        where = k[:, None, :3] + q
     else:
         rot, shift = (v[on(pose[readout])] for v in seen.poses)
         where = k[:, None, :3] + q @ rot  # R^T q
-        played = where @ rot.mT
         turns = turns + (q @ (shift[:, :, None] * 1e-3))[..., 0]
-    # What a cell of finite size returns at the k its scanner plays, as in the sequence engine.
+    # What a cell returns, as in the sequence engine: cells turn with the object, so in its frame.
     cell = k.new_tensor(step[1:])  # in double precision: the last sample lies on the edge
-    inside = ((played[..., [1, 0]] * cell).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
-    size = torch.sinc(played[..., 2] * step[0]) * inside
+    inside = ((where[..., [1, 0]] * cell).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
+    size = torch.sinc(where[..., 2] * step[0]) * inside
     # A spoiler may turn many times across a cell; whole turns are one phase for all of them.
     at = torch.stack([where[..., 2 - i] * step[i] for i in range(3)])
     whole = torch.where(at.abs() > 1.0, at.round(), 0.0)

@@ -2,15 +2,14 @@
 //!
 //! The graph is that of the sequence as written. What it holds as one state may have come there by
 //! ways that a move or an error set apart, so every state has [`Place`]s: one in most, more where a
-//! single one would put an amplitude off by more than [`SPLIT`].
+//! single one would put an amplitude off by more than [`Rule::split`].
 
 use super::graph::{A, B, Graph, Route, Z, b_value};
 use super::lanes::{Hop, LANES};
+use super::reach::{Bounds, Reach, Rule, Seen};
 use crate::core::error::{Error, Result};
 use std::f64::consts::TAU;
 
-/// The amplitude (of the equilibrium) times radians that one place may stand in for another.
-const SPLIT: f64 = 2e-6;
 /// Diffusion weightings below this (s/mm^2) change no tissue by more than 4e-6.
 const MIN_B: f64 = 1e-3;
 /// Amplitudes below this are gone.
@@ -18,14 +17,6 @@ const GONE: f64 = 1e-12;
 /// Places all states of one period may take.
 const MAX_PLACES: usize = 1 << 16;
 const NONE: u32 = u32::MAX;
-
-/// How far off a coherence may be at most: the largest coordinates of a cell (m), and by how much its
-/// off-resonance differs between poses (Hz).
-#[derive(Clone, Copy, Debug)]
-pub struct Reach {
-    pub m: [f64; 3],
-    pub hz: f64,
-}
 
 /// `[kx, ky, kz, turns]` in the object's frame of the slot that the state's own sign belongs to.
 #[derive(Clone, Copy, Debug)]
@@ -42,25 +33,9 @@ pub(super) struct Places {
     place: Vec<Place>,
     past: Vec<f64>,
     np: usize,
+    rule: Rule,
     /// The first place of every state.
     head: Vec<u32>,
-}
-
-/// One period as the object sees it: the moments turned into its frame, its pose and its length.
-pub(super) struct Seen {
-    pub q: [f64; 4],
-    pub m1: [f64; 3],
-    pub b: f64,
-    pub dt: f64,
-    pub pose: usize,
-}
-
-/// What bounds the amplitude a hop carries: the largest of every slot of every place, the slowest
-/// decays (transverse, stored) and the smallest ADC.
-pub(super) struct Bounds<'a> {
-    pub size: &'a [[f32; 3]],
-    pub decay: [f64; 2],
-    pub adc: f64,
 }
 
 fn vector(k: [f64; 4]) -> [f64; 3] {
@@ -69,7 +44,7 @@ fn vector(k: [f64; 4]) -> [f64; 3] {
 
 impl Places {
     /// Everything at rest along z; `np` poses, 0 for one.
-    pub fn new(np: usize) -> Self {
+    pub fn new(np: usize, rule: Rule) -> Self {
         Places {
             place: vec![Place {
                 k: [0.0; 4],
@@ -78,6 +53,7 @@ impl Places {
             }],
             past: vec![0.0; np],
             np,
+            rule,
             head: vec![0],
         }
     }
@@ -86,8 +62,26 @@ impl Places {
         self.place.len()
     }
 
+    /// The moment of a place in the object's frame.
+    pub fn moment(&self, place: usize) -> [f64; 3] {
+        vector(self.place[place].k)
+    }
+
+    /// `of` every place, one per state given.
+    pub fn keys(&self, of: &[[f64; 4]]) -> Vec<[f64; 4]> {
+        let mut out = vec![[0.0; 4]; self.len()];
+        for (&head, key) in self.head.iter().zip(of) {
+            let mut at = head;
+            while at != NONE {
+                out[at as usize] = *key;
+                at = self.place[at as usize].other;
+            }
+        }
+        out
+    }
+
     /// The places after `period` of the sequence as written, which are the states of `g`.
-    pub fn step(g: &Graph, period: usize, w: usize, hops: &mut Vec<Hop>) -> Places {
+    pub fn step(&self, g: &Graph, period: usize, w: usize, hops: &mut Vec<Hop>) -> Places {
         let place = |k: &[f64; 4]| Place {
             k: [k[0], k[1], k[2], 0.0],
             size: f64::INFINITY,
@@ -108,6 +102,7 @@ impl Places {
             place,
             past,
             np,
+            rule: self.rule,
             head,
         }
     }
@@ -159,7 +154,8 @@ impl Places {
         let mut at = self.head[state];
         while at != NONE {
             let off = self.off(at as usize, &k, past, reach);
-            if off < least {
+            let rest = at == 0 && self.rule.rest_apart && k != [0.0; 4];
+            if off < least && !rest {
                 (best, least) = (at, off);
             }
             at = self.place[at as usize].other;
@@ -168,7 +164,7 @@ impl Places {
         if best != NONE {
             let p = &mut self.place[best as usize];
             let wrong = cost(p);
-            if wrong <= SPLIT {
+            if wrong <= self.rule.split {
                 let p = &mut self.place[best as usize];
                 p.size += size;
                 let share = if p.size.is_finite() {
@@ -216,7 +212,7 @@ impl Places {
         hops: &mut Vec<Hop>,
     ) -> Result<(Places, f64)> {
         debug_assert_eq!(w % LANES, 0);
-        let mut next = Places::new(self.np);
+        let mut next = Places::new(self.np, self.rule);
         next.head.resize(g.keys[period + 1].len(), NONE);
         let routes = &g.routes[period];
         hops.clear();
@@ -283,8 +279,8 @@ impl Places {
         }
         if next.len() > MAX_PLACES {
             return Err(Error::Value(format!(
-                "play by tissue: the motion sets {} coherences apart after RF pulse {period}, more \
-                 than {MAX_PLACES}; use method='cells' or raise min_amplitude",
+                "play: the motion sets {} coherences apart after RF pulse {period}, more than \
+                 {MAX_PLACES}; raise min_amplitude",
                 next.len()
             )));
         }

@@ -6,12 +6,18 @@ fn a_place_is_new_only_where_another_would_put_much_amplitude_wrong() {
         m: [0.1; 3],
         hz: 1.0,
     };
-    let mut p = Places::new(2);
+    let mut p = Places::new(
+        2,
+        Rule {
+            split: 2e-6,
+            rest_apart: false,
+        },
+    );
     p.head.push(NONE);
     let k = [100.0, 0.0, 0.0, 0.0];
     assert_eq!(p.land(1, k, &[0.0, 0.0], 0.5, &reach), (1, 0.0));
     let (at, wrong) = p.land(1, [100.001, 0.0, 0.0, 0.0], &[0.0, 0.0], 1e-3, &reach);
-    assert!(at == 1 && wrong > 0.0 && wrong < SPLIT);
+    assert!(at == 1 && wrong > 0.0 && wrong < p.rule.split);
     // Half a turn away: too far for this amplitude, and near enough for a faint one.
     let far = [100.0, 0.0, 0.0, 0.5];
     assert_eq!(p.land(1, far, &[0.0, 0.0], 1e-7, &reach).0, 1);

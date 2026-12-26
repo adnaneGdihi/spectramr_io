@@ -168,6 +168,12 @@ def poses(motion: Motion | None, seq: Any) -> tuple[list[tuple[Any, Any]], list[
     return out, [int(i) for i in index.reshape(-1)]
 
 
+def turns(motion: Motion | None) -> str | None:
+    """How ``motion`` turns the object: ``in_plane``, ``any`` or, not at all, None."""
+    x, y, z = _pose_table(motion)[:, 3:].any(0) if _moving(motion) else (0, 0, 0)
+    return "any" if x or y else "in_plane" if z else None
+
+
 def fat_suppressed(maps: Any, share: float) -> Any:
     """``maps`` with the proton density of fat cells reduced by ``share``. An ideal spectral
     saturation: its pulse, its recovery and water it may also touch are not modelled."""

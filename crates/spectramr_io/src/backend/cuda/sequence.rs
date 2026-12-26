@@ -110,10 +110,15 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
     }
     let mut samples = Vec::new();
     for (r, seen) in p.readouts.iter().zip(&g.seen) {
+        let pose = poses
+            .of(&p.periods[r.period])
+            .and_then(|i| poses.current(i));
         for s in seen {
             for (q, t) in r.q.iter().zip(&r.t_s) {
                 let k: [f64; 3] = std::array::from_fn(|a| s.k[a] + q[a]);
-                samples.extend([k[0], k[1], k[2], grid.response(k), *t]);
+                let q = pose.map_or(*q, |p| p.turned(*q));
+                let own = std::array::from_fn(|a| s.own[a] + q[a]);
+                samples.extend([k[0], k[1], k[2], grid.response(own), *t]);
             }
         }
     }
