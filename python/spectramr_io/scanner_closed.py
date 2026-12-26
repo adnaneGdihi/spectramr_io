@@ -3,7 +3,7 @@ repetition's recursion, then a readout sum over x and one matrix transform each 
 
 Served: spin echo and spoiled gradient echo, one readout per excitation, constant flip angles,
 TE and TR, lines in any order, a 3-D matrix (``scan_volume``) or a 2-D slice with a slice profile
-(``scan``), and in ``scan_volume`` the fast spin echo of ``scanner_closed_echo``. Transverse
+(``scan``, through ``scanner_closed_slice``), and in ``scan_volume`` the fast spin echo of ``scanner_closed_echo``. Transverse
 magnetisation is assumed gone at the next excitation, so it agrees with the sequence engine as far
 as ``exp(-TR/T2)`` is small; anything else is refused by name. A volume with gradient errors, motion
 or concomitant fields goes through ``scanner_lines``; a slice or an echo train with them is refused.
@@ -20,7 +20,7 @@ from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors,
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import echo_amplitude, read_cartesian, refuse, refuse_unsteady
 
-__all__ = ["noisy", "scan_slice", "scan_volume"]
+__all__ = ["noisy", "scan_volume"]
 
 
 def _kspace(
@@ -284,77 +284,5 @@ def scan_volume(
         noise_std=np.full(readouts, std),
         states=states,
         dropped=dropped,
-    )
-    return _convert(out, scanner)
-
-
-def _pixels_of(scanner: Any, maps: Any, matrix: tuple, os: int, threads: int | None) -> Any:
-    """The scanner's coils at the pixel centres, as ``Scan.coil_maps`` holds them."""
-    import torch
-
-    from spectramr_io.scanner_entries import _pixels
-    from spectramr_io.scanner_twin import _given_coils, _seed
-
-    if (given := _given_coils(scanner, maps.pd)) is not None:
-        return _pixels(given, os)
-    host = _native.scanner_coil_maps(
-        matrix, tuple(maps.pd.shape), int(scanner.n_coils),
-        _seed("coil_seed", scanner.coil_seed), False, threads,
-    )  # fmt: skip
-    return torch.from_numpy(host).to(maps.pd.device)
-
-
-def scan_slice(
-    seq: PulseqSequence,
-    maps: Any,
-    scanner: Any,
-    *,
-    noise_seed: int | None,
-    threads: int | None,
-) -> Any:
-    """``scan`` of one slice with a slice profile: the signal of the bins through the slice, summed
-    before the transform. Returns a ``Scan`` whose method is ``closed``."""
-    import numpy as np
-    import torch
-
-    from spectramr_io.scanner_twin import Scan, _convert
-    from spectramr_io.scanner_volume import _coils, _noise_std
-
-    if _per_line(scanner):
-        raise refuse("gradient errors, motion and concomitant fields of a slice are not in it")
-    errors = scanner.errors
-    events = seq.timeline()
-    nx = len(events[0].k) if events else 0
-    h, w = maps.pd.shape
-    if not nx or w % nx or h % (w // nx):
-        raise ValueError(f"closed form: the object grid {h} x {w} does not match {nx} samples")
-    os = w // nx
-    ny = h // os
-    width = float(maps.slice_mm) * errors.slice_extent
-    bins = errors.slice_bins
-    dz = width / bins
-    rel = (np.arange(bins) + 0.5) * dz - 0.5 * width
-    scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
-    coils = _coils(scanner, maps, (1, h, w), (ny, nx), threads)
-    kspace, a, std, _ = _run(
-        seq, [maps] * bins, scanner, matrix=(ny, nx), z_mm=[float(v) for v in rel], layer_mm=dz, voxel_mm=float(maps.slice_mm),
-        weight=dz / float(maps.slice_mm), scales=scales,
-        coils=coils.expand(-1, bins, -1, -1),
-        noise=tuple(_noise_std(seq, maps, scanner, (ny, nx), float(maps.slice_mm))),
-        noise_seed=noise_seed, t2_prime_ms=None, threads=threads,
-    )  # fmt: skip
-    rows = np.rint(a["ky"] * float(maps.fov_mm[0]) * 1e-3).astype(np.int64) + ny // 2
-    pixel = _pixels_of(scanner, maps, (ny, nx), os, threads)
-    event = a["events"][a["reference"]]
-    out = Scan(
-        kspace=kspace,
-        line_index=torch.from_numpy(rows).to(maps.pd.device),
-        coil_maps=pixel,
-        te_ms=float(event.sample_times_s[nx // 2] - event.t_excitation_s) * 1e3,
-        tr_ms=a["tr"] * 1e3,
-        b_value=a["b"],
-        b_tensor=np.asarray(a["b_tensor"]),
-        noise_std=std,
-        method="closed",
     )
     return _convert(out, scanner)

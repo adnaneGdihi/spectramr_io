@@ -2,6 +2,11 @@
 every cell from an extended phase graph, with stimulated echoes, at the steady state of the
 repetition. Each ``(ky, kz)`` line takes the amplitude of the echo that read it.
 
+This is not the graph of ``kernels/epg.rs`` (nor of the parity owner it ports): that one takes one
+refocusing angle, starts from equilibrium, returns the echoes only, on the CPU, and has no Python
+binding. A steady state also needs the longitudinal magnetisation left at the end of the train, one
+angle per echo and the device of the maps, so the graph is written here, with the same conventions.
+
 The graph keeps the pathways a crushed, balanced train refocuses. Longitudinal orders above zero
 and transverse magnetisation left by one repetition are dropped. ``play`` computes the same echoes
 from the file's gradients and is the reference. The result is SIMULATED data.
@@ -153,7 +158,7 @@ def read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
     }
 
 
-def _train(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tuple[Any, Any]:
+def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tuple[Any, Any]:
     """The echoes ``(echo, 2, cell)`` and the order-zero ``Mz`` at the end of the train,
     ``(2, cell)``, from ``Mz`` of 0 and of 1 before the excitation ``angle``. ``e1`` and ``e2``
     are the relaxation over half an echo spacing."""
@@ -201,7 +206,7 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
         t1, t2 = t1 * 1e-3, t2 * 1e-3
         rad = math.pi / 180.0
         span = len(a["refocus"]) * a["esp"]
-        echoes, z = _train(
+        echoes, z = _train_from_unit_mz(
             a["flip"] * rad * b1,
             [r * rad * b1 for r in a["refocus"]],
             torch.exp(-0.5 * a["esp"] / t1),

@@ -262,6 +262,16 @@ k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train
 per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
 neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
 
+With `te_ms` in the middle of the train the echoes before and after it alternate outwards, so the T2
+filter steps up and down near the centre of k-space and leaves ripple in flat regions. This follows
+from the view order, not from the closed form (the engine agrees). For T2 80 ms, 150 degrees, 16
+echoes of 8 ms and `te_ms` 96 on 128 x 128 x 32, the filter alone leaves 4.2 % standard deviation in
+the core of a flat ellipsoid (none unfiltered); an order linear in signed `ky` would leave 0.7 % but
+is not offered. With `te_ms` at the first or last echo the filter is monotonic in the radius.
+The 2-D train of the same family uses the same order.
+
+The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
+
 Against `play_volume` on a 48 x 48 x 8 slab (V100, 2 coils, B0, B1 0.7 to 1.3, T2 60 to 110 ms,
 TR 3 s, 16 echoes of 8 ms; relative L2 of k-space, of the root-sum-of-squares image):
 

@@ -85,8 +85,9 @@ python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a
 python/spectramr_io/patient_twin.py,137,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,50,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
-python/spectramr_io/scanner_closed.py,360,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
-python/spectramr_io/scanner_closed_echo.py,243,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
+python/spectramr_io/scanner_closed.py,288,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
+python/spectramr_io/scanner_closed_echo.py,248,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
+python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,130,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,293,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,139,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
