@@ -22,6 +22,7 @@ from spectramr_io.tissue_maps import TissueMaps
 __all__ = [
     "DENSITY_KNOTS",
     "GrowthFields",
+    "GrowthLaw",
     "GrowthParams",
     "face_coefficients",
     "grow_tumour",
@@ -78,6 +79,28 @@ class GrowthFields:
         return float(self.d_scale.max()), float((self.rate.abs() + self.rate_u.abs()).max())
 
 
+@dataclass(frozen=True)
+class GrowthLaw:
+    """Tables over equally spaced densities from 0 to 1, on the device of the maps: ``rate``
+    multiplies ``rho u (1 - u)`` and ``diffusion`` (>= 0) multiplies ``D``."""
+
+    rate: Any
+    diffusion: Any
+
+    def bounds(self, like: Any) -> tuple[float, float]:
+        """Largest ``diffusion`` and ``|rate|``, after checking the two tables."""
+        import torch
+
+        for name, t in (("rate", self.rate), ("diffusion", self.diffusion)):
+            if t.ndim != 1 or len(t) < 2 or t.device != like.device:
+                raise ValueError(f"GrowthLaw.{name} must be a table on the maps' device")
+            if not bool(torch.isfinite(t).all()):
+                raise ValueError(f"GrowthLaw.{name} is not finite")
+        if not bool((self.diffusion >= 0).all()):
+            raise ValueError("GrowthLaw.diffusion must not be negative")
+        return float(self.diffusion.max()), float(self.rate.abs().max())
+
+
 def _tissue(maps: TissueMaps, *names: str) -> Any:
     ids = [i for i, name in enumerate(maps.label_names) if name in names]
     mask = maps.labels == -1
@@ -108,6 +131,7 @@ def grow_tumour(
     rates: Sequence[tuple[float, float, float]] = (),
     events: Sequence[tuple[float, Any]] = (),
     fields: GrowthFields | None = None,
+    law: GrowthLaw | None = None,
 ) -> list[Any]:
     """Cell density at each of ``days`` (ascending) after a seed of 2 mm at cell ``site``.
 
@@ -115,7 +139,8 @@ def grow_tumour(
     between those days cells die at ``k`` per day (log-kill). ``events`` are ``(day, fn)``:
     ``fn(u)`` returns the new density and a bool mask of removed tissue, which no cell enters
     again. An event of a day acts before the density of that day is returned. ``fields`` replaces
-    ``params.rho`` and scales ``D``; with ``rates`` its ``rate_u`` must be 0.
+    ``params.rho`` and scales ``D``; with ``rates`` its ``rate_u`` must be 0. ``law`` makes the
+    rate and ``D`` depend on ``u``; a kill then follows the growth of each step.
     """
     import torch
 
@@ -139,6 +164,11 @@ def grow_tumour(
         d_scale_max, r_max = fields.bounds(d)
         d, d_max = d * fields.d_scale.float(), d_max * d_scale_max
     rho, rho_u = (p.rho, None) if fields is None else (fields.rate.float(), fields.rate_u.float())
+    tables = None
+    if law is not None:
+        d_law_max, f_max = law.bounds(d)
+        d_max, r_max = d_max * d_law_max, r_max * f_max
+        tables = (law.rate.float(), law.diffusion.float())
 
     dy, dx, dz = face_coefficients(d, hy, hx, hz if deep else None)
     if initial is None:
@@ -160,7 +190,7 @@ def grow_tumour(
     )
     stops = [t for t in stops if 0 <= t <= days[-1]]
     # The explicit step keeps u in [0, 1] when dt (2 D (1/hx^2 + 1/hy^2) + rho) <= 1.
-    limit = 0.9 / (2 * d_max * (1 / hx**2 + 1 / hy**2) + r_max)
+    limit = 0.9 / max(2 * d_max * (1 / hx**2 + 1 / hy**2) + r_max, 1e-12)
     out, now = [], 0.0
     # Each step is far smaller than a thread hand-over: on a shared node a thread pool made it
     # over 400 times slower.
@@ -172,7 +202,9 @@ def grow_tumour(
             dt = (day - now) / steps if steps else 0.0
             kill = sum(k for start, stop, k in rates if start <= now and day <= stop)
             # Under treatment the growth and kill of a step are solved exactly.
-            if fields is None:
+            if law is not None:
+                gain, crowding = math.exp(-kill * dt), 0.0
+            elif fields is None:
                 r = p.rho - kill
                 gain = math.exp(r * dt)
                 crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
@@ -185,7 +217,8 @@ def grow_tumour(
             # The layers diffuse in their own substeps: the in-plane step is that of one slice, so a
             # stack that is uniform in z grows exactly as its slice does.
             zsteps = math.ceil(dt * 2 * d_max / hz**2 / 0.9) if dz is not None else 0
-            step = Step(steps, dt, rho, bool(kill), gain, crowding, zsteps, rho_u)
+            treated = bool(kill) and law is None
+            step = Step(steps, dt, rho, treated, gain, crowding, zsteps, rho_u, tables)
             u = advance(u, (dy, dx, dz), step)
             now = day
             while pending and pending[0][0] <= day:
