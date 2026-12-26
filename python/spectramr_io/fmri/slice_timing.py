@@ -90,12 +90,12 @@ def correct_slice_timing(
     if not 0 <= reference_s < tr_s:
         raise ValueError(f"reference_s must lie in [0, tr_s), got {reference_s}")
     n = series.shape[-1]
-    both = torch.cat([series.to(torch.float64), series.flip(-1).to(torch.float64)], -1)
     f = torch.fft.rfftfreq(2 * n, device=series.device, dtype=torch.float64)
-    shift = torch.as_tensor((reference_s - times) / tr_s, device=series.device)
-    view = [1] * series.ndim
-    view[axis] = -1
-    angle = 2 * math.pi * f * shift.reshape(view)
-    phase = torch.polar(torch.ones_like(angle), angle)
-    out = torch.fft.irfft(torch.fft.rfft(both) * phase, n=2 * n)
-    return out[..., :n].to(series.dtype)
+    out = torch.empty_like(series)
+    for i, shift in enumerate(((reference_s - times) / tr_s).tolist()):  # bounds the memory
+        x = series.select(axis, i).to(torch.float64)
+        angle = 2 * math.pi * f * shift
+        phase = torch.polar(torch.ones_like(angle), angle)
+        moved = torch.fft.irfft(torch.fft.rfft(torch.cat([x, x.flip(-1)], -1)) * phase, n=2 * n)
+        out.select(axis, i).copy_(moved[..., :n])
+    return out

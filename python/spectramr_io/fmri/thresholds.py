@@ -40,11 +40,11 @@ def _beta(a: float, b: float, x: Any, rest: Any) -> Any:
     norm = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
     front = torch.exp(norm + torch.xlogy(a, x) + torch.xlogy(b, rest))
     direct = x < (a + 1) / (a + b + 2)
-    return torch.where(
-        direct,
-        front * _fraction(a, b, x) / a,
-        1 - front * _fraction(b, a, rest) / b,
-    )
+    out = torch.empty_like(front)
+    out[direct] = front[direct] * _fraction(a, b, x[direct]) / a
+    far = ~direct
+    out[far] = 1 - front[far] * _fraction(b, a, rest[far]) / b
+    return out
 
 
 def t_to_p(t: Any, dof: int) -> Any:
@@ -55,12 +55,16 @@ def t_to_p(t: Any, dof: int) -> Any:
     return _beta(dof / 2, 0.5, dof / (dof + t2), t2 / (dof + t2)).clamp(0, 1)
 
 
-def t_to_z(t: Any, dof: int) -> Any:
-    """The standard normal deviate with the same tail probability as ``t``, float64."""
+def p_to_z(p: Any, t: Any) -> Any:
+    """The standard normal deviate of the two-sided ``p`` with the sign of ``t``, float64."""
     import torch
 
-    one = (t_to_p(t, dof) / 2).clamp(min=_TINY)
-    return -torch.special.ndtri(one) * torch.sign(t.double())
+    return -torch.special.ndtri((p / 2).clamp(min=_TINY)) * torch.sign(t.double())
+
+
+def t_to_z(t: Any, dof: int) -> Any:
+    """The standard normal deviate with the same tail probability as ``t``, float64."""
+    return p_to_z(t_to_p(t, dof), t)
 
 
 @dataclass(frozen=True)

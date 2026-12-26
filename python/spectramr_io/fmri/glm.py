@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.fmri.design import Design
-from spectramr_io.fmri.thresholds import t_to_p, t_to_z
+from spectramr_io.fmri.thresholds import p_to_z, t_to_p
 
 __all__ = ["Contrast", "GLMFit", "fit_glm"]
 
@@ -77,7 +77,8 @@ class GLMFit:
         effect = (self.beta * c).sum(-1)
         variance = self.sigma2 * spread.reshape(self.rho.shape)
         t = torch.where(variance > 0, effect / variance.sqrt(), 0.0)
-        return Contrast(effect, variance, t, t_to_z(t, self.dof), t_to_p(t, self.dof), self.dof)
+        p = t_to_p(t, self.dof)
+        return Contrast(effect, variance, t, p_to_z(p, t), p, self.dof)
 
 
 def _cholesky(grams: tuple[Any, Any, Any], rho: Any) -> Any:
