@@ -89,7 +89,7 @@ def _play_stack(
     import numpy as np
     import torch
 
-    from spectramr_io.scanner_twin import PLAY, Played, _convert, _object, _seed
+    from spectramr_io.scanner_twin import PLAY, Played, _convert, _object, _seed, _spread
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
     layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
@@ -109,6 +109,7 @@ def _play_stack(
     }
     bend = errors.gradient_nonlinearity
     bend = None if bend is None or bend.linear() else bend
+    spread = _spread(scanner, pd, len(z_mm))
     total, out = None, None
     states, dropped = 0, 0.0
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
@@ -165,6 +166,7 @@ def _play_stack(
             warp=warp,
             noise_std=noise_std_of,
             layers=pairs,
+            spread=spread if spread is None or spread.ndim == 3 else spread[:, i].contiguous(),
             **gradients,
         )
         total, out = res["signal"], res
@@ -286,6 +288,8 @@ def play_volume(
             f"play_volume: {len(layers)} layers are not a whole number per {nz} voxels"
         )
     first = layers[0]
+    if any(getattr(m, "flow", None) is not None for m in layers):
+        raise ValueError("play_volume: flowing blood (maps.flow) is modelled for one slice only")
     for name in ("adc_known", "field_t", "fov_mm", "slice_mm"):
         if len({getattr(m, name) for m in layers}) > 1:
             raise ValueError(f"play_volume: the layers differ in {name}")
