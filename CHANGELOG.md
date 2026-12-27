@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the off-resonance map of a functional series stood still while the head moved through it, which made most of
+  the noise of motion. It moves with the head now (`functional_series(field="head")`), and `field="scanner"` is the way
+  back. Series with head motion and a map in `b0_hz` change; all others keep their bits.
+- Changed: the breath and heart parts of `PhysiologicalNoise` have patterns 5 mm wide (`cycle_length_mm`) instead of 25,
+  so that they average out over a region, as was measured. Series with `noise` change.
 - `with_r2_prime` gives the tissues of a patient their R2' from measured T2* (brain, heart, liver, kidney, lung,
   spleen, muscle, cartilage, prostate), which `play`, `play_volume`, `scan`, `scan_volume`, the saturation scans
   and `functional_series` take. Off by default: scans of maps without it are the same to the bit.

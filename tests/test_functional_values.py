@@ -248,6 +248,7 @@ def test_published_nuisances():
         lambda: PhysiologicalNoise(ratio=-0.1),
         lambda: PhysiologicalNoise(ratio="kruger"),
         lambda: PhysiologicalNoise(patterns=0),
+        lambda: PhysiologicalNoise(cycle_length_mm=0.0),
     ],
 )
 def test_unknown_sizes_are_refused(make):
