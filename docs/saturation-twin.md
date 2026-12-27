@@ -273,26 +273,77 @@ host (P100 node); the field is interpolated on the device of the maps.
 
 ## Asymmetry against measurements
 
-`100 (Z(-d) - Z(+d))` in percent, homogeneous field:
+**The asymmetry at 3.5 ppm is not quantitative.** `100 (Z(-d) - Z(+d))` in percent, each with the paper's own
+saturation, readout and definition, solved by a separate double-precision program, against people. The spread
+is between people; where a paper gives none, a deviation is counted in units of 0.5. The last column is the
+table `noe_liu_2013`.
+
+| | Tissue | Measured | Twin | Deviation, spreads | `noe_liu_2013` |
+|---|---|---|---|---|---|
+| 3 T, 0.6 uT, 75 pulses of 20 ms, half duty (Sun, in [Zhou 2022](https://doi.org/10.1002/mrm.29241)) | white | -4.2 | -0.9 | 6.5 | -2.5 |
+| 3 T, 1 uT, 500 ms ([Zhao 2011](https://doi.org/10.1002/mrm.22891), 4 people) | white | about -2.2 | -1.4 | 1.6 | -2.6 |
+| the same, 2 uT | white | 0.21 (0.17) | -1.7 | -11.2 | -2.7 |
+| the same, 4 uT | white | about 2.2 | -0.6 | -5.5 | -0.9 |
+| 3 T, 2 uT, 4 x 200 ms ([Kroh 2025](https://doi.org/10.1002/nbm.70177), 10 people) | white | 0.03 (0.45) | -1.7 | -3.9 | -2.7 |
+| the same | cortical grey | 0.33 (0.50) | -1.9 | -4.4 | -1.9 |
+| the same train ([Zhang 2016](https://doi.org/10.1007/s00330-015-4188-z), children, value at maturity) | white | -0.44 | -1.7 | -2.6 | -2.7 |
+| the same | deep grey | 0.79 | -1.9 | -5.3 | -1.9 |
+| 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 0.7 uT rms of the train ([Paech 2014](https://doi.org/10.1371/journal.pone.0104181)) | white | -8.4 (1.2) | -3.6 | 4.0 | -4.5 |
+| 7 T, 25 ms pulse of 1 uT peak ([Jones 2012](https://doi.org/10.1002/mrm.23141)) | white | -3.5 (1.3) | -1.2 | 1.8 | -1.9 |
+| the same | cortical grey | -1.5 (1.3) | -0.4 | 0.9 | -0.4 |
+| the same | caudate | -2.7 (2.6) | -0.4 | 0.9 | -0.4 |
+
+The sum of squared deviations is 270 at 3 T and 21 at 7 T, and 445 and 14 with `noe_liu_2013`; with no spread
+taken below 0.5 it is 157 and 21, and 183 and 14.
+
+What is wrong, as far as it is known:
+
+* **It is not the comparison.** The 0.17 of Zhao 2011, of four people, makes one point out of eight half of the
+  sum, but with 0.5 for it the point still lies 3.8 spreads away. Three papers with two trains and two
+  readouts agree on zero at 2 uT, all divide by an unsaturated image, and the twin is below zero at every
+  amplitude, so no other reading of the amplitude helps. T1 from 0.8 to 1.3 s changes 0.2.
+* **It is the dependence on the amplitude.** Measured, the asymmetry of white matter runs from -4 at 0.6 uT to +2 at
+  4 uT; the twin stays between -0.6 and -1.7. It has too little slow Overhauser effect at low amplitude and
+  too little downfield exchange at high amplitude, 2 to 3 points at 2 uT and above.
+* **What makes up the twin's value** at 2 uT in white matter: without the shift of the bound line it is -0.5,
+  without the Overhauser pool -0.7, without either +0.5. The shift must stay: with it the asymmetry is -3.4 at
+  10 ppm, where the solutes do not reach and "a few percent" are measured
+  ([Hua 2007](https://doi.org/10.1002/mrm.21387),
+  [van Zijl 2018](https://doi.org/10.1016/j.neuroimage.2017.04.045)); without it, -0.1.
+* **No published pool fills the gap.** The amine of the table adds 0.07, `hydroxyl` 0.02. Three times
+  the rate of the amide, its size doubled, or the bound line of 500 or 1500 Hz (Limits) bring no agreement
+  either.
+
+Therefore: use differences between tissues of one scan, not the level of the asymmetry; do not train a
+network to give the APT-weighted value of healthy brain in percent. The record of a CEST scan says so:
+`record["asymmetry_check"]` holds `quantitative: False` and the comparison above that is nearest in field and
+amplitude (`tissue`, `field_t`, `b1_ut`, `measured`, `simulated`, `doi`).
+
+`tissue_pools(maps, table="noe_liu_2013")` takes the Overhauser pool of white matter 2.03 times that of grey
+matter, the ratio 2.39 to 1.18 % of [Liu 2013](https://doi.org/10.1002/mrm.24560) at 7 T;
+[Geades 2017](https://doi.org/10.1002/mrm.26459) has 5 and 3 %. The table `standard` copies grey matter. MS
+lesions, stroke, cerebellum and brainstem follow; grey matter, oedema and tumour are the same in both. It is
+closer at 7 T and below 1 uT, and farther at 2 uT and 3 T. Only the ratio is taken: the size, rate (26 1/s) and
+T2 (0.34 ms) of Liu 2013 belong to a model of one broad line on a bound pool centred on water, and all of it
+together fits the table above worse than either. The record names the table.
+
+Magnetisation transfer is closer. With the train of Zhang 2016 at 15.6 ppm the ratio is 30 % in white matter,
+measured 32 to 35 % in that of the lobes. **Deep grey matter has too little**: 17 % against 28 to 32 % in caudate, putamen and
+thalamus, because its bound pool is that of cortex, an assumption. A `bound_ratio` of 0.10 would give 29 %.
+
+At 7 T, for one reading of the amplitude of Paech 2014 ("pulse-train-average" 0.7 uT) in white matter, oedema
+and tumour rim, measured -8.4, -3.6 and -2.0 (1.2 each):
 
 | | White matter | Oedema | Tumour rim |
 |---|---|---|---|
-| 3 T, 3.5 ppm, 20 blocks of 100 ms, 1.5 uT | -1.9 | -2.5 | -1.1 |
-| 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 100 ms apart, 0.7 uT rms of a pulse | -2.2 | -1.4 | -0.9 |
-| the same, 0.7 uT rms of the train | -3.2 | -2.0 | -1.3 |
-| measured with that train, [Paech 2014](https://doi.org/10.1371/journal.pone.0104181) | -8.4 | -3.6 | -2.0 |
+| 0.7 uT rms of a pulse | -2.5 | -1.9 | -1.4 |
+| 0.7 uT rms of the train | -3.6 | -2.6 | -1.9 |
+| 0.7 uT linear mean of the train | -5.3 | -3.9 | -3.0 |
+| 1.14 uT rms of a pulse, which gives the `Z(+3.3)` of 0.855 seen in one patient | -4.3 | | |
 
-The last row is of normal-appearing white matter, peritumoral hyperintensity and enhancing tumour. The twin
-has their order and sign at 7 T and 38, 55 and 66 % of their size with the stronger reading of the amplitude
-(the paper gives the average over the train). No value was changed to come closer. What may explain the rest
-is not established: the parabola near water (below), sizes and rates of grey matter used for the solutes of
-white matter, the T1 and B1 of the subjects, and a readout that is not that of the paper.
-
-Most of the asymmetry of white matter is the shift of the bound line: with `bound_ppm` 0 the third row
-would be -0.6, -0.8 and -0.4. At 3 T the tumour lies above white matter for its solutes; with those
-of white matter it would lie below (-2.7). Oedema lies below white matter at 3 T, because less of the
-bound pool leaves more of the Overhauser effect visible. That is a result of the assumptions, not a
-finding.
+Oedema and tumour are inside the spread, white matter is not. At 3 T the tumour lies above white matter for
+its solutes; with those of white matter it would lie below. Oedema lies below white matter at 3 T, because less
+of the bound pool leaves more of the Overhauser effect visible: a result of the assumptions, not a finding.
 
 ## Cost and accuracy of the solution
 

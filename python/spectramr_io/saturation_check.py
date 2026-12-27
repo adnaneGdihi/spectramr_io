@@ -99,11 +99,14 @@ def check_poses(poses: Any, images: int) -> Any:
 
 
 def _check_kind(
-    patient: PatientSpec, values: Mapping[str, Mapping[str, float]] | None, measured: Sequence[str]
+    patient: PatientSpec,
+    values: Mapping[str, Mapping[str, float]] | None,
+    measured: Sequence[str],
+    table: str,
 ) -> None:
     kinds = [patient.pathology, *(d.pathology for d in patient.also)]
     lesions = [n for k in kinds for n in LESION_LABELS.get(k, ())]
-    if guessed := {n: q for n in lesions if (q := assumed(n, measured, values))}:
+    if guessed := {n: q for n in lesions if (q := assumed(n, measured, values, table))}:
         raise ValueError(f"saturation: not measured but assumed: {guessed}; give values= for them")
 
 
@@ -116,6 +119,7 @@ def check_saturation(
     values: Mapping[str, Mapping[str, float]] | None = None, extrapolate: bool = False,
     pool_cv: Spread | None = None, pool_spatial_cv: Spread | None = None,
     pool_length_mm: float | None = None, measured: Sequence[str] = (),
+    table: str = "standard",
     patient: PatientSpec | None = None, noise_seed: int | None = None, poses: Any = None,
     **options: Any,
 ) -> tuple[Encoding, list[tuple[float, float]]]:  # fmt: skip
@@ -123,7 +127,7 @@ def check_saturation(
 
     With ``maps`` the field, field of view and slice are theirs, and without they must be given, as
     the time a readout takes depends on them. ``solutes``, ``lineshape``, ``values``,
-    ``extrapolate`` and ``pool_cv``, ``pool_spatial_cv``, ``pool_length_mm``, ``measured`` are
+    ``extrapolate`` and ``pool_cv``, ``pool_spatial_cv``, ``pool_length_mm``, ``measured``, ``table`` are
     those of ``tissue_pools`` and judged where ``pools`` is not given. ``patient`` is a kind of patient,
     whose lesions are held to ``measured``; its other tissues are with ``maps``.
     ``options`` are those of ``play``. Returns the encoded readout and the ``(offset ppm, b1 uT)`` of
@@ -152,10 +156,10 @@ def check_saturation(
     if pools is None:
         check_pools(
             field_t, solutes, lineshape, values, extrapolate, pool_cv, pool_spatial_cv,
-            pool_length_mm, measured,
+            pool_length_mm, measured, table,
         )  # fmt: skip
         if patient is not None:
-            _check_kind(patient, values, measured)
+            _check_kind(patient, values, measured, table)
         lines, bound_t1_ms = {s: SOLUTES[s] for s in solutes}, 1000.0
     else:
         lines, lineshape, bound_t1_ms = pools.solutes, pools.lineshape, pools.bound_t1_ms

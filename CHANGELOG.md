@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `tissue_pools(table="noe_liu_2013")`: the Overhauser pool of white matter at the size of a fit at 7 T, closer to
+  the asymmetry measured there and farther from that at 3 T. The default table is unchanged. The docs now
+  compare the asymmetry with 12 published values: it is off by 2 to 3 points at 3 T and 2 uT. The record of a
+  CEST scan says it (`asymmetry_check`).
 - `tissue_pools` serves knees, hearts, abdomens and prostates: bound pools of cartilage, meniscus, muscle,
   liver, spleen, kidney, myocardium, blood and prostate and their lesions, with paper, field and model of each,
   and spreads between patients. New solutes `hydroxyl` and `phosphocreatine`. `record["assumptions"]` names what

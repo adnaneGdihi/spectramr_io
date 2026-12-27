@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from spectramr_io.pool_values_organs import organ_rows
 
-__all__ = ["BOUND", "FIELDS_T", "POOLS", "SOLUTES", "Solute"]
+__all__ = ["BOUND", "FIELDS_T", "SOLUTES", "TABLES", "Solute", "asymmetry_check"]
 
 _STANISZ = "Stanisz et al. 2005, doi:10.1002/mrm.20605, in vitro, as the pulseq-cest library has it"
 _VANZIJL = "van Zijl et al. 2018, doi:10.1016/j.neuroimage.2017.04.045, Table 1"
@@ -21,6 +21,11 @@ _CHRONIC = "size assumed; lower in lesions: Davies et al. 2004, doi:10.1191/1352
 _ACUTE = "size assumed; most abnormal when enhancing: Levesque et al. 2010, doi:10.1002/mrm.22244"
 _RAT = "rat 9L tumour at 9.4 T, fitted fraction {}: doi:10.1002/mrm.29675, Table 1"
 _ACID = "pH fall of 0.4 assumed, rate as 10^pH; slower in ischaemia: Zhou et al. 2003, doi:10.1038/nm907"
+
+_LIU = (
+    "grey matter x 2.39/1.18, relayed-Overhauser pools fitted in five people at 7 T: Liu et al. 2013, "
+    "doi:10.1002/mrm.24560"
+)
 
 #: Protons of pure water, mM.
 _WATER_MM = 111e3
@@ -94,11 +99,13 @@ def _scaled(row: dict[str, _Value], name: str, by: float, status: str, ref: str)
     return {**row, name: (row[name][0] * by, status, ref)}
 
 
-def _table() -> dict[str, dict[str, _Value]]:
+def _table(noe_liu: bool) -> dict[str, dict[str, _Value]]:
     guess = "assumption"
     grey = _bound(5.5e3 / _WATER_MM, 40.0, 9.0, _VANZIJL) | _solutes("source", _VANZIJL)
     white = _bound(0.139, 23.0, 10.0, _STANISZ) | _solutes(guess, "as grey matter")
     white["bound_ppm"] = (-2.34, "source", _HUA)
+    if noe_liu:
+        white = _scaled(white, "noe_ratio", 2.39 / 1.18, "derived", _LIU)
     mean = {
         n: ((v[0] + white[n][0]) / 2, guess, "mean of grey and white matter")
         for n, v in grey.items()
@@ -106,10 +113,16 @@ def _table() -> dict[str, dict[str, _Value]]:
     none = dict.fromkeys(grey, (0.0, guess, "no exchanging pool"))
     none["bound_t2_us"] = (10.0, guess, "unused: the pool is empty")
     lesion = {n: (v[0], guess, "as white matter") for n, v in white.items()}
+    # The tumour's Overhauser pool is a factor on grey matter in either table, that of oedema the same.
+    wet = (
+        {**lesion, "noe_ratio": (grey["noe_ratio"][0], guess, "as grey matter")}
+        if noe_liu
+        else lesion
+    )
     # Fractions to ratios: f / (1 - f).
     solid = (0.017 / 0.983) / (0.060 / 0.940)
     around = (0.022 / 0.978) / (0.060 / 0.940)
-    tumour = _scaled(lesion, "bound_ratio", solid, "derived", _GLIOMA)
+    tumour = _scaled(wet, "bound_ratio", solid, "derived", _GLIOMA)
     tumour = _scaled(tumour, "amide_ratio", 0.13 / 0.10, "derived", _RAT.format("0.13 to 0.10 %"))
     tumour = _scaled(tumour, "noe_ratio", 0.95 / 1.53, "derived", _RAT.format("0.95 to 1.53 %"))
     return organ_rows(grey, none) | {
@@ -125,9 +138,42 @@ def _table() -> dict[str, dict[str, _Value]]:
         "stroke": _scaled(mean, "amide_rate", 10**-0.4, guess, _ACID),
         "tumour_rim": tumour,
         "tumour_core": tumour,
-        "oedema": _scaled(lesion, "bound_ratio", around, guess, _AROUND),
+        "oedema": _scaled(wet, "bound_ratio", around, guess, _AROUND),
     }
 
 
-#: Label to quantity to ``(value, status, reference)``.
-POOLS = _table()
+#: The sets of values by name: label to quantity to ``(value, status, reference)``. ``noe_liu_2013`` has the
+#: Overhauser pool of white matter, and what follows it, 2.03 times as large: nearer to the asymmetry
+#: measured at 7 T, farther from that at 3 T.
+TABLES = {"standard": _table(noe_liu=False), "noe_liu_2013": _table(noe_liu=True)}
+
+#: Asymmetry of white matter near 3.5 ppm in percent, as docs/saturation-twin.md compares it: field, amplitude in
+#: uT rms of a pulse, measured, that of either table, paper.
+_ASYMMETRY = (
+    (3.0, 0.6, -4.2, {"standard": -0.9, "noe_liu_2013": -2.5}, "10.1002/mrm.29241"),
+    (3.0, 1.0, -2.2, {"standard": -1.4, "noe_liu_2013": -2.6}, "10.1002/mrm.22891"),
+    (3.0, 2.0, 0.0, {"standard": -1.7, "noe_liu_2013": -2.7}, "10.1002/nbm.70177"),
+    (3.0, 4.0, 2.2, {"standard": -0.6, "noe_liu_2013": -0.9}, "10.1002/mrm.22891"),
+    (7.0, 0.5, -3.5, {"standard": -1.2, "noe_liu_2013": -1.9}, "10.1002/mrm.23141"),
+    (7.0, 0.94, -8.4, {"standard": -3.6, "noe_liu_2013": -4.5}, "10.1371/journal.pone.0104181"),
+)
+
+
+def asymmetry_check(table: str, field_t: float, b1_ut: float) -> dict:
+    """How far the asymmetry of ``table`` is from people in the comparison nearest to a scan: white matter,
+    percent. ``nearest`` is None more than 0.5 T from both fields."""
+    near = [row for row in _ASYMMETRY if abs(row[0] - field_t) <= 0.5]
+    if not near:
+        return {"quantitative": False, "nearest": None}
+    field, b1, measured, simulated, doi = min(near, key=lambda row: abs(row[1] - b1_ut))
+    return {
+        "quantitative": False,
+        "nearest": {
+            "tissue": "white_matter",
+            "field_t": field,
+            "b1_ut": b1,
+            "measured": measured,
+            "simulated": simulated[table],
+            "doi": doi,
+        },
+    }

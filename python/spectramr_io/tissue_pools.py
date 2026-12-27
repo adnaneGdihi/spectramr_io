@@ -21,11 +21,12 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io.pool_spread import Spread, check_spread, spread_rows, varied
-from spectramr_io.pool_values import BOUND, FIELDS_T, POOLS, SOLUTES, Solute
+from spectramr_io.pool_values import BOUND, FIELDS_T, SOLUTES, TABLES, Solute
 
 __all__ = [
     "FIELDS_T",
     "SOLUTES",
+    "TABLES",
     "Solute",
     "TissuePools",
     "check_pools",
@@ -41,8 +42,14 @@ _FAT_PPM = -1.0
 LINESHAPES = ("super_lorentzian", "gaussian", "lorentzian")
 
 
-def pool_table() -> list[dict]:
-    """Every value: ``name``, ``quantity``, ``value``, ``unit``, ``status``, ``reference``; after them the
+def _pools(table: str) -> dict[str, dict[str, tuple[float, str, str]]]:
+    if table not in TABLES:
+        raise ValueError(f"unknown table {table!r} of pools; known: {list(TABLES)}")
+    return TABLES[table]
+
+
+def pool_table(table: str = "standard") -> list[dict]:
+    """Every value of ``table``, one of :data:`TABLES`: ``name``, ``quantity``, ``value``, ``unit``, ``status``, ``reference``; after them the
     spreads that ``pool_cv="table"`` (``<quantity>_cv``) and ``pool_spatial_cv="table"`` take."""
     units = {"rate": "1/s", "us": "us", "ppm": "ppm", "ratio": "1"}
     return [
@@ -54,7 +61,7 @@ def pool_table() -> list[dict]:
             "status": s,
             "reference": r,
         }
-        for n, row in POOLS.items()
+        for n, row in _pools(table).items()
         for q, (v, s, r) in row.items()
     ] + spread_rows()
 
@@ -99,9 +106,11 @@ class TissuePools:
         return torch.cat(rows)
 
 
-def _row(name: str, given: Mapping[str, float], wanted: Sequence[str]) -> list[float] | None:
+def _row(
+    table: str, name: str, given: Mapping[str, float], wanted: Sequence[str]
+) -> list[float] | None:
     """The values of label ``name`` with the caller's in front, or None where one is unknown."""
-    known = {q: v[0] for q, v in POOLS.get(name, {}).items()} | dict(given)
+    known = {q: v[0] for q, v in TABLES[table].get(name, {}).items()} | dict(given)
     if any(q not in known for q in wanted):
         return None
     return [float(known[q]) for q in wanted]
@@ -112,16 +121,15 @@ def _check_lineshape(name: str) -> None:
         raise ValueError(f"unknown lineshape {name!r}; known: {list(LINESHAPES)}")
 
 
-def _quantities() -> set[str]:
-    return {q for row in POOLS.values() for q in row}
-
-
 def assumed(
-    label: str, wanted: Sequence[str], values: Mapping[str, Mapping[str, float]] | None = None
+    label: str,
+    wanted: Sequence[str],
+    values: Mapping[str, Mapping[str, float]] | None = None,
+    table: str = "standard",
 ) -> list[str]:
     """Those of the quantities ``wanted`` that are assumptions for ``label`` and not in ``values``. A tissue
     taken to have no pool at all has none."""
-    row = POOLS.get(label, {})
+    row = TABLES[table].get(label, {})
     if not any(v for q, (v, _, _) in row.items() if q.endswith("_ratio")):
         return []
     given = (values or {}).get(label, {})
@@ -158,9 +166,11 @@ def check_pools(
     pool_spatial_cv: Spread | None = None,
     pool_length_mm: float | None = None,
     measured: Sequence[str] = (),
+    table: str = "standard",
 ) -> None:
     """Raise what :func:`tissue_pools` refuses before it looks at a patient."""
     _check_lineshape(lineshape)
+    _pools(table)
     check_spread(pool_cv, pool_spatial_cv, pool_length_mm)
     if unknown := sorted(set(solutes) - set(SOLUTES)):
         raise ValueError(f"unknown solutes {unknown}; known: {sorted(SOLUTES)}")
@@ -171,7 +181,7 @@ def check_pools(
             f"tissue_pools: the values hold from {FIELDS_T[0]} to {FIELDS_T[1]} T, not at {field_t} T; "
             "extrapolate=True uses them there"
         )
-    every = _quantities()
+    every = {q for row in TABLES[table].values() for q in row}
     if isinstance(measured, str) or (wrong := sorted(set(measured) - every)):
         raise ValueError(
             f"tissue_pools: measured holds quantities of {sorted(every)}, got {measured!r}"
@@ -199,6 +209,7 @@ def tissue_pools(
     pool_length_mm: float | None = None,
     seed: int | None = None,
     measured: Sequence[str] = (),
+    table: str = "standard",
 ) -> TissuePools:
     """The pools of the slice ``maps`` by its labels. ``values`` adds or replaces some, label to
     quantity (as :func:`pool_table` names them) to number. A label of a cell with protons that has no
@@ -211,7 +222,9 @@ def tissue_pools(
     ``maps.record``. See ``pool_spread``; T1 does not follow. The record holds what was drawn.
 
     ``measured`` names quantities, as ``("bound_ratio",)``, that must not rest on an assumption: a tissue of
-    these maps where one does raises. ``record["assumptions"]`` lists them all, by label."""
+    these maps where one does raises. ``record["assumptions"]`` lists them all, by label.
+
+    ``table`` is one of :data:`TABLES`, and in the record."""
     import torch
 
     from spectramr_io.tissue_maps import Slab
@@ -229,11 +242,12 @@ def tissue_pools(
         pool_spatial_cv,
         pool_length_mm,
         measured,
+        table,
     )
     maps = _by_species(maps)
     outside = not FIELDS_T[0] <= field_t <= FIELDS_T[1]
     wanted = [*BOUND, *(f"{s}_{q}" for s in solutes for q in ("ratio", "rate"))]
-    rows = [_row(n, values.get(n, {}), wanted) for n in maps.label_names]
+    rows = [_row(table, n, values.get(n, {}), wanted) for n in maps.label_names]
     at = maps.labels.long()
     count = torch.bincount(at[maps.pd > 0], minlength=len(rows)).tolist()
     seen = [n for n, c in zip(maps.label_names, count, strict=True) if c]
@@ -241,20 +255,20 @@ def tissue_pools(
         raise ValueError(
             f"tissue_pools: no exchange values are known for {missing}; give values= for them"
         )
-    if guessed := {n: q for n in seen if (q := assumed(n, measured, values))}:
+    if guessed := {n: q for n in seen if (q := assumed(n, measured, values, table))}:
         raise ValueError(
             f"tissue_pools: not measured but assumed: {guessed}; give values= for them, or leave "
             "them out of measured="
         )
-    table = [r or [0.0] * len(wanted) for r in rows]
+    numbers = [r or [0.0] * len(wanted) for r in rows]
     present = sorted({n for n, r in zip(maps.label_names, rows, strict=True) if r is not None})
     held, spread = varied(
-        table, maps, wanted, pool_cv, pool_spatial_cv, pool_length_mm, seed, present
+        numbers, maps, wanted, pool_cv, pool_spatial_cv, pool_length_mm, seed, present
     )
     record = {
-        "simulated": "SIMULATED", "solutes": list(solutes), "lineshape": lineshape,
+        "simulated": "SIMULATED", "table": table, "solutes": list(solutes), "lineshape": lineshape,
         "values_given": {k: dict(v) for k, v in values.items()}, "labels": present,
-        "assumptions": {n: q for n in sorted(seen) if (q := assumed(n, wanted, values))},
+        "assumptions": {n: q for n in sorted(seen) if (q := assumed(n, wanted, values, table))},
         "measured": list(measured),
         "field_status": "extrapolated" if outside else "within the range of the values", **spread,
     }  # fmt: skip

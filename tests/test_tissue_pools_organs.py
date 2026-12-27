@@ -217,3 +217,28 @@ def test_too_many_lines_are_refused():
     with pytest.raises(ValueError, match="8"):
         prepared(maps, pools, scanner, SaturationTrain(b1_ut=1.0, pulse_ms=50.0), [(1.0, 1.0)],
                  tr_ms=1000.0, flip_deg=90.0, steady=True)  # fmt: skip
+
+
+def test_the_table_of_values_is_chosen_by_name_and_recorded():
+    plain, liu = (
+        {(r["name"], r["quantity"]): r["value"] for r in pool_table(t)}
+        for t in ("standard", "noe_liu_2013")
+    )
+    moved = {k for k in plain if plain[k] != liu[k]}
+    assert moved == {
+        (n, "noe_ratio")
+        for n in ("white_matter", "cerebellum_brainstem", "ms_lesion", "ms_enhancing", "stroke")
+    }
+    white = ("white_matter", "noe_ratio")
+    assert liu[white] / plain[white] == pytest.approx(2.39 / 1.18)
+    maps = patient("brain", "multiple_sclerosis", 112, 220.0)
+    here = tissue_pools(maps, table="noe_liu_2013")
+    assert (
+        here.record["table"] == "noe_liu_2013" and tissue_pools(maps).record["table"] == "standard"
+    )
+    at = of(maps, "white_matter")
+    assert torch.allclose(here.ratio("noe")[at], torch.tensor(liu[white], dtype=torch.float32))
+    with pytest.raises(ValueError, match="unknown table 'liu'"):
+        tissue_pools(maps, table="liu")
+    with pytest.raises(ValueError, match="unknown table 'liu'"):
+        pool_table("liu")

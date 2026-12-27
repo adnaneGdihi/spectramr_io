@@ -281,3 +281,23 @@ def test_unknown_tissue_field_and_names_are_refused():
                      ({"values": {"moon": {}}}, "unknown label")]:  # fmt: skip
         with pytest.raises(ValueError, match=says):
             tissue_pools(maps, **kw)
+
+
+@pytest.mark.parametrize(("field", "b1", "near"), [(3.0, 1.9, 2.0), (7.0, 0.6, 0.5), (1.5, 1.0, None)])
+def test_a_cest_scan_says_how_far_its_asymmetry_is_from_people(field, b1, near):
+    maps = patient(field_t=field)
+    kw = {"train": SaturationTrain(b1_ut=b1, pulse_ms=50.0), "readout": EPI, "noise_seed": None}
+    scanner = ScannerCondition(field, 1, coil_seed=1)
+    check = {
+        t: acquire_cest(
+            maps, tissue_pools(maps, solutes=(), table=t), scanner, offsets_ppm=[300.0, 3.5], **kw
+        ).record["asymmetry_check"]
+        for t in ("standard", "noe_liu_2013")
+    }
+    assert check["standard"]["quantitative"] is False
+    at = check["standard"]["nearest"]
+    assert (at and at["b1_ut"]) == near
+    if near:
+        assert at["simulated"] != check["noe_liu_2013"]["nearest"]["simulated"]
+    mt = acquire_mt(maps, tissue_pools(maps, solutes=()), scanner, offset_hz=2000.0, **kw)
+    assert "asymmetry_check" not in mt.record
