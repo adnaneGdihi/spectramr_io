@@ -533,7 +533,9 @@ def test_the_strains_of_the_brain_are_those_of_its_arteries_and_differ_between_p
     area = {n: np.array([(1 + p[n]) ** 2 - 1 for p in people]) for n in STRAIN}
     assert np.array_equal(area["middle_cerebral_left"], area["middle_cerebral_right"])
     studies = {"middle_cerebral_left": (0.0258, 0.024), "circle_of_willis": (0.042, 0.0204)}
+    tops = {"middle_cerebral_left": 0.17, "circle_of_willis": 0.129, "common_carotid": 0.34}
     for name, (mean, sd) in {**studies, "common_carotid": (0.151, 0.051)}.items():
+        assert 0.8 * tops[name] < area[name].max() < tops[name]
         assert area[name].mean() == pytest.approx(mean, rel=0.05)
         assert area[name].std() == pytest.approx(sd, rel=0.12) and area[name].min() > 0
     aorta = np.array([p["aorta"] for p in people])

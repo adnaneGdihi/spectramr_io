@@ -25,7 +25,7 @@ __all__ = ["VESSELS", "Jet", "Vessel", "add_cerebral_vessels", "vessel_velocity"
 #: Share of a beat that is systole.
 _SYSTOLE = END_SYSTOLE
 #: Shapes of the speed over a beat.
-SHAPES = ("pulse", "triphasic", "pump")
+SHAPES = ("pulse", "triphasic", "pump", "wave")
 
 
 @dataclass(frozen=True)
@@ -34,15 +34,27 @@ class Vessel:
     shape of the beat: ``pulse`` (a half sine over diastole's level in systole), ``triphasic`` (a pulse
     followed by a half sine down to ``-reversal_cm_s`` until the share ``FILLED`` of the beat: blood that
     turns round, as below the renal arteries at rest) or ``pump`` (out in systole, back in diastole: a
-    chamber). A negative ``diastolic_cm_s`` of a pulse is blood that runs back all through diastole."""
+    chamber). A negative ``diastolic_cm_s`` of a pulse is blood that runs back all through diastole.
+    ``wave`` is a waveform of the caller's own: ``wave`` holds its values at equal steps from the R wave on over one
+    beat, straight in between, as shares of the way from the diastolic speed (0) to the systolic one (1, the largest)."""
 
     systolic_cm_s: float
     diastolic_cm_s: float
     direction: tuple[float, float, float]
     shape: str = "pulse"
     reversal_cm_s: float = 0.0
+    wave: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
+        if (self.shape == "wave") != bool(len(self.wave)):
+            raise ValueError("a Vessel of shape 'wave' needs its wave, and no other shape takes one")
+        if len(self.wave):
+            own = tuple(float(v) for v in self.wave)
+            if len(own) < 2 or not all(map(math.isfinite, own)) or max(own) != 1.0:
+                raise ValueError(
+                    f"the wave of a Vessel needs two or more finite values, the largest 1, got {own}"
+                )
+            object.__setattr__(self, "wave", own)
         if self.shape not in SHAPES:
             raise ValueError(f"unknown shape {self.shape!r} of a Vessel; known: {list(SHAPES)}")
         speeds = (self.systolic_cm_s, self.diastolic_cm_s, self.reversal_cm_s)
@@ -113,6 +125,12 @@ class Jet:
 
 def waveform(vessel: Vessel, share: float) -> float:
     """The speed on the axis in cm/s at ``share`` of the beat; negative: against the direction."""
+    if vessel.shape == "wave":
+        at = share % 1.0 * len(vessel.wave)
+        first = int(at) % len(vessel.wave)
+        low, high = vessel.wave[first], vessel.wave[(first + 1) % len(vessel.wave)]
+        level = low + (at - int(at)) * (high - low)
+        return vessel.diastolic_cm_s + (vessel.systolic_cm_s - vessel.diastolic_cm_s) * level
     if share < _SYSTOLE:
         bump = math.sin(math.pi * share / _SYSTOLE)
         if vessel.shape == "pump":
@@ -124,6 +142,11 @@ def waveform(vessel: Vessel, share: float) -> float:
         back = math.sin(math.pi * (share - _SYSTOLE) / (FILLED - _SYSTOLE))
         return vessel.diastolic_cm_s - (vessel.diastolic_cm_s + vessel.reversal_cm_s) * back
     return vessel.diastolic_cm_s
+
+
+def top_speed(vessel: Vessel) -> float:
+    """The speed in cm/s on the axis at the top of systole."""
+    return vessel.systolic_cm_s if vessel.shape == "wave" else waveform(vessel, _SYSTOLE / 2)
 
 
 def speed_table(maps: Any, speeds: Mapping[str, Vessel] | None) -> tuple[dict[str, Vessel], dict]:
@@ -150,9 +173,10 @@ def speed_table(maps: Any, speeds: Mapping[str, Vessel] | None) -> tuple[dict[st
 
 
 def turning(table: Mapping[str, Vessel], names: Iterable[str]) -> dict:
-    """``{"reversal_cm_s": ...}`` of the ``triphasic`` ones among ``names``, for a record."""
+    """``{"reversal_cm_s": ..., "wave": ...}`` of the ``triphasic`` ones and those of an own wave among ``names``, for a record."""
     back = {n: table[n].reversal_cm_s for n in names if table[n].shape == "triphasic"}
-    return {"reversal_cm_s": back} if back else {}
+    own = {n: list(table[n].wave) for n in names if table[n].shape == "wave"}
+    return ({"reversal_cm_s": back} if back else {}) | ({"wave": own} if own else {})
 
 
 def _cell_mm(maps: Any) -> tuple[float, float]:
@@ -342,7 +366,7 @@ def vessel_velocity(
         gain = torch.ones_like(depth) if profile == "plug" else 1.0 - r**2
         if jet is not None and jet.vessel == name:
             core = 1.0 - jet.narrowing
-            own = waveform(vessel, _SYSTOLE / 2)
+            own = top_speed(vessel)
             peak = jet.peak_cm_s or own / core**2
             inside = r <= core
             gain = torch.ones_like(depth) if profile == "plug" else 1.0 - (r / core) ** 2

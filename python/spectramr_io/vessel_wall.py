@@ -26,7 +26,8 @@ carotid alone moves far more in phase contrast, its area by 0.31 of the mean at 
 0.21 at 7 T (doi:10.1007/s12021-021-09526-7); those are not used. ``Walls(seed=)`` draws each strain within the
 spread between the people of these studies, which holds the error of the measurement too. ASSUMPTIONS: shares are of
 the least lumen, which the sources of the first two do not say; that of the aorta is uniform between the means of
-its two age groups, the others are log-normal with the mean and the spread of their study; veins and heart chambers
+its two age groups, the others are log-normal, cut 2.5 standard deviations above the median, with the mean and
+the spread of their study; veins and heart chambers
 have none; the
 curve ``h``: a squared sine up to its top at 0.3 of the beat, then an exponential fall with a time
 constant of 0.35 of the beat.
@@ -37,6 +38,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -73,14 +75,31 @@ _AREA = {
     "common_carotid": _CAROTID, "circle_of_willis": _BRAIN, "anterior_cerebral": _BRAIN,
     "middle_cerebral_left": _MCA, "middle_cerebral_right": _MCA,
 }  # fmt: skip
-#: Standard deviations above the median at which a draw ends: a strain of 0.21 at most.
-_MOST = 4.0
+#: Standard deviations of the logarithm above the median beyond which nothing is drawn. ASSUMPTION: the area of a
+#: middle cerebral artery then grows by 17 % at most, of the others of the brain by 13 %, of a carotid by 34 %.
+_MOST = 2.5
 #: Strain of the aorta above 50 and below 30 years.
 _AORTA = (0.039, 0.087)
 #: Strain of the diameter of each artery over a beat.
 STRAIN: dict[str, float] = {
     "aorta": 0.062, **{n: math.sqrt(1.0 + mean) - 1.0 for n, (mean, _) in _AREA.items()}
 }  # fmt: skip
+
+
+@lru_cache
+def _cut_log_normal(mean: float, sd: float) -> tuple[float, float]:
+    """The median and the spread of the logarithm of the log-normal that has ``mean`` and ``sd`` after its cut at
+    ``_MOST``: its k-th moment is ``median^k exp(k^2 s^2 / 2) below(_MOST - k s) / below(_MOST)``."""
+    below = lambda z: 0.5 * math.erfc(-z / math.sqrt(2.0))  # noqa: E731
+    part = lambda k, s: math.exp(k * k * s * s / 2) * below(_MOST - k * s) / below(_MOST)  # noqa: E731
+    low, high = 0.0, 1.2
+    for _ in range(60):
+        s = 0.5 * (low + high)
+        if part(2, s) / part(1, s) ** 2 < 1.0 + (sd / mean) ** 2:
+            low = s
+        else:
+            high = s
+    return mean / part(1, s), s
 
 
 @dataclass(frozen=True)
@@ -110,9 +129,11 @@ class Walls:
 
         drawn = {"aorta": float(draw("aorta").uniform(*_AORTA))}
         for name, (mean, sd) in _AREA.items():
-            z = min(draw(name.removesuffix("_left").removesuffix("_right")).standard_normal(), _MOST)
-            wide = math.log1p((sd / mean) ** 2)  # of the log-normal with this mean and sd
-            drawn[name] = math.sqrt(1.0 + mean * math.exp(math.sqrt(wide) * z - wide / 2)) - 1.0
+            gen, z = draw(name.removesuffix("_left").removesuffix("_right")), math.inf
+            while z > _MOST:
+                z = float(gen.standard_normal())
+            median, wide = _cut_log_normal(mean, sd)
+            drawn[name] = math.sqrt(1.0 + median * math.exp(wide * z)) - 1.0
         return {**drawn, **self.strain}
 
 

@@ -225,6 +225,33 @@ def test_blood_that_turns_round_knows_its_way_to_both_faces(degrees):
     assert float(down[2].max()) == 0.0 and float(down.norm(dim=0).max()) > 28.0
 
 
+def test_a_wave_of_ones_own_is_the_wave_it_holds():
+    """Values at the frames of a triphasic beat give its flow, bit for bit; between two values the wave is straight."""
+    frames, layers = 10, vv.paint_vessels(stack("brain"), {"p": tilted()})
+    known = vv.vessel_flow(layers, frames=frames, speeds=TURNS)
+    at = [vf.waveform(TURNS["p"], i / 20) for i in range(20)]  # frame i is at (2 i + 1) / 20
+    wave = [(v - 10.0) / 90.0 for v in at]
+    top = max(wave)
+    own = vf.Vessel(10.0 + 90.0 * top, 10.0, (0, 0, 1), "wave", wave=[v / top for v in wave])
+    flow = vv.vessel_flow(layers, frames=frames, speeds={"p": own})
+    np.testing.assert_allclose(flow.waves_cm_s, known.waves_cm_s, atol=1e-9)
+    assert flow.onward_mm is not None and flow.record["wave"] == {"p": list(own.wave)}
+    share = np.linspace(0, 1, 97)
+    want = np.interp(share, np.arange(21) / 20, 10.0 + 90.0 * top * np.array([*own.wave, own.wave[0]]))
+    np.testing.assert_allclose([vf.waveform(own, s) for s in share], want, atol=1e-9)
+
+
+def test_the_throat_of_a_vessel_with_a_wave_has_its_top_speed():
+    """A stenosis keeps the volume flow at the largest speed of the wave, wherever in the beat that is."""
+    maps, wave = stack("abdomen")[0], (0.0, 0.2, 0.4, 1.0)
+    speeds = {"aorta": vf.Vessel(60.0, 12.0, (0, 0, -1), "wave", wave=wave)}
+    field = vf.vessel_velocity(maps, frames=32, speeds=speeds, jet=vf.Jet("aorta", 0.5), profile="plug")
+    blood = maps.labels == maps.label_names.index("blood")
+    top = max(vf.waveform(speeds["aorta"], (i + 0.5) / 32) for i in range(32))
+    got = field.velocity_cm_s[:, 2][:, blood].abs().max()
+    assert float(got) == pytest.approx(4 * top, rel=1e-5)
+
+
 def test_the_way_out_of_a_bend_is_that_of_streamlines_walked_on():
     """The bend of the next test run the other way: what was behind the blood is ahead of it."""
     a = np.linspace(math.pi * 1.02, 0.35 * math.pi, 90)
@@ -328,6 +355,10 @@ def test_refusals():
         (lambda: vv.vessel_flow(abdomen, jet=vf.Jet("aorta", 0.5, 300.0)), "peak_cm_s"),
         (lambda: vf.Vessel(9, 9, (0, 0, 1), "pumps"), "unknown shape"),
         (lambda: vf.Vessel(9, 9, (0, 0, 1), reversal_cm_s=3.0), "'triphasic'"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave"), "needs its wave"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), wave=(0.0, 1.0)), "no other shape"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave", wave=(0.0, 0.9)), "largest 1"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave", wave=(1.0, float("nan"))), "finite"),
         (lambda: vv.vessel_flow(abdomen, speeds={"aorta": vf.Vessel(9, 9, (1, 0, 0))}), "along z"),
         (lambda: vv.paint_vessels(painted, {"p": tilted()}), "already"),
         (lambda: vv.paint_vessels(brain, {"p": tilted(), "q": tilted()}), "another vessel"),

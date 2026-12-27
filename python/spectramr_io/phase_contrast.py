@@ -138,7 +138,7 @@ def pooled_walls(
 
 def encoding_files(
     axes: tuple[str, ...], reference: str, sequence: dict, *, field_t: float, centre: int,
-    **family: Any,
+    ideal_spoiling: bool = False, **family: Any,
 ) -> tuple[list[Any], list[np.ndarray], list[float]]:  # fmt: skip
     """The file of every encoding, the reference first, the first moments of its readout ``centre``,
     and the ``venc`` of each axis in cm/s that they play."""
@@ -154,7 +154,7 @@ def encoding_files(
     files = [
         parsed_sequence(
             "phase_contrast", venc_axis=axis, venc_state=state, venc_reference=reference,
-            **family, **sequence,
+            ideal_spoiling=ideal_spoiling, **family, **sequence,
         )
         for state, axis in states
     ]  # fmt: skip
@@ -171,13 +171,14 @@ def acquire_phase_contrast(
     maps: Any, scanner: ScannerCondition, *, matrix: tuple[int, int], venc_cm_s: float,
     tr_ms: float, te_ms: float, flip_deg: float, noise_seed: int | None,
     axes: tuple[str, ...] = ("z",), reference: str = "compensated",
-    min_amplitude: float = 1e-4, threads: int | None = None, **sequence: Any,
+    min_amplitude: float = 1e-4, threads: int | None = None, ideal_spoiling: bool = False, **sequence: Any,
 ) -> PhaseContrast:  # fmt: skip
     """Scan ``maps``, whose ``flow`` is a ``VelocityField``, once per encoding. ``axes`` are distinct
     letters of ``xyz``: one gives a referenced two-point, three the four-point acquisition. With a
     ``heartbeat`` on the field every frame is scanned as one heart phase of an ideally gated cine;
     else the field's ``frame``, or its mean over the beat. ``sequence`` holds further options of the
-    ``phase_contrast`` family (``dummies``, ``dwell_us``, gradient limits)."""
+    ``phase_contrast`` family (``dummies``, ``dwell_us``, gradient limits). ``ideal_spoiling`` takes what is
+    transverse at each excitation as gone, as in ``read_pulseq``."""
     import torch
     from torch.nn import functional as F
 
@@ -192,7 +193,7 @@ def acquire_phase_contrast(
     files, moments, played = encoding_files(
         axes, reference, sequence, field_t=maps.field_t, centre=ny // 2, matrix=(ny, nx),
         fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm), tr_ms=tr_ms, te_ms=te_ms,
-        flip_deg=flip_deg, venc_cm_s=venc_cm_s,
+        flip_deg=flip_deg, venc_cm_s=venc_cm_s, ideal_spoiling=ideal_spoiling,
     )  # fmt: skip
     coils = object_coils(scanner, maps, (ny, nx), threads)
     fixed = replace(scanner, coil_maps=coils, coil_seed=None)
@@ -233,6 +234,8 @@ def acquire_phase_contrast(
         "rr_ms": None if field.heartbeat is None else field.heartbeat.rr_ms,
         "velocity_field": field.record,
     }  # fmt: skip
+    if ideal_spoiling:
+        record["ideal_spoiling"] = True
     return PhaseContrast(
         kspace=kspace, velocity_cm_s=velocity, vessel_mask=share >= 0.5,
         blood_fraction=share, magnitude=pd, coil_maps=coils, venc_cm_s=float(played[0]),

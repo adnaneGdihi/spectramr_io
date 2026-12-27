@@ -477,6 +477,10 @@ between all pulses, also outside, so blood that comes back by either face keeps 
 saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
 pulses long, for four waveforms and two speeds: within 1 percent per layer.
 
+A measured waveform of one's own is `Vessel(systolic, diastolic, direction, "wave", wave=(...))`: values at equal steps from the
+R wave on over one beat, straight in between, as shares of the way from the diastolic speed (0) to the systolic one (1, the largest;
+below 0 is slower than in diastole, and may turn round). It works in slices, slabs, nets and moving walls, and the record holds it.
+
 In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, and its blood the way it went
 over the real beats, before which every beat was regular. The blood that passes a vessel in systole is the stroke of
 the beat times that of a regular one, in every vessel, that of the brain too: the speed in systole is scaled with the stroke over
@@ -599,7 +603,8 @@ On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encoding
 doi:10.1159/000446397) and 2.1 % for the other arteries of the brain (volume +4.20 % in 4-D CT, doi:10.1161/STROKEAHA.111.626846).
 The end of the internal carotid moves far more in phase contrast (area by 0.31 of its mean at 3 T, 0.21 at 7 T); that is not used.
 `Walls({"aorta": 0.04})` sets it by vessel or net, and `Walls(seed=7)` draws it within the spread between the people of those
-studies: log-normal in the area, with their mean and standard deviation, so that no artery is stiff by a cut of the draw;
+studies: log-normal in the area, with their mean and standard deviation, and cut 2.5 standard deviations above the median
+(ASSUMPTION; at most 17 % of the area of a middle cerebral artery, 13 % of the others of the brain, 34 % of a carotid);
 the aorta uniform between its age groups. The drawn lumen is the diastolic one; it is
 widest at 0.3 of the beat.
 
@@ -667,9 +672,11 @@ noise level of every line `(phase, encoding, ny)`, come with it.
 With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
 their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
-removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`. Eddy currents and gradient delays change the first moment as well,
+removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`. `ideal_spoiling=True` takes what is transverse at each
+excitation of a slice as gone, as the closed form of a slab does: the signal of Ernst within 0.2 %. Eddy currents and gradient delays change the first moment as well,
 so velocities decode by a share too low or too high, about the amplitude of a slow eddy current, which no background
-fit removes. Concomitant fields give blood the phase of its place, not of its motion (ASSUMPTION). Gradients that
+fit removes. Concomitant fields give blood the phase of its place, not of its motion (ASSUMPTION): at 100 cm/s and
+within 10 cm of the centre that leaves out at most 0.7 cm/s at 0.55 T and 6 cm/s at 64 mT (rms 0.2 and 1.5). Gradients that
 bend over the field of view (`gradient_nonlinearity`) are refused with flow. `record["order"]` is
 `segmented`: each encoding is a scan of its own, with the eddy currents of its own lines. `record["velocity_frame"]` is
 `patient_at_rest`: with `ScannerErrors(motion=)` the truth, velocities included, stays at the places and along the axes of
@@ -758,12 +765,26 @@ An eddy current of a line comes from the gradients before it, and those depend o
 `order="interleaved"` plays all encodings of a line in turn, the dummy repetitions too. With `views` it is always the latter, along the
 readouts of the real beats, so that every heart phase has a background of its own and costs a scan of the tissue of its own.
 `record["order"]` names it. The difference is large: at 1 % and 5 ms, tissue at rest 10 cm off the centre decodes to about 7 cm/s
-segmented and 14 interleaved. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
-eddy currents of an interleaved scan.
+segmented and 12 interleaved. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
+eddy currents of an interleaved scan. In a slice, which is always played, an eddy current of 100 ms leaves every line another
+moment, so the play keeps more states: where it stops at 4096 of them, raise `min_amplitude`
+(1e-3 to 1e-2) or set `ideal_spoiling=True`.
+
+Seconds of one scan of 96 x 96 x 16 voxels, 8 heart phases, 4 encodings and 4 coils on a V100 (the first scan of a program takes
+up to 3 s more), at most 1.4 GiB:
+
+| | ideally gated | real beats, `views=6` |
+| --- | --- | --- |
+| no errors | 0.35 | 1.0 |
+| eddy currents | 2.9 (interleaved 3.0) | 9.4 |
+| motion (`flow_pose`) | 4.5 | 6.1 |
+| motion, moving walls | 6.5 | 16.5 |
+| concomitant fields | 3.9 | 6.9 |
+| concomitant fields, moving walls | 5.3 | 17.5 |
 
 | Checked | |
 | --- | --- |
-| k and first moment of a file, of files in turn and along the readouts of real beats, against sums over microseconds of its gradients | within 1 % of what the errors change |
+| k and first moment of a file, of files in turn, and along the readouts of real beats, against sums over microseconds of its gradients | within 1 % of what the errors change |
 | every k-space sample of blood of one velocity in a slice, in the closed form in both orders and in the engine, against `exp(-2 pi i M . v)` with `M` of those sums | within 2 % of what the errors change |
 
 ### A patient who moves while blood flows (`flow_pose`)

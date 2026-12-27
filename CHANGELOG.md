@@ -15,6 +15,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `acquire_volume_phase_contrast(order=)`: eddy currents of encodings one after the other, as before, or in turn
   (`eddy_order`). `record` of a phase-contrast scan names `order` and `velocity_frame`.
 - Fixed: a phase-contrast scan with a `Motion` of zeros crashed.
+- `Vessel(shape="wave", wave=(...))`: a waveform of one's own over the beat. `acquire_phase_contrast(ideal_spoiling=True)`:
+  nothing transverse left at an excitation of a slice, as in the closed form of a slab.
 - Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
