@@ -25,7 +25,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - The sequence engine on CUDA keeps amplitudes for the cells that hold something only, and spreads the
   routes of a period over threads. Outputs are the same to the bit.
 - The sequence engine on CUDA sums the readouts by matrix products (cuBLAS `zgemm`). The samples of
-  every play on CUDA move by up to 4e-7 of the largest one; plays on the CPU do not change.
+  every play on CUDA move by up to 5e-7 of the largest one; plays on the CPU do not change.
 - The sequence engine on CUDA follows cells of equal T1, T2, ADC and B1 once, unless the object moves or a
   nonlinear gradient or concomitant fields act. Outputs are the same to the bit.
 - Phase contrast: the `phase_contrast` sequence family (`venc_cm_s`), a velocity per cell
