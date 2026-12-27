@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io.measured_maps import table_value
-from spectramr_io.tissue_maps import Slab, TissueMaps, slab
+from spectramr_io.tissue_maps import Slab, TissueMaps, slab, whole_thickness
 
 __all__ = [
     "MAP_NAMES",
@@ -56,7 +56,7 @@ def stack(maps: Any, op: str) -> tuple[TissueMaps, Callable]:
     if any(isinstance(m, Slab) for m in layers):
         raise ValueError(f"{op}: a sequence of Slabs is not supported")
     slab(layers)  # refuses layers that differ in shape, device, spacing or labels
-    step = layers[0].slice_mm / len(layers) if thick else layers[0].slice_mm
+    step = whole_thickness(maps, op) / len(layers) if thick else layers[0].slice_mm
     tensors = {n: torch.stack([getattr(m, n) for m in layers]) for n in MAP_NAMES}
     volume = replace(layers[0], slice_mm=step, b0_hz=None, **tensors)
 

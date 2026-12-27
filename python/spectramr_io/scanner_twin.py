@@ -30,7 +30,7 @@ from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, as_played
-from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm
+from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm, whole_thickness
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
@@ -212,7 +212,7 @@ def scan(
 ) -> Scan:
     """Scan ``maps`` with ``seq`` on ``scanner``. ``noise_seed=None`` adds no noise. The maps'
     device picks the backend; nothing is copied to the host for a CUDA scan. A ``Slab`` is scanned
-    layer by layer and the signals averaged, with the noise of one acquisition. With a slice profile
+    layer by layer and the signals averaged, with the noise of one acquisition of its ``slice_mm``. With a slice profile
     in ``scanner.errors`` the scan is ``scanner_closed``'s: ``method`` must be ``auto``, and
     spoiled gradient echoes are served too."""
     if not isinstance(seq, PulseqSequence):
@@ -267,6 +267,7 @@ def scan(
 def _scan_slab(
     seq: PulseqSequence, maps: Slab, scanner: ScannerCondition, noise_seed: int | None, **kw: Any
 ) -> Scan:
+    whole_thickness(maps, "scan")
     exact = replace(scanner, digitiser=None)
     scans = [scan(seq, layer, exact, noise_seed=None, **kw) for layer in maps.layers]
     total = sum(s.kspace for s in scans) / len(scans)
