@@ -158,7 +158,9 @@ def test_the_heart_phases_share_the_plays_and_equal_their_own_scans(monkeypatch,
         assert torch.equal(cine.kspace[i], own.kspace[0]), i
         assert torch.equal(cine.velocity_cm_s[i], own.velocity_cm_s[0])
     # A scan of one frame draws the noise of the first heart phase.
-    noisy = [acquire_phase_contrast(m, SCANNER, **(kw | {"noise_seed": 11})) for m in (maps, alone[0])]
+    noisy = [
+        acquire_phase_contrast(m, SCANNER, **(kw | {"noise_seed": 11})) for m in (maps, alone[0])
+    ]
     assert torch.equal(noisy[0].kspace[0], noisy[1].kspace[0])
 
 
@@ -174,8 +176,8 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
         if device == "cuda":  # the CPU player keeps no plan
             m.setattr(sequence_entries, "_plan", None)
         again = acquire_phase_contrast(maps, SCANNER, **kw)
-        with pytest.raises(TypeError):  # another venc is another file
-            acquire_phase_contrast(maps, SCANNER, **(kw | {"venc_cm_s": 120.0}))
+        with pytest.raises(TypeError):  # another venc is another file, asked for nowhere else
+            acquire_phase_contrast(maps, SCANNER, **(kw | {"venc_cm_s": 117.0}))
     assert torch.equal(first.kspace, again.kspace) and first.venc_cm_s == again.venc_cm_s
     assert again.record["first_moments_cycles_s_per_m"] == moments
     # The kept moments are those of a file read anew, and a caller has its own copy.
@@ -229,6 +231,7 @@ def test_the_noise_level_is_that_of_the_play():
     ("kw", "match"),
     [
         ({"venc_cm_s": 2.0, "te_ms": 5.0}, "not reachable"),
+        ({"tr_ms": 6.0}, "^tr_ms is .* too short"),
         ({"axes": ("x", "y"), "reference": "opposite"}, "one axis"),
         ({"axes": ("t",)}, "axes"),
         ({"reference": "none"}, "unknown reference"),

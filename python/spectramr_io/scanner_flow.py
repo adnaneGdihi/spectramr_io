@@ -27,11 +27,12 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native, scanner_errors
+from spectramr_io import scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
 from spectramr_io.flow_sum import Lines, Motion, by_line, lines_of, summed
 from spectramr_io.flow_sum import phasor as _phasor
+from spectramr_io.sequence_read import read_roles
 from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
@@ -79,7 +80,7 @@ def check_flow(
     }
     if named := [n for n, there in beyond.items() if there]:
         raise ValueError(f"volume: flowing blood with {', '.join(named)} is not modelled")
-    roles = _native.sequence_pulse_roles(seq.native)
+    roles = read_roles(seq)
     if any(refocusing for _, refocusing in roles):
         raise ValueError(
             "volume: flowing blood is modelled for a spoiled gradient echo, not for a spin echo or "

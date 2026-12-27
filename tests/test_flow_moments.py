@@ -24,7 +24,7 @@ def test_whether_a_sequence_is_balanced_is_read_once_for_every_voxel(monkeypatch
         reads.append(args)
         return read(*args)
 
-    monkeypatch.setattr(flow_moments._native, "sequence_periods", counted)
+    monkeypatch.setattr(_native, "sequence_periods", counted)
     for _ in range(3):
         assert not flow_moments._balanced(spoiled, 3.0, 6.0)
         assert flow_moments._balanced(balanced, 3.0, 6.0)

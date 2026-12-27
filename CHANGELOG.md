@@ -15,6 +15,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Flowing blood in the closed form of a volume is summed in tiles of cells at a few lines and samples
   (`flow_sum`), nine times faster. The k-space of a scan with flow differs from before by at most 5e-7 of its
   norm; scans with gradient errors or concomitant fields, and scans at rest, keep their bits.
+- The sequences of the encodings of a phase contrast are written and read in a third of the time. A `tr_ms`
+  that is too short for one is refused as such; the message named `venc_cm_s` and `te_ms`.
 - Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
   stroke of its beat, and the inflow history runs over the beats before it.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
