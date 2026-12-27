@@ -172,6 +172,11 @@ crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header 
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
 crates/spectramr_io/src/core/orientation.rs,205,cpu,owner,R-CORE-021,nibabel orientation codes and canonical transform
 crates/spectramr_io/src/core/orientation_tests.rs,145,cpu,test-support,R-CORE-021,Orientation tests
+crates/spectramr_io/src/core/parrec.rs,296,cpu,owner,R-CORE-146,Philips PAR/REC Reader: volumes and scaling
+crates/spectramr_io/src/core/parrec_geometry.rs,65,cpu,impl,R-CORE-146,LPS affine of a PAR/REC volume
+crates/spectramr_io/src/core/parrec_header.rs,201,cpu,impl,R-CORE-146,.par general information and image rows
+crates/spectramr_io/src/core/philips.rs,228,cpu,owner,R-CORE-145,Philips .list/.data Reader
+crates/spectramr_io/src/core/philips_list.rs,291,cpu,impl,R-CORE-145,".list text index: columns by name, vectors grouped into lines"
 crates/spectramr_io/src/core/pil_resize.rs,210,cpu,owner,R-CORE-083,Pillow thumbnail reproduced
 crates/spectramr_io/src/core/pil_resize_tests.rs,62,cpu,test-support,R-CORE-083,Thumbnail tests
 crates/spectramr_io/src/core/plane_stack.rs,151,cpu,owner,R-CORE-144,"Planes with their own slope and intercept, under a selection"
@@ -260,6 +265,8 @@ crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-awar
 crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
 crates/spectramr_io/src/lib.rs,27,shared,glue,R-CORE-101,Crate root and PyO3 module registration
 crates/spectramr_io/src/py/bruker.rs,63,py,shim,R-CORE-142;R-CORE-143,Python shims of the Bruker readers
+crates/spectramr_io/src/py/philips.rs,67,py,shim,R-CORE-145;R-CORE-146,Python shims of the Philips readers
 crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
 crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
+python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests

@@ -63,3 +63,39 @@ packages or uneven steps, and `frame_positions` and `frame_orientations` are alw
 Source: [brukerapi-python](https://github.com/isi-nmr/brukerapi-python) (MIT), its property tables and
 documentation. The `acqp` and `method`
 of a real ParaVision 6.0.1 EPI scan in that project were also read, with random samples of the size they declare.
+
+## Philips
+
+| call | file | array |
+|---|---|---|
+| `read_philips(path, key=None, selector=None)`, `read_philips_into` | `.list` + `.data` (either name, or the stem) | complex64 `[line, channel, sample]` |
+| `read_parrec(path, selector=None, rescale=True, float_dtype=None, scaling="dv")` | `.par` + `.rec` | `[x, y, slice, volume]` |
+
+**Raw data.** The `.list` text file has one row per sample vector: type, labels, size and offset in
+the `.data` file, whose samples are little-endian float32 pairs. `key` is the vector type: `STD` (the
+data) by default, or `NOI` (noise), `PHX`, `NAV` and so on; `attrs["vectors"]` counts them. Rows that differ
+only in the channel form one line. The labels keep ISMRMRD's names where it has one (`dyn` is `repetition`, `echo`
+`contrast`, `loca` `slice`, `card` `phase`, `aver` `average`) and the file's otherwise. `ky` and `kz` are as in
+the file, and `kspace_encode_step_1/2` count from the smallest. A line measured with a negative read
+gradient has `is_reverse` set and is returned as stored. `general_info` holds the general
+information as `(name, (mix, echo, n.a.), value)`.
+
+Exports of scanner release 12 and later are known to drop rows of the index, which also shifts the
+offsets after them. A line without all channels is therefore refused, not repaired. The packed
+`.raw`/`.lab`/`.sin` files are refused: the public description of them is partial and
+reverse-engineered, and there was no file to check it on. Export `.list`/`.data`, or convert to ISMRMRD.
+
+Source: the description in [PhilipsDataList.jl](https://github.com/oscarvanderheide/PhilipsDataList.jl) (MIT).
+
+**Images.** Header versions V4, V4.1 and V4.2 are read. `scaling="dv"` returns the console's values
+(`pixel * RS + RI`), `"fp"` the values that compare between images (`/ (RS * SS)`). A volume is the
+images that share echo, dynamic, cardiac phase, type, sequence, diffusion and label numbers;
+`attrs["volumes"]` lists them. `affine` is LPS, and `None` when the images have several orientations.
+A header that lists other numbers of slices, echoes or dynamics
+than it announces raises; `permit_truncated=True` reads the volumes it lists, which must be whole.
+
+The images and the affine equal nibabel's on the scanner headers nibabel ships, one with its own `.rec`
+file and the others with random pixels. Not compared: a header with three orientations, and one cut out of
+a larger file, which is refused. One difference: the
+`index in REC file` of each row places the image, where nibabel takes the order of the rows. Header layout and
+rotation convention: [nibabel](https://nipy.org/nibabel/) `parrec.py` (MIT).

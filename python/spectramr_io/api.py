@@ -50,6 +50,8 @@ _READERS: dict[str, tuple[str, str | None]] = {
     "twix": ("read_twix", "key"),
     "bruker": ("read_bruker", "key"),
     "bruker_2dseq": ("read_bruker_2dseq", None),
+    "philips": ("read_philips", "key"),
+    "parrec": ("read_parrec", None),
 }
 # Longest suffix first. `.h5` is HDF5; an ISMRMRD file has the same suffix, so ask for it by name.
 _SUFFIXES: dict[str, str] = {
@@ -75,6 +77,10 @@ _SUFFIXES: dict[str, str] = {
     ".jpg": "jpeg",
     ".jpeg": "jpeg",
     ".dat": "twix",
+    ".list": "philips",
+    ".data": "philips",
+    ".par": "parrec",
+    ".rec": "parrec",
 }
 _WRITE_SUFFIXES: dict[str, str] = {
     ".nii.gz": "nifti",
@@ -138,6 +144,8 @@ def load(
     ``selector`` is a
     ``.pt`` entry, a TWIX measurement or a raw file of a Bruker experiment;
     formats without members raise on it. ``selector`` is a
+    ``.pt`` entry, a TWIX measurement, a raw file of a Bruker experiment or a Philips vector
+    type; formats without members raise on it. ``selector`` is a
     NumPy basic index applied while reading, so a slice reads only its bytes. ``options`` go to
     the per-format reader unchanged (``dtype`` for NIfTI, ``float_dtype`` for DICOM, ...).
     """
