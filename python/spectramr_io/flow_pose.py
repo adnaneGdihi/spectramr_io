@@ -10,8 +10,9 @@ phase, neither to blood nor to tissue.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Sequence
+from copy import copy
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -21,10 +22,20 @@ from spectramr_io.flow_sum import phasor
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_read import read_periods
 
-__all__ = ["Carried", "Poses", "carried", "line_changes", "poses_of"]
+__all__ = [
+    "Carried",
+    "Poses",
+    "carried",
+    "line_changes",
+    "moves_only",
+    "poses_of",
+    "still_poses",
+]
 
 #: Bytes the factors of one chunk of lines may take.
 _BYTES = 1 << 28
+#: Lines a pose needs on average to be summed as a patient at rest there; for fewer each line alone is faster.
+_LINES = 16
 
 
 @dataclass(frozen=True)
@@ -79,6 +90,38 @@ def poses_of(scanner: Any, seq: Any, field_t: float) -> Poses | None:
     of_readout = np.asarray(of)[excitation[[r["period"] for r in readouts]]]
     rot, shift = (np.stack([np.asarray(m[i], dtype=np.float64) for m in moves]) for i in (0, 1))
     return Poses(rot, shift * 1e-3, of_readout)
+
+
+def moves_only(scanner: Any) -> bool:
+    """Whether motion is all that makes the lines of a scan differ in more than their place in k-space."""
+    return not scanner.concomitant and set(scanner.errors.beyond_scan()) <= {
+        "slice_profile",
+        "motion",
+    }
+
+
+def still_poses(factor: Any, cells: Any, weights: Any, unit: Any) -> Iterator[tuple] | None:
+    """For each pose its lines and ``(factor, cells, weights, unit)`` of the patient at rest in it, along the axes of
+    the scanner; None where the poses have too few lines for that."""
+    import torch
+
+    rot, shift, of_line, fields = factor.poses
+    used = torch.unique(of_line)
+    if len(used) * _LINES > len(of_line):
+        return None
+    still = copy(factor)
+    still.poses = None
+
+    def each() -> Iterator[tuple]:
+        for pose in used.tolist():
+            where = rot[pose] @ cells.where + shift[pose][:, None]
+            b0, amplitude, coils = fields(where[None], cells)
+            amplitude = amplitude if amplitude.ndim == 1 else amplitude[0]
+            there = replace(cells, where=where, b0_hz=b0[0], amplitude=amplitude)
+            seen = weights if coils is None else coils[0]
+            yield torch.nonzero(of_line == pose)[:, 0], (still, there, seen, rot[pose] @ unit)
+
+    return each()
 
 
 def line_changes(

@@ -64,7 +64,7 @@ fn disease(
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
                     matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
                     phase = (0.0, 0.0), tissue_cv = None,
-                    also = Vec::new(), heart = None))]
+                    also = Vec::new(), heart = None, head_height_cv = None))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -87,6 +87,7 @@ fn patient_build<'py>(
     tissue_cv: Option<[f64; 4]>,
     also: Vec<Further>,
     heart: Option<Working>,
+    head_height_cv: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -99,6 +100,7 @@ fn patient_build<'py>(
         contrast_agent,
         knee_adc,
         tissue_cv,
+        head_height_cv,
         also: also.into_iter().map(disease).collect(),
         heart: heart.map(|(ejection, cavity, wall, region, scar, border_deg)| {
             ventricle::Function {

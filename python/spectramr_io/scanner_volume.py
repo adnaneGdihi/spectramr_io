@@ -105,7 +105,7 @@ def _play_stack(
     from spectramr_io.scanner_twin import PLAY, Played, _convert, _object, _seed, _spread
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
-    layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
+    layers = [scanner_errors.as_played(m, errors.fat_suppression) for m in layers]
     pd = layers[0].pd
     shape = (len(z_mm), *pd.shape)
     b0 = _layered("b0_hz", scanner.b0_hz, shape, pd.device)

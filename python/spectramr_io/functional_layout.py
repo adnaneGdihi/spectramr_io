@@ -13,7 +13,8 @@ import numpy as np
 from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = [
-    "PHYSIO_WEIGHT", "checked", "disturbed", "heights", "of_slice", "physio_weight", "sample_places",
+    "PHYSIO_WEIGHT", "checked", "disturbed", "heights", "of_slice", "physio_weight",
+    "sample_places",
 ]  # fmt: skip
 
 #: Share of the breathing and cardiac change of R2* by tissue. Assumptions.

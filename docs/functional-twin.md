@@ -77,6 +77,18 @@ name, or `"gonzalez_castillo_2011"`, 0.0067 (10.1016/j.neuroimage.2010.11.020).
 
 ### Head motion
 
+The tissue of the head makes most of its off-resonance, so the map `scanner.b0_hz` moves with it (`field="head"`, the
+default); a number stays with the scanner. A shift in the plane then moves the image and leaves it unchanged, as a
+test asserts by the shift theorem. `field="scanner"`, the default before, let the head move through a field that stood
+still: a shift of 0.1 mm changed the voxels by 3.6 to 5.3 % (RMS, one patient) where the shift itself makes 0.5 to 0.6 %.
+A still head, and a scanner without a map, keep their bits.
+The shim in the map moves along too, though it belongs to the scanner. In three simulated brains (3 T, EPI, TE 32 ms) that changes
+little: the noise of motion of the median voxel is 0.39, 0.57 and 0.48 % for `published("adults")`, against 0.40, 0.58 and
+0.49 % with the shim held still, and 1.78, 2.06 and 1.79 against 1.73, 2.00 and 1.72 % for `published("children")`. For the exact
+split give the tissue its part with [`carry_b0`](scanner-twin.md#what-moves-with-the-patient) and use `field="scanner"`.
+Fat suppression picks fat by its chemical shift alone, for a still and a moving head; what a selective pulse misses
+where the field is off is not modelled in either.
+
 | `HeadMotion` | Path | Use |
 |---|---|---|
 | `kind="walk"`, the default | a random walk: right from one volume to the next, but over 200 volumes 0.27 mm and degrees from its mean on each axis (SD), and more with the lasting jerks (ASSUMPTION: 1 mm and 1 degree in 2 % of the volumes) | as before |
@@ -151,7 +163,10 @@ the images. White matter has 0.79 and CSF 1.42 times the `lambda` of grey matter
 A test compares image and temporal SNR of a series with the relation. ASSUMPTIONS: the shares of slow, respiratory
 and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles having 3 % or 43 %), the spectra
 (1/f from 0.005 to 0.1 Hz; lines about the patient's breathing and heart rate and twice the latter), the cardiac
-part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
+part lying within some 4 mm of CSF, patterns 25 mm wide in the slow part, and 10 % spread of `lambda` between
+patients. In the mean of a region the cycles of breath and heart are negligible, slow fluctuations are not
+(10.1016/j.mri.2009.02.004), so the cycles have patterns 5 mm wide (`cycle_length_mm`; the size is an ASSUMPTION). They
+had 25 mm before, which `cycle_length_mm=25.0` brings back.
 Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
 
 ## Networks along the cortex
@@ -252,6 +267,7 @@ every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volu
 | Off `"cells"` without a field, of the largest sample | 4e-5 | 2e-5 | - |
 | Off `"cells"` with the field, of the largest sample | 3e-6 | 2e-4 | - |
 
+The times with the field are those of `field="scanner"`; `field="head"` takes as long (3.5, 43 and 21 s).
 A still head takes 0.1 to 0.3 s. Between `"shared"` and `"tissues"` the median tSNR is the same to 1e-4 and that
 of a voxel to 0.3 %; a percent change of 1.4 differs by 0.001 at most. The time grows with the number of
 poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
@@ -261,24 +277,50 @@ poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
 Two public resting scans at 3 T (3 x 3 x 4 mm, TR 2 s, TE 30 ms) and simulations of 3.75 x 3.75 x 4 mm, TE 32 ms, with
 `Nuisance.published` and a thermal SNR chosen for the comparison. No default was tuned to them.
 
-| | Measured | `"adults"`, 3 patients | Walk, 3 patients | Still, 4 patients |
+| | Measured | `"adults"`, 3 patients | Walk, 2 patients | Still, 4 patients |
 |---|---|---|---|---|
-| Median temporal SNR | 65, 68 | 43 to 53 | 19 to 26 | 75 to 87 |
-| Variance below 0.01 Hz | 0.11, 0.17 | 0.15 to 0.23 | 0.25 to 0.35 | 0.05 to 0.12 |
-| Variance from 0.01 to 0.05 Hz | 0.20, 0.21 | 0.36 to 0.44 | 0.39 to 0.45 | 0.29 to 0.34 |
-| Variance from 0.2 to 0.25 Hz (breathing) | 0.16, 0.16 | 0.12 to 0.13 | 0.07 to 0.08 | 0.25 to 0.31 |
-| Correlation of neighbouring volumes | 0.09, 0.21 | 0.50 to 0.53 | 0.65 to 0.72 | 0.17 to 0.28 |
-| Temporal SNR of averages over 2000 mm3 | 202, 221 | 86 to 88 | 66 to 75 | 106 to 122 |
+| Median temporal SNR | 65, 68 | 67 to 71 | 35 to 38 | 74 to 87 |
+| Variance below 0.01 Hz | 0.11, 0.17 | 0.10 to 0.16 | 0.35 to 0.39 | 0.05 to 0.12 |
+| Variance from 0.01 to 0.05 Hz | 0.20, 0.21 | 0.30 to 0.38 | 0.35 to 0.42 | 0.29 to 0.35 |
+| Variance from 0.2 to 0.25 Hz (breathing) | 0.16, 0.16 | 0.20 to 0.23 | 0.08 | 0.25 to 0.30 |
+| Correlation of neighbouring volumes | 0.09, 0.21 | 0.30 to 0.37 | 0.69 to 0.74 | 0.18 to 0.28 |
+| Temporal SNR of averages over 2000 mm3 | 202, 221 | 114 to 131 | 108 to 116 | 114 to 140 |
+
+With a field that stood still and cycles 25 mm wide, the defaults before, `"adults"` had a temporal SNR of 43 to 53, a
+correlation of 0.50 to 0.53 and 86 to 88 in the averages.
+
+What each part makes with `"adults"`, one part switched on at a time (median over the voxels, mean of 3 patients, after a
+cubic trend is removed). The parts add up to the variance of all together within 0.2 % in the mean voxel:
+
+| Part | Share in a voxel | Share in 2000 mm3 | Correlation of neighbouring volumes |
+|---|---|---|---|
+| Thermal noise | 17 % | 1 % | -0.02 |
+| Slow fluctuations | 33 % | 88 % | 0.87 |
+| Breath, in the tissue | 7 % | 4 % | -0.87 |
+| Breath, by its field | 5 % | 0.1 % | -0.90 |
+| Heart | 5 % | 3 % | 0.05 |
+| Motion | 15 % | 0.4 % | 0.85 |
+| Drift of gain and field, networks (outside their regions) | below 0.1 % | below 0.1 % | |
+
+The shares are medians, so they do not add up to 100 %.
 
 Open gaps, against two scans only:
 
-- Neighbouring volumes are too alike when the head moves: a correlation of 0.50 to 0.53 with `"adults"`, against 0.09 and
-  0.21. With a still head it is 0.17 to 0.28.
-- Too much noise is shared between voxels: averages over 2000 mm3 have a temporal SNR of 86 to 88 with `"adults"` and 106
-  to 122 with a still head, against 202 and 221. The smaller noise ratio brings 88 to 113 in the one patient tried.
-- The breathing peak is too strong with a still head and too weak with a moving one. The scans used parallel imaging of
-  factor 2, which halves the shift of the image by the field of a breath; the simulations did not. Whether that is
-  the reason was not shown.
+- Averages over 2000 mm3 fluctuate more than in the two scans, and nearly all of it is the slow part. Its size, 0.78 %
+  at TE 32 ms, is inside the published range: 0.9 % (grey matter) and 1.2 % (visual cortex) at 3 T and TE 43 ms after
+  the known nuisances were removed (10.1016/j.mri.2009.02.004, after 10.1016/j.mri.2006.04.018), 0.67 to 0.89 % if
+  scaled to TE 32 ms. The scans, 0.45 to 0.5 %, are quieter than that group. The default stays.
+- Neighbouring volumes are more alike than in the scans, by the slow part and motion. No published value of this
+  correlation was found.
+- The scans used parallel imaging of factor 2, the table did not. Read with half the lines, from 8 or 16 coils, and unfolded
+  with the known sensitivities, three simulated heads (`"adults"`) have 0.15 to 0.17 of the variance at the breathing peak,
+  as the scans do, against 0.20 to 0.23 with 4 coils and all lines. The two gaps above stay: a temporal SNR of 65 to 71, a
+  correlation of 0.29 to 0.33 and 109 to 124 in the averages.
+- The scanned heads moved mostly along the slice axis, the simulated ones alike along every axis, which is an ASSUMPTION.
+
+What fits is the temporal SNR of a voxel, the share of the slowest changes and, with parallel imaging, the breathing peak. What
+does not is how alike the noise is in neighbouring voxels and volumes. The cause is open. The slow part, which makes most of
+it, is inside its published range, and two people are no ground to move a default.
 
 A task at 7 T was compared for one subject only, whose sequence and region size differ from the simulation: no
 conclusion rests on it.
@@ -295,7 +337,7 @@ conclusion rests on it.
 
 - R2* only: no change of blood flow or volume and its T1 effect, no spin-echo BOLD.
 - Single echo. 2-D slices, so head motion is in the plane only, constant within a volume, without
-  spin history; the field and coils stay with the scanner.
+  spin history. The coils stay with the scanner, and the whole map `b0_hz` moves with the head, its shim included.
 - One R2* per region and readout. No `Slab`, flowing blood or digitiser.
 - The sequences sample the full matrix: no partial Fourier or parallel-imaging acceleration.
 - `activation` marks voxels more than half active. The cortex is thin, so at 3.5 mm voxels few pass:

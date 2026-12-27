@@ -11,7 +11,7 @@ from _flow_reference import direct_sum, readouts
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import flow_pose, gpu, scanner_flow
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
@@ -300,3 +300,37 @@ def test_a_phase_contrast_cine_of_a_patient_that_moves(device):
         assert relative(got.kspace[phase, 1].flatten(1), one) < 1e-6
     assert torch.equal(got.velocity_cm_s, still.velocity_cm_s), "the truth is that of the patient"
     assert relative(got.kspace, still.kspace) > 0.05
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("case", ["laminar", "turbulence", "walls", "irregular"])
+def test_few_poses_are_summed_as_patients_at_rest(case, device, monkeypatch):
+    """A patient that moves twice, in and through the plane: each pose at once against line by line."""
+    layers, kw = stack(device), {}
+    if case == "turbulence":
+        kw = {"jet": vf.Jet("a", 0.3), "turbulence": Turbulence()}
+    if case == "walls":
+        kw = {"walls": Walls({"a": 0.15})}
+    if case == "irregular":
+        beats = tuple(np.random.default_rng(4).choice([820.0, 700.0, 950.0, 600.0, 1000.0], 90))
+        kw = {"heartbeat": Heartbeat(850.0, 0.2, beats_ms=beats, before=2)}
+    flow, seq = flow_of(layers, **kw), sequence("phase_contrast")
+    step = np.digitize(np.arange(excitations(seq)), [100, 150])[:, None]
+    motion = Motion(step * np.array([4.0, -3.0, 2.0]), step * np.array([3.0, -5.0, 8.0]))
+    b0 = torch.linspace(-40.0, 40.0, layers[0].pd.shape[1], device=device).expand(
+        layers[0].pd.shape
+    )
+    scanner = ScannerCondition(
+        3.0, 2, coil_seed=1, b0_hz=b0.contiguous(), errors=ScannerErrors(motion=motion)
+    )
+    calls, per_line = [], flow_pose.line_changes
+    monkeypatch.setattr(scanner_flow, "line_changes", lambda *a: calls.append(1) or per_line(*a))
+    monkeypatch.setattr(flow_pose, "_LINES", 1)
+    run = lambda f: scan_volume(seq, layers, scanner, flow=f, ideal_spoiling=True, **KW).signal  # noqa: E731
+    got, still = run(flow), run(None)
+    assert not calls
+    monkeypatch.setattr(flow_pose, "_LINES", 10**9)
+    want = run(flow)
+    assert calls
+    print(case, "what the blood adds", relative(got - still, want - still))
+    assert relative(got - still, want - still) < 2e-6

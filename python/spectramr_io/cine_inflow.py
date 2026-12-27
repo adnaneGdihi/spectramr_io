@@ -27,6 +27,7 @@ from spectramr_io.repetition_errors import Waveform
 from spectramr_io.running_slice import SliceStates
 from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_steady import balanced, coherences
+from spectramr_io.tissue_maps import total_ppm
 
 __all__ = ["Inflow"]
 
@@ -174,9 +175,11 @@ class Inflow:
             self._modes = self._size[:1]
             self._which = place.new_zeros((len(self.states), math.prod(self._s.shape)))
             return
-        # Each cell of each state has its own shift: a field that moves with the body may be in it.
+        # Each cell of each state has its own: the field of the tissue moves with the body.
         held = [torch.cat(cells) for cells in self._cells]
-        ppm = [self._maps[p].ppm.flatten()[c] for p, c in zip(self.states, held, strict=True)]
+        ppm = [
+            total_ppm(self._maps[p]).flatten()[c] for p, c in zip(self.states, held, strict=True)
+        ]
         seen, of = self._followed(place, torch.searchsorted(place, torch.cat(held)), torch.cat(ppm))
         of = iter(of.split([len(v) for cells in self._cells for v in cells]))
         self._size, modes = _modes(seen.flatten(1) - 1)

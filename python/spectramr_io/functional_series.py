@@ -40,11 +40,14 @@ from spectramr_io.functional_tissue import (
     chosen_t2_prime,
     published_record,
 )
+from spectramr_io.patient_field import carry_b0
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
-__all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
+__all__ = ["FIELDS", "FunctionalProtocol", "FunctionalSeries", "functional_series"]
 
 _FAMILIES = ("echo_planar", "gradient_echo")
+#: What the map of the off-resonance goes with when the head moves.
+FIELDS = ("head", "scanner")
 #: What of the record is assumed rather than measured.
 _ASSUMED = (
     "functional.amplitude_per_s", "functional.hrf", "r2_prime_per_s_3t", "physio_weight",
@@ -157,6 +160,7 @@ def functional_series(
     r2_prime: str | bool = "published",
     order: int = 2,
     method: str = "shared",
+    field: str = "head",
     threads: int | None = None,
 ) -> FunctionalSeries:
     """Run the experiment ``spec`` on the slices ``maps`` (a ``TissueMaps`` or a sequence, as
@@ -166,12 +170,16 @@ def functional_series(
     to 7 T (``functional_tissue``), ``"assumed"``, the table before it, or False. ``order`` is the
     number of terms of ``functional_basis``. ``method="shared"`` is one play by tissue for all basis
     images and poses (``functional_play``); the methods of ``play`` take one play each, many times
-    slower for a head that moves. ``"tissues"``, the default before, agrees within the error of its fit."""
+    slower for a head that moves. ``"tissues"``, the default before, agrees within the error of its fit.
+    ``field="head"`` moves the map ``scanner.b0_hz`` with the head, whose tissue makes it;
+    ``"scanner"``, the default before, leaves it in place while the head moves through it."""
     import torch
 
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]
     nuisance = Nuisance() if nuisance is None else nuisance
     checked(maps, scanner, protocol, order)
+    if field not in FIELDS:
+        raise ValueError(f"functional_series: field must be one of {FIELDS}, got {field!r}")
     check_r2_prime(r2_prime, float(maps[0].field_t))
     device, slices = maps[0].pd.device, len(maps)
     thick = float(maps[0].slice_mm)
@@ -240,6 +248,10 @@ def functional_series(
             "t2_prime_ms": prime[s],
         }
         this = of_slice(scanner, s, slices, slice_maps)
+        # A number stays with the scanner.
+        if field == "head" and poses.any() and isinstance(this.b0_hz, torch.Tensor):
+            own = 0.0 if slice_maps.b0_hz is None else slice_maps.b0_hz
+            slice_maps, this = carry_b0(slice_maps, this.b0_hz + own), replace(this, b0_hz=0.0)
         out = None
         distinct, of_pose = np.unique(poses, axis=0, return_inverse=True)
         if method == "shared":
@@ -289,7 +301,7 @@ def functional_series(
         b0_shift_hz=other["b0_hz"][..., -1],
         noise_ratio=None if drawn is None else drawn.ratio_map(maps, protocol.te_ms * 1e-3),
         record={
-            **_record(protocol, spec, nuisance, slices, order, worst, r2_prime, method),
+            **_record(protocol, spec, nuisance, slices, order, worst, r2_prime, method, field),
             "amplitude": sizes,
             "places": places,
             "responses": response_record(spec, count),
@@ -313,7 +325,7 @@ def _design(spec: Any, conditions: list[int], at_echo: np.ndarray) -> np.ndarray
 
 def _record(
     protocol: Any, spec: Any, nuisance: Any, slices: int, order: int, worst: float,
-    r2_prime: Any, method: str,
+    r2_prime: Any, method: str, field: str,
 ) -> dict:  # fmt: skip
     given = asdict(replace(spec, masks=None))
     given["masks"] = None if spec.masks is None else "given"
@@ -332,5 +344,6 @@ def _record(
         "taylor_order": order,
         "taylor_bound": worst,
         "method": method,
+        "field": field,
         "assumptions": list(_ASSUMED),
     }

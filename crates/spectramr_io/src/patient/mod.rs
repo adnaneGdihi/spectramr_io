@@ -10,6 +10,7 @@ mod cartilage;
 mod diseases;
 pub mod draw;
 pub mod heart;
+mod height;
 pub mod knee;
 mod ms;
 pub mod prostate;
@@ -52,6 +53,8 @@ pub struct Spec {
     /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
     /// [`states::CV`] for all four.
     pub tissue_cv: Option<[f64; 4]>,
+    /// Between-patient coefficient of variation of the height of a head; `None` is one height for all.
+    pub head_height_cv: Option<f64>,
     /// How a heart works; `None` is a healthy one whose infarct moves like the rest.
     pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
@@ -183,6 +186,7 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, parts) = diseases::parts(spec)?;
     let cv = spread::check(spec.tissue_cv)?;
+    let taller = height::drawn(spec)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
             "{} has no cited values at {} T; it has {} to {} T",
@@ -295,7 +299,10 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),
         None => (of(Pool::Whole), None),
     };
-    let grid = Grid::new(req, z);
+    if let Some(cv) = spec.head_height_cv {
+        height::stretch(&mut record, cv, taller);
+    }
+    let grid = Grid::new(req, z / taller);
     Ok(Patient {
         scene,
         table,

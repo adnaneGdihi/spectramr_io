@@ -62,7 +62,7 @@ def _run(
     faded: dict[int, Any] = {}
     for m in layers:
         if id(m) not in faded:
-            faded[id(m)] = scanner_errors.fat_suppressed(m, errors.fat_suppression)
+            faded[id(m)] = scanner_errors.as_played(m, errors.fat_suppression)
     layers = [faded[id(m)] for m in layers]
     pd = first.pd
     shape = (len(layers), *pd.shape)

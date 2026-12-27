@@ -41,6 +41,14 @@ assumptions.
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
+  Length and width differ between patients, the height does not: the pial surface reaches 79 mm above the
+  reference slice in all of them. `PatientSpec(head_height_cv=HEAD_HEIGHT_CV)` draws it, normal and clipped at
+  two deviations, by stretching the head with everything in it along z. 0.05 is the pooled spread of the height
+  of the brain in Tang et al. 2010 (110.7 +- 4.5 mm and 106.3 +- 6.1 mm, 35 men each).
+  Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
+  independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
+  slice is the same for every height, so the option shows in volumes and in the other slices.
+  `record["head_height_scale"]` holds the draw.
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
@@ -165,6 +173,9 @@ the first `n` of them precede the scan, and before the list every beat was regul
   fraction, do not depend on it. A beat that comes earlier starts from a ventricle that is not full.
   In atrial fibrillation no atrium contracts, nor before an ectopic beat (`kicks`): the ventricle
   stays at what the early filling gave it.
+  Between the two parts a heart is not at end-diastole: at 0.7 of a regular beat, where many scans have their gate, its contraction is
+  0.26 with the default rates. `Physiology.reference()` gives the state that a gated scan sees, so render the image that it is compared
+  with at that phase. With `Filling(0.25, 0.0)`, the curve of one wave, the heart is full there.
 * **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
   interval before the beat and `RR2` the one before that. In atrial fibrillation with normal ventricles these are the slopes of
   the peak ejection velocity, over that velocity at an interval of 1 s [Ko 2005]. That volume follows velocity, that the same
@@ -853,8 +864,8 @@ up to 3 s more), at most 1.4 GiB:
 | --- | --- | --- |
 | no errors | 0.35 | 1.0 |
 | eddy currents | 2.9 (interleaved 3.0) | 9.4 |
-| motion (`flow_pose`) | 4.5 | 6.1 |
-| motion, moving walls | 6.5 | 16.5 |
+| motion of 6 poses (`flow_pose`) | 1.3 | 2.4 |
+| motion of 6 poses, moving walls | 2.3 | 11.5 |
 | concomitant fields | 3.9 | 6.9 |
 | concomitant fields, moving walls | 5.3 | 17.5 |
 
@@ -871,6 +882,10 @@ is `(R^T M) . v` for the moment `M` of every sample; walls, turbulence, irregula
 the coils and B0 stay with the scanner. In a phase-contrast cine every phase and encoding goes through the same motion. A breath, which moves
 organs by different ways, is a volume of its own for each phase (`scan_moving_volume(flow=...)`).
 
+The closed form sums the lines of a pose at once, as of a patient at rest there. A pose costs about the time of 11 lines, so with
+fewer than 16 lines a pose, as in a steady drift, each line is summed alone: 17 s instead of 3 s for a cine of 160 x 160 x 32
+in 4 heart phases, with 853 lines for each of 4 encodings, on a V100.
+
 ASSUMPTIONS: the inflow history, and the B1 of its pulses, are those of the patient at rest, so the faces where fresh
 blood enters move with the patient (with a breath: as if the patient always was in that phase). For a shift along the slab
 the enhancement by fresh blood is then off by, rms over 36 mm at TR 8 ms and 12 degrees: at 3 mm 13, 5 and 1 % for 5, 15 and 80
@@ -881,6 +896,7 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 | --- | --- |
 | a quarter turn against the maps and the flow drawn turned, both engines, slice and volume | 2e-6 of what the blood adds |
 | 20, -15 and 30 degrees with a shift, against a sum over the blood with the gradients of the file | 9e-6 |
+| three poses summed pose by pose against line by line: laminar, turbulence, walls, irregular beats | 2e-6 of what the blood adds |
 | `scan_volume` against `play_volume` over several poses: laminar, turbulence, walls, irregular beats | within 5e-5 of what the blood adds; laminar 1e-6 to 1e-5 |
 
 ## Gas (`patient_susceptibility`)
@@ -900,6 +916,23 @@ and `scan_volume`; None changes nothing. Checked against plays of the same objec
 offsets (3e-4 of the signal maximum: gradient, spin, fast spin and planar echo) and closed-form scans
 (1e-3). A balanced steady state is approximate: within 0.04 percent of the maximum at a spread of 60 Hz
 and 1 percent at 200 Hz (TR 8 ms).
+When the patient moves, this field goes along: `patient_field.carry_b0` ([what moves with the
+patient](scanner-twin.md#what-moves-with-the-patient)). `parts=True` returns the part of the tissue and that of the shim, which stays. When the patient breathes, the
+gas moves in the body, and each phase has a field of its own; the scanner was shimmed once, which `shim_phase` says:
+
+```python
+rest = patient_b0(spec, **grid)
+
+def render(phase):
+    moved = patient_b0(spec, **grid, phase=phase, shim_phase=(0.0, 0.0))
+    return carry_b0(render_patient(spec, **grid, phase=phase), moved - rest)
+```
+
+for `play_moving`, `scan_moving_volume` and `acquire_cine`, with `rest` in `scanner.b0_hz`. The
+blood of a cine with `inflow=True` takes the field of the cell and the state it is seen in. From breath out to breath in the field of the tissue then changes by 5 to 7 Hz in the median cell of a
+heart slice and 48 to 56 Hz in one of twenty, against under 1 Hz and 1 to 9 Hz in the abdomen (simulated, three patients
+each, 3 T).
+
 Limits: the field is computed on 5 mm cells and interpolated, so the gradient at a gas boundary is smoothed
 and the loss there is a lower bound; the slice is taken as a box. Tissue has no T2' of its own unless it is
 [given one](#t2-of-the-tissue-tissue_dephasing).
@@ -1243,6 +1276,8 @@ itself a secondary table.
 * [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * [Kawel-Boehm 2020] Kawel-Boehm et al., J. Cardiovasc. Magn. Reson. 22:87, 2020, doi: 10.1186/s12968-020-00683-3.
 * [Muehling 2007] Muehling et al., Int. J. Cardiol., 2007, doi: 10.1016/j.ijcard.2006.08.036 (abstract read).
+* Tang Y. et al., The construction of a Chinese MRI brain atlas: A morphometric comparison study between
+  Chinese and Caucasian cohorts, NeuroImage 51 (2010) 33-41, doi:10.1016/j.neuroimage.2010.01.111.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 
