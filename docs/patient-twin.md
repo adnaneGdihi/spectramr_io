@@ -134,13 +134,51 @@ each phase and takes the samples of every excitation from the phase at its time.
 phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
 echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
-playing the wait. A moving wall does not make its spins flow (next section), and there is no real-time or
+playing the wait in a regular rhythm. A moving wall does not make its spins flow (next section), and there is no real-time or
 navigator gating.
 
 `scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
 same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
 `play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
 scanner.
+
+### Irregular beats, and a gate that errs (`heart_rhythm`, `rhythm_draws`)
+
+`patient_motion.heart_state(times_s, heartbeat, tr_s)` is the one map from the time of an excitation to the
+state of the heart: `cycle` (beats plus the share of a *regular* beat, so that `cycle % 1` is 0.35 at every
+end-systole), `contraction` (what the renderer draws), `beat` and `stroke`. `Heartbeat(900.0)` beats
+regularly, as before to the bit. `Heartbeat(900.0, beats_ms=(...), before=n)` has the RR intervals listed;
+the first `n` of them precede the scan, and before the list every beat was regular.
+
+* **Systole** ends 0.35 of the regular interval after the R wave and shortens by 1.7 ms for each beat/min
+  that the rate of the interval before it is higher (1.6 in men, 1.8 in women in real-time MRI [Meyer 2017]). A
+  change of the interval from 600 to 1200 ms lengthens systole by 85 ms; diastole takes the other 515.
+  That a single beat follows the interval before it with the slope found between people is an assumption.
+* **Filling** takes 0.25 of the regular interval in every beat (assumption). A beat that comes earlier starts
+  from a ventricle that is not full.
+* **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
+  interval before the beat and `RR2` the one before that: the slopes of the peak ejection velocity in atrial
+  fibrillation with normal ventricles [Ko 2005]. That volume follows velocity, that the logarithm is natural (not
+  stated) and that the two add are assumptions. `strengths` multiplies it beat by beat.
+
+`stroke` is the change of the area of the left ventricle from the start of the beat to its end-systole over
+that of a regular beat, and equals that of the drawn slice: exactly before the phases are rounded to
+`levels`. Speeds of blood in a beat scale with it.
+
+`rhythm_draws.draw_beats(heartbeat, rhythm, seed, duration_s)` draws the list:
+
+| `rhythm` | What varies | Values |
+|---|---|---|
+| `variable` | successive intervals of a stationary normal process | SDNN 50 ms, RMSSD 42 ms, norms of healthy adults at rest (mean RR 926 ms) [Nunan 2010] |
+| `ectopic` | besides, a beat comes early at the rate `rate`; the pause after it makes up for it | stroke 0.44 of what its filling gives, one patient with bigeminy (others 0.3 to nearly 1) [Contijoch 2016]; rate 0.15, interval 0.6 of the regular one and a full pause are assumptions |
+| `atrial_fibrillation` | every interval by itself, 0.69 to 1.47 of the mean, coefficient of variation 0.20 | the range is that of 16 patients, whose coefficient was 0.20 to 0.24 [van den Berg 1994]; independence is an assumption |
+
+With `gate_ms` each group of `shots_per_beat` follows the first detected R wave that comes when the scanner
+is free again, so a short beat can be passed over. `real_times` gives the clock: the waits count for the
+rhythm and the breathing. (A regular gated heart keeps its old clock, which leaves out the waits.)
+`triggers_s` lists the waves the scanner sees; `draw_triggers(heartbeat, seed, duration_s, missed=, false=)`
+drops some and takes an end-systole, where the T wave ends, for others. At 7 T a vectorcardiogram missed 113
+and added 76 of 4634 waves [Hamilton-Craig 2021]. `heart_state(...).beat` and `.cycle` say what each readout really saw.
 
 Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
 span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
@@ -671,6 +709,14 @@ itself a secondary table.
 * [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
+* [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
+* [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20.
+* [Nunan 2010] Nunan et al., Pacing Clin. Electrophysiol., 2010, doi: 10.1111/j.1540-8159.2010.02841.x,
+  as table 6 of Shaffer and Ginsberg, Front. Public Health 5:258, 2017, doi: 10.3389/fpubh.2017.00258.
+* [Contijoch 2016] Contijoch et al., Circ. Arrhythm. Electrophysiol., 2016,
+  doi: 10.1161/CIRCEP.115.003520.
+* [van den Berg 1994] van den Berg et al., Clin. Sci., 1994, doi: 10.1042/cs0860531 (abstract read).
+* [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

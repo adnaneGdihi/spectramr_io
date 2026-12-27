@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
+  (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
+  or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
+  heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being
