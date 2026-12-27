@@ -32,6 +32,13 @@ _THROUGH = (0.0, 4.0, 8.0)
 _HISTORY = {True: (0.015, 0.056, 0.125), False: (0.002, 0.049, 0.113)}
 
 
+#: Relative error of k-space because each line is taken as repeated for ever, measured at 48 lines in the order a
+#: cine reads them (docs/patient-twin.md): lines in order, a comb, segments of a gated scan. The first row is that
+#: of concomitant fields at 64 mT, B0 across the bore, and stands for every field below 0.5 T.
+_ORDER_LOW_FIELD = {"linear": 0.011, "comb": 0.015, "segments": 0.021}
+_ORDER_BALANCED, _ORDER_SPOILED, _LOW_FIELD_T = 0.0014, 0.006, 0.5
+
+
 @dataclass(frozen=True)
 class Cine:
     """``kspace`` ``(frame, coil, ny, nx)`` complex64, centred, 0 where ``sampling`` ``(frame, ny)`` is
@@ -78,6 +85,22 @@ def history_error(through_mm: float, balanced: bool) -> float:
         slope = (known[-1] - known[-2]) / (_THROUGH[-1] - _THROUGH[-2])
         return known[-1] + slope * (through_mm - _THROUGH[-1])
     return float(np.interp(through_mm, _THROUGH, known))
+
+
+def _order_error(scanner: Any, balanced: bool, mode: str, acceleration: int) -> float:
+    """About how far k-space is off because a line remembers the one before; an estimate, not a bound."""
+    errors = scanner.errors
+    bent = errors is not None and (
+        errors.gradient_nonlinearity is not None or any(a for a, _ in errors.eddy)
+    )
+    if not (scanner.concomitant or bent):
+        return 0.0
+    if not balanced:
+        return _ORDER_SPOILED
+    if not scanner.concomitant or scanner.b0_axis == "z" or scanner.field_t >= _LOW_FIELD_T:
+        return _ORDER_BALANCED
+    comb = "comb" if acceleration > 1 else "linear"
+    return _ORDER_LOW_FIELD[comb if mode == "real_time" else "segments"]
 
 
 def _height(maps: Any) -> float:
@@ -223,6 +246,7 @@ def acquire_cine(
     record = {
         "mode": mode, "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),
+        "order_error": _order_error(scanner, flat, mode, acceleration),
         "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,
         "acceleration": acceleration, "views": None if mode == "real_time" else views,
         "scan_s": float(time.max() + tr_s),

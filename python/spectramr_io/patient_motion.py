@@ -261,8 +261,8 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
 
     Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
     one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
-    assumption), and scales with what the heart ejects (``heart_function.stroke_share``; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
-    here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
+    assumption), and scales with what the heart ejects (``heart_function.stroke_share``;
+    ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
     the share.
     """
     import torch

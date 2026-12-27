@@ -186,6 +186,12 @@ def _served(seq: Any, maps: Any, scanner: Any, errors: Any) -> Repetition:
         or np.ptp(rep.k[..., 1], 1).max() > 1e-3
     ):
         raise ValueError("steady state: each readout must be a line along x")
+    if any(a for a, _ in errors.eddy) and rep.step == 0 and not rep.spoiled:
+        raise ValueError(
+            "steady state: without RF spoiling the magnetisation remembers the eddy currents of the lines "
+            "before, which are others after every jump; scanner_twin.play plays them pulse by pulse in one "
+            "state of the patient, patient_motion.play_moving in a moving one"
+        )
     return rep
 
 
