@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
   heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
+  `draw_physiology` takes the ranges of the breath, the RR interval and the start of the beat.
 - `PatientSpec(heart=HeartFunction(...))`: ejection fraction, size of the cavity and wall, and how the wall of an
   infarct moves (hypokinetic, akinetic, dyskinetic or by depth) and thins as a scar;
   `heart_function.ventricle_truth` gives masks, thickening, circumferential strain, volume and ejection
