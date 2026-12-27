@@ -26,7 +26,7 @@ import numpy as np
 from spectramr_io.blood_flow import echo_moments, inflow_ratio
 from spectramr_io.patient_motion import Heartbeat, _shares
 
-__all__ = ["VelocityField", "flowing_field", "moment_nodes"]
+__all__ = ["VelocityField", "flowing_field", "moment_nodes", "readout_frames", "with_changes"]
 
 #: Most plays of the moving cells that one velocity state may take.
 _MOST = 256
@@ -149,6 +149,13 @@ def flowing_field(
     return flowing_frames(run, seq, maps, scanner, [maps.flow], [noise_seed])[0]
 
 
+def readout_frames(events: Sequence[Any], heartbeat: Heartbeat, frames: int) -> np.ndarray:
+    """The frame of the beat that the excitation of each readout falls in."""
+    times = np.asarray([e.t_excitation_s for e in events])
+    share = _shares(times, heartbeat, events[0].tr_s)
+    return np.floor(np.asarray(share) * frames).astype(int) % frames
+
+
 def _factors(
     flow: VelocityField, seq: Any, maps: Any, b1: Any, moving: Any, moments: Any, pulses: Any
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
@@ -162,9 +169,7 @@ def _factors(
     if flow.heartbeat is None:
         frames = [(flow.frame, np.arange(len(events)))]
     else:
-        times = np.asarray([e.t_excitation_s for e in events])
-        share = _shares(times, flow.heartbeat, events[0].tr_s)
-        index = np.floor(np.asarray(share) * flow.frames).astype(int) % flow.frames
+        index = readout_frames(events, flow.heartbeat, flow.frames)
         frames = [(int(f), np.flatnonzero(index == f)) for f in np.unique(index)]
     for frame, chosen in frames:
         now = flow.at(frame)
@@ -190,8 +195,7 @@ def flowing_frames(
     once with the coil maps of every factor side by side: neither depends on the frame."""
     import torch
 
-    from spectramr_io import dispatch
-    from spectramr_io.scanner_twin import _convert, _sample_noise, _seed, object_coils
+    from spectramr_io.scanner_twin import object_coils
 
     flow, keywords = flows[0], getattr(run, "keywords", {})
     if "matrix" not in keywords:
@@ -212,7 +216,6 @@ def flowing_frames(
         )
     exact, threads = replace(scanner, digitiser=None), keywords.get("threads")
     still = run(seq, replace(maps, flow=None), exact, noise_seed=None)
-    level = torch.from_numpy(_sample_noise(still).astype(np.float32)).to(maps.pd.device)
     moving = (v != 0).any(dim=0).any(dim=0)
     parts: list[list] = [[] for _ in flows]
     if bool(moving.any()):
@@ -222,11 +225,31 @@ def flowing_frames(
             if f.velocity_phase or f.inflow else []
             for f in flows
         ]  # fmt: skip
+    matrix = keywords["matrix"]
+    if any(parts):
+        coils = object_coils(scanner, maps, (int(matrix[0]), int(matrix[1])), threads)
+    else:
+        coils = None
+    blood = replace(maps, pd=torch.where(moving, maps.pd, torch.zeros_like(maps.pd)), flow=None)
+    return with_changes(run, seq, blood, still, exact, coils, parts, noise_seeds, scanner, threads)
+
+
+def with_changes(
+    run: Callable[..., Any], seq: Any, blood: Any, still: Any, exact: Any, coils: Any,
+    parts: Sequence[Sequence[tuple]], noise_seeds: Sequence[int | None], scanner: Any,
+    threads: int | None,
+) -> list[Any]:  # fmt: skip
+    """``still``, the noise-free play of an object at rest, with the change of its moving cells and
+    its own noise for each of ``parts``: ``(readouts, factors on the coil maps, weight of each factor
+    in each of the readouts)`` per state of the flow. ``blood`` is the moving cells alone."""
+    import torch
+
+    from spectramr_io import dispatch
+    from spectramr_io.scanner_twin import _convert, _sample_noise, _seed
+
+    level = torch.from_numpy(_sample_noise(still).astype(np.float32)).to(still.signal.device)
     factors = [c for part in parts for _, cells, _ in part for c in cells]
     if factors:
-        matrix = keywords["matrix"]
-        coils = object_coils(scanner, maps, (int(matrix[0]), int(matrix[1])), threads)
-        blood = replace(maps, pd=torch.where(moving, maps.pd, torch.zeros_like(maps.pd)), flow=None)
         sets = _played(run, seq, blood, exact, coils, [torch.ones_like(factors[0]), *factors])
         base = next(sets)
         samples = torch.as_tensor(still.samples, device=base.device)

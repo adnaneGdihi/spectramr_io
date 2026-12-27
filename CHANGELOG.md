@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `scan_volume` and `play_volume` take `flow=`: inflow and velocity phase of blood in a spoiled 3-D
+  gradient echo. Fast spin echo volumes refuse flow. Scans without flow are the same to the bit.
 - Vessels as tubes through a stack of layers: `vessel_volume.vessel_flow`, `paint_vessels` and
   `add_cerebral_paths`, with `Jet.centre_mm` and `length_mm` for a stenosis along the vessel.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
