@@ -44,10 +44,10 @@ class Encoding:
     readouts: int
 
 
-def encode(source: str | bytes) -> Encoding:
-    """The encoding of the text of a ``.seq`` file."""
+def encode(source: str | bytes, *, ideal_spoiling: bool = False) -> Encoding:
+    """The encoding of the text of a ``.seq`` file; ``ideal_spoiling`` as in ``read_pulseq``."""
     data = source.encode() if isinstance(source, str) else source
-    seq = read_pulseq(data)
+    seq = read_pulseq(data, ideal_spoiling=ideal_spoiling)
     events = seq.timeline()
     if not events:
         raise ValueError("the sequence reads no sample")

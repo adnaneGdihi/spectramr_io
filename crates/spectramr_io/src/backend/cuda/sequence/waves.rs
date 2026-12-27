@@ -159,6 +159,7 @@ mod tests {
                 flip_deg: 10.0,
                 phase_rad: 0.0,
                 dt_s: 0.01,
+                spoiled: false,
                 q: [0.0; 3],
                 m1: [0.0; 3],
                 b: 0.0,

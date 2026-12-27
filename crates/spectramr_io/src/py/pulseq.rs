@@ -91,10 +91,12 @@ impl PySeq {
 
 /// Parse a text `.seq` and compute its timeline.
 #[pyfunction]
-fn pulseq_read(py: Python<'_>, data: &Bound<'_, PyBytes>) -> PyResult<PySeq> {
+#[pyo3(signature = (data, ideal_spoiling=false))]
+fn pulseq_read(py: Python<'_>, data: &Bound<'_, PyBytes>, ideal_spoiling: bool) -> PyResult<PySeq> {
     let bytes = data.as_bytes();
     py.detach(|| {
-        let seq = read(bytes)?;
+        let mut seq = read(bytes)?;
+        seq.ideal_spoiling = ideal_spoiling;
         let timeline = timeline(&seq)?;
         Ok(PySeq { seq, timeline })
     })

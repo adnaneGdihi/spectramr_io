@@ -183,11 +183,18 @@ def _blood_values(field_t: float) -> dict[str, float]:
     return {n: getattr(heart, n)[cell[0], cell[1]].item() for n in _BLOOD_MAPS}
 
 
-def add_cerebral_vessels(maps: Any) -> Any:
+def add_cerebral_vessels(maps: Any, *, footprint: str = "disc") -> Any:
     """``maps`` of a brain with four large vessels labelled blood, with the blood values of the
-    heart at the same field. Their positions ``(x, y)`` and radii are ASSUMPTIONS."""
+    heart at the same field. Their positions ``(x, y)`` and radii are ASSUMPTIONS.
+
+    ``footprint="disc"`` draws every vessel as a disc. ``"path"`` draws a vessel that runs in the plane,
+    the middle cerebral arteries, where its path of ``vessel_volume.add_cerebral_paths`` is in the
+    middle of the slice: a band along x from where it bends into the slice to its end. ``record`` names
+    the choice as ``cerebral_vessels_footprint``."""
     import torch
 
+    if footprint not in ("disc", "path"):
+        raise ValueError(f"add_cerebral_vessels: footprint {footprint!r} is not 'disc' or 'path'")
     if maps.record.get("anatomy") != "brain":
         raise ValueError("add_cerebral_vessels needs a brain")
     ax, ay, _ = maps.record["pial_semi_axes_mm"]
@@ -197,6 +204,14 @@ def add_cerebral_vessels(maps: Any) -> Any:
         "anterior_cerebral": (0.0, -0.45 * ay, 2.0),
         "sagittal_sinus": (0.0, ay - 2.0, 4.5),
     }
+    if footprint == "path":
+        from spectramr_io.vessel_path import cerebral_paths
+        from spectramr_io.vessel_volume import paint_vessels
+
+        paths = cerebral_paths(maps.record["pial_semi_axes_mm"])
+        lying = {n: paths[n] for n in placed if any(VESSELS[n].direction[:2])}
+        placed = {n: v for n, v in placed.items() if n not in lying}
+        (maps,) = paint_vessels([maps], lying)
     values, code = _blood_values(maps.field_t), maps.label_names.index("blood")
     y, x = _positions(maps)
     mask = torch.zeros_like(maps.labels, dtype=torch.bool)
@@ -211,6 +226,7 @@ def add_cerebral_vessels(maps: Any) -> Any:
     record = maps.record | {
         "cerebral_vessels": {n: [px, py, r] for n, (px, py, r) in placed.items()},
         "cerebral_vessels_status": "assumption",
+        "cerebral_vessels_footprint": footprint,
     }
     return replace(maps, **painted, labels=labels, lesion=lesion, record=record)
 
@@ -237,17 +253,25 @@ def vessel_velocity(
         raise ValueError(f"vessel_velocity: profile {profile!r} is not 'laminar' or 'plug'")
     if not isinstance(frames, int) or frames < 1:
         raise ValueError(f"vessel_velocity: frames must be a positive int, got {frames!r}")
-    if unknown := sorted(set(speeds or {}) - set(VESSELS)):
+    table, paths = VESSELS | dict(speeds or {}), maps.record.get("vessel_paths", {})
+    if unknown := sorted(set(speeds or {}) - set(VESSELS) - set(paths)):
         raise ValueError(f"vessel_velocity: unknown vessels {unknown}; known: {sorted(VESSELS)}")
-    table = VESSELS | dict(speeds or {})
     blood = maps.labels == maps.label_names.index("blood")
     y, x = _positions(maps)
+    if paths:
+        from spectramr_io.vessel_volume import _blood, _heights, slice_flow
+
+        (blood,) = _blood([maps], paths, _heights([maps]))
     regions = _regions(blood)
     names = [_name(maps, r, y, x) for r in regions]
-    if not names:
+    if missing := sorted(set(paths) - set(table)):
+        raise ValueError(f"vessel_velocity: no speeds for the painted {missing}")
+    if not names and not paths:
         raise ValueError("vessel_velocity: the maps hold no blood")
-    if jet is not None and jet.vessel not in names:
-        raise ValueError(f"vessel_velocity: no {jet.vessel!r} here; found {sorted(set(names))}")
+    if jet is not None and jet.vessel not in (*names, *paths):
+        raise ValueError(
+            f"vessel_velocity: no {jet.vessel!r} here; found {sorted({*names, *paths})}"
+        )
     out = torch.zeros((frames, 3, *maps.pd.shape), dtype=torch.float32, device=maps.pd.device)
     shares = [(i + 0.5) / frames for i in range(frames)]
     for region, name in zip(regions, names, strict=True):
@@ -268,10 +292,20 @@ def vessel_velocity(
             [waveform(vessel, s) for s in shares], dtype=torch.float32, device=out.device
         )
         out[:, :, region] = beat[:, None, None] * axis[None, :, None] * gain.float()[None, None]
+    along = None
+    if paths:
+        along = slice_flow(
+            maps, table, frames=frames, profile=profile, jet=jet, heartbeat=heartbeat
+        )
+        for i in range(frames):
+            out[i] += along.on_grid(i)[:, 0]
     used = {
-        n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in names
+        n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction]
+        for n in (*names, *paths)
     }
     record = {"status": "assumption", "profile": profile, "vessels": used}
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
-    return VelocityField(out, heartbeat=heartbeat, inflow=inflow, record=record)
+    if paths:
+        record["paths"] = {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()}
+    return VelocityField(out, heartbeat=heartbeat, inflow=inflow, record=record, along=along)

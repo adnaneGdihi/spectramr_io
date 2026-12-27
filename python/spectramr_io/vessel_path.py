@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["Path", "Tube", "along", "cells_across", "near_path", "profile_gain"]
+__all__ = ["Path", "Tube", "along", "cells_across", "cerebral_paths", "near_path", "profile_gain"]
 
 #: Heights closer than this to a face of the slab are on it, mm.
 _GRAZE = 1e-6
@@ -44,6 +44,25 @@ class Path:
         at = np.stack([np.interp(s, length, c) for c in self.points_mm.T], 1)
         tangent = np.gradient(at, s, axis=0)
         return s, at, tangent / np.linalg.norm(tangent, axis=1, keepdims=True)
+
+
+def cerebral_paths(semi_axes_mm: Any) -> dict[str, Path]:
+    """The large vessels of a brain with the pial half axes ``(x, y, z)``; the places are ASSUMPTIONS."""
+    ax, ay, az = semi_axes_mm
+    bend = 0.12 * ax
+    turn = np.linspace(0.0, math.pi / 2, 24)
+    middle = np.stack(
+        [0.2 * ax + bend * (1 - np.cos(turn)), 0 * turn - 7.0, bend * np.sin(turn) - bend], 1
+    )
+    middle = np.vstack([[0.2 * ax, -7.0, -0.6 * az], middle, [0.68 * ax + 2.5, -7.0, 0.0]])
+    height = np.linspace(0.8 * az, -0.6 * az, 57)
+    behind = ay * np.sqrt(1 - (height / az) ** 2) - 2.0
+    return {
+        "middle_cerebral_left": Path(middle, 2.5),
+        "middle_cerebral_right": Path(middle * [-1.0, 1.0, 1.0], 2.5),
+        "anterior_cerebral": Path([[0.0, -0.45 * ay, -0.3 * az], [0.0, -0.45 * ay, 0.8 * az]], 2.0),
+        "sagittal_sinus": Path(np.stack([0 * height, behind, height], 1), 4.5),
+    }
 
 
 @dataclass(frozen=True)
@@ -205,10 +224,12 @@ def cells_across(path: Path, z: tuple[float, float], size: tuple) -> float:
 
 
 def along(
-    path: Path, y: Any, x: Any, z: np.ndarray, size: tuple, *, profile: str, jet: Any = None
-) -> Tube:
+    path: Path, y: Any, x: Any, z: np.ndarray, size: tuple, *, profile: str, jet: Any = None,
+    carry: bool = True,
+) -> Tube:  # fmt: skip
     """The moving cells of ``path`` in layers at ``z``, cells of ``size`` ``(x, y, z)`` mm, with the
-    stenosis ``jet``."""
+    stenosis ``jet``. With ``carry`` the speeds are scaled so that the cells of every section carry the
+    flow of the round vessel; without, a cell has the speed at its centre."""
     import torch
 
     cells, s, off, tangent = near_path(path, y, x, z, size)
@@ -234,10 +255,11 @@ def along(
         [float(v.min()) - d / 2, float(v.max()) + d / 2] for v, d in ((x, size[0]), (y, size[1]))
     ]
     box = np.array([*ends, faces]).T
-    full = math.pi * path.radius_mm**2 * (1.0 if profile == "plug" else 0.5)
-    held = _held(at, frame, path.radius_mm * wide, box, profile)
-    width = max(4 * max(size), path.radius_mm)
-    speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
+    if carry:
+        full = math.pi * path.radius_mm**2 * (1.0 if profile == "plug" else 0.5)
+        held = _held(at, frame, path.radius_mm * wide, box, profile)
+        width = max(4 * max(size), path.radius_mm)
+        speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
     moving = gain > 0
     unit = (speed * (tangent + off * (slope / rho)))[:, moving].float()
     s, off, t, rho = s[moving], off[:, moving], tangent[:, moving], rho[moving]

@@ -186,7 +186,8 @@ The velocity of a cell is that at its place **at the excitation**. The image sho
 encoding. The middle cerebral arteries of `add_cerebral_vessels`, the only vessels of the table that move
 along x in a slice, are displaced by 2.8 mm at a TE of 3.5 ms and 4 mm at 5 ms (80 cm/s). They are drawn
 as discs of 5 mm, so most of that blood is imaged beside its disc, and nothing takes its place: a voxel of
-the disc does not decode to its true velocity. `vessel_volume` draws them as tubes along x.
+the disc does not decode to its true velocity. `add_cerebral_vessels(maps, footprint="path")` draws them
+along x instead (below), and `vessel_volume` as tubes in a slab.
 
 Blood that is out of the field of view along the readout when it is read gives no signal, as behind the
 receiver filter of a scanner; along a phase encoding it folds to the other side. No blood enters from
@@ -198,6 +199,26 @@ gradient; ramp-sampled and spiral readouts have none, nor a `BloodFlow` with rad
 `heart` or `abdomen`. A brain has none: `add_cerebral_vessels(maps)` paints four (two middle cerebral
 arteries, an anterior cerebral artery, the superior sagittal sinus) with the blood values of the heart;
 without that call a brain is unchanged. Every number here is an **assumption**:
+
+`add_cerebral_vessels(maps, footprint="path")` draws the two middle cerebral arteries where their paths of
+`vessel_volume.add_cerebral_paths` lie in the middle of the slice: a band 5 mm wide along x, about 30 mm
+long, from the bend by which they rise into the slice to their end. The vessels through the slice stay
+discs, and `record["cerebral_vessels_footprint"]` names the choice; the default `"disc"` is unchanged. A
+cell has the velocity at its centre, with the speed of the table on the axis. Its inflow follows the way
+its blood has come in the slice (`VelocityField.along`), as in a slab: bright at the bend, near the steady
+state at the end. A balanced sequence needs `inflow=False` then. Phase contrast of one patient at 2.3 mm,
+venc 150 cm/s, end of the systolic rise, without noise; x velocity against the truth, cm/s rms:
+
+| Voxels full of lumen | disc, TE 3.5 / 5 ms | path, TE 3.5 / 5 ms |
+| --- | --- | --- |
+| all vessels | 16 / 40 | 9 / 11 |
+| the two arteries | 40 / 98 (2 voxels) | 11 / 13 (26 voxels) |
+| the arteries beyond the first 3 columns | | 6.5 / 6.5 |
+
+The 6.5 is the mixing of a vessel two voxels wide with the tissue beside it; it is the same with the
+displacement switched off. The displacement shows at the ends: in the first 3 columns (7 mm) the decoded
+speed is 24, 20 and 13 cm/s low at 3.5 ms and 28, 26 and 18 at 5 ms, as no blood follows from below the
+slice, and past the end about 2 voxels (4 mm) of tissue read 60 to 140 cm/s where the truth is 0.
 
 | Vessel | Peak systole / diastole, cm/s | Direction (x, y, z) |
 | --- | --- | --- |

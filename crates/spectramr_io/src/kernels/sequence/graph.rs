@@ -140,7 +140,7 @@ impl Next {
         hops.clear();
         for (src, (at, size)) in now.iter().zip(size).enumerate() {
             for from in [A, B, Z] {
-                if (src == 0 && from == B) || size[from] == 0.0 {
+                if (src == 0 && from == B) || size[from] == 0.0 || (p.spoiled && from != Z) {
                     continue;
                 }
                 let (k, tau) = signed(at, from);
@@ -307,7 +307,7 @@ pub fn graph_layers(
         after.truncate(kept.len() * n);
         if kept.len() > MAX_STATES {
             return Err(Error::Value(format!(
-                "play: {} states are needed after RF pulse {i}, more than {MAX_STATES}; raise min_amplitude",
+                "play: {} states are needed after RF pulse {i}, more than {MAX_STATES}; raise min_amplitude, or read the file with ideal_spoiling",
                 kept.len()
             )));
         }
