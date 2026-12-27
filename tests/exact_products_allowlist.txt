@@ -20,12 +20,10 @@ flow_edge.py::Edges.lost 2 double precision
 flow_edge.py::beyond_columns 3 NumPy
 flow_pose.py::Poses.placed 2 double precision
 flow_pose.py::Poses.turned 1 NumPy
-flow_pose.py::line_changes 5 open: complex64 (the last one; the positions are double precision)
+flow_pose.py::line_changes 4 double precision
 flow_pose.py::still_poses.each 2 double precision
-flow_sum.py::_by_beat 2 open: complex64
 flow_sum.py::_fit 2 double precision
-flow_sum.py::by_line 4 open: complex64 (2 of them; the phases are double precision)
-flow_sum.py::summed 3 open: complex64
+flow_sum.py::by_line 2 double precision
 fmri/glm.py::GLMFit._spread 1 no single precision seen in the tests
 fmri/glm.py::GLMFit.f_contrast 1 no single precision seen in the tests
 fmri/glm.py::_ratio_curve 3 double precision
@@ -57,20 +55,16 @@ running_errors.py::bent_steady 1 open: complex64
 running_order.py::_eddies 1 NumPy
 running_order.py::play_ordered 1 open: complex64
 running_slice.py::nodes 1 double precision
-scanner_at_rest.py::_Sum.add 4 open: complex64
 scanner_errors.py::_small_tip 1 NumPy
 scanner_errors.py::moved_fields 1 no single precision seen in the tests
 scanner_errors.py::rotation 1 NumPy
 scanner_factor.py::Factor._maxwell 1 no single precision seen in the tests
 scanner_factor.py::Factor.at 2 double precision
-scanner_factor.py::_followed 3 open: complex64 where the caller passes it
-scanner_factor.py::skeleton 1 open: complex64 where the caller passes it
+scanner_factor.py::_followed 3 double precision
 scanner_flow.py::_factors 1 double precision
 scanner_flow.py::closed_changes 1 double precision
 scanner_flow.py::closed_changes.add 1 double precision
-scanner_lines.py::_expanded 1 open: complex64
-scanner_lines.py::_unseen 1 open: complex64
-scanner_lines.py::played_kspace 3 open: complex64 (the last one; the positions are double precision)
+scanner_lines.py::played_kspace 2 double precision
 scanner_running.py::_first 2 open: complex64
 scanner_running.py::_started 2 no single precision seen in the tests
 scanner_running.py::_steady 3 open: complex64

@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.scanner_sequence import echo_amplitude, refuse_unsteady
 
 __all__ = ["Encodings", "at_rest"]
@@ -161,14 +162,16 @@ class _Sum:
         # layer on its own takes one readout sum, and its weights go on afterwards.
         many = len(group) > 1
         if many:
-            amp = torch.einsum("zl,lhw->zhw", self.ez[:, group], amp)
+            with exact_products(amp):
+                amp = torch.einsum("zl,lhw->zhw", self.ez[:, group], amp)
         # The readout sum of every row, (kz or 1, h, coil, nx).
-        if self.train is None:
-            g = torch.stack([torch.bmm(coil * z[:, None], time) for z in amp])
-        else:  # every echo of a train in one product
-            seen = coil[:, None] * amp.permute(1, 0, 2)[:, :, None]
-            g = torch.bmm(seen.flatten(1, 2), time).unflatten(1, (len(amp), -1)).movedim(1, 0)
-        part = torch.einsum("yh,zhcn->zycn", self.ey, g)
+        with exact_products(amp):
+            if self.train is None:
+                g = torch.stack([torch.bmm(coil * z[:, None], time) for z in amp])
+            else:  # every echo of a train in one product
+                seen = coil[:, None] * amp.permute(1, 0, 2)[:, :, None]
+                g = torch.bmm(seen.flatten(1, 2), time).unflatten(1, (len(amp), -1)).movedim(1, 0)
+            part = torch.einsum("yh,zhcn->zycn", self.ey, g)
         if self.train is not None:  # one line each, of its own echo
             part = part[self.train, self.at_y] * self.ez[self.at_z, group[0], None, None]
         elif not many:

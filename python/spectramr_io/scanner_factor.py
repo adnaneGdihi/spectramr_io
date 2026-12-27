@@ -14,6 +14,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["Cells", "Factor", "skeleton"]
 
 #: Gradient nodes whose concomitant fields are summed at once.
@@ -138,7 +140,8 @@ def skeleton(rows: Any, tol: float, most: int) -> tuple[Any, float]:
         q = left[best]
         for _ in range(2):  # the second pass takes out what rounding left of the earlier rows
             q = q / q.norm().clamp_min(1e-30)
-            left = left - torch.outer(left @ q.conj(), q)
+            with exact_products(left):
+                left = left - torch.outer(left @ q.conj(), q)
         picked.append(best)
         size = left.abs().square().sum(1)
         errors.append((size.sum() / total).sqrt())

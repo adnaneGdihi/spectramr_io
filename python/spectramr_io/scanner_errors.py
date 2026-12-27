@@ -16,6 +16,7 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._kept import Kept
+from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.tissue_maps import fat_cells, total_ppm
 
@@ -50,7 +51,7 @@ class ScannerErrors:
     ``sum a int dG/dt exp(-(t - t')/tau) dt'``. ``motion`` moves the object between excitations,
     the fields and coils stay with the scanner. ``slice_profile`` is one of ``SLICE_PROFILES``; a
     profile other than uniform is integrated in ``slice_bins`` bins over ``slice_extent`` slice
-    thicknesses. ``fat_suppression`` is the share of the fat signal removed. With eddy currents
+    thicknesses. ``fat_suppression`` is the share of the fat signal removed, or a ``FatPulse``. With eddy currents
     each repetition leaves a slightly different gradient moment; coherences closer than
     ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
     encoding of each gradient axis (``scanner_gradients``)."""
@@ -59,7 +60,7 @@ class ScannerErrors:
     eddy: tuple[tuple[float, float], ...] = ()
     motion: Motion | None = None
     slice_profile: str = "uniform"
-    fat_suppression: float = 0.0
+    fat_suppression: float | FatPulse = 0.0
     slice_bins: int = 15
     slice_extent: float = 3.0
     eddy_merge_per_m: float = 0.05
@@ -81,7 +82,8 @@ class ScannerErrors:
         g = self.gradient_nonlinearity
         if g is not None and not isinstance(g, GradientNonlinearity):
             raise TypeError(f"gradient_nonlinearity: expected a GradientNonlinearity, got {g!r}")
-        if not 0.0 <= self.fat_suppression <= 1.0:
+        fat = self.fat_suppression
+        if not isinstance(fat, FatPulse) and not 0.0 <= fat <= 1.0:
             raise ValueError(f"fat_suppression must be in [0, 1], got {self.fat_suppression}")
         if not isinstance(self.slice_bins, int) or self.slice_bins < 1:
             raise ValueError(f"slice_bins must be a positive int, got {self.slice_bins!r}")
@@ -110,7 +112,7 @@ class ScannerErrors:
 
     def active(self) -> bool:
         """False for an error object that changes nothing."""
-        return bool(self.beyond_scan()) or self.fat_suppression > 0.0
+        return bool(self.beyond_scan()) or self.fat_suppression != 0.0
 
 
 def _pose_table(motion: Motion) -> Any:
@@ -186,12 +188,17 @@ def turns(motion: Motion | None) -> str | None:
     return "any" if x or y else "in_plane" if z else None
 
 
-def as_played(maps: Any, share: float) -> Any:
+def as_played(maps: Any, share: float | FatPulse) -> Any:
     """``maps`` as a scan takes them: the proton density of fat reduced by ``share``, then the field of
     the tissue added to the chemical shift. The suppression is an ideal spectral one: its pulse, its recovery and
     water it may also touch are not modelled."""
     import torch
 
+    if isinstance(share, FatPulse):
+        raise ValueError(
+            "a FatPulse is served by scan, play, play_volume and scan_volume, not by this scan; give a "
+            "share as fat_suppression"
+        )
     if share != 0.0:
         maps = replace(maps, pd=maps.pd * torch.where(fat_cells(maps), 1.0 - share, 1.0))
     if getattr(maps, "b0_hz", None) is not None:
