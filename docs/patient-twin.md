@@ -314,7 +314,9 @@ Two cases are refused by name, because a jump disturbs the magnetisation of the 
 concomitant fields and B0 across the bore, and eddy currents of a balanced sequence (0.19 off where the effect itself is 0.08 to 0.14).
 **`acquire_cine(..., method="stepped")`** has both: it plays the pulses of a balanced sequence in the order of the scan, one rotation of
 every cell each (`running_order`), waits of a gate and lines that no frame takes included. The first lines, as many as an image has, were
-played over and over before the scan. Each state of the patient is still taken as having always been there. `still` is a scan of whole
+played over and over before the scan. Each state of the patient is still taken as having always been there.
+What that leaves out was measured with the usual method, next paragraph: 1.5 percent of a balanced frame for the beat alone, 12.5
+percent with 8 mm of breathing through the slice. The stepped method takes the states alike. `still` is a scan of whole
 frames, line after line. In the cases of the table, 48 and 96 lines, concomitant fields at 64 mT with B0 across, nonlinear gradients and
 eddy currents of 0.3 to 100 ms, alone and together, k-space is 0.0006 to 0.0027 off the scan played pulse by pulse, which is itself
 0.0009 to 0.0012 off without any of these errors. RF-spoiled sequences are refused there; the usual method has them.
