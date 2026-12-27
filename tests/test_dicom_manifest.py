@@ -109,8 +109,50 @@ def test_session_and_split_levels(tmp_path):
         ("val", "c"),
     ]
     write(tmp_path / "p" / "val" / "a" / "t1")
-    with pytest.raises(ValueError, match=r"subject .a. has folders under both"):
-        sio.manifest_build(str(tmp_path / "p"), "dicom_split_folders")
+    by_folder = {"kind": "pre_split", "by": "hints"}
+    with pytest.raises(ValueError, match=r"1 subject.s. appear in more than one split.*a"):
+        sio.load_index(str(tmp_path / "p"), by_folder, 0, profile="dicom_split_folders")
+
+
+@pytest.mark.parametrize(
+    ("profile", "series"),
+    [
+        ("nist_mrf", ("T1_0011", "T1_0015")),
+        ("zenodo_7789414", ("V/Rescan/MEGRE", "V/Scan/MEGRE")),
+    ],
+)
+def test_a_person_of_a_dataset_profile_is_one_subject(tmp_path, profile, series):
+    people = [f"S{n:02d}" for n in range(10)]
+    for s in people:
+        for one in series:
+            write(tmp_path / s / one)
+    (tmp_path / "nifti").mkdir()
+    (tmp_path / "nifti" / "a.nii.gz").write_bytes(b"a conversion")
+    got = rows(sio.manifest_build(str(tmp_path), profile))
+    assert [(r["subject_id"], r["path"]) for r in got] == [
+        (s, f"{s}/{one}") for s in people for one in series
+    ]
+    for seed in range(3):
+        x = sio.load_index(str(tmp_path), RANDOM, seed, profile=profile)
+        sides = [{got[i]["subject_id"] for i in x[k]} for k in ("train", "val", "test")]
+        assert [len(s) for s in sides] == [6, 2, 2] and len(set.union(*sides)) == 10
+
+
+def test_a_refusal_names_files_below_the_root_only(tree):
+    for f in (tree / "b/low/t1").iterdir():
+        d = pydicom.dcmread(f)
+        del d.ImagePositionPatient
+        d.save_as(f)
+    (tree / "c/low/t1/broken.dcm").write_bytes(b"not a DICOM file")
+    with pytest.raises(ValueError, match="b/low/t1: volume") as e:
+        sio.manifest_build(str(tree), "dicom_folders")
+    lines = str(e.value).splitlines()
+    assert "c/low/t1/broken.dcm" in lines[2]
+    assert not [x for x in lines[1:] if str(tree) in x]
+    row = {"path": "b/low/t1", "subject_id": "b", "contrast": "x"}
+    with pytest.raises(ValueError, match="^b/low/t1") as e:
+        sio.manifest_from_files(str(tree), "dicom_folders", [row])
+    assert str(tree) not in str(e.value)
 
 
 def test_pairs_of_volumes(tree, tmp_path):

@@ -5,14 +5,16 @@
 //!
 //! Identity: a record takes only the slice count, the field strength and the volume's name (built
 //! from numbers and fixed words) from the headers. No patient, study, accession, date or free-text
-//! element is read into it. The folder names are written as they are, so a tree whose folders carry
-//! names must be renamed first.
+//! element is read into it. Folder names are written as they are, and an error names folders and
+//! files as they are on disk (relative to the root): exported file names often begin with the
+//! patient's name, so both are renamed before a manifest or a message is shared.
 //!
 //! Every volume the training reader would refuse (no place in space, uneven slices, mixed series)
 //! is refused here, all in one message; `exclude_dirs` leaves its folder out by name.
 
+use super::super::super::core::dicom_geometry::PLACE;
 use super::super::super::core::dicom_source::Source;
-use super::super::super::core::dicom_volumes::{Volume, all, list, one};
+use super::super::super::core::dicom_volumes::{Volume, all, one};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::side;
 use super::super::record::Record;
@@ -42,34 +44,24 @@ impl Unit {
         (size, mtime)
     }
 
-    /// `v`, one of `held` volumes at `rel`; raises where a dataset could not serve it.
-    fn new(root: &Path, rel: &str, v: &Volume, held: usize, seen: &Seen) -> Result<Self> {
+    /// `v`, a volume of `rel`; raises where a dataset could not serve it.
+    fn new(root: &Path, rel: &str, v: &Volume, seen: &Seen) -> Result<Self> {
         let at = root.join(rel);
         if v.plan(&at, &[], None, true)?.affine.is_none() {
             return Err(Error::Value(format!(
-                "{}: volume {:?} has no position, orientation, pixel spacing or, for one slice, \
-                 slice thickness, so its voxels have no place",
+                "{}: volume {:?} is without {PLACE}, so its voxels have no place",
                 at.display(),
                 v.name
             )));
         }
         let files = v.files.iter().map(|h| {
-            let name = h.path().file_name().unwrap_or_default().to_string_lossy();
-            let file = if at.is_dir() {
-                [rel, &name]
-                    .iter()
-                    .filter(|s| !s.is_empty())
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join("/")
-            } else {
-                rel.to_owned()
-            };
-            seen.get(file.as_str())
+            let file = h.path().strip_prefix(root).unwrap_or(h.path());
+            let file = file.to_string_lossy();
+            seen.get(&*file)
                 .map_or_else(|| stat(root, &file), |f| Ok((*f).clone()))
         });
         Ok(Unit {
-            id: if held > 1 {
+            id: if v.held > 1 {
                 format!("{rel}#{}", v.name)
             } else {
                 rel.to_owned()
@@ -82,14 +74,21 @@ impl Unit {
     }
 }
 
+/// `e` with the paths below `root` relative to it, so that a message can be shared without it.
+fn below(root: &Path, e: Error) -> Error {
+    let root = root.join("").display().to_string();
+    e.class().error(e.to_string().replace(&root, ""))
+}
+
 /// The files the walk measured, by path.
 type Seen<'a> = HashMap<&'a str, &'a Found>;
 
 /// The volume a listed row names: `volume` of the folder or file `rel`, or its only one.
 pub fn unit(root: &Path, rel: &str, volume: Option<&str>) -> Result<Unit> {
     let src = Source::file(root.join(rel));
-    let v = one(&src, volume)?;
-    Unit::new(root, rel, &v, list(&src)?.len(), &Seen::new())
+    one(&src, volume)
+        .and_then(|v| Unit::new(root, rel, &v, &Seen::new()))
+        .map_err(|e| below(root, e))
 }
 
 /// What the folder names above a series say, and what is left of the path.
@@ -155,7 +154,7 @@ fn folder(
     seen: &Seen,
     refused: &mut Vec<String>,
 ) -> Result<Vec<Record>> {
-    let volumes = match all(&root.join(dir)) {
+    let volumes = match all(&root.join(dir)).map_err(|e| below(root, e)) {
         Ok(v) => v,
         Err(e @ (Error::Io(_) | Error::Memory(_))) => return Err(e),
         Err(e) => {
@@ -169,7 +168,7 @@ fn folder(
     let place = Place::of(dir, folders)?;
     let mut out = Vec::with_capacity(volumes.len());
     for v in &volumes {
-        let u = match Unit::new(root, dir, v, volumes.len(), seen) {
+        let u = match Unit::new(root, dir, v, seen).map_err(|e| below(root, e)) {
             Ok(u) => u,
             Err(e @ (Error::Io(_) | Error::Memory(_))) => return Err(e),
             Err(e) => {
@@ -184,7 +183,7 @@ fn folder(
             mtime_ns,
         };
         let subject = place.get(Level::Subject).unwrap_or_default();
-        let contrast = place.contrast(&u.volume, volumes.len());
+        let contrast = place.contrast(&u.volume, v.held);
         out.push(Record {
             id: u.id,
             volume: Some(u.volume),
@@ -197,25 +196,6 @@ fn folder(
         });
     }
     Ok(out)
-}
-
-/// A subject whose folders lie under two sides would be trained on and tested on.
-fn check_sides(records: &[Record]) -> Result<()> {
-    let mut sides: HashMap<&str, &str> = HashMap::new();
-    for r in records {
-        let Some(s) = r.split_hint.as_deref() else {
-            continue;
-        };
-        if let Some(other) = sides.insert(&r.subject_id, s)
-            && other != s
-        {
-            return Err(Error::Value(format!(
-                "subject {:?} has folders under both {other:?} and {s:?}; a subject lands on one side",
-                r.subject_id
-            )));
-        }
-    }
-    Ok(())
 }
 
 pub fn records(root: &Path, files: &[Found], folders: &[Level]) -> Result<Vec<Record>> {
@@ -240,6 +220,5 @@ pub fn records(root: &Path, files: &[Found], folders: &[Level]) -> Result<Vec<Re
             refused.join("\n  ")
         )));
     }
-    check_sides(&out)?;
     Ok(out)
 }

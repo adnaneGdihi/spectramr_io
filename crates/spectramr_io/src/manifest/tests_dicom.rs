@@ -1,5 +1,5 @@
 //! The `dicom` scan's rules about folders and profiles; the volumes, the pairing and the identity
-//! check need real series and are in `tests/test_dicom_dataset.py`.
+//! check need positioned series and are in `tests/test_dicom_manifest.py`.
 
 use super::super::core::dicom::NATIVE_SYNTAXES;
 use super::super::core::dicom_plan::tests::write;
