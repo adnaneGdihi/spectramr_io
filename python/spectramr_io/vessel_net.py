@@ -274,7 +274,8 @@ def _key(at: Any, low: Any, count: Any) -> Any:
 class NetFlow:
     """The flow of a net per unit of speed on the axis of its reference part. ``cells`` is its
     :class:`Lumen`; ``next`` int64 ``(3, 2, n)`` the cell across the lower and the upper face along x, y and z,
-    -1 at a wall; ``speed`` float64, alike, the velocity through that face along the axis."""
+    -1 at a wall; ``speed`` float64, alike, the velocity through that face along the axis. ``stored`` ``(n,)`` in cm/s
+    is what a growth of the lumen by 1/s adds to the speed on the axis, along the flow of each cell."""
 
     cells: Lumen
     next: Any
@@ -284,6 +285,7 @@ class NetFlow:
     net: VesselNet
     ends: dict[str, float]
     reference_mm2: float
+    stored: Any = None
 
     @property
     def unit(self) -> Any:
@@ -351,8 +353,10 @@ def _connected(next_: Any) -> Any:
         label = new
 
 
-def solve(net: VesselNet, grid: Grid, device: Any, *, profile: str, name: str = "net") -> NetFlow:
-    """The flow of ``net`` on ``grid``."""
+def solve(
+    net: VesselNet, grid: Grid, device: Any, *, profile: str, name: str = "net", walls: bool = False
+) -> NetFlow:
+    """The flow of ``net`` on ``grid``; with ``walls`` also that of a lumen which grows."""
     import torch
 
     check(net, grid, name)
@@ -369,12 +373,32 @@ def solve(net: VesselNet, grid: Grid, device: Any, *, profile: str, name: str = 
     other = k[next_]
     face = size.prod() / size
     gain = torch.where(there, 2 * k * other / (k + other), 0.0) * (face / size)[:, None, None]
-    source, taken, ends = _sources(net, cells, size, k, _connected(next_), name)
+    piece = _connected(next_)
+    source, taken, ends = _sources(net, cells, size, k, piece, name)
     full = math.pi * net.parts[net.reference].radius_mm ** 2 * (1.0 if profile == "plug" else 0.5)
-    pressure, iterations = _pressure(gain, next_, source, _groups(cells), name)
-    out = gain * (pressure - pressure[next_])  # what leaves through each face
-    speed = out * out.new_tensor([-1.0, 1.0])[None, :, None] / face[:, None, None]
-    return NetFlow(cells, next_, speed * full / taken, grid.size_mm, iterations, net, ends, full)
+
+    def through(entering: Any) -> tuple[Any, int]:
+        pressure, count = _pressure(gain, next_, entering, _groups(cells), name)
+        out = gain * (pressure - pressure[next_])  # what leaves through each face
+        return out * out.new_tensor([-1.0, 1.0])[None, :, None] / face[:, None, None], count
+
+    speed, iterations = through(source)
+    speed = speed * full / taken
+    stored = None
+    if walls:
+        # Every cell keeps its volume a second; the free ends let out that much less.
+        leaving = (-source).clamp_min(0.0)
+        total = lambda v: torch.zeros_like(v).scatter_add_(0, piece, v)[piece]  # noqa: E731
+        volume = torch.full_like(source, float(size.prod()))
+        grown = through(leaving / total(leaving).clamp_min(1e-300) * total(volume) - volume)[
+            0
+        ].mean(1)
+        unit = speed.mean(1)
+        square = unit.square().sum(0)
+        stored = (
+            torch.where(square > 1e-8, (grown * unit).sum(0) / square.clamp_min(1e-8), 0.0) / 10
+        )
+    return NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
 
 
 def check(net: VesselNet, grid: Grid, name: str) -> None:

@@ -119,7 +119,7 @@ class VolumeFlow:
 
     ``spread`` float32 ``(n,)`` is the standard deviation of the velocity inside a cell, along every axis,
     over the speed on the axis (``turbulence``); ``onset_cm_s`` ``(vessel,)`` the speed on the axis at which
-    it begins.
+    it begins. ``wall``, a ``vessel_wall.Wall``, are walls that move.
 
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
     and with ``frame=None`` each readout takes the frame its excitation falls in. Without a
@@ -139,6 +139,7 @@ class VolumeFlow:
     onward_mm: Any = None
     spread: Any = None
     onset_cm_s: Any = None
+    wall: Any = None
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
 
@@ -205,6 +206,7 @@ class VolumeFlow:
             self, cells=self.cells[own], unit=self.unit[:, own], vessel=self.vessel[own],
             travel_mm=self.travel_mm[:, own], onward_mm=onward,
             spread=None if self.spread is None else self.spread[own],
+            wall=None if self.wall is None else self.wall.only(own),
         )  # fmt: skip
 
     def axis_cm_s(self, frame: int | Instant | None) -> np.ndarray:
@@ -217,9 +219,28 @@ class VolumeFlow:
         """``(3, n)`` float32 cm/s of ``frame``; None: the mean over the beat."""
         import torch
 
+        if self.wall is not None:
+            return self.unit * self.cell_cm_s(frame).float()
         w = self.axis_cm_s(frame)
         w = torch.tensor(w, dtype=torch.float32, device=self.unit.device)
         return self.unit * w[self.vessel]
+
+    def cell_cm_s(self, frame: int | Instant | None) -> Any:
+        """``(n,)`` float64: what multiplies the ``unit`` of each cell at ``frame``."""
+        import torch
+
+        if self.wall is not None:
+            return self.wall.speed_cm_s(self.vessel, self.waves_cm_s, frame)
+        return torch.tensor(self.axis_cm_s(frame), device=self.unit.device)[self.vessel]
+
+    def taken(self) -> VolumeFlow:
+        """The flow of the blood that moving walls let into the cells around the vessels, at this ``frame``."""
+        if "taken" not in self._last:  # kept, as it keeps its own history
+            self._last["taken"] = replace(
+                self.wall.taken, waves_cm_s=self.waves_cm_s, heartbeat=self.heartbeat,
+                frame=self.frame, velocity_phase=self.velocity_phase, inflow=self.inflow,
+            )  # fmt: skip
+        return self._last["taken"]
 
     def spread_cm_s(self, frame: int | Instant | None) -> Any:
         """``(n,)`` float64: the standard deviation of the velocity in each cell, along every axis, at ``frame``."""
@@ -312,6 +333,9 @@ class VolumeFlow:
     ) -> Any:
         import torch
 
+        if self.wall is not None:
+            still = self.wall.history(self, frame)
+            return still._enhancement(frame, tr_s, flip_rad, t1_s)
         turning = np.flatnonzero((self.waves_cm_s < 0).any(axis=1))
         if len(turning):
             own = torch.isin(self.vessel, torch.as_tensor(turning, device=self.vessel.device))

@@ -18,9 +18,10 @@ DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
 
 
 def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=((0.5, -0.2, 0.1),),
-         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, b0_hz=30.0, seed=0):  # fmt: skip
+         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, own=None, b0_hz=30.0, seed=0):  # fmt: skip
     """The arguments of ``summed`` for ``n`` cells in three vessels: a readout along x at ``te`` s, phase
-    encodings whose moments grow with ``k``, and an encoding lobe of half a cycle at ``venc`` m/s."""
+    encodings whose moments grow with ``k``, and an encoding lobe of half a cycle at ``venc`` m/s.
+    With ``own`` m/s every cell has a speed of its own in every state."""
     r, (nz, ny, nx) = np.random.default_rng(seed), matrix
     ky, kz = (v.ravel() for v in np.meshgrid(
         (np.arange(ny) - ny // 2) / fov[1], (np.arange(nz) - nz // 2) / fov[2], indexing="xy"))  # fmt: skip
@@ -45,7 +46,8 @@ def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=(
         spread = None if sigma is None else on(sigma * (i + 1) / len(speeds) * r.uniform(0, 1, n))
         some = None if len(speeds) == 1 else on(np.arange(i, nz * ny, len(speeds)))
         held = on(r.uniform(0.5, 2.0, n).astype(np.float32))
-        states.append(Motion(on(speed), held, some, spread))
+        each = None if own is None else on(r.uniform(-own, own, n))
+        states.append(Motion(on(speed), held, some, spread, each))
     lines = lines_of(ky, kz, m1, device)
     geometry = on(np.column_stack([ky, kz])), on(m1), on(where)
     args = on(kx), on(gained), on(where), on(unit), on(vessel), on(weights), along, states
@@ -56,7 +58,7 @@ def direct(args, geometry, state):
     """``(line, coil, sample)`` complex128 of the lines of ``state``."""
     kx, gained, where, unit, vessel, weights, along, _ = args
     (k, m1, _), out = geometry, []
-    v, held = unit * state.speed[vessel], state.held.double()
+    v, held = unit * state.of(vessel), state.held.double()
     rest = along(torch.arange(len(kx), device=kx.device), slice(None), True)
     for j in range(len(k)) if state.lines is None else state.lines.tolist():
         moment = m1[j][None].repeat(len(kx), 1)
@@ -67,6 +69,15 @@ def direct(args, geometry, state):
             rows = rows * (-2 * (math.pi * moment.norm(dim=1)[:, None] * state.sigma) ** 2).exp()
         out.append(weights.to(torch.complex128) @ rows.T)
     return torch.stack(out)
+
+
+def ranges(states):
+    """The spreads and the speeds that the fits must hold, as ``summed`` takes them."""
+    many = lambda n: torch.stack([getattr(s, n) for s in states])  # noqa: E731
+    widest = None if states[0].sigma is None else many("sigma").amax(0)
+    if states[0].each is None:
+        return {"widest": widest}
+    return {"widest": widest, "reach": torch.stack([many("each").amin(0), many("each").amax(0)])}
 
 
 def error(got, want):
@@ -86,6 +97,8 @@ CASES = {
     "reversing": {"speeds": REVERSING},
     "beats": {"speeds": BEATS},
     "turbulent": {"speeds": REVERSING, "sigma": 0.5},
+    "walls that move": {"speeds": REVERSING, "own": 1.5},
+    "walls and turbulence, venc 20 cm/s": {"speeds": BEATS, "own": 1.0, "sigma": 0.4, "venc": 0.2},
     "at rest and turbulent": {"speeds": ((0.0, 0.0, 0.0),), "sigma": 1.0, "venc": 0.5},
 }
 
@@ -94,15 +107,16 @@ CASES = {
 @pytest.mark.parametrize("name", CASES)
 def test_the_tiles_agree_with_the_sum_in_double_precision(device, name):
     lines, args, geometry = scan(device, **CASES[name])
-    got = list(summed(lines, *args, args[-1][0].speed[None]))
+    got = list(summed(lines, *args, args[-1][0].speed[None], **ranges(args[-1])))
     assert len(got) == len(args[-1])
     for state, one in zip(args[-1], got, strict=True):
         assert error(one, direct(args, geometry, state)) < 1e-6
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("name", ["usual", "beats", "turbulent"])
-def test_line_by_line_agrees_with_the_sum_in_double_precision(device, name):
+@pytest.mark.parametrize("name", ["usual", "beats", "turbulent", "walls that move"])
+@pytest.mark.parametrize("base", [1.0, 0.0])
+def test_line_by_line_agrees_with_the_sum_in_double_precision(device, name, base):
     _, args, geometry = scan(device, **CASES[name])
     kx, gained, where, unit, vessel, weights, along, states = args
     k, m1, _ = geometry
@@ -115,20 +129,21 @@ def test_line_by_line_agrees_with_the_sum_in_double_precision(device, name):
     more = torch.zeros(len(k), len(kx), 3, dtype=torch.float64, device=kx.device)
     more[..., 0] = gained
     totals = [weights.new_zeros((len(k), len(weights), len(kx))) for _ in states]
-    by_line(seen, m1, more, unit, vessel, weights, states, totals)
-    still = Motion(0 * states[0].speed, torch.ones_like(states[0].held))
+    by_line(seen, m1, more, unit, vessel, weights, states, totals, base)
+    still = Motion(0 * states[0].speed, torch.full_like(states[0].held, base))
     for state, total in zip(states, totals, strict=True):
         some = slice(None) if state.lines is None else state.lines
         rest = direct(args, geometry, Motion(still.speed, still.held, state.lines))
         assert error(total[some] + rest, direct(args, geometry, state)) < 1e-6
 
 
-def test_a_state_has_the_same_sum_alone_and_among_those_of_its_beat():
-    lines, args, _ = scan("cpu", speeds=REVERSING)
-    beat = torch.stack([s.speed for s in args[-1]])
-    together = list(summed(lines, *args, beat))
+@pytest.mark.parametrize("more", [{}, {"sigma": 0.5}, {"sigma": 0.5, "own": 1.0}])
+def test_a_state_has_the_same_sum_alone_and_among_those_of_its_beat(more):
+    lines, args, _ = scan("cpu", speeds=REVERSING, **more)
+    beat, kw = torch.stack([s.speed for s in args[-1]]), ranges(args[-1])
+    together = list(summed(lines, *args, beat, **kw))
     for i, state in enumerate(args[-1]):
-        assert torch.equal(next(summed(lines, *args[:-1], [state], beat)), together[i])
+        assert torch.equal(next(summed(lines, *args[:-1], [state], beat, **kw)), together[i])
 
 
 def test_the_rows_of_the_fit_follow_from_the_scan(monkeypatch):

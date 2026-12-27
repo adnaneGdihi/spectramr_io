@@ -110,12 +110,20 @@ def paint_nets(
 
 
 def net_tube(
-    net: VesselNet, layers: Sequence[Any], name: str, *, profile: str, onward: bool
+    net: VesselNet,
+    layers: Sequence[Any],
+    name: str,
+    *,
+    profile: str,
+    onward: bool,
+    walls: bool = False,
 ) -> tuple[Tube, dict]:
     """The moving cells of ``net`` in ``layers``, per unit of speed on the axis of its reference part, and what
-    each part carries."""
+    each part carries. ``walls`` adds what the blood does that a widening lumen takes up."""
+    import torch
+
     grid = stack_grid(layers)
-    flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name)
+    flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
     z = flow.cells.at[:, 2]
     slab = (z >= 0) & (z < grid.shape[0])
     if (back := comes_back(flow, slab)) > _BACK:
@@ -138,5 +146,11 @@ def net_tube(
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
         wakes.append(Wake(*about, jet.narrowing, axis, mean))
-    tube = Tube(index[here], flow.unit[:, here].float(), *ways, tuple(wakes))
+    cells = flow.cells
+    gain = torch.ones_like(cells.depth_mm)
+    if profile != "plug":
+        # On a coarse grid the blood at a wall is faster than the parabola there.
+        gain = (1.0 - (1.0 - cells.depth_mm / cells.radius_mm) ** 2).clamp_min(0.1)
+    held = (gain[here], None if flow.stored is None else flow.stored[here], cells.part[here])
+    tube = Tube(index[here], flow.unit[:, here].float(), *ways, tuple(wakes), *held)
     return tube, {"reference": net.reference, "carries": carries}

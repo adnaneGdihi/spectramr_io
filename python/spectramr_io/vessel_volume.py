@@ -56,6 +56,7 @@ from spectramr_io.vessel_path import (
     near_path,
     profile_gain,
 )
+from spectramr_io.vessel_wall import Walls, with_walls
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "slice_flow", "vessel_flow"]
@@ -192,7 +193,8 @@ def _through(
         entry += dz / carried[held.index(i)]
     ends = (0, len(layers) - 1) if sign > 0 else (len(layers) - 1, 0)
     fresh, leaves = order[0] == ends[0], order[-1] == ends[1]
-    cells, unit, travel, ahead = [], [], [], []
+    cells, unit, travel, ahead, kept, stored = [], [], [], [], [], []
+    mean = float(plain) / len(parts[ref][0])
     for n, i in enumerate(held):
         index, gain = parts[i][0], gains[i]
         moving = gain > 0
@@ -202,6 +204,8 @@ def _through(
         lean = off * (widen[n] + scale[n]) + off.new_tensor(tilt[n])[:, None]
         cells.append(index + i * y.numel())
         unit.append(torch.cat([up * lean.float(), up[None]]))
+        kept.append(gain)
+        stored.append(torch.full_like(gain, sign * (z[ref] - z[i]) / (10.0 * mean)))
         near = before[i] / gain.double()
         far = (before[i] + dz / carried[n]) / gain.double()
         travel.append(
@@ -219,10 +223,10 @@ def _through(
         ])  # fmt: skip
         many = len(parts[ref][0])
         across = 2 * math.sqrt(many * _cell(layers[0])[0] * _cell(layers[0])[1] / math.pi)
-        wakes = (Wake(name, lumen, behind, across, jet.narrowing, 1.0, float(plain) / many),)
+        wakes = (Wake(name, lumen, behind, across, jet.narrowing, 1.0, mean),)
     return Tube(
         torch.cat(cells), torch.cat(unit, 1), torch.cat(travel, 1),
-        torch.cat(ahead, 1) if onward else None, wakes,
+        torch.cat(ahead, 1) if onward else None, wakes, torch.cat(kept), torch.cat(stored),
     )  # fmt: skip
 
 
@@ -257,11 +261,12 @@ def vessel_flow(
     heartbeat: Heartbeat | None = None,
     inflow: bool = True,
     turbulence: Turbulence | None = None,
+    walls: Walls | None = None,
 ) -> VolumeFlow:
     """The moving blood of ``layers`` (inferior first, as ``render_volume`` gives them), ``frames``
     frames over a beat, on their device. The options are those of ``vessel_flow.vessel_velocity``.
     ``turbulence`` spreads the velocities behind every stenosis; ``record["pressure_drop_mmhg"]`` is the drop
-    over each in every frame."""
+    over each in every frame. ``walls`` makes the arteries widen with every beat (``vessel_wall``)."""
     import torch
 
     if profile not in ("laminar", "plug"):
@@ -301,7 +306,9 @@ def vessel_flow(
         if name in nets:
             from spectramr_io.net_volume import net_tube
 
-            tube, carries[name] = net_tube(path, layers, name, profile=profile, onward=turns)
+            tube, carries[name] = net_tube(
+                path, layers, name, profile=profile, onward=turns, walls=walls is not None
+            )
             found.append(tube)
         elif path is not None:
             faces = (z[0] - _cell(ref)[2] / 2, z[-1] + _cell(ref)[2] / 2)
@@ -334,7 +341,11 @@ def vessel_flow(
         torch.cat([t.travel_mm for t in found], 1),
         heartbeat=heartbeat, inflow=inflow, record=record, onward_mm=_onward(found),
     )  # fmt: skip
-    return behind_stenoses(flow, found, turbulence, "vessel_flow")
+    flow = behind_stenoses(flow, found, turbulence, "vessel_flow")
+    if walls is None:
+        return flow
+    lumen = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
+    return with_walls(flow, found, list(tubes), lumen, walls, profile == "plug")
 
 
 def _onward(tubes: Sequence[Tube]) -> Any:

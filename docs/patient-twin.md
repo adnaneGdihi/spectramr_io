@@ -319,7 +319,7 @@ beat to show and refuses such a rhythm.
 
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
-4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: moving walls, the longer way
+4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: the longer way
 round the outside of a bend, secondary flow.
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
@@ -415,6 +415,34 @@ On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encoding
 | what turbulence changes over a beat, `scan_volume` against `play_volume` | 2e-5 of the change |
 | the loss in the image of a slice against the formula (0.65 left) | within 0.02 |
 | turbulent energy behind a throat of 75 % at 10 and 20 ml/s against doi:10.1002/mrm.25698 | +4 %, -9 % |
+
+### Walls that move with the beat (`vessel_wall`)
+
+`vessel_flow(layers, heartbeat=..., walls=Walls())` widens the arteries by a published strain of the diameter:
+6.2 % for the abdominal aorta, 7.3 % for the common carotid, 8.6 % for the arteries of the brain (the papers are named in
+the module). `Walls({"aorta": 0.04})` sets it by vessel or net. The drawn lumen is the diastolic one; it is
+widest at 0.3 of the beat.
+
+The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
+keeps the rest, so that the volume of blood is exact for any cell size. The profile is stretched over the wider
+lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
+aorta stores about 15 ml/s over 5 cm. Blood keeps its place between axis and wall, and its inflow history follows the moving wall.
+
+`record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. The truth maps
+`blood_fraction` and `vessel_mask` stay those of diastole. It works in slabs with a regular beat; other
+rhythms are refused, and `vessel_velocity` of a slice has no such option. ASSUMPTIONS: the curve over the beat, veins and
+heart chambers without strain, tissue that gives way instead of moving aside.
+
+| Checked | |
+| --- | --- |
+| volume of blood in each phase, strains of 2 to 30 %, drawn, painted and net vessels | to 1e-9 |
+| fall of the volume flow along the vessel against the growth of the lumen | within 6 % of the largest |
+| inflow history against points carried along a widening tube, strain 20 % | within 0.4 % |
+| the scan against that of a lumen drawn wider by 20 %, change of the image | 0.96 alike, 8 % smaller |
+| what the walls change over a beat, `scan_volume` against `play_volume` | within 1e-3 of the change |
+
+A phase-contrast cine of 96 x 96 x 16 with 4 encodings and 8 phases takes 0.61 s with moving walls instead of 0.34 s on
+a P100: the blood in the rings is a second sum.
 
 ## Phase contrast
 

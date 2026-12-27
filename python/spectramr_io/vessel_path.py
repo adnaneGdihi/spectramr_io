@@ -69,13 +69,17 @@ def cerebral_paths(semi_axes_mm: Any) -> dict[str, Path]:
 
 @dataclass(frozen=True)
 class Tube:
-    """The moving cells of one vessel, as ``volume_flow.VolumeFlow`` holds them."""
+    """The moving cells of one vessel, as ``volume_flow.VolumeFlow`` holds them. ``gain`` and ``stored`` are
+    those of ``vessel_wall.Wall``, ``part`` the part of a net."""
 
     cells: Any
     unit: Any
     travel_mm: Any
     onward_mm: Any = None
     wakes: tuple[Wake, ...] = ()
+    gain: Any = None
+    stored: Any = None
+    part: Any = None
 
 
 def profile_gain(r: Any, rho: Any, profile: str) -> Any:
@@ -257,7 +261,7 @@ def along(
 
     cells, s, off, tangent = near_path(path, y, x, z, size)
     if not len(cells):
-        return Tube(cells, off.float(), off[:2], off[:2] if onward else None)
+        return Tube(cells, off.float(), off[:2], off[:2] if onward else None, (), s, s)
 
     def on(v: Any) -> Any:
         return torch.as_tensor(v, device=s.device)
@@ -311,7 +315,9 @@ def along(
         )  # fmt: skip
         turned = [-v for v in s_axes]
         ahead = _span(back, length - s, place, turned, aside, size) / gain[moving]
-    return Tube(cells[moving], unit, travel, ahead, wakes)
+    mean = 1.0 if profile == "plug" else 0.5
+    stored = ((s.amin() + s.amax()) / 2 - s) / (10.0 * mean)
+    return Tube(cells[moving], unit, travel, ahead, wakes, gain[moving], stored)
 
 
 def _span(ways: _Ways, s: Any, place: Any, s_axes: list, aside: list, size: tuple) -> Any:

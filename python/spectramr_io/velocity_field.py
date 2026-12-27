@@ -314,23 +314,48 @@ def flowing_frames(
     else:
         coils = None
     blood = replace(maps, pd=torch.where(moving, maps.pd, torch.zeros_like(maps.pd)), flow=None)
-    return with_changes(run, seq, blood, still, exact, coils, parts, noise_seeds, scanner, threads)
+    given = [(blood, parts, 1.0)]
+    return with_changes(run, seq, given, still, exact, coils, noise_seeds, scanner, threads)
 
 
 def with_changes(
-    run: Callable[..., Any], seq: Any, blood: Any, still: Any, exact: Any, coils: Any,
-    parts: Sequence[Sequence[tuple]], noise_seeds: Sequence[int | None], scanner: Any,
+    run: Callable[..., Any], seq: Any, moving: Sequence[tuple[Any, Sequence[Sequence[tuple]], float]],
+    still: Any, exact: Any, coils: Any, noise_seeds: Sequence[int | None], scanner: Any,
     threads: int | None,
 ) -> list[Any]:  # fmt: skip
     """``still``, the noise-free play of an object at rest, with the change of its moving cells and
-    its own noise for each of ``parts``: ``(readouts or samples, factors on the coil maps, weight of each
-    factor in each of them)``, as ``sample_weights`` gives them, per state of the flow. ``blood`` is the moving cells alone."""
+    its own noise for each flow. ``moving`` is ``(blood, parts, base)``: moving cells alone, of which the
+    object at rest holds ``base``, and for each flow and state of it ``(readouts or samples, factors on the
+    coil maps, weight of each factor in each of them)``, as ``sample_weights`` gives them."""
     import torch
 
     from spectramr_io import dispatch
     from spectramr_io.scanner_twin import _convert, _sample_noise, _seed
 
     level = torch.from_numpy(_sample_noise(still).astype(np.float32)).to(still.signal.device)
+    changes = [
+        _changes(run, seq, blood, still, exact, coils, parts, base) for blood, parts, base in moving
+    ]
+    out = []
+    for *change, seed in zip(*changes, noise_seeds, strict=True):
+        signal = still.signal.clone()
+        if seed is not None:
+            signal = dispatch.op(
+                "scanner_twin:noise", signal, level, seed=_seed("noise_seed", seed), threads=threads
+            )
+        for one in change:
+            signal = signal if one is None else signal + one
+        out.append(_convert(replace(still, signal=signal), scanner))
+    return out
+
+
+def _changes(
+    run: Callable[..., Any], seq: Any, blood: Any, still: Any, exact: Any, coils: Any,
+    parts: Sequence[Sequence[tuple]], share: float,
+) -> Iterator[Any]:  # fmt: skip
+    """For each of ``parts`` what the cells of ``blood`` add to ``still``, None where nothing moves."""
+    import torch
+
     factors = [c for part in parts for _, cells, _ in part for c in cells]
     if factors:
         sets = _played(run, seq, blood, exact, coils, [torch.ones_like(factors[0]), *factors])
@@ -343,27 +368,18 @@ def with_changes(
             w = torch.repeat_interleave(w, samples) if len(w) == len(samples) else w
             return w.to(base.real.dtype)[None]
 
-    out = []
-    for part, seed in zip(parts, noise_seeds, strict=True):
-        signal = still.signal.clone()
-        if seed is not None:
-            signal = dispatch.op(
-                "scanner_twin:noise", signal, level, seed=_seed("noise_seed", seed), threads=threads
-            )
-        if part:
-            change = torch.zeros_like(signal)
-            for chosen, cells, weights in part:
-                size = len(chosen) if chosen.dtype == bool else len(still.samples)
-                for _, column in zip(cells, weights.T, strict=True):
-                    factor = np.zeros(size)
-                    factor[chosen] = column
-                    change += each(factor) * next(sets)
-                inside = np.zeros(size)
-                inside[chosen] = 1.0
-                change -= each(inside) * base
-            signal = signal + change
-        out.append(_convert(replace(still, signal=signal), scanner))
-    return out
+    for part in parts:
+        change = torch.zeros_like(still.signal) if part else None
+        for chosen, cells, weights in part:
+            size = len(chosen) if chosen.dtype == bool else len(still.samples)
+            for _, column in zip(cells, weights.T, strict=True):
+                factor = np.zeros(size)
+                factor[chosen] = column
+                change += each(factor) * next(sets)
+            inside = np.zeros(size)
+            inside[chosen] = share
+            change -= each(inside) * base
+        yield change
 
 
 def _played(

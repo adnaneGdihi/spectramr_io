@@ -33,6 +33,7 @@ from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, si
 from spectramr_io.flow_sum import Lines, Motion, by_line, lines_of, summed
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.turbulence import spread_loss
+from spectramr_io.vessel_wall import TISSUE, filled
 from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
@@ -63,7 +64,10 @@ def check_flow(
         raise ValueError(f"volume: the flow is of the layers {made}, not of {here}")
     names = [m.label_names.index("blood") if "blood" in m.label_names else -1 for m in layers]
     own = torch.stack([m.labels == code for m, code in zip(layers, names, strict=True)])
-    if not bool(own.flatten()[flow.cells].all()):
+    moves = own.flatten()[flow.cells]
+    if flow.wall is not None:
+        moves |= flow.wall.kind == TISSUE
+    if not bool(moves.all()):
         raise ValueError("volume: the flow moves cells of these layers that are not blood")
     slab, stack = seq.definitions.get("FOV", "").split(), len(layers) * float(first.slice_mm)
     if len(slab) == 3 and not math.isclose(float(slab[2]) * 1e3, stack, rel_tol=1e-3):
@@ -112,6 +116,8 @@ def _by_frame(
         if flow.inflow and len(events) > 1 else torch.ones_like(t1_s)
         for f in frames
     ]  # fmt: skip
+    if flow.wall is not None:
+        more = [e * flow.wall.share(flow.vessel, f) for e, f in zip(more, frames, strict=True)]
     waves = flow.waves_cm_s * 1e-2
     speed = np.stack([waves.mean(1) if f is None else flow.axis_cm_s(f) * 1e-2 for f in frames])
     return state, torch.stack(more), torch.as_tensor(speed, device=t1_s.device), frames
@@ -121,16 +127,17 @@ def closed_changes(
     seq: Any, a: dict, layers: Sequence[Any], fields: tuple[Any, Any, Any], scanner: Any,
     flows: Sequence[VolumeFlow], *, matrix: tuple[int, int], z_mm: Sequence[float],
     layer_mm: float, weight: float, scales: Any, t2_prime: Any, spread: Any, adc_known: bool,
-    ideal_spoiling: bool, per_line: bool,
+    ideal_spoiling: bool, per_line: bool, base: float = 1.0,
 ) -> list[Any]:  # fmt: skip
-    """For each of ``flows`` what it adds to the ``(coil, line, nx)`` k-space of the object at rest.
+    """For each of ``flows`` what it adds to the ``(coil, line, nx)`` k-space of the object at rest, which holds
+    ``base`` times its cells.
     The arguments are those of ``scanner_closed._kspace`` and ``scanner_lines.played_kspace``."""
     import torch
 
     from spectramr_io.scanner_factor import Factor
     from spectramr_io.scanner_lines import _played, cells_at, returned
 
-    coils, b0, b1 = fields
+    (coils, b0, b1), given_spread = fields, spread
     flow, device, first = flows[0], coils.device, layers[0]
     (ny, nx), (h, w) = matrix, first.pd.shape
     count, os = len(a["ky"]), w // nx
@@ -170,7 +177,7 @@ def closed_changes(
     t1_s = cells.tissue[0] * 1e-3
     # All lines of these scans are read alike.
     of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])
-    states, totals, widest = [], [], None
+    states, totals, widest, reach = [], [], None, None
     for f, total in zip(flows, out, strict=True):
         f = f.only(own)
         state, more, speeds, frames = _by_frame(f, a["events"], flips, t1_s, a["readouts"])
@@ -178,50 +185,67 @@ def closed_changes(
         if f.spread is not None and f.velocity_phase:
             wide = [f.spread_cm_s(frame) * 1e-2 for frame in frames]
             widest = f.widest_cm_s() * 1e-2
+        each = [None] * len(frames)
+        if f.wall is not None:
+            each = [f.cell_cm_s(frame) * (1e-2 * f.velocity_phase) for frame in frames]
+            reach = f.wall.reach_cm_s(f.vessel, f.waves_cm_s) * (1e-2 * f.velocity_phase)
         for i, speed in enumerate(speeds * f.velocity_phase):
-            held = torch.where(of.lost(line, cells.where, unit * speed[vessel]), 0.0, more[i])
+            v = unit * (speed[vessel] if each[i] is None else each[i])
+            held = torch.where(of.lost(line, cells.where, v), 0.0, more[i])
             # Gated scans have one state, the same for all lines.
             some = None if len(more) == 1 else on(np.flatnonzero(state == i))
-            states.append(Motion(speed, held.float(), some, wide[i]))
+            states.append(Motion(speed, held.float(), some, wide[i], each[i]))
             totals.append(total)
     rows = None if per_line else lines_of(a["ky"], a["kz"], moments, device)
     if rows is None:
         place = lambda lines: _phasor(k[lines] @ cells.where)  # noqa: E731
         by_line(lambda lines: seen(lines, every) * place(lines), on(moments),
-                since_centre(k, on(a["t"])), unit, vessel, weights, states, totals)  # fmt: skip
+                since_centre(k, on(a["t"])), unit, vessel, weights, states, totals, base)  # fmt: skip
     else:
         beat = on(np.hstack([f.waves_cm_s * (1e-2 * f.velocity_phase) for f in flows]).T)
         gained = since_centre(k[:1], on(a["t"]))[0, :, 0]
         first_line = every[:1] * 0
         _by_tile(rows, k[0, :, 0], gained, cells.where, unit, vessel, weights,
-                 lambda *of_cells: seen(first_line, *of_cells)[0], states, totals, beat, widest)  # fmt: skip
+                 lambda *of_cells: seen(first_line, *of_cells)[0], states, totals, beat, widest, reach, base)  # fmt: skip
     fov = first.fov_mm
     cell_m = on([fov[1] / w * 1e-3, fov[0] / h * 1e-3])
     amount = returned(k, cell_m, layer_mm * 1e-3, weight / (os * os * math.sqrt(ny * nx)))
     turn = on(a["phase"])[:, None].expand_as(amount)
     last = torch.polar(amount.abs(), turn + math.pi * (amount < 0)).to(torch.complex64)
-    return [(o * last[:, None]).transpose(0, 1).contiguous() for o in out]
+    out = [(o * last[:, None]).transpose(0, 1).contiguous() for o in out]
+    if flow.wall is None or flow.wall.taken is None:
+        return out
+    more = closed_changes(
+        seq, a, filled(layers, flow), fields, scanner, [f.taken() for f in flows], matrix=matrix,
+        z_mm=z_mm, layer_mm=layer_mm, weight=weight, scales=scales, t2_prime=t2_prime,
+        spread=given_spread, adc_known=adc_known, ideal_spoiling=ideal_spoiling, per_line=per_line,
+        base=0.0,
+    )  # fmt: skip
+    return [one + two for one, two in zip(out, more, strict=True)]
 
 
 def _by_tile(
     rows: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any, along: Any,
     states: list[Motion], totals: list, speeds: Any, widest: Any = None,
+    reach: Any = None, base: float = 1.0,
 ) -> None:  # fmt: skip
     """:func:`closed_changes` where all lines are read alike: into the ``(line, coil, nx)`` of ``totals``
-    the sum over the cells as each of ``states`` moves them less that at rest."""
+    the sum over the cells as each of ``states`` moves them less ``base`` times that at rest."""
     import torch
 
     # Rounding would leave a difference between a scan at rest and itself.
-    same = torch.stack([(s.speed == 0).all() & (s.held == 1).all() for s in states]).tolist()
+    same = torch.stack([(s.speed == 0).all() & (s.held == base).all() for s in states]).tolist()
     moving = [
         (s, total) for s, total, rest in zip(states, totals, same, strict=True)
-        if s.sigma is not None or not rest
+        if s.sigma is not None or s.each is not None or not rest
     ]  # fmt: skip
     if not moving:
         return
-    still = Motion(torch.zeros_like(states[0].speed), torch.ones_like(states[0].held))
+    still = Motion(torch.zeros_like(states[0].speed), torch.full_like(states[0].held, base))
     every = [still, *(s for s, _ in moving)]
-    sums = summed(rows, kx, gained, where_m, unit, vessel, weights, along, every, speeds, widest)
+    sums = summed(
+        rows, kx, gained, where_m, unit, vessel, weights, along, every, speeds, widest, reach
+    )
     rest = next(sums)
     for (state, total), moved in zip(moving, sums, strict=True):
         some = slice(None) if state.lines is None else state.lines
@@ -250,7 +274,8 @@ def _factors(
     y, x = (v.flatten()[flow.cells % v.numel()] * 1e-3 for v in _positions(layers[0]))
     of, where = edges(seq, float(layers[0].field_t)), torch.stack([x, y, 0.0 * x])
     for i in range(len(more)):
-        v = flow.unit.double() * speed[i][flow.vessel]
+        each = speed[i][flow.vessel] if flow.wall is None else flow.cell_cm_s(frames[i]) * 1e-2
+        v = flow.unit.double() * each
         vmax = v.abs().amax(1).cpu().numpy()
         apart = split(of, lines, np.flatnonzero(state == i), where, v * flow.velocity_phase)
         wide = None if flow.spread is None else flow.spread_cm_s(frames[i]) * 1e-2
@@ -285,11 +310,18 @@ def played_frames(
     taken = np.arange(len(seq.timeline())) if lines is None else np.asarray(lines, dtype=np.int64)
     exact = replace(scanner, digitiser=None)
     still = run(seq, layers, exact, noise_seed=None)
-    parts = [list(_factors(f, seq, layers, b1, taken)) if len(f.cells) else [] for f in flows]
-    moving = torch.zeros(math.prod(flows[0].shape), dtype=torch.bool, device=coils.device)
-    moving[flows[0].cells] = True
-    blood = [
-        replace(m, pd=torch.where(own, m.pd, 0.0))
-        for m, own in zip(layers, moving.unflatten(0, flows[0].shape), strict=True)
-    ]
-    return with_changes(run, seq, blood, still, exact, coils, parts, noise_seeds, scanner, threads)
+
+    def moving(maps: Sequence[Any], given: Sequence[VolumeFlow], base: float) -> tuple:
+        parts = [list(_factors(f, seq, maps, b1, taken)) if len(f.cells) else [] for f in given]
+        there = torch.zeros(math.prod(flows[0].shape), dtype=torch.bool, device=coils.device)
+        there[given[0].cells] = True
+        blood = [
+            replace(m, pd=torch.where(own, m.pd, 0.0))
+            for m, own in zip(maps, there.unflatten(0, flows[0].shape), strict=True)
+        ]
+        return blood, parts, base
+
+    given = [moving(layers, flows, 1.0)]
+    if flows[0].wall is not None:
+        given.append(moving(filled(layers, flows[0]), [f.taken() for f in flows], 0.0))
+    return with_changes(run, seq, given, still, exact, coils, noise_seeds, scanner, threads)

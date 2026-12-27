@@ -82,12 +82,18 @@ class Motion:
     """How ``n`` cells move in one state of the beat: ``speed`` ``(vessel,)`` m/s over the ``unit`` of
     :func:`summed`, ``held`` ``(n,)`` what is left of their signal, ``lines`` the readouts in it (None:
     all), and ``sigma`` ``(n,)`` m/s the spread of the velocities in a cell, alike in all directions,
-    which fades it by ``exp(-2 pi^2 sigma^2 |M|^2)``; None is 0."""
+    which fades it by ``exp(-2 pi^2 sigma^2 |M|^2)``; None is 0. ``each`` ``(n,)`` m/s, if given, is the
+    speed of every cell instead of that of its vessel."""
 
     speed: Any
     held: Any
     lines: Any = None
     sigma: Any = None
+    each: Any = None
+
+    def of(self, vessel: Any) -> Any:
+        """The speeds of cells of the ``vessel`` ``(n,)``."""
+        return self.speed[vessel] if self.each is None else self.each
 
 
 def _faded(moment: Any, sigma: Any) -> Any:
@@ -155,7 +161,13 @@ def _tiles(where_m: Any, most_k: tuple[Any, Any], most: int) -> _Tiles:
 
 
 def _samples(
-    off: Any, unit: Any, vessel: Any, states: Sequence[Motion], speeds: Any, widest: Any
+    off: Any,
+    unit: Any,
+    vessel: Any,
+    states: Sequence[Motion],
+    speeds: Any,
+    widest: Any,
+    reach: Any,
 ) -> tuple[Any, ...]:
     """``(off (2, points), velocity (3, points), sigma (points,), cells (points,))`` that stand for the
     cells in the fits: any place in a tile, velocity and spread in the ranges of the cells and states,
@@ -164,7 +176,8 @@ def _samples(
     import torch
 
     speeds = torch.cat([speeds, torch.stack([s.speed for s in states])])
-    most = [unit * v[vessel] for v in (speeds.amin(0).clamp_max(0), speeds.amax(0).clamp_min(0))]
+    ends = (speeds.amin(0)[vessel], speeds.amax(0)[vessel]) if reach is None else reach
+    most = [unit * v for v in (ends[0].clamp_max(0), ends[1].clamp_min(0))]
     sigma = off.new_zeros((1, off.shape[1])) if widest is None else widest[None]
     for s in states:
         sigma = sigma if s.sigma is None else torch.maximum(sigma, s.sigma[None])
@@ -195,6 +208,7 @@ def _groups(pieces: list, most: int) -> Iterator[list]:
 def summed(
     lines: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any,
     along: Callable[..., Any], states: Sequence[Motion], speeds: Any, widest: Any = None,
+    reach: Any = None,
 ) -> Iterator[Any]:  # fmt: skip
     """For each of ``states`` the k-space ``(line, coil, sample)`` of the cells in its lines.
 
@@ -203,7 +217,8 @@ def summed(
     velocity over the speed of the ``vessel`` ``(n,)``, ``weights`` ``(coil, n)``, and
     ``along(samples, cells, exact)`` ``(sample, n)`` what else a cell at rest has in the samples: all but
     the phase of its place, in complex128 if ``exact``. The fits hold for the ``speeds`` ``(some, vessel)``
-    and the largest spread ``widest`` ``(n,)`` too: with those of a whole beat a state has the same sum alone and among others."""
+    and the largest spread ``widest`` ``(n,)`` too, and for the least and the most
+    speeds ``reach`` ``(2, n)`` of cells that have their own: with those of a whole beat a state has the same sum alone and among others."""
     import torch
 
     tiles = _tiles(where_m, (kx.abs().max(), lines.y[:, 0].abs().max()), 1 << 14)
@@ -211,7 +226,7 @@ def summed(
     unit, vessel = unit[:, order], vessel[order]
     weights, moment = weights[:, order].T[:, :, None], gained + lines.mx
 
-    off, v, sigma, cells = _samples(tiles.off, unit, vessel, states, speeds, widest)
+    off, v, sigma, cells = _samples(tiles.off, unit, vessel, states, speeds, widest, reach)
     exact = lambda t: torch.polar(torch.ones_like(t), -2.0 * math.pi * t)  # noqa: E731
     of_y = exact(lines.y[:, :1] * off[1] + lines.y[:, 1:] * v[1]) * _faded(lines.y[:, 1], sigma)
     of_x = exact(kx[:, None] * off[0] + moment[:, None] * v[0]) * _faded(moment, sigma)
@@ -227,7 +242,7 @@ def summed(
 
     still, coils, nz = along(at_x, order, False), weights.shape[1], len(lines.z)
     for state in states:
-        v = unit * state.speed[vessel]
+        v = unit * (state.speed[vessel] if state.each is None else state.each[order])
         sigma = None if state.sigma is None else state.sigma[order]
         read = still * _factors(kx[at_x], off_x, moment[at_x], v[0], sigma)
         read = (read * state.held[order]).T[:, None]
@@ -262,10 +277,10 @@ def summed(
 
 def by_line(
     seen: Callable[[Any], Any], moments: Any, gained: Any, unit: Any, vessel: Any, weights: Any,
-    states: list[Motion], totals: list,
+    states: list[Motion], totals: list, base: float = 1.0,
 ) -> None:  # fmt: skip
     """Where lines are read differently: into the ``(line, coil, sample)`` of ``totals`` the sum over the
-    cells as each of ``states`` moves them less that at rest, line by line. ``seen(lines)`` ``(line,
+    cells as each of ``states`` moves them less ``base`` times that at rest, line by line. ``seen(lines)`` ``(line,
     sample, n)`` are the cells at rest, ``moments`` ``(line, 3)`` those of the middle samples and
     ``gained`` ``(line, sample, 3)`` what the others have more."""
     import torch
@@ -279,7 +294,7 @@ def by_line(
             some = slice(None)
             if state.lines is not None:
                 some = torch.nonzero(torch.isin(lines, state.lines))[:, 0]
-            own, speed = lines[some], state.speed[vessel]
+            own, speed = lines[some], state.of(vessel)
             moved = phasor(lean[some] * speed) * state.held
             still = at_rest[some]
             turned = still * (phasor(gained[own] @ (unit * speed)).transpose(1, 2) - 1.0)
@@ -287,5 +302,5 @@ def by_line(
                 every = moments[own][:, None] + gained[own]
                 fade = _faded(every.square().sum(-1).sqrt().flatten(), state.sigma)
                 turned = (still + turned) * fade.float().unflatten(0, every.shape[:2]).mT - still
-            total[own] = torch.bmm((moved - 1.0)[:, None] * weights, still)
+            total[own] = torch.bmm((moved - base)[:, None] * weights, still)
             total[own] += torch.bmm(moved[:, None] * weights, turned)

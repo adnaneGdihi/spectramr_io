@@ -1,0 +1,286 @@
+"""Arteries that widen with the beat: the volume of blood in every state, continuity, the history of blood
+followed point by point, and the scan against the sequence engine and against a lumen drawn wider."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from spectramr_io import gpu
+from spectramr_io import patient_twin as pt
+from spectramr_io import vessel_flow as vf
+from spectramr_io import vessel_volume as vv
+from spectramr_io.net_volume import paint_nets
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.patient_volume import render_volume
+from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
+from spectramr_io.scanner_closed import scan_volume
+from spectramr_io.scanner_errors import ScannerErrors
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.scanner_volume import play_volume
+from spectramr_io.sequence_library import parsed_sequence
+from spectramr_io.turbulence import Turbulence
+from spectramr_io.vessel_net import VesselNet
+from spectramr_io.vessel_path import Path
+from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension
+from spectramr_io.volume_flow import mz_after
+
+DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
+N, NZ, FOV, SLAB = 32, 4, 320.0, 24.0
+SCANNER = ScannerCondition(3.0, 2, coil_seed=1)
+BEAT = Heartbeat(900.0)
+TILTED = Path([[30.0, -60.0, -100.0], [80.0, -60.0, 100.0]], 18.0)
+
+
+def stack(device="cpu", slices=NZ, dz=SLAB / NZ, n=N):
+    maps = render_volume(
+        pt.PatientSpec("abdomen", "healthy", 1, tissue_cv=0.0), matrix=n, fov_mm=FOV, slices=slices,
+        slice_mm=dz, field_t=3.0, device=device,
+    )  # fmt: skip
+    return [replace(m, t2_ms=m.t2_ms.clamp(max=20.0)) for m in maps]
+
+
+def made(kind, device="cpu", profile="laminar", strain=0.1, frames=8, turbulence=None, **kw):
+    """``(layers, flow, name)`` of one artery with moving walls."""
+    layers = stack(device, 8, 6.0, 64)
+    name, jet = "aorta", None
+    if kind != "drawn":
+        name = "a"
+        path = {"a": TILTED}
+        layers = vv.paint_vessels(layers, path) if kind == "path" else paint_nets(
+            layers, {"a": VesselNet(path)}
+        )  # fmt: skip
+    if turbulence is not None:
+        jet = vf.Jet(name, 0.3, centre_mm=-10.0 if kind == "drawn" else None, length_mm=30.0)
+    speeds = {name: vf.Vessel(60.0, 15.0, (0, 0, -1 if kind == "drawn" else 1))}
+    flow = vv.vessel_flow(
+        layers, frames=frames, profile=profile, speeds=speeds, heartbeat=BEAT, jet=jet,
+        turbulence=turbulence, walls=None if strain is None else Walls({name: strain}), **kw,
+    )  # fmt: skip
+    return layers, flow, name
+
+
+def carried(flow, name, frame):
+    """``(layer,)`` what crosses the middle of each layer, in speed times cells, and the blood in it, in cells."""
+    own, size = list(flow.record["vessels"]).index(name), math.prod(flow.shape[1:])
+    through, held = np.zeros(flow.shape[0]), np.zeros(flow.shape[0])
+    for f in (flow, None if flow.wall is None else flow.taken()):
+        if f is None:
+            continue
+        here = f.vessel == own
+        v = f.velocity(frame)[2].double()
+        share = torch.ones_like(v)
+        if f.wall is not None:
+            share = torch.where(f.wall.kind == TISSUE, 0.0, f.wall.share(f.vessel, frame))
+        layer = (f.cells // size)[here]
+        for out, what in ((through, v * share), (held, share)):
+            out += torch.bincount(layer, what[here], minlength=len(out)).cpu().numpy()
+    return through, held
+
+
+def test_the_distension_is_a_smooth_curve_of_the_beat():
+    c = np.linspace(0, 1, 2001)
+    value, slope = distension(c)
+    assert value.min() == pytest.approx(0, abs=1e-12) and value.max() == pytest.approx(1)
+    assert value[0] == pytest.approx(value[-1], abs=1e-12) and c[value.argmax()] == pytest.approx(
+        0.3
+    )
+    inside = np.abs(c - 0.3) > 2e-3
+    assert np.allclose(np.gradient(value, c)[inside][1:-1], slope[inside][1:-1], atol=0.02)
+    assert STRAIN["aorta"] == 0.062 and pytest.approx((1 + STRAIN["common_carotid"]) ** 2) == 1.151
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("kind", ["drawn", "path", "net"])
+@pytest.mark.parametrize("strain", [0.02, 0.1, 0.3])
+def test_blood_and_the_tissue_it_replaces_fill_the_same_cells_in_every_state(kind, strain, device):
+    _, flow, name = made(kind, device, strain=strain)
+    own, taken = list(flow.record["vessels"]).index(name), flow.taken()
+    ring = flow.wall.kind == TISSUE
+    assert torch.equal(flow.cells[ring], taken.cells)
+    assert len(torch.unique(taken.cells)) == len(taken.cells)
+    cava = list(flow.record["vessels"]).index("vena_cava")
+    assert not (taken.vessel == cava).any(), "a vein keeps its walls"
+    lumen, here = int(((flow.wall.kind == LUMEN) & (flow.vessel == own)).sum()), taken.vessel == own
+    for f in range(flow.frames):
+        blood, tissue = taken.wall.share(taken.vessel, f), flow.wall.share(flow.vessel, f)[ring]
+        assert torch.allclose(blood + tissue, torch.ones_like(blood), atol=1e-12)
+        want = (1 + strain * distension((f + 0.5) / flow.frames)[0]) ** 2 - 1
+        assert float(blood[here].sum()) == pytest.approx(lumen * want, rel=1e-9, abs=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("profile", ["laminar", "plug"])
+@pytest.mark.parametrize("kind", ["drawn", "path", "net"])
+def test_a_layer_keeps_the_blood_that_does_not_leave_it(kind, profile, device):
+    """Volume flow in less volume flow out is the growth of the lumen, in every layer and phase."""
+    _, flow, name = made(kind, device, profile)
+    _, stiff, _ = made(kind, device, profile, strain=None)
+    sign = -1 if kind == "drawn" else 1
+    worst, small = 0.0, []
+    for f in range(flow.frames):
+        (q, _), (q0, held0) = carried(flow, name, f), carried(stiff, name, f)
+        z = np.arange(8) - 4.0
+        rate = flow.wall.rate[list(flow.record["vessels"]).index(name), f]
+        growth = rate * held0.mean() * 0.6  # cells / s times cm between layers
+        slope = np.polyfit(z, q, 1)[0] - np.polyfit(z, q0, 1)[0]
+        small.append((slope, -growth))
+        # At the place where the table gives the flow it is that of a stiff vessel.
+        if kind != "net":
+            middle = np.interp(0.0 if kind == "drawn" else -0.5, z, q) / np.interp(-0.5, z, q0)
+            worst = max(worst, abs(middle - 1) if kind != "drawn" else abs(q[4] / q0[4] - 1))
+    got, want = np.array(small).T
+    print(
+        kind, profile, "slope", np.round(got, 1), "growth", np.round(want, 1), f"flow {worst:.1e}"
+    )
+    assert np.abs(got - want).max() < 0.08 * np.abs(want).max()
+    assert worst < 0.03 and sign
+
+
+def test_the_history_is_that_of_points_carried_along_a_widening_tube():
+    """A point keeps its share of the radius; its speed is the parabola of the moment. Walked back in time."""
+    _, flow, _ = made("drawn", strain=0.2)
+    tr, flip, t1, frame = 0.01, math.radians(20.0), 1.6, 3
+    n = len(flow.cells)
+    given = {
+        "tr_s": tr,
+        "flip_rad": torch.full((n,), flip).double(),
+        "t1_s": torch.full((n,), t1).double(),
+    }
+    got = flow.enhancement(frame, **given)
+    waves = flow.waves_cm_s[0]
+    assert next(iter(flow.record["vessels"])) == "aorta"
+    own = ((flow.vessel == 0) & (flow.wall.kind == LUMEN)).nonzero()[:, 0]
+    area = flow.wall.area[0]
+    step, beat = 1e-4, 0.9
+    t = (frame + 0.5) / 8 * beat - (np.arange(200_000) + 0.5) * step
+    at = np.floor((t % beat) / beat * 8).astype(int)
+    way = np.concatenate([[0.0], np.cumsum(waves[at] / area[at]) * step * 10.0])  # mm on the axis
+    layer = (flow.cells // math.prod(flow.shape[1:])).numpy()
+    carry = stiff_axis(flow, own, layer)
+    steady = mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
+    rows = []
+    for i in own[:: max(1, len(own) // 25)].tolist():
+        rho2 = (1 - float(flow.wall.gain[i])) / area[frame]
+        speed = (1 - rho2) * carry[layer[i]]
+        low = (7 - layer[i]) * 6.0  # the aorta runs down: from the upper face
+        ends = low + (np.arange(40) + 0.5) / 40 * 6.0
+        seen = np.floor(np.searchsorted(way * speed, ends) * step / tr)
+        rows.append(
+            (float(got[i]), mz_after(seen, flip_rad=flip, tr_s=tr, t1_s=t1).mean() / steady)
+        )
+    a, b = np.array(rows).T
+    print("largest difference", np.abs(a / b - 1).max(), "of enhancements up to", b.max())
+    assert b.max() > 1.5 and np.abs(a / b - 1).max() < 0.03
+
+
+def stiff_axis(flow, own, layer):
+    """Speed on the axis of each layer over that of the waveform."""
+    ratio = (flow.unit[2].abs().double() / flow.wall.gain)[own].numpy()
+    return {i: ratio[layer[own.numpy()] == i].mean() for i in np.unique(layer[own.numpy()])}
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("case", ["tiles", "lines", "turbulence"])
+def test_the_closed_form_is_the_engine(case, device):
+    layers = stack(device)
+    speeds = {
+        "aorta": vf.Vessel(30.0, 8.0, (0, 0, -1)),
+        "vena_cava": vf.Vessel(9.0, 6.0, (0, 0, 1)),
+    }
+    kw = {"frames": 4, "speeds": speeds, "heartbeat": Heartbeat(1130.0, 0.2)}
+    if case == "turbulence":
+        kw |= {"jet": vf.Jet("aorta", 0.3, centre_mm=9.0), "turbulence": Turbulence()}
+    flows = [vv.vessel_flow(layers, walls=w, **kw) for w in (None, Walls({"aorta": 0.15}))]
+    errors = ScannerErrors(gradient_delay_us=(3.0, 2.0, 1.0)) if case == "lines" else None
+    scanner = replace(SCANNER, errors=errors)
+    seq = parsed_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, slice_mm=SLAB, tr_ms=300.0,
+        te_ms=5.0, flip_deg=40.0, dummies=60,
+    )  # fmt: skip
+    kw = {
+        "matrix": (NZ, N, N),
+        "slab_mm": SLAB,
+        "noise_seed": None,
+        "lines": list(range(0, NZ * N, 7)),
+    }
+    closed = [scan_volume(seq, layers, scanner, flow=f, **kw).signal for f in flows]
+    engine = [
+        play_volume(seq, layers, scanner, flow=f, min_amplitude=1e-5, **kw).signal for f in flows
+    ]
+    change = engine[1] - engine[0]
+    error = float((closed[1] - closed[0] - change).norm() / change.norm())
+    shows = float(change.norm() / engine[0].norm())
+    print(f"walls change {shows:.1e} of the scan; closed against played {error:.1e} of that")
+    assert shows > 1e-3 and error < 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_scan_is_that_of_a_lumen_drawn_wider(device):
+    """Blood at rest in a tube of 24 mm that takes up a fifth of its radius, on cells a quarter of a voxel."""
+    base = stack(device, NZ, SLAB / NZ, N)
+    ends = [[60.0, -60.0, -200.0], [60.0, -60.0, 200.0]]
+    seq = parsed_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, slice_mm=SLAB, tr_ms=300.0,
+        te_ms=5.0, flip_deg=40.0, dummies=60,
+    )  # fmt: skip
+    kw = {"matrix": (NZ, N, N), "slab_mm": SLAB, "noise_seed": None, "ideal_spoiling": True}
+    image = lambda s: torch.fft.fftshift(  # noqa: E731
+        torch.fft.ifftn(
+            torch.fft.ifftshift(s.unflatten(1, (NZ, N, N)), dim=(1, 2, 3)), dim=(1, 2, 3)
+        ),
+        dim=(1, 2, 3),
+    )
+    narrow, frames = vv.paint_vessels(base, {"a": Path(ends, 24.0)}), 40
+    flow = vv.vessel_flow(
+        narrow, frames=frames, heartbeat=BEAT, inflow=False, walls=Walls({"a": 0.2}),
+        speeds={"a": vf.Vessel(10.0, 10.0, (0, 0, 1))},
+    )  # fmt: skip
+    flow = replace(flow, frame=11, velocity_phase=False)
+    got = scan_volume(seq, narrow, SCANNER, flow=flow, **kw).signal
+    before = scan_volume(seq, narrow, SCANNER, **kw).signal
+    ratio = math.sqrt(flow.wall.area[list(flow.record["vessels"]).index("a"), 11])
+    wide = vv.paint_vessels(base, {"a": Path(ends, 24.0 * ratio)})
+    want = scan_volume(seq, wide, SCANNER, **kw).signal
+    a, b = image(got - before), image(want - before)
+    alike = float((a.conj() * b).sum().abs() / a.norm() / b.norm())
+    size = float(a.norm() / b.norm())
+    print(f"radius x {ratio:.3f}: alike {alike:.3f}, size {size:.3f}")
+    assert ratio > 1.19 and alike > 0.9 and size == pytest.approx(1, abs=0.12)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_phase_contrast_cine_with_moving_walls(device):
+    layers = stack(device)
+    speeds = {"aorta": vf.Vessel(40.0, 10.0, (0, 0, -1))}
+    kw = {"frames": 3, "speeds": speeds, "heartbeat": BEAT}
+    flow = vv.vessel_flow(layers, walls=Walls(), **kw)
+    scan = lambda f: acquire_volume_phase_contrast(  # noqa: E731
+        layers, SCANNER, flow=f, matrix=(NZ, N, N), slab_mm=SLAB, venc_cm_s=60.0, tr_ms=300.0,
+        te_ms=5.0, flip_deg=40.0, noise_seed=None, axes=("z",), dummies=60,
+    )  # fmt: skip
+    got = scan(flow)
+    assert got.record["velocity_field"]["walls"]["strain"] == {"aorta": 0.062}
+    assert not torch.equal(got.kspace, scan(vv.vessel_flow(layers, **kw)).kspace)
+    alone = scan(replace(flow, frame=1))
+    assert torch.equal(alone.kspace[0], got.kspace[1]), "a phase has the same bits alone"
+
+
+def test_refusals():
+    layers = stack()
+    kw = {"speeds": {"aorta": vf.Vessel(20.0, 8.0, (0, 0, -1))}, "frames": 4}
+    with pytest.raises(ValueError, match="strain must be"):
+        Walls({"aorta": 0.5})
+    with pytest.raises(ValueError, match="walls of"):
+        vv.vessel_flow(layers, heartbeat=BEAT, walls=Walls({"femoral": 0.1}), **kw)
+    with pytest.raises(ValueError, match="need a heartbeat"):
+        vv.vessel_flow(layers, walls=Walls(), **kw)
+    with pytest.raises(ValueError, match="none of"):
+        vv.vessel_flow(layers, heartbeat=BEAT, walls=Walls({"aorta": 0.0}), **kw)
+    with pytest.raises(TypeError, match="must be a Walls"):
+        vv.vessel_flow(layers, heartbeat=BEAT, walls=0.1, **kw)
