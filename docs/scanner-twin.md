@@ -167,9 +167,10 @@ Concomitant fields, nonlinear gradients, a slice profile that is not symmetric a
 under a moving object, a slice profile with kz changing during a readout (eddy currents) and more than 64 tissues (a graded B1 map gives one per cell) are refused by name.
 
 On CUDA cells of equal T1, T2, ADC and B1 have the same states and are followed once, unless motion, a
-nonlinear gradient or concomitant fields tell them apart. The readouts are matrix products: the lines of one waveform differ by their signal at the first
-sample only, so `coils times cells` meets `cells times lines`. The products are of doubles and are tested
-against the sum over the cells for every sample, within 5e-7 of the largest sample.
+nonlinear gradient or concomitant fields tell them apart. The readouts are matrix products: the lines of
+one waveform differ by their signal at the first sample only, so `coils times cells` meets `cells times
+lines`. The products are of doubles and are tested against the sum over the cells for every sample, within
+5e-7 of the largest sample.
 
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a

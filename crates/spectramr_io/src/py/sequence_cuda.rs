@@ -59,8 +59,8 @@ fn gpu_sequence_work(
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `at` the cells with a proton density above 0, `amp` and `next` hold
 /// `(states, 3, cells of at)`. `same` is `(rep, of)`, int32: the cells of `rep` alone are followed, and
-/// cell i of `at` evolves as cell `of[i]` of them; its T1, T2, ADC and B1 must be equal. `direct` sums the cells for every sample: the definition the matrix
-/// products are tested against.
+/// cell i of `at` evolves as cell `of[i]` of them; its T1, T2, ADC and B1 must be equal. `direct` sums
+/// the cells for every sample: the definition the matrix products are tested against.
 #[pyfunction]
 #[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, same=None, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
 #[allow(clippy::too_many_arguments)]

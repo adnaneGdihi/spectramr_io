@@ -55,9 +55,9 @@ __device__ __forceinline__ void sq_turned(float2 fa, float2 fb, float2 fz, const
 }
 
 // What a readout sees of one state just after the period's pulse: slot `from` (0 or 1), rotated,
-// times `share`. `of` names the
-// column of `amp` and `coef` that cell i of `occupied` evolves as, none its own. With `add` it is summed to what the layers before have left in `seen`: (cell,), 0
-// where nothing is, or without `at` one value per occupied cell.
+// times `share`. `of` names the column of `amp` and `coef` that occupied cell i evolves as; without it
+// that is column i. `seen` holds a value per cell of the maps, or without `at` one per occupied cell.
+// With `add` the value is summed to what the layers before have left there.
 extern "C" __global__ void sq_see(const float2* amp, float2* seen, const float4* coef,
                                   const int* at, const int* of, u32 occupied, u32 evolved,
                                   u32 state, u32 from, double phase, float share, u32 add) {
