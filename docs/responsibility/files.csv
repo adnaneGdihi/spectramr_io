@@ -527,7 +527,7 @@ crates/spectramr_io/src/core/dicom_tests.rs,341,cpu,test-support,R-CORE-037;R-CO
 crates/spectramr_io/src/core/dicom_volumes.rs,178,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
 crates/spectramr_io/src/core/dicom_write_tags.rs,242,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
 crates/spectramr_io/src/core/dicom_writer.rs,220,cpu,owner,R-CORE-114,Writes a volume as a DICOM MR series
-crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
+crates/spectramr_io/src/core/dtype.rs,229,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
 crates/spectramr_io/src/core/error.rs,94,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
@@ -814,7 +814,7 @@ crates/spectramr_io/src/datasets/tests_bart_radial.rs,179,cpu,test-support,R-DAT
 crates/spectramr_io/src/datasets/tests_cine.rs,204,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_clean_refs.rs,103,cpu,test-support,R-DATA-011,Tests for R-DATA-011
 crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA-007,Tests for R-DATA-007
-crates/spectramr_io/src/datasets/tests_files.rs,141,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_files.rs,152,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,283,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
@@ -836,7 +836,7 @@ crates/spectramr_io/src/datasets/tests_synthetic.rs,227,cpu,test-support,R-DATA-
 crates/spectramr_io/src/datasets/tests_universal_dicom.rs,114,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_unpaired.rs,179,cpu,test-support,R-DATA-012,Tests for R-DATA-012
 crates/spectramr_io/src/datasets/universal_dicom.rs,76,cpu,impl,R-DATA-010,dicom_series: DICOM file/series read through the NIfTI reader
-crates/spectramr_io/src/datasets/universal_image.rs,131,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
+crates/spectramr_io/src/datasets/universal_image.rs,128,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
 crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussian blur
 crates/spectramr_io/src/degrade/burst.rs,120,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
@@ -1022,11 +1022,12 @@ crates/spectramr_io/src/kernels/math/log1p.rs,57,cpu,impl,R-KERN-019,"log1p comp
 crates/spectramr_io/src/kernels/math/log1p64.rs,290,cpu,impl,R-KERN-019,"log1p for float64, correctly rounded (ties to even)"
 crates/spectramr_io/src/kernels/math/log1p64_dd.rs,109,cpu,impl,R-KERN-019,Double-double arithmetic for log1p64.
 crates/spectramr_io/src/kernels/math/log1p64_tables.rs,275,cpu,impl,R-KERN-019,Tables and constants of log1p64
-crates/spectramr_io/src/kernels/math/mod.rs,241,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
+crates/spectramr_io/src/kernels/math/mod.rs,245,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
 crates/spectramr_io/src/kernels/math/pad.rs,251,cpu,impl,R-KERN-026,"Crop, pad and flip as axis maps for [gather](super::gather)."
 crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar real/imaginary runs and interleaved complex values
-crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
-crates/spectramr_io/src/kernels/math/permute_blocks.rs,174,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
+crates/spectramr_io/src/kernels/math/permute.rs,253,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
+crates/spectramr_io/src/kernels/math/permute_blocks.rs,193,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
+crates/spectramr_io/src/kernels/math/permute_pack.rs,209,cpu,impl,R-KERN-028,The large transposes of [super::permute]'s walk: blocks copied into a buffer inside L2 and transposed there in registers.
 crates/spectramr_io/src/kernels/math/phasor.rs,129,cpu,owner,R-KERN-023,"The unit phasor polar(1, angle(z)) of complex64 z, and the in-phase add z + d u(z) the magnetisation-preparation residuals use..."
 crates/spectramr_io/src/kernels/math/powpos.rs,182,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
 crates/spectramr_io/src/kernels/math/powpos_tab.rs,332,cpu,impl,R-KERN-021,"Generated tables of powpos's fast path (bit patterns), shared with runtime/powpos_tab.cuh"
@@ -1046,6 +1047,7 @@ crates/spectramr_io/src/kernels/math/tests_log1p64.rs,132,cpu,test-support,R-KER
 crates/spectramr_io/src/kernels/math/tests_log1p64_cases.rs,247,cpu,test-support,R-KERN-019,"float64 log1p cases, correctly rounded by 300-bit mpmath outside the crate"
 crates/spectramr_io/src/kernels/math/tests_permute.rs,63,cpu,test-support,R-KERN-028,The tiled permute walk against index arithmetic
 crates/spectramr_io/src/kernels/math/tests_permute_blocks.rs,115,cpu,test-support,R-KERN-028,The blocked transpose (permute_blocks::walk_block) against index arithmetic
+crates/spectramr_io/src/kernels/math/tests_permute_pack.rs,161,cpu,test-support,R-KERN-028,"The packed transposes (permute_pack.rs) against a plain loop, every element type and a set of casts"
 crates/spectramr_io/src/kernels/math/tests_powfast.rs,229,cpu,test-support,R-KERN-021,"powpos's fast path: its tables are their definitions, and pow_row with it is bitwise the exact per-lane definition (pow_slow) on a..."
 crates/spectramr_io/src/kernels/math/tests_powpos.rs,133,cpu,test-support,R-KERN-021,"powpos against float64 powf rounded to float32 (correctly rounded but for a midpoint tie, which float64 resolves)"
 crates/spectramr_io/src/kernels/math/tests_reduce.rs,250,cpu,test-support,R-KERN-025,"Arithmetic kernels: scalar references across chunk boundaries, bitwise thread independence."
@@ -2150,7 +2152,7 @@ crates/spectramr_io/src/transforms/stage/tests_tokens.rs,70,cpu,test-support,R-T
 crates/spectramr_io/src/transforms/stage/warp.rs,280,cpu,owner,R-TRDEV-011,Affine/Elastic stages (random versions).
 crates/spectramr_io/src/transforms/stage/warp_spec.rs,191,cpu,impl,R-TRDEV-011,Warp stage option builds.
 crates/spectramr_io/src/transforms/stage/warp_spec_tests.rs,114,cpu,test-support,R-TRDEV-011,Warp build/refusal tests.
-crates/spectramr_io/src/transforms/stage_kinds.rs,212,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
+crates/spectramr_io/src/transforms/stage_kinds.rs,277,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
 crates/spectramr_io/src/transforms/stage_kinds_tests.rs,86,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
 crates/spectramr_io/src/transforms/stage_table.rs,188,cpu,impl,R-TRDEV-001,Rows of the stage table.
 crates/spectramr_io/src/transforms/testkit.rs,17,cpu,test-support,R-TRDEV-003,Fixtures shared by stage and project tests.

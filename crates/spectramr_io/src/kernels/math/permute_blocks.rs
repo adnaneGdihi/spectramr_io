@@ -1,7 +1,8 @@
 //! The transposes of [`super::permute`]'s walk whose tiles are not `TILE` x `TILE`.
 //!
-//! - [`walk_flat`]: `q` (the output axis of source stride 1) tiled against the flattened output
-//!   axes after it, when the last output axis is shorter than a tile row.
+//! - [`walk_flat`]: `q` (the output axis of source stride 1) against the flattened output axes after
+//!   it, when the last output axis is shorter than a tile row; also every large transpose, which it
+//!   turns in the blocks of `permute_pack.rs`.
 //! - [`walk_block`]: a short `q` (fewer than `TILE` elements, as the re/im axis of interleaved
 //!   complex) whose source run continues along the output axis `r` just above the innermost one
 //!   (`r`'s source stride is `dims[q]`). M4Raw's `reps_stacked`, `(S, C, H, W, 2) -> (C, 2, H, W, S)`,
@@ -12,10 +13,12 @@
 //! Each output element is written once from one source element, as in the walk, so the result is
 //! bitwise the walk's and independent of threads (`tests_permute_blocks.rs`).
 
+use super::super::super::core::dtype::Sample;
 use super::super::super::core::error::Result;
 use super::super::super::core::scoped_par;
 use super::super::super::core::shape::{advance, unravel};
 use super::permute::{Map, TILE};
+use super::permute_pack::Pack;
 
 /// Bytes of one [`walk_block`] buffer: `b` rows of the innermost axis, per `q` index.
 const BLOCK_BYTES: usize = 16 << 10;
@@ -93,7 +96,7 @@ where
     })
 }
 
-/// The transpose of the walk with q tiled against the flattened output axes `split..`: contiguous
+/// The transpose of the walk with q packed or tiled against the flattened output axes `split..`: contiguous
 /// in `dst` for one q and mid index, so every tile row is written `TILE` wide.
 pub(super) fn walk_flat<S, D, M>(
     src: &[S],
@@ -104,7 +107,7 @@ pub(super) fn walk_flat<S, D, M>(
     t: usize,
 ) -> Result<()>
 where
-    S: Copy + Send + Sync,
+    S: Sample + Send + Sync,
     D: Copy + Send + Sync,
     M: Map<S, D>,
 {
@@ -118,6 +121,7 @@ where
     let fill = f.one(src[0]);
     scoped_par::try_for_each_run(dst, unit, t, |first, run| -> Result<()> {
         let mut buf = [fill; TILE * TILE];
+        let mut pack = Pack::for_transpose(src, (qn, l_len), src.len());
         let mut pre = unravel(first, pre_dims);
         let mut li = vec![0usize; l_dims.len()];
         let mut m = vec![0usize; mid.len()];
@@ -132,6 +136,21 @@ where
                         .map(|(&a, i)| i * axes[a].1)
                         .sum::<usize>();
                 let d0: usize = mid.iter().zip(&m).map(|(&a, i)| i * d_str[a]).sum();
+                if let Some(p) = &mut pack {
+                    let mut off = 0;
+                    let start = |k| {
+                        if k == 0 {
+                            off = 0;
+                            li.fill(0);
+                        }
+                        let at = off;
+                        step(&mut li, &mut off, l_dims, &l_str);
+                        at
+                    };
+                    p.turn(&src[s0..], start, &mut slab[d0..], q_d, f);
+                    advance(&mut m, &mid_dims);
+                    continue;
+                }
                 for qb in (0..qn).step_by(TILE) {
                     let qw = TILE.min(qn - qb);
                     li.fill(0);

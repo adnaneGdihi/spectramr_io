@@ -3,9 +3,9 @@
 //! Size-1 axes are dropped first (they move no data), so the common TorchIO -> canonical
 //! conversion of a `D == 1` slice is a `memcpy`. When the source's innermost axis stays innermost
 //! the kernel copies rows. Otherwise it is a transpose of the source-innermost axis `q` with the
-//! flattened output axes after it, done in [`TILE`] x [`TILE`] tiles: each tile is read row by row from the
-//! source into a buffer and written row by row from it, so a power-of-two source stride (an fMRI
-//! frame) costs no cache-set conflicts. The transposes whose tiles are not square (a flattened
+//! flattened output axes after it. A large one is turned in blocks inside L2 (`permute_pack.rs`), a
+//! small one in [`TILE`] x [`TILE`] tiles: each tile is read row by row from the source into a
+//! buffer and written row by row from it. The transposes whose tiles are not square (a flattened
 //! suffix; a short `q` such as re/im) are in `permute_blocks.rs`. [`permute_map_threads`] applies
 //! an element map on the way (a cast), so a cast and a permutation are one pass over memory.
 //! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
@@ -14,15 +14,17 @@
 //! Not `core::strided`: that streams a borrowed view to a writer in bounded chunks, this fills a
 //! whole output buffer in parallel tiles; both walk indices through `core::shape`.
 
+use super::super::super::core::dtype::Sample;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 use super::super::super::core::shape::{advance, c_strides, numel, permuted_shape, unravel};
 use super::permute_blocks::{blocks, walk_block, walk_flat};
+use super::permute_pack::packs;
 
 /// Tile edge of the transpose: 32 x 32 x 16 B = 16 KiB per tile side, inside L1.
 pub const TILE: usize = 32;
 
-pub fn permute_threads<T: Copy + Send + Sync>(
+pub fn permute_threads<T: Sample + Send + Sync>(
     src: &[T],
     shape: &[usize],
     perm: &[usize],
@@ -42,7 +44,7 @@ pub fn permute_map_threads<S, D, F>(
     threads: usize,
 ) -> Result<()>
 where
-    S: Copy + Send + Sync,
+    S: Sample + Send + Sync,
     D: Copy + Send + Sync,
     F: Fn(S) -> D + Sync,
 {
@@ -90,7 +92,7 @@ fn walk<S, D, M>(
     threads: usize,
 ) -> Result<()>
 where
-    S: Copy + Send + Sync,
+    S: Sample + Send + Sync,
     D: Copy + Send + Sync,
     M: Map<S, D>,
 {
@@ -157,7 +159,7 @@ where
     while dims[q] >= TILE && split > q + 1 && d_str[split - 1] < TILE {
         split -= 1;
     }
-    if split < last {
+    if split < last || packs((dims[q], inner_n), n) {
         return walk_flat(src, dst, f, (&axes, &dims, &d_str), (q, split, unit), t);
     }
     if blocks(&axes, q) {
@@ -208,7 +210,7 @@ where
     })
 }
 
-pub fn permute_into<T: Copy + Send + Sync>(
+pub fn permute_into<T: Sample + Send + Sync>(
     src: &[T],
     shape: &[usize],
     perm: &[usize],
