@@ -26,6 +26,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `spectramr_io.measures`: organ volume, surface area and extents from label maps, ventricular
   function and wall thickness by heart segment, and vessel flow from phase-contrast velocities.
   Research calculations, not clinical measurements. See `docs/measures.md`.
+- `spectramr_io.fmri`: slice timing correction, a first-level GLM with AR(1) prewhitening, contrasts
+  and FDR or Bonferroni thresholds, tSNR, framewise displacement, DVARS, percent signal change and
+  seed correlation. CPU and CUDA. See `docs/fmri.md`.
+- `read_nifti` attributes include `slice_start` and `slice_end`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
