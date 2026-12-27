@@ -18,6 +18,8 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import dispatch
+from spectramr_io.dispatch import exact_products
+from spectramr_io.exact_gradient import exactly
 from spectramr_io.spatial.grid import Grid
 from spectramr_io.spatial.local_correlation import local_correlation
 from spectramr_io.spatial.matrices import as_matrix
@@ -112,14 +114,15 @@ def deform_run(
         else:
             lf, lm = with_slope(lf, grid), with_slope(lm, from_grid)
             k = float((grid.spacing**2).mean())
-            for _ in range(steps):
-                at = to_index(x + field.movedim(0, -1), from_grid, transform, c)
-                got, inside = sample(lm, at)
-                s = (lf[0] - got[0]) * inside
-                g = lf[1:] + torch.einsum("axyz,ab->bxyz", got[1:], turn)
-                size = (g * g).sum(0) + s * s / k
-                field = field + torch.where(size > 1e-9, 2 * s / size.clamp(min=1e-9), 0) * g
-                field = _smooth(field, grid, sigma)
+            with exact_products(f):
+                for _ in range(steps):
+                    at = to_index(x + field.movedim(0, -1), from_grid, transform, c)
+                    got, inside = sample(lm, at)
+                    s = (lf[0] - got[0]) * inside
+                    g = lf[1:] + torch.einsum("axyz,ab->bxyz", got[1:], turn)
+                    size = (g * g).sum(0) + s * s / k
+                    field = field + torch.where(size > 1e-9, 2 * s / size.clamp(min=1e-9), 0) * g
+                    field = _smooth(field, grid, sigma)
         before = grid
     return field
 
@@ -200,4 +203,4 @@ def jacobian(displacement: Any, grid: Grid) -> Any:
         raise ValueError("the volume change needs at least two voxels along each axis")
     d = torch.stack([with_slope(c, grid)[1:] for c in displacement])  # d[i, j] = d d_i / d x_j
     eye = torch.eye(3, dtype=d.dtype, device=d.device)[:, :, None, None, None]
-    return torch.linalg.det((d + eye).permute(2, 3, 4, 0, 1))
+    return exactly(torch.linalg.det, (d + eye).permute(2, 3, 4, 0, 1))

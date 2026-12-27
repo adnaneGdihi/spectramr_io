@@ -8,6 +8,8 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from spectramr_io.exact_gradient import exactly
+
 __all__ = ["curl", "highpass", "invert", "wave_harmonic"]
 
 
@@ -70,7 +72,7 @@ def _along(x: Any, weights: Any, dim: int) -> Any:
 
     if x.is_complex():
         return torch.complex(_along(x.real, weights, dim), _along(x.imag, weights, dim))
-    return x.unfold(dim, len(weights), 1) @ weights
+    return exactly(lambda v: v.unfold(dim, len(weights), 1) @ weights, x)
 
 
 def _stencil(x: Any, order: int, dim: int, whole: bool) -> Any:

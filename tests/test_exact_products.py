@@ -5,7 +5,6 @@ runs under."""
 import contextlib
 import dataclasses
 import sys
-from pathlib import Path
 
 import pytest
 import torch
@@ -31,30 +30,36 @@ SINGLE = {torch.float32, torch.complex64, torch.float16, torch.bfloat16, torch.c
 
 
 class Spy(TorchDispatchMode):
-    """``{(module, line): exact}`` of the products of :data:`MODULES` in single precision or less."""
+    """``{(module, line): exact}`` of the products of ``modules`` in single precision or less, where the
+    module is None for a product that no line of these is waiting for, such as those of a gradient."""
 
-    def __init__(self):
+    def __init__(self, modules=MODULES):
         super().__init__()
-        self.seen = {}
+        self.files, self.seen = {str(PKG / m): m for m in modules}, {}
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         own = [a for a in args if isinstance(a, torch.Tensor)]
         if func.overloadpacket.__name__ in KERNELS and own[-1].dtype in SINGLE:
             frame = sys._getframe(1)
-            while frame is not None and Path(frame.f_code.co_filename).name not in MODULES:
+            while frame is not None and frame.f_code.co_filename not in self.files:
                 frame = frame.f_back
-            if frame is not None:
-                exact = own[-1].dtype in (torch.float32, torch.complex64)
-                exact &= not torch.backends.cuda.matmul.allow_tf32
-                place = (Path(frame.f_code.co_filename).name, frame.f_lineno)
-                self.seen[place] = self.seen.get(place, True) and exact
+            at = (
+                (None, 0)
+                if frame is None
+                else (self.files[frame.f_code.co_filename], frame.f_lineno)
+            )
+            exact = own[-1].dtype in (torch.float32, torch.complex64)
+            exact &= not torch.backends.cuda.matmul.allow_tf32
+            self.seen[at] = self.seen.get(at, True) and exact
         return func(*args, **(kwargs or {}))
 
 
-def guarded():
-    """``(module, first line, last line)`` of every product under the guard in :data:`MODULES`."""
-    every = ((name, products((PKG / name).read_text())) for name in MODULES)
-    return {(name, a, b) for name, rows in every for _, a, b, held in rows if held}
+def missed(seen, modules):
+    """``(module, first line, last line)`` of the products under the guard in ``modules`` that did not run."""
+    every = ((name, products((PKG / name).read_text())) for name in modules)
+    held = {(name, a, b) for name, rows in every for _, a, b, guarded in rows if guarded}
+    ran = lambda m, a, b: any(n == m and a <= at <= b for n, at in seen)  # noqa: E731
+    return sorted(place for place in held if not ran(*place))
 
 
 def straight(device):
@@ -104,9 +109,8 @@ def training(request):
 def test_the_guard_is_active_at_every_place(training, monkeypatch):
     with Spy() as spy:
         scenes(training, monkeypatch)
-    assert not sorted(place for place, exact in spy.seen.items() if not exact)
-    ran = {(m, a, b) for m, a, b in guarded() if any(n == m and a <= at <= b for n, at in spy.seen)}
-    assert not sorted(guarded() - ran)  # a place no scene reaches is not tested
+    assert not [place for place, exact in spy.seen.items() if place[0] and not exact]
+    assert not missed(spy.seen, MODULES)  # a place no scene reaches is not tested
 
 
 @pytest.mark.parametrize("training", ["cpu"], indirect=True)

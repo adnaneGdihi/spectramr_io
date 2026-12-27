@@ -2,10 +2,10 @@
 
 A training may set ``torch.backends.cuda.matmul.allow_tf32``; from Ampere on, a float32 or
 complex64 product then keeps about three digits, without a word. A product outside of a
-``with exact_products(...)`` block is listed in ``exact_products_allowlist.txt`` with how many the
+``with exact_products(...)`` block, or of what ``exactly(...)`` is given, is listed in ``exact_products_allowlist.txt`` with how many the
 function has and why: they are in double precision or NumPy, or the module still has to be judged.
 The dtype is not visible in the source, so ``test_exact_products.py`` looks at the running code.
-What a later backward pass multiplies runs outside of the block, which neither test sees.
+What a later backward pass multiplies runs outside of the block, but for the products of ``exactly``.
 """
 
 from __future__ import annotations
@@ -32,13 +32,13 @@ PRODUCTS = {
 }
 
 
+def _name(call: ast.Call) -> str:
+    return call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+
+
 def _guards(node: ast.With) -> bool:
     calls = [i.context_expr for i in node.items if isinstance(i.context_expr, ast.Call)]
-    names = [
-        c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
-        for c in calls
-    ]
-    return "exact_products" in names
+    return "exact_products" in map(_name, calls)
 
 
 def _numpy(call: ast.Call) -> bool:
@@ -53,8 +53,7 @@ def _is_product(node: ast.AST) -> bool:
         return isinstance(node.op, ast.MatMult)
     if not isinstance(node, ast.Call) or _numpy(node):
         return False
-    name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-    return name.rstrip("_") in PRODUCTS
+    return _name(node).rstrip("_") in PRODUCTS
 
 
 def products(source: str) -> list[tuple[str, int, int, bool]]:
@@ -70,6 +69,13 @@ def products(source: str) -> list[tuple[str, int, int, bool]]:
             guarded = True
         if _is_product(node):
             out.append((where or "<module>", node.lineno, node.end_lineno or node.lineno, guarded))
+        if (
+            isinstance(node, ast.Call)
+            and _name(node) == "exactly"
+            and isinstance(node.args[0], ast.Lambda)
+        ):
+            walk(node.args[0].body, where, True)
+            node = ast.Tuple(node.args[1:], ast.Load())
         for child in ast.iter_child_nodes(node):
             walk(child, where, guarded)
 
@@ -150,6 +156,11 @@ def test_a_second_product_a_late_body_and_a_stale_entry_are_found(tmp_path):
     late = f"{HEAD}def f(a, b):\n    with exact_products(a):\n        return lambda: a @ b\n"
     (tmp_path / "planted.py").write_text(late)
     assert len(problems(tmp_path, {})) == 1
+    given = f"{HEAD}def f(a, b):\n    return exactly(lambda x: x @ b, a @ b)\n"
+    (tmp_path / "planted.py").write_text(
+        given
+    )  # its own product is guarded, that of its argument not
+    assert "1 products" in problems(tmp_path, {})[0]
     (tmp_path / "planted.py").write_text(HEAD)
     assert "lower or delete" in problems(tmp_path, {"planted.py::f": (1, "float64")})[0]
 

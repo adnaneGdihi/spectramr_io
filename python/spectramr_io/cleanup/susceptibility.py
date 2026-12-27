@@ -14,6 +14,7 @@ from typing import Any
 
 from spectramr_io import dispatch
 from spectramr_io.cleanup.bspline import basis, separable
+from spectramr_io.dispatch import exact_products
 
 __all__ = [
     "SUSCEPTIBILITY",
@@ -79,8 +80,9 @@ def _penalty(c: Any, curves: list[Any]) -> Any:
     import torch
 
     out = torch.zeros_like(c)
-    for axis, curve in enumerate(curves):
-        out += torch.movedim(torch.movedim(c, axis, -1) @ curve, -1, axis)
+    with exact_products(c):
+        for axis, curve in enumerate(curves):
+            out += torch.movedim(torch.movedim(c, axis, -1) @ curve, -1, axis)
     return out
 
 
@@ -91,9 +93,10 @@ def _fit(a: Any, b: Any, h: Any, mats: list[Any], smooth: float, steps: int) -> 
     bx, by, bz = mats
     dz = torch.gradient(bz, dim=0)[0]
     curves = []
-    for m in mats:
-        second = torch.diff(torch.eye(m.shape[1], dtype=m.dtype, device=m.device), n=2, dim=0)
-        curves.append(second.T @ second)
+    with exact_products(h):
+        for m in mats:
+            second = torch.diff(torch.eye(m.shape[1], dtype=m.dtype, device=m.device), n=2, dim=0)
+            curves.append(second.T @ second)
     c = separable(h, *(torch.linalg.pinv(m.double()).float() for m in mats))
     weight = smooth * h.numel() / c.numel()
     unit = h.numel() / c.numel()
