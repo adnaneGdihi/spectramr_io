@@ -23,23 +23,26 @@ pub(crate) static TEAM: Module = Module {
         include_str!("saturation_matrix.cu"),
         include_str!("saturation_team.cu")
     ),
-    kernels: &["sa_team_2", "sa_team_4", "sa_team_8"],
+    kernels: &["sa_team_2", "sa_team_4", "sa_team_7", "sa_team_8"],
 };
 
-/// The largest [`Spec::acts`] here, where matrices wait for memory.
-const MOST_ACTS: usize = 128;
+/// Matrices of a thread of `sa_prepare`.
+const KEPT: usize = 11;
 /// Bytes the matrices of one launch may take.
 const SCRATCH: usize = 256 << 20;
 
-/// The kernel for trains of block pulses, whose matrices fit shared memory, and its threads per block:
-/// at least one per tile of a product.
+/// The kernel for trains solved as one matrix, and its threads per block: at least one per tile of a
+/// product. Only one shaped pulse is cheaper acting on the state: the matrix of a second is a product.
 fn team(spec: &Spec) -> Option<(&'static str, u32)> {
-    match (spec.pulse.len(), spec.solutes.len()) {
-        (1, 0..=2) => Some(("sa_team_2", 64)),
-        (1, 3..=4) => Some(("sa_team_4", 96)),
-        (1, _) => Some(("sa_team_8", 256)),
-        _ => None,
+    if spec.pulse.len() > 1 && spec.pulses == 1 {
+        return None;
     }
+    Some(match spec.solutes.len() {
+        0..=2 => ("sa_team_2", 64),
+        3..=4 => ("sa_team_4", 96),
+        5..=7 => ("sa_team_7", 192),
+        _ => ("sa_team_8", 256),
+    })
 }
 
 /// `(cells per launch, float64 values of the scratch)`.
@@ -48,12 +51,7 @@ pub fn chunk(spec: &Spec, cells: usize) -> (usize, usize) {
     if team(spec).is_some() {
         return (cells, 1);
     }
-    // The matrices of `sa_prepare` and, where the train acts on states, the orders of its series.
-    let full = match spec.acts(MOST_ACTS) {
-        true => 6 * (2 * s + 2) * (2 * s + 2) + ORDERS,
-        false => 10 * (3 * s + 5) * (3 * s + 5),
-    };
-    let each = full + 13 * (s + 3) * (s + 3);
+    let each = KEPT * (s + 3) * (s + 3) + ORDERS;
     let block = BLOCK as usize;
     let most = SCRATCH / (8 * each) / block * block;
     let width = cells.div_ceil(block).saturating_mul(block).min(most);
@@ -114,7 +112,6 @@ pub fn prepare((device, stream): (i32, u64), spec: &Spec, cells: usize, b: &Buff
             u(cells),
             u(first),
             u(width),
-            u(usize::from(spec.acts(MOST_ACTS))),
         ];
         l.run("sa_prepare", grid_checked(width)?, BLOCK, &mut args)?;
     }

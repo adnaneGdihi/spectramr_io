@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
+  100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
+  in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one
+  shaped pulse, block pulses and the CPU give the same bits.
+  Two short pulses are slower: 2 of 10 ms at 128 x 128 take 0.91 s instead of 0.76 s with seven lines, 0.15 s
+  instead of 0.06 s with none.
 - Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
   1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
   matter is not that of a table: `values=`, or pools made by hand.

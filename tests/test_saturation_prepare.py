@@ -45,7 +45,8 @@ def cells(n, device="cpu", solutes=8):
 
 
 def reference(maps, i, spec):
-    """The magnetisation by the equations of M+, M- and Mz of every pool, for cell ``i``."""
+    """The magnetisation by the equations of M+, M- and Mz of every pool, for cell ``i``. ``spoiled``, which
+    the kernel has not, spoils after every pulse."""
     t1, t2, _, ppm = (float(m[i]) for m in maps[:4])
     # Of each image, the fields where the cell lies.
     place = spec.get("fields") or [0] * len(spec["images"])
@@ -111,12 +112,16 @@ def reference(maps, i, spec):
         offset = offset_ppm * larmor
         here = (b0s[e], b1s[e])
         free = generator(offset, 0.0, *here)
+        gap = exp(free, spec["gap_s"]) @ (
+            spoil if spec.get("spoiled") else torch.eye(n + 1, dtype=spoil.dtype)
+        )
+        steps = [
+            exp(generator(offset, amplitude * v, *here), spec["step_s"]) for v in spec["pulse"]
+        ]
         train = spoil
         for p in range(spec["pulses"]):
-            if p:
-                train = exp(free, spec["gap_s"]) @ train
-            for v in spec["pulse"]:
-                train = exp(generator(offset, amplitude * v, *here), spec["step_s"]) @ train
+            for step in ([gap] if p else []) + steps:
+                train = step @ train
         ready = exp(free, spec["delay_s"]) @ spoil @ train
         # The excitation is that of the image before, where the cell lay in that one.
         cycle = ready @ exp(free, rest) @ excitation(b1s[e if spec["steady"] else max(e - 1, 0)])
@@ -156,7 +161,7 @@ def test_the_kernel_agrees_with_the_reference(device, steady, lineshape):
 def test_shaped_trains_agree_with_the_reference_over_field_offset_and_power(
     device, field_t, steady
 ):
-    # Few enough pulses that every device lets them act on states and forms no matrix.
+    # Few enough pulses that the host lets them act on states; the device forms their matrix.
     given = {
         "field_t": field_t, "solutes": [list(s) for s in SOLUTES], "bound_t1_s": 1.0,
         "lineshape": "super_lorentzian", "pulse": [0.3, 1.0, 1.7, 1.0, 0.3], "step_s": 0.004,
@@ -174,7 +179,7 @@ def test_shaped_trains_agree_with_the_reference_over_field_offset_and_power(
 
 def series(steady, solutes, pulse):
     """Ten offsets, each image in other fields, but for two that share theirs with an earlier one.
-    One pulse of one step is a matrix on every device; two shaped pulses act on states."""
+    Two shaped pulses act on states on the host and are a matrix on the device."""
     change = {"pulse": pulse, "step_s": 0.06 / len(pulse), "pulses": 2, "gap_s": 0.03, "tr_s": 0.7,
               "flip_deg": 70.0, "steady": steady, "solutes": [list(s) for s in SOLUTES[:solutes]],
               "images": [[100.0, 0.0], *([-4.0 + e, 1.5] for e in range(9))],
@@ -240,12 +245,16 @@ def test_the_device_agrees_with_the_host(solutes, steady):
 @pytest.mark.skipif("cuda" not in DEVICES, reason="needs a GPU")
 @pytest.mark.parametrize("solutes", [0, 2, 3, 4, 5, 8])
 @pytest.mark.parametrize("steady", [True, False])
-def test_block_trains_on_the_device_agree_with_the_host(solutes, steady):
-    """Every number of solutes at which the kernel changes, and powers whose products end in either place."""
+@pytest.mark.parametrize(
+    "pulse", [[1.0], [0.2, 0.7, 1.0, 0.7, 0.2], [0.3, 1.0, 1.0, 0.3], [0.2, 0.9, 0.5]]
+)
+def test_trains_on_the_device_agree_with_the_host(solutes, steady, pulse):
+    """Every number of solutes at which the kernel changes, powers whose products end in either place, and
+    pulses of one step, mirrored with an odd and an even number of steps, and not mirrored."""
     maps = cells(67, solutes=solutes)
     for pulses, gap in [(1, 0.0), (2, 0.0), (2, 0.01), (3, 0.0), (6, 0.01), (7, 0.0), (20, 0.01)]:
         spec = spec_of(
-            solutes=[list(s) for s in SOLUTES[:solutes]], pulse=[1.0], step_s=0.03,
+            solutes=[list(s) for s in SOLUTES[:solutes]], pulse=pulse, step_s=0.03 / len(pulse),
             pulses=pulses, gap_s=gap, tr_s=2.0, steady=steady,
         )  # fmt: skip
         here = dispatch.op(PREPARE, *maps, spec=spec)

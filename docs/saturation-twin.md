@@ -354,29 +354,34 @@ of the bound pool leaves more of the Overhauser effect visible: a result of the 
 
 ## Cost and accuracy of the solution
 
-A train of shaped pulses acts on the magnetisation itself: a Chebyshev series of the generator, whose cost
-grows with the number of lines, not with its cube, because the pools meet in water alone. The steady state
-of a gradient echo is found by conjugate residuals, a few cycles instead of one per pool. The series
-leaves out less than 1e-9 of the equilibrium magnetisation per train, and the residual of a cycle is below
-1e-10. Block pulses, and trains of so many shaped pulses that it is cheaper, are solved by matrix
-exponentials. Both agree within 1e-6 with an independent matrix-exponential solution at 1.5, 3 and 7 T, on
-and off resonance, from 0.3 to 12 uT with eight lines, on the CPU and CUDA
-(`tests/test_saturation_prepare.py`), and with each other within 2e-7
-(`kernels/saturation/tests_action.rs`). On CUDA a group of threads solves each cell of a train of block pulses,
-with its matrices in shared memory: 1 to 7 MiB on the device instead of up to 260, and the results of the
-kernel before it to the bit.
+A train is solved in one of two ways. One shaped pulse, and on the CPU a train of them, acts on the
+magnetisation itself: a Chebyshev series of the generator, whose cost grows with the number of lines, not with
+its cube, because the pools meet in water alone. The steady state of a gradient echo is then found by conjugate
+residuals, a few cycles instead of one per pool. The series leaves out less than 1e-9 of the equilibrium
+magnetisation per train, and the residual of a cycle is below 1e-10. Block pulses, on CUDA any train of two or
+more pulses, and on the CPU trains of so many shaped pulses that it is cheaper, are matrices: the matrix
+exponentials of one pulse and one gap, and their power. This holds because the pulses of a train are equal, keep
+one phase and are not spoiled in between; `SaturationTrain` takes no value per pulse. The images of a scan may
+differ in offset and power.
+
+Both agree within 1e-6 with an independent matrix-exponential solution at 1.5, 3 and 7 T, on and off resonance,
+from 0.3 to 12 uT with eight lines, on the CPU and CUDA (`tests/test_saturation_prepare.py`), and with each other
+within 2e-7 (`kernels/saturation/tests_action.rs`). Rounding does not build up in the power: 80 pulses at 7 T, from
+resonance to 100 ppm, are within 2e-7 of that solution (`tests/test_saturation_trains.py`), and the largest
+difference seen was 5e-8, the rounding of the float32 result. On CUDA a group of threads shares the matrices of a
+cell in shared memory: 7 MiB on the device at matrix 128 with seven lines, where one shaped pulse takes 260.
+The matrix costs the same for any number of pulses, so it loses a little for two short ones: two pulses of 10 ms
+at matrix 128 take 0.04 to 0.15 s longer than on the magnetisation itself (V100, eight offsets).
 
 Seconds for a brain slice at 3 T with the default seven lines, twofold oversampled, the readout not
-included. The first call on CUDA in a process also compiles the kernel (about 12 s).
+included. The first call on CUDA in a process also compiles the kernel (about 13 s).
 
-| | P100, matrix 64 | P100, matrix 128 | 8 CPU cores, matrix 64 |
+| | V100, matrix 64 | V100, matrix 128 | 8 CPU cores, matrix 64 |
 |---|---|---|---|
-| MT pair, one Gaussian pulse of 10 ms, steady state | 0.04 | 0.10 | 0.3 |
-| 10 offsets, 5 Gaussian pulses, echo planar | 0.5 | 1.3 | 4.4 |
-| 10 offsets, 5 Gaussian pulses, gradient echo | 1.3 | 3.4 | 18 |
-| 10 offsets, 20 blocks of 100 ms, echo planar | 0.14 | - | 2.3 |
-
-At matrix 128 the solve alone of 8 offsets with 20 blocks takes 0.32 s; the whole slice was not timed.
+| MT pair, one Gaussian pulse of 10 ms, steady state | 0.06 | 0.17 | 0.3 |
+| 10 offsets, 5 Gaussian pulses, echo planar | 0.40 | 1.5 | 4.4 |
+| 10 offsets, 5 Gaussian pulses, gradient echo | 0.46 | 1.7 | 18 |
+| 10 offsets, 20 blocks of 100 ms, echo planar | 0.09 | 0.25 | 2.3 |
 
 ## Limits
 

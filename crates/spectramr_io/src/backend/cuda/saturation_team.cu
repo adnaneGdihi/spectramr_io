@@ -1,12 +1,12 @@
-// sa_prepare for trains of block pulses: a block of threads per cell, its matrices in shared memory. The
+// sa_prepare where the train is one matrix: a block of threads per cell, its matrices in shared memory. The
 // products of small matrices then no longer wait for device memory. Every value is computed by the
 // operations of saturation.cu.
 
-// Shared values: seven full matrices, two reduced ones that are kept and the state. A block may hold 48 KiB,
-// which this fills with eight solutes.
+// Shared values: the full matrices, two reduced ones that are kept and the state. A block may hold 48 KiB.
+#define SA_SLOTS(S) ((S) < 8 ? 8 : 7)
 #define SA_FULL(S) (3 * (S) + 5)
 #define SA_REDUCED(S) ((S) + 3)
-#define SA_SHARED(S) (7 * SA_FULL(S) * SA_FULL(S) + 2 * SA_REDUCED(S) * SA_REDUCED(S) + SA_REDUCED(S))
+#define SA_SHARED(S) (SA_SLOTS(S) * SA_FULL(S) * SA_FULL(S) + 2 * SA_REDUCED(S) * SA_REDUCED(S) + SA_REDUCED(S))
 
 struct SaTeam {
     sa_u32 me;
@@ -130,8 +130,9 @@ __device__ __forceinline__ void sa_team_on(const SaTeam& t, const double* m, dou
     __syncthreads();
 }
 
-// sa_train for one step per pulse; the reduced map goes into the returned place of the arena `f`.
-template <int T>
+// sa_train; the reduced map goes into the returned place of the arena `f`. Slot 6 holds the product of a
+// pulse and slot 7 the mirrored half, for which eight solutes leave no room: they take every step.
+template <int S, int T>
 __device__ double* sa_team_train(const SaTeam& t, const SaCell& c, const double* head,
                                  const double* pulse, const double* image, double* f, sa_u32 m) {
     sa_u32 n = 3 * (m - 3) + 5, z = n * n;
@@ -141,14 +142,36 @@ __device__ double* sa_team_train(const SaTeam& t, const SaCell& c, const double*
         return f + sa_team_exp<T>(t, f, m, head[12]) * m * m;
     }
     double offset = image[0] * SA_GAMMA * head[6];
-    sa_team_zero<T>(t, f, n);
-    if (t.me == 0) sa_driven_in(c, sa_slot(f, 0, n), offset, image[1] * pulse[0]);
-    sa_u32 p = sa_team_exp<T>(t, f, n, head[8]), left = (sa_u32)head[5] - 1;
+    bool mirrored = head[15] != 0.0 && SA_SLOTS(S) > 7;
+    sa_u32 steps = (sa_u32)head[2], left = (sa_u32)head[5] - 1, half = steps / 2, p = 0;
+    sa_u32 own = mirrored ? half + steps % 2 : steps;
+    for (sa_u32 k = 0; k < own; ++k) {
+        sa_team_zero<T>(t, f, n);
+        if (t.me == 0) sa_driven_in(c, sa_slot(f, 0, n), offset, image[1] * pulse[k]);
+        p = sa_team_exp<T>(t, f, n, head[8]);
+        if (steps == 1) break;
+        if (k == 0) {
+            sa_team_copy<T>(t, f + 6 * z, f + p * z, n);
+            if (mirrored) sa_team_copy<T>(t, f + 7 * z, f + p * z, n);
+        } else {
+            sa_team_mul(t, f, f + p * z, f + 6 * z, n);
+            sa_team_copy<T>(t, f + 6 * z, f, n);
+            if (mirrored && k < half) {
+                sa_team_mul(t, f, f + 7 * z, f + p * z, n);
+                sa_team_copy<T>(t, f + 7 * z, f, n);
+            }
+        }
+        p = 6;
+    }
+    if (mirrored) {
+        sa_team_mul(t, f, f + 7 * z, f + 6 * z, n);
+        p = 0;
+    }
     if (left > 0) {
         // Pulses that follow at once need no matrix of the gap: it is the identity.
         sa_u32 base = p;
         if (head[9] != 0.0) {
-            sa_team_copy<T>(t, f + 6 * z, f + p * z, n);
+            if (p != 6) sa_team_copy<T>(t, f + 6 * z, f + p * z, n);
             sa_team_zero<T>(t, f, n);
             if (t.me == 0) sa_driven_in(c, sa_slot(f, 0, n), offset, 0.0);
             sa_u32 gap = sa_team_exp<T>(t, f, n, head[9]);
@@ -191,7 +214,7 @@ __device__ __forceinline__ void sa_team(const double* head, const float* const* 
     if (cell >= ncell) return;
     const double *image = head + SA_HEAD + 3 * s, *pulse = image + 3 * images;
     SaTeam t = {threadIdx.x, held + 5 * n * n};
-    double *f = held, *delay = held + 7 * n * n, *recovery = delay + m * m, *x = recovery + m * m;
+    double *f = held, *delay = held + SA_SLOTS(S) * n * n, *recovery = delay + m * m, *x = recovery + m * m;
     // Behind the places a train is left in: slots 0 and 1 of the full or 4 and 5 of the reduced matrices.
     sa_u32 behind = 2 * n * n > 6 * m * m ? 2 * n * n : 6 * m * m;
     double *ready = f + behind, *before = ready + m * m, *cycle = before + m * m;
@@ -234,7 +257,7 @@ __device__ __forceinline__ void sa_team(const double* head, const float* const* 
             turn = cos(head[14] * c.b1 * (SA_TAU / 360.0));
             if (steady) reference = (1.0 - e1) / (1.0 - turn * e1);
         }
-        double* train = sa_team_train<T>(t, c, head, pulse, image + 3 * e, f, m);
+        double* train = sa_team_train<S, T>(t, c, head, pulse, image + 3 * e, f, m);
         sa_team_mul(t, ready, delay, train, m);
         if (steady) {
             for (sa_u32 k = t.me; k < m * m; k += T)
@@ -260,4 +283,5 @@ __device__ __forceinline__ void sa_team(const double* head, const float* const* 
 
 SA_TEAM_KERNEL(sa_team_2, 2, 64)
 SA_TEAM_KERNEL(sa_team_4, 4, 96)
+SA_TEAM_KERNEL(sa_team_7, 7, 192)
 SA_TEAM_KERNEL(sa_team_8, 8, 256)
