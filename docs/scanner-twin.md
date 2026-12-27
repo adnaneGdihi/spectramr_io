@@ -104,7 +104,7 @@ Limits:
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
 * Not modelled: perfusion, anisotropic diffusion, coil coupling. Magnetisation transfer and exchange
-  are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)).
+  are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
@@ -332,6 +332,49 @@ At 3 T the concomitant phase is as small as the tolerance, so a third of it is e
 of a sequence with eddy currents takes about 1 s more, on the host. The engine needs minutes for such a
 volume (above).
 
+### Flowing blood in a volume
+
+`scan_volume(..., flow=)` and `play_volume(..., flow=)` take a `volume_flow.VolumeFlow`, as
+[`vessel_volume.vessel_flow`](patient-twin.md#vessels-through-a-slab-vessel_volume-volume_flow) makes it, for
+a spoiled gradient echo. `scan_flows` and `play_flows` scan one stack with several flows, as the phases
+of a beat, and share the object at rest. The scan is that of the object at rest plus the change of the
+moving cells, each times `e exp(-2 pi i v . M1) - 1`: `M1` the first moment of the played gradients about
+the excitation at **every sample** of the readout, phase and partition encoding included, and `e` the
+inflow enhancement. `M1` grows along the readout as `k_x` times the time since the excitation, which
+displaces blood along the readout by `v_x TE` from its place at the excitation. What is out of the field
+of view along the readout by then gives no signal, and none comes in there from outside. `play_volume` needs more
+plays for it, at most 1024 of the moving cells; use it for small matrices.
+
+**Inflow.** Blood enters the slab at equilibrium, each streamline at its own place, and stays on it. With `D_n` the way of the
+vessel's axis in the last `n` TR, over the waveform of the beat, a cell whose blood needs the way `x` from
+the face of the slab saw `n` pulses where `D_n <= x < D_(n+1)`. Its magnetisation is that of a spoiled
+gradient echo after `n` excitations, `Mss + (1 - Mss) (E1 cos a)^n`; the cell takes the mean over its
+length on the path. For a slab of one layer this is the inflow of `blood_flow`. Blood whose path begins
+inside the slab is in the steady state.
+
+Assumed: a pulse every TR, between heart phases too; the slab excited uniformly; the flip angle and T1 of
+a cell hold on its whole way; no mixing. A `b1_scale` that changes along the way therefore errs: rising
+from 0.9 to 1.1 over 48 mm, the magnetisation at the far end is 5 % low at 60 cm/s and 18 % at 10 cm/s,
+from 0.7 to 1.3 it is 14 % and 44 % low (TR 6.5 ms, 12 degrees, T1 1.7 s). A cell has the speed of its
+centre, so in laminar flow the enhancement of cells at the wall is up to 70 % off that of their mean.
+Not modelled: acceleration,
+transverse magnetisation that moves on. Refused by name: spin echo and **fast spin echo**, whose refocusing
+pulses act on blood that moved on, preparation pulses, balanced sequences, `motion`, `slice_profile`,
+nonlinear gradients, a sequence whose slab (`FOV` in its definitions) is not the stack, and `flow` in
+`scan_moving_volume`.
+
+| Check | Difference |
+|---|---|
+| history against 200 000 spins followed one by one, constant and pulsatile | below 2e-3 |
+| `Mss + (1 - Mss) (E1 cos a)^n` against the Bloch recursion, 400 pulses | 1e-12 |
+| one layer against `play` with a `VelocityField`, the change by flow | below 2e-4 |
+| `scan_volume` against `play_volume`, the change by flow | below 2e-5 |
+| moving blood against a direct sum over cells with `M1` of every sample, both methods | below 1e-3 |
+| flow of 0 against no flow | the same to the bit |
+
+With a `digitiser` the range is set by the lines that are read, so a pattern without the centre of
+k-space gives finer steps than the full scan.
+
 ### Fast spin echo
 
 `scan_volume` also serves a CPMG train (`scanner_closed_echo`): per cell, an extended phase graph
@@ -398,7 +441,7 @@ common family, which `play` and Pulseq interpreters read:
 | --- | --- |
 | `spin_echo` | those of `SpinEchoProtocol` |
 | `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled. `partitions` makes it 3-D, `slice_mm` then the slab |
-| `phase_contrast` | those of `gradient_echo` (one slice), `venc_cm_s`, `venc_axis`, `venc_state`, `venc_reference`; [velocity encoding](patient-twin.md#phase-contrast) |
+| `phase_contrast` | those of `gradient_echo`, `venc_cm_s`, `venc_axis`, `venc_state`, `venc_reference`; [velocity encoding](patient-twin.md#phase-contrast) |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |

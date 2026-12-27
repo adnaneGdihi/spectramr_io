@@ -9,9 +9,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import blood_flow, coverage, gpu, sequence_entries, sequence_library
+from spectramr_io import coverage, flow_moments, gpu, sequence_entries, sequence_library
 from spectramr_io import patient_twin as pt
-from spectramr_io.blood_flow import echo_moments
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.phase_contrast import acquire_phase_contrast, reconstruct_velocity
 from spectramr_io.pulseq import read_pulseq
@@ -170,7 +170,7 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
     moments = first.record["first_moments_cycles_s_per_m"]
     with monkeypatch.context() as m:
         m.setattr(sequence_library, "write_sequence", None)
-        m.setattr(blood_flow, "_echo_moments", None)
+        m.setattr(flow_moments, "_echo_moments", None)
         if device == "cuda":  # the CPU player keeps no plan
             m.setattr(sequence_entries, "_plan", None)
         again = acquire_phase_contrast(maps, SCANNER, **kw)
@@ -187,7 +187,7 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
     pulses[0]["excitation"] = None
     again, pulses = echo_moments(seq, 3.0)
     assert np.array_equal(again, want) and pulses[0]["excitation"] is True
-    fresh, roles = blood_flow._echo_moments(seq, 3.0)
+    fresh, roles = flow_moments._echo_moments(seq, 3.0)
     assert np.array_equal(fresh, want) and len(roles) == len(pulses)
 
 

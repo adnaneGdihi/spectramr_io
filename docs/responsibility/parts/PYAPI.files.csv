@@ -230,7 +230,7 @@ pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spect
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
-python/spectramr_io/coverage.py,163,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
+python/spectramr_io/coverage.py,191,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
 python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
@@ -251,6 +251,12 @@ python/spectramr_io/masks/_budget.py,182,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,T
 python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
 python/spectramr_io/masks/_family.py,246,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
 python/spectramr_io/masks/_traj.py,38,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
+python/spectramr_io/mrd_stream/__init__.py,45,py,glue,R-PYAPI-098,Re-exports of the MRD streaming package.
+python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
+python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
+python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
+python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
+python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
@@ -265,9 +271,3 @@ python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,117,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
-python/spectramr_io/mrd_stream/__init__.py,45,py,glue,R-PYAPI-098,Re-exports of the MRD streaming package.
-python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
-python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
-python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
-python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
-python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.

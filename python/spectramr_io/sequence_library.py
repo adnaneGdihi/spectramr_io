@@ -136,7 +136,7 @@ def _gradient_echo(
         w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
         # A dummy keeps the readout gradient: every repetition must have one net moment.
         w.read(phase_deg=phase, sampled=i >= skip)
-        w.move(1500, "the spoiler", y=-ky, z=nz * w.spoil - kz)
+        w.spoiler(nz, 1500, y=-ky, z=-kz, most=nz // 2 * 1e3 / w.g.slice_mm)
         until(w, start, tr, "tr_ms")
 
 

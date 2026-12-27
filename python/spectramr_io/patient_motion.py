@@ -218,6 +218,8 @@ def scan_moving_volume(
     from spectramr_io.scanner_closed import noisy, scan_volume
 
     image = scan_volume if image is None else image
+    if scan.get("flow") is not None:
+        raise ValueError("scan_moving_volume: flow in a patient that moves is not modelled")
     distinct, which, counts = _states(seq, physiology)
     if lines is not None:
         if noise_seed is not None:

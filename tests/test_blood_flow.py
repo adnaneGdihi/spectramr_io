@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from _flow_reference import readouts, seen_sum
 
 torch = pytest.importorskip("torch")
 
@@ -14,10 +15,12 @@ from spectramr_io import blood_flow as bf
 from spectramr_io import gpu
 from spectramr_io import patient_motion as pm
 from spectramr_io import patient_twin as pt
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_library import write_sequence
+from spectramr_io.velocity_field import VelocityField
 
 N, FOV = 32, 400.0
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -104,8 +107,8 @@ def test_the_moment_of_a_pair_of_lobes_is_their_area_times_their_distance(refocu
     without, _ = bipolar("y", 0.0, us, refocused)
     if not refocused:
         without, _ = bipolar("y", 1e-12, us, refocused)
-    got, _ = bf.echo_moments(with_lobes, 3.0)
-    base, _ = bf.echo_moments(without, 3.0)
+    got, _ = echo_moments(with_lobes, 3.0)
+    base, _ = echo_moments(without, 3.0)
     # ``int g t``: -A d for +A then -A; around a refocusing pulse the first counts negated.
     want = area * distance * 1e-6 * (1.0 if refocused else -1.0)
     assert (got - base)[0, 1] == pytest.approx(want, rel=1e-6)
@@ -138,7 +141,7 @@ def test_blood_at_rest_is_the_plain_play_and_the_rest_of_the_patient_is_untouche
 def test_a_velocity_loses_signal_as_a_laminar_profile_does():
     seq, maps = sequence(), patient()
     flow = bf.BloodFlow(30.0, 30.0, inflow=False)
-    moments, _ = bf.echo_moments(seq, 3.0)
+    moments, _ = echo_moments(seq, 3.0)
     got = bf.blood_flow_factors(seq, maps, flow)
     u = moments[:, 2] * 0.6  # turns across the spread from 0 to 2 x 0.3 m/s
     want = np.exp(-1j * math.pi * u) * np.sinc(u)
@@ -146,6 +149,72 @@ def test_a_velocity_loses_signal_as_a_laminar_profile_does():
     assert np.abs(got).max() < 0.99, "the slice selection is not flow compensated"
     plug = bf.blood_flow_factors(seq, maps, replace(flow, profile="plug"))
     assert np.abs(plug - np.exp(-2j * math.pi * moments[:, 2] * 0.3)).max() < 1e-12
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("way", ["play", "field", "scan"])
+@pytest.mark.parametrize("family", ["gradient_echo", "spin_echo", "echo_planar"])
+@pytest.mark.parametrize("leaves", [False, True])
+def test_blood_is_displaced_along_the_readout(leaves, family, way, device):
+    """Oblique flow in the plane against a direct sum over its cells with the first moment of every
+    sample, both integrated from the text of the file, without what is out of the image by then."""
+    if way == "scan" and family != "spin_echo":
+        pytest.skip("scan serves a spin echo")
+    options = {
+        "gradient_echo": {"tr_ms": 20.0, "te_ms": 6.0, "flip_deg": 20.0},
+        "spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "dwell_us": 20.0},
+        "echo_planar": {"te_ms": 30.0, "dwell_us": 10.0},
+    }[family]
+    geometry = {"matrix": (N, N), "fov_mm": (FOV, FOV), "slice_mm": 8.0}
+    dummies = {} if family == "echo_planar" else {"dummies": 0}
+    t2 = {"gradient_echo": 4.0, "spin_echo": 20.0, "echo_planar": 1000.0}[family]
+    k, m1, t = readouts(write_sequence(family, **geometry, **options, **dummies))
+    many = {} if family == "echo_planar" else {"dummies": 300 if family == "gradient_echo" else 20}
+    seq = read_pulseq(write_sequence(family, **geometry, **options, **many).encode())
+    maps, (speed, along) = patient(device), (60.0, np.array([0.8, 0.6, 0.0]))
+    if leaves and family == "gradient_echo":
+        speed = 120.0
+    keep = torch.zeros(maps.pd.shape, dtype=torch.bool, device=maps.pd.device)
+    keep[20:24, slice(-6, None) if leaves else slice(30, 36)] = True
+    blood = maps.label_names.index("blood")
+    full = lambda value: torch.full_like(maps.pd, value)  # noqa: E731
+    maps = replace(
+        maps, labels=torch.where(keep, blood, 0).to(maps.labels.dtype), pd=keep.float(),
+        t1_ms=full(800.0), t2_ms=full(t2), ppm=full(0.0),
+    )  # fmt: skip
+    flow = bf.BloodFlow(speed, speed, "laminar", tuple(along), inflow=False)
+    speeds = speed * 1e-2 * bf.PROFILES["laminar"]
+    if way == "field":
+        v = torch.as_tensor(speed * along, dtype=torch.float32, device=keep.device)
+        flow, speeds = VelocityField(v[:, None, None] * keep, inflow=False), np.array([speed * 1e-2])
+    if way == "scan":
+        got = scan(seq, replace(maps, flow=flow), SCANNER, noise_seed=None).kspace[0]
+    else:
+        kw = {"matrix": (N, N), "noise_seed": None, "min_amplitude": 1e-5}
+        if family == "spin_echo":
+            kw["min_amplitude"] = 1e-3
+        got = play(seq, replace(maps, flow=flow), SCANNER, **kw).signal[0]
+    row, col = np.nonzero(keep.cpu().numpy())
+    cell = FOV / N / maps.oversample
+    at = lambda i: -(N // 2 + 0.5) * FOV / N + (i + 0.5) * cell  # noqa: E731
+    where = np.stack([at(col), at(row), 0.0 * row]) * 1e-3
+
+    edge = np.array([-(N // 2 + 0.5), N // 2 - 0.5]) * FOV / N * 1e-3
+
+    def summed(moment):
+        # Every cell has every speed of the profile, 16 of them at a time.
+        mixed = 0.0
+        for some in np.array_split(speeds, max(1, len(speeds) // 16)):
+            place = np.repeat(where, len(some), 1)
+            v = along[:, None] * np.tile(some, len(row))
+            mixed += seen_sum(k, moment, t, place, v, edge)
+        return (mixed * np.exp(-t / (t2 * 1e-3))).ravel()
+
+    want, middle = summed(m1), summed(np.repeat(m1[:, N // 2 : N // 2 + 1], N, 1))
+    got = got.cpu().numpy().ravel()
+    scale = np.vdot(want, got) / np.vdot(want, want)
+    assert np.linalg.norm(got - scale * want) < 3e-3 * np.linalg.norm(got)
+    assert np.linalg.norm(middle - want) > 0.1 * np.linalg.norm(want), "the test can see it"
 
 
 def test_each_readout_of_a_beating_heart_takes_the_velocity_of_its_part_of_the_beat():
@@ -158,6 +227,9 @@ def test_each_readout_of_a_beating_heart_takes_the_velocity_of_its_part_of_the_b
     early = pm.in_systole([e.t_excitation_s for e in seq.timeline()], beat, 0.01)
     assert early.any() and not early.all()
     assert np.array_equal(got, np.where(early, fast, slow))
+    # A beat so long that every readout falls in systole.
+    long = replace(flow, heartbeat=pm.Heartbeat(1e6, 0.0))
+    assert np.array_equal(bf.blood_flow_factors(seq, maps, long), fast)
     mean = replace(flow, heartbeat=None).velocity()
     assert mean == pytest.approx(0.35 * 80 + 0.65 * 5)
 

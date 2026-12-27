@@ -183,6 +183,60 @@ def _moved(
     return rot, shift * 1e-3, on(np.asarray(of_excitation)[a["excitations"]]).long(), seen
 
 
+def cells_at(
+    a: dict, layers: Sequence[Any], index: Any, fields: tuple[Any, Any], *, matrix: tuple[int, int],
+    z_mm: Sequence[float], scales: Any, t2_prime: Any, adc_known: bool, ideal_spoiling: bool,
+    checks: list,
+) -> tuple[Cells, Any]:  # fmt: skip
+    """The occupied cells at the flat ``index`` of the stack, and what gives their echo amplitude of
+    ``(tissue, B1 scale)``. ``fields`` is ``(b0, b1)`` over the layers."""
+    import numpy as np
+    import torch
+
+    from spectramr_io.scanner_fields import positions
+
+    (b0, b1), first = fields, layers[0]
+    count, (h, w), device = len(layers), first.pd.shape, first.pd.device
+
+    def on(values: Any) -> Any:
+        return torch.as_tensor(np.asarray(values), device=device)
+
+    def occupied(name: str) -> Any:
+        return torch.stack([getattr(m, name) for m in layers]).flatten()[index]
+
+    flat = positions((h, w), matrix, first.fov_mm, device=device)[:, None].repeat(1, count, 1, 1)
+    flat[2] = on(np.asarray(z_mm, dtype=np.float64))[:, None, None]
+    tissue = torch.stack([occupied(n) for n in ("t1_ms", "t2_ms", "pd", "adc")])
+    layer = index // (h * w)
+    flips = [on(np.asarray([row[i] for row in scales], dtype=np.float64)) for i in (0, 1)]
+
+    def magnetised(values: Any, scale_b1: Any) -> Any:
+        t1, t2, density, adc, *factors = values
+        maps = SimpleNamespace(t1_ms=t1, t2_ms=t2, pd=density, adc=adc)
+        return echo_amplitude(a, maps, scale_b1, factors, adc_known, ideal_spoiling, checks)
+
+    tissue = torch.stack([*tissue.double(), *(f[layer] for f in flips)])
+    cells = Cells(
+        where=flat.flatten(1)[:, index] * 1e-3,
+        t2_s=occupied("t2_ms").double() * 1e-3,
+        ppm_hz=occupied("ppm").double() * (42.577 * float(first.field_t)),
+        t2_prime_s=None if t2_prime is None else t2_prime.flatten()[index].double() * 1e-3,
+        amplitude=magnetised(tissue, b1.flatten()[index]),
+        b0_hz=b0.flatten()[index].double(),
+        tissue=tissue,
+    )
+    return cells, magnetised
+
+
+def returned(k: Any, cell_m: Any, layer_m: float, weight: float) -> Any:
+    """What a cell of ``cell_m`` ``(x, y)`` in a layer ``layer_m`` thick returns at ``k``
+    ``(..., 3)``, as in the sequence engine."""
+    import torch
+
+    inside = ((k[..., :2] * cell_m).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
+    return torch.sinc(k[..., 2] * layer_m) * inside * weight
+
+
 def played_kspace(
     seq: Any,
     a: dict,
@@ -204,8 +258,6 @@ def played_kspace(
     import numpy as np
     import torch
 
-    from spectramr_io.scanner_fields import positions
-
     coils, b0, b1 = fields
     errors, first = scanner.errors or scanner_errors.ScannerErrors(), layers[0]
     device = coils.device
@@ -223,32 +275,11 @@ def played_kspace(
     if not index.numel():
         return coils.new_zeros((len(coils), len(a["ky"]), nx)), 0, 0.0
 
-    def occupied(name: str) -> Any:
-        return torch.stack([getattr(m, name) for m in layers]).flatten()[index]
-
-    flat = positions((h, w), matrix, first.fov_mm, device=device)[:, None].repeat(1, count, 1, 1)
-    flat[2] = on(np.asarray(z_mm, dtype=np.float64))[:, None, None]
-    tissue = torch.stack([occupied(n) for n in ("t1_ms", "t2_ms", "pd", "adc")])
-    layer = index // (h * w)
-    flips = [on(np.asarray([row[i] for row in scales], dtype=np.float64)) for i in (0, 1)]
-
     checks: list = []
-
-    def magnetised(values: Any, scale_b1: Any) -> Any:
-        t1, t2, density, adc, *factors = values
-        maps = SimpleNamespace(t1_ms=t1, t2_ms=t2, pd=density, adc=adc)
-        return echo_amplitude(a, maps, scale_b1, factors, adc_known, ideal_spoiling, checks)
-
-    tissue = torch.stack([*tissue.double(), *(f[layer] for f in flips)])
-    cells = Cells(
-        where=flat.flatten(1)[:, index] * 1e-3,
-        t2_s=occupied("t2_ms").double() * 1e-3,
-        ppm_hz=occupied("ppm").double() * (42.577 * float(first.field_t)),
-        t2_prime_s=None if t2_prime is None else t2_prime.flatten()[index].double() * 1e-3,
-        amplitude=magnetised(tissue, b1.flatten()[index]),
-        b0_hz=b0.flatten()[index].double(),
-        tissue=tissue,
-    )
+    cells, magnetised = cells_at(
+        a, layers, index, (b0, b1), matrix=matrix, z_mm=z_mm, scales=scales, t2_prime=t2_prime,
+        adc_known=adc_known, ideal_spoiling=ideal_spoiling, checks=checks,
+    )  # fmt: skip
     k, maxwell = _played(seq, a, errors, scanner, on)
     bend = errors.gradient_nonlinearity
     if bend is not None and a["spin_echo"]:
@@ -286,9 +317,8 @@ def played_kspace(
         terms = points.forward(volume.flatten(0, 1).view(-1, *shape)).unflatten(0, (len(some), -1))
         out += torch.einsum("ncm,mn->cm", terms, weights[:, some.to(device)])
     refuse_unsteady(checks)
-    # What a cell returns, as in the sequence engine: cells turn with the object, so in its frame.
-    inside = ((seen[..., :2] * on(cell_m[:0:-1])).abs() <= 0.5 * (1.0 + 1e-9)).all(-1)
-    size = torch.sinc(seen[..., 2] * cell_m[0]) * inside * (weight / (os * os * math.sqrt(ny * nx)))
+    # Cells turn with the object, so in its frame.
+    size = returned(seen, on(cell_m[:0:-1]), cell_m[0], weight / (os * os * math.sqrt(ny * nx)))
     angle = -2.0 * math.pi * (turns - turns.round())
     out = out * torch.polar(size.abs(), angle + math.pi * (size < 0)).to(torch.complex64).flatten()
     return out.view(len(coils), *k.shape[:2]), len(at_line), error
