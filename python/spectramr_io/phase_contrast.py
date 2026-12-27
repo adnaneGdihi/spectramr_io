@@ -36,7 +36,10 @@ class PhaseContrast:
     ``turbulence``: the root mean square over the lumen of the velocity spread along one axis; else None.
 
     Of a volume (``phase_contrast_volume``) every image has a partition axis before ``ny``, as have
-    the lines of ``noise_std``; ``coil_maps`` are ``(coil, layer, ny * os, nx * os)``, and
+    the lines of ``noise_std``; ``volume_flow_ml_s`` float64 ``(phase, vessel, nz)`` is the blood that crosses the
+    middle of each partition along +z, for the vessels of ``record["velocity_field"]["vessels"]``. Where walls move
+    (``vessel_wall``), ``vessel_mask``, ``blood_fraction`` and ``magnitude`` have a phase axis in front and all truth is
+    that of the lumen of the phase; ``coil_maps`` are ``(coil, layer, ny * os, nx * os)``, and
     ``sampling`` ``(phase, encoding, nz, ny)`` bool are the lines read: the others are 0."""
 
     kspace: Any
@@ -53,6 +56,7 @@ class PhaseContrast:
     noise_std: Any = None
     sampling: Any = None
     spread_cm_s: Any = None
+    volume_flow_ml_s: Any = None
 
 
 def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:
@@ -92,6 +96,40 @@ def pooled_spread(pd: Any, lumen: Any, flows: Any, pool: Any) -> Any:
     total = pool(weight[None, None])
     mean = pool(square.view(-1, 1, *pd.shape) * weight)
     return (mean / torch.where(total > 0, total, torch.ones_like(total)))[:, 0].sqrt()
+
+
+def pooled_walls(
+    pd: Any, lumen: Any, flows: Any, axes: tuple[str, ...], pool: Any
+) -> tuple[Any, Any, Any, Any]:
+    """The truth of ``flows`` ``(VolumeFlow, frame)`` of one stack whose walls move, on the voxels of :func:`pooled_truth`:
+    ``(velocity, share, pd, spread)``, each with a phase axis in front. Every cell counts with the share of
+    blood that the scan gives it; ``lumen`` are the cells of the drawn one."""
+    import torch
+
+    frames, taken = [frame for _, frame in flows], flows[0][0].taken()
+    cells, count = taken.cells, len(flows)
+    blood = taken.wall.share(taken.vessel, frames).to(pd.dtype)
+    share = lumen.to(pd.dtype).flatten().repeat(count, 1)
+    share[:, cells] = blood
+    full = pd.flatten().clone()
+    full[cells] = full[taken.wall.source]
+    fold = lambda t: pool(t.reshape(count, -1, *pd.shape))  # noqa: E731
+    weight = share * full
+    total = fold(weight)
+    each = torch.where(total > 0, total, torch.ones_like(total))
+    velocity, square = pd.new_zeros((count, 3, pd.numel())), pd.new_zeros((count, 1, pd.numel()))
+    for i, (flow, frame) in enumerate(flows):
+        for part in (flow, flow.taken()):
+            velocity[i][:, part.cells] += part.velocity(frame)
+            if part.spread is not None:
+                square[i, 0, part.cells] += part.spread_cm_s(frame).to(pd.dtype) ** 2
+    chosen = velocity[:, ["xyz".index(a) for a in axes]]
+    mean = fold(chosen * weight[:, None]) / each
+    spread = None
+    if flows[0][0].spread is not None:
+        spread = (fold(square * weight[:, None]) / each)[:, 0].sqrt()
+    density = fold(weight + (1.0 - share) * pd.flatten())
+    return mean, fold(share)[:, 0], density[:, 0], spread
 
 
 def encoding_files(

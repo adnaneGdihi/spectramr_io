@@ -266,6 +266,20 @@ class VolumeFlow:
         out[:, self.cells] = self.velocity(frame)
         return out.unflatten(1, self.shape)
 
+    def through_cm_s(self, frame: int | None) -> Any:
+        """``(vessel, layer)`` float64: the velocity along z summed over the blood of each layer, in cells. Times
+        the area of a cell it is the volume flow through the layer."""
+        import torch
+
+        size = math.prod(self.shape[1:])
+        out = self.unit.new_zeros(len(self.waves_cm_s) * self.shape[0], dtype=torch.float64)
+        for part in (self,) if self.wall is None else (self, self.taken()):
+            speed = part.velocity(frame)[2].double()
+            if part.wall is not None:
+                speed = speed * part.wall.share(part.vessel, frame)
+            out.index_add_(0, part.vessel * self.shape[0] + part.cells // size, speed)
+        return out.view(-1, self.shape[0])
+
     def moved_mm(self, frame: int | Instant | None, tr_s: float, pulses: int) -> np.ndarray:
         """``D_n`` ``(vessel, pulses + 1)``: how far each axis moved over the last ``n`` repetitions,
         at ``frame``; less where it reversed."""

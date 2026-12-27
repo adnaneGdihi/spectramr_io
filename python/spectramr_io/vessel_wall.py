@@ -97,15 +97,15 @@ class Wall:
         rows = {n: getattr(self, n)[own] for n in ("kind", "gain", "stored", "before", "room")}
         return replace(self, **rows, source=None if self.source is None else self.source[own])
 
-    def _at(self, rows: np.ndarray, vessel: Any, frame: int | slice | None) -> Any:
-        """``(n,)``, or ``(frame, n)`` of a slice."""
+    def _at(self, rows: np.ndarray, vessel: Any, frame: int | slice | list | None) -> Any:
+        """``(n,)``, or ``(frame, n)`` of a slice or a list."""
         import torch
 
         row = rows.mean(1) if frame is None else rows[:, frame].T
         return torch.tensor(row, device=vessel.device)[..., vessel]
 
-    def share(self, vessel: Any, frame: int | None) -> Any:
-        """``(n,)`` how much of its signal at rest each cell has at ``frame``."""
+    def share(self, vessel: Any, frame: int | list | None) -> Any:
+        """``(n,)``, or ``(frame, n)`` of a list: how much of its signal at rest each cell has at ``frame``."""
         import torch
 
         blood = (self._at(self.area, vessel, frame) - 1.0 - self.before) / self.room

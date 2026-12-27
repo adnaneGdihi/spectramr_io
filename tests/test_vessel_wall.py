@@ -271,6 +271,103 @@ def test_a_phase_contrast_cine_with_moving_walls(device):
     assert torch.equal(alone.kspace[0], got.kspace[1]), "a phase has the same bits alone"
 
 
+def _cine(device, venc=300.0, **kw):
+    """A scan of blood alone, at rest for the pulses: signal is blood share times velocity phase."""
+    layers = vv.paint_vessels(
+        stack(device), {"a": Path([[60.0, -60.0, -200.0], [80.0, -60.0, 200.0]], 24.0)}
+    )
+    blood = layers[0].label_names.index("blood")
+    flow = vv.vessel_flow(
+        layers, frames=8, heartbeat=BEAT, inflow=False, walls=Walls({"a": 0.2}),
+        speeds={"a": vf.Vessel(20.0, 5.0, (0, 0, 1))},
+    )  # fmt: skip
+    own = flow.vessel == list(flow.record["vessels"]).index("a")
+    keep = torch.zeros(math.prod(flow.shape), dtype=torch.bool, device=device)
+    keep[flow.cells[own & (flow.wall.kind == LUMEN)]] = True
+    keep = keep.view(flow.shape)
+    assert all((m.labels[k] == blood).all() for m, k in zip(layers, keep, strict=True))
+    layers = [replace(m, pd=torch.where(k, 1.0, 0.0)) for m, k in zip(layers, keep, strict=True)]
+    ones = torch.ones((2, NZ, *layers[0].pd.shape), dtype=torch.complex64, device=device)
+    scan = acquire_volume_phase_contrast(
+        layers, replace(SCANNER, coil_seed=None, coil_maps=ones), flow=flow, matrix=(NZ, N, N),
+        slab_mm=SLAB, venc_cm_s=venc, tr_ms=30.0, te_ms=5.0, flip_deg=10.0, noise_seed=None, dummies=600,
+        axes=("z",), **kw,
+    )  # fmt: skip
+    return flow, own, scan
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_truth_of_every_phase_is_the_blood_that_is_scanned(device):
+    flow, own, scan = _cine(device)
+    name, cell = list(flow.record["vessels"]).index("a"), (FOV / N) ** 2 * 1e-2
+    a = flow.wall.area[name]
+    share = scan.blood_fraction
+    assert share.shape == (8, NZ, N, N) == scan.vessel_mask.shape == scan.magnitude.shape
+    # Only the artery has density, so the magnitude is its blood alone.
+    held = scan.magnitude.double().sum((1, 2, 3))
+    drawn = float((own & (flow.wall.kind == LUMEN)).sum()) / math.prod(flow.shape) * NZ * N * N
+    assert np.allclose(held.cpu().numpy(), drawn * a, rtol=1e-5)
+    # The scan: its low spatial frequencies are those of the blood of the phase.
+    cut = slice(N // 2 - 5, N // 2 + 6)
+    seen = scan.kspace[:, 0, 0, NZ // 2, cut, cut].to(torch.complex128)
+    axis = torch.arange(N, device=device).double() - N // 2
+    wave = torch.polar(
+        torch.ones(N, N, device=device).double(), -2 * math.pi * axis[:, None] * axis / N
+    )[cut]
+    flat = scan.magnitude.double().sum(1) + 0j
+    want = wave @ flat @ wave.mT
+    change, truth = seen - seen[-1:], want - want[-1:]
+    fit = (truth.conj() * change).sum() / truth.abs().square().sum()
+    alike = float((truth.conj() * change).sum().abs() / truth.norm() / change.norm())
+    size = float(fit.abs() / ((want.conj() * seen).sum() / want.abs().square().sum()).abs())
+    # Volume flow: the phase of the centre of k-space is the mean velocity of all the blood.
+    middle = scan.kspace[:, :, 0, NZ // 2, N // 2, N // 2]
+    speed = (middle[:, 1] * middle[:, 0].conj()).angle().double() * scan.venc_cm_s / math.pi
+    got = (speed * held / NZ * cell).cpu().numpy()
+    flows = scan.volume_flow_ml_s[:, name].mean(1).cpu().numpy()
+    from_maps = (
+        (scan.velocity_cm_s[:, 0].double() * scan.magnitude).sum((1, 2, 3)).cpu().numpy()
+        / NZ
+        * cell
+    )
+    print(f"change of the blood: alike {alike:.4f}, size {size:.3f}")
+    print("ml/s scanned", got.round(2), "truth", flows.round(2), "maps", from_maps.round(2))
+    assert alike > 0.99 and size == pytest.approx(1, abs=0.03)
+    assert np.allclose(from_maps, flows, rtol=1e-4) and np.allclose(
+        got, flows, atol=0.02 * flows.max()
+    )
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_truth_of_turbulence_and_of_one_phase(device):
+    layers = stack(device)
+    kw = {
+        "frames": 4, "speeds": {"aorta": vf.Vessel(40.0, 10.0, (0, 0, -1))}, "heartbeat": BEAT,
+        "jet": vf.Jet("aorta", 0.3, centre_mm=0.0), "turbulence": Turbulence(),
+    }  # fmt: skip
+    scan = lambda f: acquire_volume_phase_contrast(  # noqa: E731
+        layers, SCANNER, flow=f, matrix=(NZ, N, N), slab_mm=SLAB, venc_cm_s=60.0, tr_ms=30.0,
+        te_ms=5.0, flip_deg=10.0, noise_seed=None, dummies=600, axes=("x", "z"),
+    )  # fmt: skip
+    stiff = vv.vessel_flow(layers, **kw)
+    names = ("velocity_cm_s", "blood_fraction", "magnitude", "spread_cm_s")
+    # Walls that hardly move: the truth of the drawn lumen, now for every phase.
+    a, b = scan(stiff), scan(vv.vessel_flow(layers, walls=Walls({"aorta": 1e-7}), **kw))
+    for name in names:
+        x, y = getattr(a, name), getattr(b, name)
+        if name in (
+            "velocity_cm_s",
+            "spread_cm_s",
+        ):  # means over the blood of a voxel, where there is any
+            y = y * (a.blood_fraction > 0)
+        assert float(x.norm()) > 0
+        assert float((x - y).norm()) <= 1e-4 * float(x.norm()), name
+    flow = vv.vessel_flow(layers, walls=Walls({"aorta": 0.15}), **kw)
+    cine, alone = scan(flow), scan(replace(flow, frame=1))
+    for name in (*names, "vessel_mask", "volume_flow_ml_s"):
+        assert torch.equal(getattr(cine, name)[1], getattr(alone, name)[0]), name
+
+
 def test_refusals():
     layers = stack()
     kw = {"speeds": {"aorta": vf.Vessel(20.0, 8.0, (0, 0, -1))}, "frames": 4}

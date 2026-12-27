@@ -428,8 +428,11 @@ keeps the rest, so that the volume of blood is exact for any cell size. The prof
 lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
 aorta stores about 15 ml/s over 5 cm. Blood keeps its place between axis and wall, and its inflow history follows the moving wall.
 
-`record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. The truth maps
-`blood_fraction` and `vessel_mask` stay those of diastole. It works in slabs with a regular beat; other
+`record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. With walls the truth of a
+phase-contrast cine is that of each phase: `blood_fraction`, `vessel_mask` and `magnitude` get a phase axis in front, and
+`velocity_cm_s` and `spread_cm_s` are means over the widened lumen. Without walls they keep their shapes.
+`volume_flow_ml_s` `(phase, vessel, partition)`, given for every volume, is the blood that crosses each partition.
+It works in slabs with a regular beat; other
 rhythms are refused, and `vessel_velocity` of a slice has no such option. ASSUMPTIONS: the curve over the beat, veins and
 heart chambers without strain, tissue that gives way instead of moving aside.
 
@@ -439,6 +442,8 @@ heart chambers without strain, tissue that gives way instead of moving aside.
 | fall of the volume flow along the vessel against the growth of the lumen | within 6 % of the largest |
 | inflow history against points carried along a widening tube, strain 20 % | within 0.4 % |
 | the scan against that of a lumen drawn wider by 20 %, change of the image | 0.96 alike, 8 % smaller |
+| truth of each phase against the scan, strain 20 %: change of the image at low spatial frequencies | 0.998 alike, size 1.01 |
+| volume flow of the truth against that read from the phase of the scan | within 0.01 ml/s of 46 to 184 |
 | what the walls change over a beat, `scan_volume` against `play_volume` | within 1e-3 of the change |
 
 A phase-contrast cine of 96 x 96 x 16 with 4 encodings and 8 phases takes 0.61 s with moving walls instead of 0.34 s on
