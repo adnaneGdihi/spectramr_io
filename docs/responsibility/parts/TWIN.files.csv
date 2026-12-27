@@ -17,7 +17,7 @@ crates/spectramr_io/src/backend/cuda/sequence/lines.rs,277,cuda,glue,R-TWIN-002,
 crates/spectramr_io/src/backend/cuda/sequence/step.cu,127,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
 crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
 crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
-crates/spectramr_io/src/backend/cuda/sequence/waves.rs,249,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
+crates/spectramr_io/src/backend/cuda/sequence/waves.rs,250,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
 crates/spectramr_io/src/kernels/saturation/action.rs,105,cpu,impl,R-TWIN-021,Gaps and trains and the steady state by acting on states
 crates/spectramr_io/src/kernels/saturation/cell.rs,278,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
 crates/spectramr_io/src/kernels/saturation/lineshape.rs,116,cpu,impl,R-TWIN-021,Absorption lineshapes of a bound pool
@@ -100,6 +100,7 @@ python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protoc
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,118,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
+python/spectramr_io/flow_sum.py,291,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
 python/spectramr_io/flow_trace.py,116,py,impl,R-TWIN-016,Way of the blood of a vessel net through its slab, followed from face to face
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
@@ -137,9 +138,9 @@ python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed for
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,313,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
-python/spectramr_io/scanner_factor.py,171,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
+python/spectramr_io/scanner_factor.py,173,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
 python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
-python/spectramr_io/scanner_flow.py,280,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
+python/spectramr_io/scanner_flow.py,295,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
@@ -163,4 +164,4 @@ python/spectramr_io/vessel_anatomy.py,247,py,impl,R-TWIN-016,Circle of Willis, b
 python/spectramr_io/vessel_net.py,473,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,304,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_volume.py,341,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/volume_flow.py,177,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
+python/spectramr_io/volume_flow.py,390,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen

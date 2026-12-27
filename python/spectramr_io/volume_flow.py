@@ -227,9 +227,17 @@ class VolumeFlow:
 
         if self.spread is None:
             return torch.zeros(len(self.cells), dtype=torch.float64, device=self.unit.device)
-        w = self.axis_cm_s(frame)
-        w = torch.tensor(np.where(w > self.onset_cm_s, w, 0.0), device=self.unit.device)
-        return self.spread.double() * w[self.vessel]
+        return self._spread_at(self.axis_cm_s(frame))
+
+    def widest_cm_s(self) -> Any:
+        """``(n,)`` float64: the largest :meth:`spread_cm_s` of any frame."""
+        return self._spread_at(self.waves_cm_s.max(1))
+
+    def _spread_at(self, axis_cm_s: np.ndarray) -> Any:
+        import torch
+
+        w = np.where(axis_cm_s > self.onset_cm_s, axis_cm_s, 0.0)
+        return self.spread.double() * torch.tensor(w, device=self.unit.device)[self.vessel]
 
     def on_grid(self, frame: int | None) -> Any:
         """``(3, layers, h, w)`` float32 cm/s of ``frame``, 0 where nothing moves."""

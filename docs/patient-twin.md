@@ -404,12 +404,15 @@ Reynolds number of 400 on. `intensity` is its root mean square over six diameter
 `PhaseContrast.spread_cm_s` is the truth in the voxels. The pressure drop is `rho / 2 (v2^2 - v1^2)` with the speeds on the axis.
 
 It works in slabs and in slices of vessels along a path or of nets (the `jets` of a net, whose lumen is truly narrow). A slice
-through a drawn disc is at the throat and is refused, as is `scan_volume` for now: use `play_volume`. ASSUMPTIONS: the course of `sigma` between the
+through a drawn disc is at the throat and is refused. ASSUMPTIONS: the course of `sigma` between the
 measured values, one share for all narrowings, no change within an encoding. In a net the wake ends with its artery.
+
+On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encodings and 8 phases, and 9 MiB.
 
 | Checked | |
 | --- | --- |
-| the loss in `play_volume` against 343 spins to a cell, each with a velocity of its own | 1.5e-4 of the signal |
+| the loss in `scan_volume` and `play_volume` against 343 spins to a cell, each with a velocity of its own | 1.5e-4 of the signal |
+| what turbulence changes over a beat, `scan_volume` against `play_volume` | 2e-5 of the change |
 | the loss in the image of a slice against the formula (0.65 left) | within 0.02 |
 | turbulent energy behind a throat of 75 % at 10 and 20 ml/s against doi:10.1002/mrm.25698 | +4 %, -9 % |
 
@@ -484,6 +487,13 @@ Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the 
 0.1 cm/s (rms per axis) of the truth inside the lumen when only the blood gives signal. The ringing of the
 tissue around adds up to 1 cm/s for a vessel through the slab and 3.5 cm/s for one that crosses the scalp.
 At the wall, a voxel weighs its velocities by their signal, so it differs from the mean that is the truth.
+
+The closed form takes the moving cells in tiles of 12 voxels and fits all lines and samples to the few
+that span them (`flow_sum`). How many follows from the tile, the moments and the speeds of the scan; a fit
+that leaves more than 3e-7 on cells it was not made on is replaced by every line or sample. Against sums
+in double precision, up to 5 m/s, a `venc_cm_s` of 5, an echo time of 20 ms and 256 x 256 lines and
+samples, the signal of the blood is within 7e-7. What the motion changes is a part of that signal and is
+within 2e-6 of itself, the limit of single precision: the sum over all cells and lines gives 1.4e-6.
 
 96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.7 s and 0.7 GiB on a P100 (the first scan 3
 to 4 s, which writes and reads the four sequences).

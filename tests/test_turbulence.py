@@ -21,7 +21,9 @@ from spectramr_io import vessel_volume as vv
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast import acquire_phase_contrast
+from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
 from spectramr_io.scanner_closed import scan_volume
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
@@ -52,7 +54,7 @@ def stack(device="cpu", slices=NZ, dz=SLAB / NZ):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("method", ["played"])
+@pytest.mark.parametrize("method", ["closed", "played"])
 def test_the_loss_is_the_sum_over_spins_of_many_velocities(method, device):
     """343 spins to a cell, each with a velocity of its own and no loss, against gradients integrated from the
     text of the file: the moment of every sample counts, that of the readout too."""
@@ -262,11 +264,57 @@ def test_refusals():
         replace(flow, spread=-flow.spread - 1)
     with pytest.raises(ValueError, match="onset_cm_s"):
         replace(flow, onset_cm_s=[1.0])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("delay", [False, True])
+def test_the_closed_form_of_a_beating_wake_is_the_engine(device, delay):
+    """Four frames of a beat within one scan; with a gradient delay the sum goes line by line."""
+    layers = stack(device)
+    kw = {"frames": 4, "speeds": SPEEDS, "jet": JET, "heartbeat": Heartbeat(1130.0, 0.2)}
+    flows = [vv.vessel_flow(layers, turbulence=t, **kw) for t in (None, Turbulence())]
+    errors = ScannerErrors(gradient_delay_us=(3.0, 2.0, 1.0)) if delay else None
+    scanner = replace(SCANNER, errors=errors)
     seq = parsed_sequence(
-        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, tr_ms=300.0, te_ms=5.0,
-        flip_deg=40.0, dummies=60, slice_mm=SLAB,
+        "phase_contrast", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, slice_mm=SLAB, tr_ms=300.0,
+        te_ms=6.0, flip_deg=40.0, dummies=60, venc_cm_s=40.0, venc_axis="z", venc_state="encoded",
     )  # fmt: skip
-    with pytest.raises(ValueError, match="closed form does not hold turbulence"):
-        scan_volume(
-            seq, layers, SCANNER, flow=flow, matrix=(NZ, N, N), slab_mm=SLAB, noise_seed=None
-        )
+    kw = {
+        "matrix": (NZ, N, N),
+        "slab_mm": SLAB,
+        "noise_seed": None,
+        "lines": list(range(0, NZ * N, 7)),
+    }
+    closed = [scan_volume(seq, layers, scanner, flow=f, **kw).signal for f in flows]
+    engine = [
+        play_volume(seq, layers, scanner, flow=f, min_amplitude=1e-5, **kw).signal for f in flows
+    ]
+    shows = float((engine[1] - engine[0]).norm() / engine[0].norm())
+    error = float(
+        ((closed[1] - closed[0]) - (engine[1] - engine[0])).norm() / (engine[1] - engine[0]).norm()
+    )
+    print(f"turbulence changes {shows:.1e} of the scan; closed against played {error:.1e} of that")
+    assert shows > 1e-3 and error < 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_phase_contrast_volume_with_turbulence(device):
+    layers = stack(device)
+    kw = {"frames": 3, "speeds": SPEEDS, "jet": JET, "heartbeat": Heartbeat(900.0)}
+    scan = lambda f: acquire_volume_phase_contrast(  # noqa: E731
+        layers, SCANNER, flow=f, matrix=(NZ, N, N), slab_mm=SLAB, venc_cm_s=60.0, tr_ms=300.0,
+        te_ms=5.0, flip_deg=40.0, noise_seed=None, axes=("z",), dummies=60,
+    )  # fmt: skip
+    flow = vv.vessel_flow(layers, turbulence=Turbulence(), **kw)
+    calm, wild = scan(vv.vessel_flow(layers, **kw)), scan(flow)
+    assert calm.spread_cm_s is None and wild.spread_cm_s.shape == (3, NZ, N, N)
+    assert torch.equal(calm.velocity_cm_s, wild.velocity_cm_s)
+    assert wild.record["velocity_field"]["pressure_drop_mmhg"]["aorta"]
+    change = (wild.kspace - calm.kspace).flatten(2).norm(dim=2)
+    strong = [float(flow.spread_cm_s(f).max()) for f in range(3)]
+    for f in range(3):
+        assert (strong[f] > 0) == bool(wild.spread_cm_s[f].any()) == bool(change[f].max() > 1e-5)
+    assert max(strong) > 0 and change[:, 1].max() > 2 * change[:, 0].max()
+    # A phase has the same bits alone and among the others.
+    alone = scan(replace(flow, frame=1))
+    assert torch.equal(alone.kspace[0], wild.kspace[1])
