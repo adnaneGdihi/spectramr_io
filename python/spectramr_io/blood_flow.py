@@ -133,12 +133,13 @@ def inflow_ratio(
 
 
 def blood_flow_factors(
-    seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0, samples: bool = False, above: Any = None
+    seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0, samples: bool = False, above: Any = None,
+    errors: Any = None,
 ) -> np.ndarray:
     """``(readout,)`` complex128: the signal of the flowing blood of ``maps`` at the middle of each
     readout of ``seq`` over that of the same blood at rest; with ``samples`` that at every sample, one
     readout after the other, unless it is the same in all samples of a readout. ``above`` ``(readout,)``
-    counts only the blood faster than so many m/s. ``b1`` scales the flip angle. All blood takes the mean
+    counts only the blood faster than so many m/s. ``errors`` play the gradients of its phase. ``b1`` scales the flip angle. All blood takes the mean
     T1, T2 and B1 over its cells."""
     import torch
 
@@ -160,7 +161,7 @@ def blood_flow_factors(
         systole = np.broadcast_to(np.asarray(systole, dtype=bool), (len(events),))
     if not cells:
         return np.ones(len(events), np.complex128)
-    moments, pulses = echo_moments(seq, maps.field_t)
+    moments, pulses = echo_moments(seq, maps.field_t, errors)
     direction = np.asarray(flow.direction, np.float64) / math.hypot(*flow.direction)
     phase = moments @ direction if flow.velocity_phase else np.zeros(len(events))
     inflow = flow.inflow and not any(p["refocusing"] for p in pulses)
@@ -174,7 +175,7 @@ def blood_flow_factors(
             "flip_rad": math.radians(events[0].flip_excitation_deg * b1 / cells),
             "t1_s": t1 / cells * 1e-3, "t2_s": t2 / cells * 1e-3, "balanced": balanced,
         }  # fmt: skip
-    gain = [g @ direction for g in readout_gains(seq, maps.field_t)] if samples else []
+    gain = [g @ direction for g in readout_gains(seq, maps.field_t, errors)] if samples else []
     fastest = max(flow.systolic_cm_s, flow.diastolic_cm_s) * 2e-2
     if flow.velocity_phase and gain and _turns(np.concatenate(gain)[:, None], [fastest])[0]:
         each = [len(g) for g in gain]
@@ -251,7 +252,8 @@ def flowing(
 
     exact = replace(scanner, digitiser=None)
     total = run(seq, replace(maps, flow=None), exact, noise_seed=noise_seed)
-    factors = blood_flow_factors(seq, maps, maps.flow, b1=scanner.b1_scale, samples=True)
+    seen = {"b1": scanner.b1_scale, "samples": True, "errors": scanner.errors}
+    factors = blood_flow_factors(seq, maps, maps.flow, **seen)
     if (factors != 1).any():
         blood = run(seq, blood_only(maps), exact, noise_seed=None)
         got = add_flow(
@@ -259,9 +261,7 @@ def flowing(
         )
         for cells, above in _leaving(seq, maps):
             blood = run(seq, replace(blood_only(maps), pd=maps.pd * cells), exact, noise_seed=None)
-            lost = blood_flow_factors(
-                seq, maps, maps.flow, b1=scanner.b1_scale, samples=True, above=above
-            )
+            lost = blood_flow_factors(seq, maps, maps.flow, **seen, above=above)
             got = add_flow(got, getattr(blood, name), 1.0 - lost, getattr(total, "samples", None))
         total = replace(total, **{name: got})
     return _convert(total, scanner)

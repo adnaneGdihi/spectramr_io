@@ -205,7 +205,7 @@ def functional_series(
     cells, course = parts.cells, parts.falls
     prime = [chosen_t2_prime(m, r2_prime) for m in maps]
     other = draw_nuisance(nuisance, every, volume_s * protocol.volumes)
-    poses = draw_poses(nuisance.motion, protocol.volumes, nuisance.seed)
+    poses = draw_poses(nuisance.motion, protocol.volumes, nuisance.seed, protocol.tr_s)
     drawn = None
     if nuisance.noise is not None:
         drawn = draw_noise(nuisance.noise, maps, heights(maps), every, nuisance.seed)

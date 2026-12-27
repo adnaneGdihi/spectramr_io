@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.functional_motion import HeadMotion, draw_poses
 from spectramr_io.functional_noise import PhysiologicalNoise
 from spectramr_io.functional_values import FIELDS_T
 from spectramr_io.patient_motion import contraction, draw_physiology
@@ -27,27 +28,6 @@ DRIFT_HZ_PER_MIN = 0.36
 #: Peak to peak change of the field in the brain over a breath, ppm: 1.45 to 4 Hz at 7 T
 #: (10.1002/mrm.10145), 1.3 Hz at 3 T (arXiv 2007.09597).
 BREATH_PPM = 0.01
-
-
-@dataclass(frozen=True)
-class HeadMotion:
-    """In-plane rigid motion between volumes: a random walk of ``walk_mm`` and ``walk_deg`` per
-    volume, and with probability ``jerk_rate`` a lasting jerk of ``jerk_mm`` and ``jerk_deg``
-    (standard deviations). Poses are rounded to ``step_mm`` and ``step_deg``, so that equal ones
-    are simulated once; 0 keeps every pose."""
-
-    walk_mm: float = 0.05
-    walk_deg: float = 0.05
-    jerk_rate: float = 0.02
-    jerk_mm: float = 1.0
-    jerk_deg: float = 1.0
-    step_mm: float = 0.1
-    step_deg: float = 0.1
-
-    def __post_init__(self) -> None:
-        values = [getattr(self, f.name) for f in fields(self)]
-        if not all(math.isfinite(v) and v >= 0 for v in values) or self.jerk_rate > 1:
-            raise ValueError(f"HeadMotion: values must be finite, >= 0 and jerk_rate <= 1: {self}")
 
 
 @dataclass(frozen=True)
@@ -133,26 +113,3 @@ def draw_nuisance(n: Nuisance, times_s: Any, duration_s: float) -> dict[str, np.
         b0 = b0 + n.cardiac_b0_hz * beat
         r2 = r2 + n.cardiac_r2_per_s * beat
     return {"gain": gain, "b0_hz": b0, "r2_per_s": r2}
-
-
-def draw_poses(motion: HeadMotion | None, volumes: int, seed: int) -> np.ndarray:
-    """``(volumes, 3)``: the translation along x and y (mm) and the rotation about z (degrees) of
-    each volume. The first volume is at rest, which is the pose of the true maps."""
-    import torch
-
-    out = np.zeros((volumes, 3))
-    if motion is None:
-        return out
-    # Derived: the nuisances of the run with seed + 1 are drawn from that number itself.
-    g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "head_motion", []))
-    walk = torch.randn((volumes, 3), generator=g, dtype=torch.float64).numpy()
-    jerk = torch.randn((volumes, 3), generator=g, dtype=torch.float64).numpy()
-    now = torch.rand(volumes, generator=g, dtype=torch.float64).numpy() < motion.jerk_rate
-    step = walk * [motion.walk_mm, motion.walk_mm, motion.walk_deg]
-    step += now[:, None] * jerk * [motion.jerk_mm, motion.jerk_mm, motion.jerk_deg]
-    step[0] = 0.0
-    out = step.cumsum(0)
-    for column, size in enumerate((motion.step_mm, motion.step_mm, motion.step_deg)):
-        if size > 0:
-            out[:, column] = np.rint(out[:, column] / size) * size
-    return out + 0.0  # no negative zeros

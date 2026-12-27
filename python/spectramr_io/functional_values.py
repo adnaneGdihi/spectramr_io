@@ -100,6 +100,12 @@ TISSUE_NOISE = {
     "cortical_grey": 1.0, "deep_grey": 1.0, "cerebellum_brainstem": 1.0, "white_matter": 0.79,
     "csf": 1.42, "ventricle": 1.42,
 }  # fmt: skip
+#: Named ratios of physiological noise to the signal of grey matter, ``(field_t, ratio, doi)``. The two
+#: measurements at 3 T disagree by a factor of 1.7; the first is that of :data:`TABLE`, the default.
+NOISE_RATIOS = {
+    "kruger_2001": (3.0, 1 / 88.5, _KRUGER),
+    "gonzalez_castillo_2011": (3.0, 0.0067, _GONZALEZ),
+}
 #: Shares of the variance of the physiological noise. An ASSUMPTION between two measurements at 7 T
 #: that disagree: the cycles of breath and heart carry 3 % (10.1016/j.mri.2009.02.004, 1.25 mm) or
 #: 43 % (``_HUTTON``, 3 mm, motion set aside); slow fluctuations carry the rest.

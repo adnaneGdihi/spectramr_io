@@ -158,7 +158,9 @@ def test_the_heart_phases_share_the_plays_and_equal_their_own_scans(monkeypatch,
         assert torch.equal(cine.kspace[i], own.kspace[0]), i
         assert torch.equal(cine.velocity_cm_s[i], own.velocity_cm_s[0])
     # A scan of one frame draws the noise of the first heart phase.
-    noisy = [acquire_phase_contrast(m, SCANNER, **(kw | {"noise_seed": 11})) for m in (maps, alone[0])]
+    noisy = [
+        acquire_phase_contrast(m, SCANNER, **(kw | {"noise_seed": 11})) for m in (maps, alone[0])
+    ]
     assert torch.equal(noisy[0].kspace[0], noisy[1].kspace[0])
 
 
@@ -174,8 +176,8 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
         if device == "cuda":  # the CPU player keeps no plan
             m.setattr(sequence_entries, "_plan", None)
         again = acquire_phase_contrast(maps, SCANNER, **kw)
-        with pytest.raises(TypeError):  # another venc is another file
-            acquire_phase_contrast(maps, SCANNER, **(kw | {"venc_cm_s": 120.0}))
+        with pytest.raises(TypeError):  # another venc is another file, asked for nowhere else
+            acquire_phase_contrast(maps, SCANNER, **(kw | {"venc_cm_s": 117.0}))
     assert torch.equal(first.kspace, again.kspace) and first.venc_cm_s == again.venc_cm_s
     assert again.record["first_moments_cycles_s_per_m"] == moments
     # The kept moments are those of a file read anew, and a caller has its own copy.
@@ -229,6 +231,7 @@ def test_the_noise_level_is_that_of_the_play():
     ("kw", "match"),
     [
         ({"venc_cm_s": 2.0, "te_ms": 5.0}, "not reachable"),
+        ({"tr_ms": 6.0}, "^tr_ms is .* too short"),
         ({"axes": ("x", "y"), "reference": "opposite"}, "one axis"),
         ({"axes": ("t",)}, "axes"),
         ({"reference": "none"}, "unknown reference"),
@@ -249,3 +252,24 @@ def test_cpu_and_cuda_agree():
         scan = acquire_phase_contrast(maps, SCANNER, venc_cm_s=100.0, **SCAN)
         out.append((scan.kspace.cpu(), reconstruct_velocity(scan, unwrap=False).cpu()))
     assert torch.allclose(out[0][0], out[1][0], atol=float(out[0][0].abs().max()) * 1e-4)
+
+
+def test_ideal_spoiling_of_a_slice_leaves_the_signal_of_ernst():
+    """Blood at rest of a long T2 at a short TR: what is left over from the pulse before adds to the signal, and with
+    ``ideal_spoiling`` the signal is sin(a) (1 - E) / (1 - E cos(a)) exp(-TE / T2)."""
+    maps, _ = vessel((0.0, 0.0, 0.0))
+    kw = SCAN | {"venc_cm_s": 100.0, "min_amplitude": 1e-6, "dummies": 1500}
+    plain = replace(maps, ppm=torch.zeros_like(maps.ppm))
+    ideal, played = (
+        acquire_phase_contrast(plain, SCANNER, ideal_spoiling=on, **kw) for on in (True, False)
+    )
+    assert ideal.record["ideal_spoiling"] is True and "ideal_spoiling" not in played.record
+    one = replace(maps, t1_ms=torch.full_like(maps.t1_ms, 400.0))
+    other = acquire_phase_contrast(
+        replace(one, ppm=torch.zeros_like(maps.ppm)), SCANNER, ideal_spoiling=True, **kw
+    )
+    e, angle = (np.exp(-25.0 / t) for t in (1900.0, 400.0)), np.radians(20.0)
+    want = [np.sin(angle) * (1 - x) / (1 - x * np.cos(angle)) for x in e]
+    size = [float(s.kspace[0, 0].norm()) for s in (ideal, other, played)]
+    assert size[1] / size[0] == pytest.approx(want[1] / want[0], rel=2e-3)
+    assert abs(size[2] / size[0] - 1) > 0.02

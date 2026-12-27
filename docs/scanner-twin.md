@@ -90,7 +90,7 @@ the largest of them.
 | B1+ | `b1_scale`, a number or a map |
 | B1- | `coil_maps`, or `coil_seed`; `scanner_fields.coil_maps` makes them from wire loops |
 | Concomitant fields | `concomitant=True`: the exact field magnitude, without expansion in 1 / B0 |
-| T2* | `t2_prime_ms`, a map; `b0_spread_hz` of the scanner, the field's change across a voxel |
+| T2* | `t2_prime_ms`, a map, or the [R2' of the patient's tissue](patient-twin.md#t2-of-the-tissue-tissue_dephasing); `b0_spread_hz` of the scanner, the field's change across a voxel |
 | Gradients, pulses, readouts | the `.seq` file |
 
 Limits:
