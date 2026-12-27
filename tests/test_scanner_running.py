@@ -7,10 +7,12 @@ import pytest
 import torch
 from _bloch_lines import lines, materials, shots
 from _error_problems import relative
+from spectramr_io import repetition_errors
 from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_factor import concomitant_hz
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_states import play_states
@@ -245,3 +247,35 @@ def test_what_it_does_not_have_is_refused(change, message):
             heart(),
             replace(SCANNER, **change),
         )
+
+
+def test_the_concomitant_phase_is_summed_in_blocks_of_a_bounded_size(monkeypatch):
+    seq, maps = sequence(*SSFP), heart()
+    whole = run(seq, maps, replace(SCANNER, concomitant=True)).signal
+    sizes = []
+
+    def watched(g, r, *rest):
+        sizes.append(g[..., 0].numel() * r.shape[-1])
+        return concomitant_hz(g, r, *rest)
+
+    monkeypatch.setattr(repetition_errors, "_VALUES", 1 << 18)
+    monkeypatch.setattr(repetition_errors, "concomitant_hz", watched)
+    assert relative(run(seq, maps, replace(SCANNER, concomitant=True)).signal, whole) < 1e-6
+    assert len(sizes) > 10 and max(sizes) <= 1 << 18
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_the_errors_of_the_scanner_take_a_bounded_memory():
+    """8.3 GiB at this size when the phase of every line and cell is summed at once."""
+    n, shape = 128, {"fov_mm": (FOV, FOV), "slice_mm": 8.0, "dummies": 2}
+    seq = read_pulseq(write_sequence(SSFP[0], matrix=(n, n), **shape, **SSFP[1]).encode())
+    maps = render_patient(
+        PatientSpec("heart", "healthy", 3), matrix=n, fov_mm=FOV, field_t=1.5, device="cuda"
+    )
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+    before = torch.cuda.memory_allocated()
+    errors = ScannerErrors(gradient_nonlinearity=BENT)
+    scanner = replace(SCANNER, n_coils=8, concomitant=True, errors=errors)
+    play_running(seq, [maps], scanner, matrix=(n, n))
+    assert torch.cuda.max_memory_allocated() - before < 1.5 * 2**30
