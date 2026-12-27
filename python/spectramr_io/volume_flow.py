@@ -34,7 +34,7 @@ the next pulse; blood stays on its streamline (no mixing, no turbulence).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -49,6 +49,8 @@ _LEFT = 1e-9
 _CHUNK = 64
 #: Places along a cell at which the history of a flow that reverses is followed.
 _PLACES = 8
+#: Phases whose enhancement a flow keeps, of 24 bytes a cell each.
+_KEPT = 32
 
 
 def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
@@ -125,11 +127,14 @@ class VolumeFlow:
     inflow: bool = True
     record: dict = field(default_factory=dict)
     onward_mm: Any = None
+    # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
+    _last: dict = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         import torch
 
-        waves = np.atleast_2d(np.asarray(self.waves_cm_s, dtype=np.float64))
+        waves = np.atleast_2d(np.array(self.waves_cm_s, dtype=np.float64))
+        waves.setflags(write=False)
         object.__setattr__(self, "waves_cm_s", waves)
         n = len(self.cells)
         want = {
@@ -169,6 +174,16 @@ class VolumeFlow:
     def frames(self) -> int:
         return int(self.waves_cm_s.shape[1])
 
+    def only(self, own: Any) -> VolumeFlow:
+        """The flow of its cells number ``own`` ``(m,)``, rising; itself where these are all."""
+        if len(own) == len(self.cells):
+            return self
+        onward = None if self.onward_mm is None else self.onward_mm[:, own]
+        return replace(
+            self, cells=self.cells[own], unit=self.unit[:, own], vessel=self.vessel[own],
+            travel_mm=self.travel_mm[:, own], onward_mm=onward,
+        )  # fmt: skip
+
     def axis_cm_s(self, frame: int | Instant | None) -> np.ndarray:
         """``(vessel,)`` the speed on each axis at ``frame``; None: the mean over the beat."""
         if isinstance(frame, Instant):
@@ -180,7 +195,7 @@ class VolumeFlow:
         import torch
 
         w = self.axis_cm_s(frame)
-        w = torch.as_tensor(w, dtype=torch.float32, device=self.unit.device)
+        w = torch.tensor(w, dtype=torch.float32, device=self.unit.device)
         return self.unit * w[self.vessel]
 
     def on_grid(self, frame: int | None) -> Any:
@@ -240,6 +255,21 @@ class VolumeFlow:
     ) -> Any:
         """``(n,)`` float64: the magnetisation the pulse finds in each cell over that of blood at
         rest. ``flip_rad`` and ``t1_s`` are ``(n,)``."""
+        import torch
+
+        last = self._last.get(frame)
+        if last and last[0] == tr_s and all(map(torch.equal, last[1], (flip_rad, t1_s))):
+            return last[2]
+        out = self._enhancement(frame, tr_s, flip_rad, t1_s)
+        self._last.pop(frame, None)
+        if len(self._last) >= _KEPT:
+            del self._last[next(iter(self._last))]
+        self._last[frame] = tr_s, (flip_rad.clone(), t1_s.clone()), out
+        return out
+
+    def _enhancement(
+        self, frame: int | Instant | None, tr_s: float, flip_rad: Any, t1_s: Any
+    ) -> Any:
         import torch
 
         turning = np.flatnonzero((self.waves_cm_s < 0).any(axis=1))

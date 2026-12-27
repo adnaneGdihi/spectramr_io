@@ -168,10 +168,7 @@ def closed_changes(
     t1_s = cells.tissue[0] * 1e-3
     states = []
     for f in flows:
-        of_cells = replace(
-            f, cells=index, unit=f.unit[:, own], vessel=vessel, travel_mm=f.travel_mm[:, own]
-        )
-        states.append(_by_frame(of_cells, a["events"], flips, t1_s, a["readouts"]))
+        states.append(_by_frame(f.only(own), a["events"], flips, t1_s, a["readouts"]))
     gained = since_centre(k if per_line else k[:1], on(a["t"]))
     # All lines of these scans are read alike.
     of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])

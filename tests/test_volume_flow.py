@@ -215,6 +215,13 @@ def test_velocity_and_grid():
     assert not flow.on_grid(1)[:2].any()
 
 
+def test_a_part_of_the_cells_keeps_its_ways_to_both_faces():
+    flow = column([40.0, -10.0], heartbeat=Heartbeat(900.0))
+    assert flow.only(torch.arange(LAYERS)) is flow
+    own = torch.arange(3, 9)
+    assert np.allclose(enhancement(flow.only(own), 1), enhancement(flow, 1)[3:9], rtol=1e-12)
+
+
 def test_refusals():
     flow = column([10.0, 30.0])
     for change, match in (
@@ -228,3 +235,24 @@ def test_refusals():
     ):
         with pytest.raises(ValueError, match=match):
             replace(flow, **change)
+
+
+def test_the_encodings_of_one_phase_share_its_history(monkeypatch):
+    flow, made = column([40.0, 10.0], heartbeat=Heartbeat(900.0)), []
+    whole = VolumeFlow._one_way
+    monkeypatch.setattr(VolumeFlow, "_one_way", lambda s, *a: made.append(1) or whole(s, *a))
+    first = [enhancement(flow, f) for f in (0, 1)]
+    assert np.array_equal(enhancement(flow, 0), first[0]) and len(made) == 2
+    for other in ({"tr_s": 2 * TR}, {"flip_rad": 2 * FLIP}):
+        assert not np.array_equal(enhancement(flow, 0, **other), first[0])
+    assert len(made) == 4 and not np.array_equal(*first)
+    # What a new flow gives after the other flip angle; another beat or waveform is another object.
+    assert np.array_equal(enhancement(flow, 0), first[0]) and len(made) == 5
+    assert not np.array_equal(enhancement(replace(flow, heartbeat=Heartbeat(600.0)), 0), first[0])
+    assert not np.array_equal(enhancement(replace(flow, waves_cm_s=[[20.0, 10.0]]), 0), first[0])
+    with pytest.raises(ValueError, match="read-only"):
+        flow.waves_cm_s[0, 0] = 1.0
+    many = column(list(range(1, 60)), heartbeat=Heartbeat(900.0))
+    for f in range(many.frames):
+        enhancement(many, f)
+    assert len(many._last) == 32

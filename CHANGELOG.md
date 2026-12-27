@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
   keeps its bits. A `Vessel` with an unknown `shape` is refused; it was taken for a pulse.
+- The heart phases of a phase-contrast volume keep the inflow history for all their encodings.
 - Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
   stroke of its beat, and the inflow history runs over the beats before it.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`

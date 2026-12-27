@@ -123,6 +123,17 @@ def test_the_closed_form_changes_what_the_engine_changes(device, case):
     assert relative(closed[1] - closed[0], engine[1] - engine[0]) < 2e-5
 
 
+def test_a_second_scan_with_another_flip_angle_has_its_own_history():
+    layers = stack("cpu")
+    fresh = lambda: blood(layers, heartbeat=Heartbeat(900.0))  # noqa: E731
+    seqs = [gradient_echo(flip_deg=f) for f in (15.0, 40.0)]
+    scan = lambda s, f: scan_volume(s, layers, SCANNER, flow=f, **KW).signal  # noqa: E731
+    kept, want = fresh(), [scan(s, fresh()) for s in seqs]
+    assert not torch.equal(*want)
+    for i in (0, 1, 0):
+        assert torch.equal(scan(seqs[i], kept), want[i])
+
+
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("method", ["closed", "played"])
 @pytest.mark.parametrize("leaves", [False, True, "turned"])
