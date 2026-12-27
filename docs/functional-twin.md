@@ -79,7 +79,7 @@ name, or `"gonzalez_castillo_2011"`, 0.0067 (10.1016/j.neuroimage.2010.11.020).
 
 | `HeadMotion` | Path | Use |
 |---|---|---|
-| `kind="walk"`, the default | a random walk: right from one volume to the next, but over 200 volumes 0.3 mm and degrees from its mean, and more with the lasting jerks (ASSUMPTION: 1 mm and 1 degree in 2 % of the volumes) | as before |
+| `kind="walk"`, the default | a random walk: right from one volume to the next, but over 200 volumes 0.27 mm and degrees from its mean on each axis (SD), and more with the lasting jerks (ASSUMPTION: 1 mm and 1 degree in 2 % of the volumes) | as before |
 | `kind="returns"` | wanders about its place by `spread_mm`, `spread_deg`, and forgets where it was within `return_s`; jerks that pass within `brief_s` or that last, each with a rate | `HeadMotion.published("adults")` or `("children")` |
 
 | RMS displacement, mm | Measured | `published`, about six axes |
@@ -265,11 +265,18 @@ Two public resting scans at 3 T (3 x 3 x 4 mm, TR 2 s, TE 30 ms) and simulations
 | Correlation of neighbouring volumes | 0.09, 0.21 | 0.50 to 0.53 | 0.65 to 0.72 | 0.17 to 0.28 |
 | Temporal SNR of averages over 2000 mm3 | 202, 221 | 86 to 88 | 66 to 75 | 106 to 122 |
 
-What does not fit: with motion the noise is slower than measured, and in all three more of it is shared between
-voxels; the smaller noise ratio brings the last row from 88 to 113 in one patient. The breathing peak of a still head is
-the field change over a breath, which shifts the image; the scans used parallel imaging of factor 2, which halves such
-a shift, and the simulations did not. A task at 7 T was compared for one subject only, whose sequence and region size
-differ from the simulation: no conclusion rests on it.
+Open gaps, against two scans only:
+
+- Neighbouring volumes are too alike when the head moves: a correlation of 0.50 to 0.53 with `"adults"`, against 0.09 and
+  0.21. With a still head it is 0.17 to 0.28.
+- Too much noise is shared between voxels: averages over 2000 mm3 have a temporal SNR of 86 to 88 with `"adults"` and 106
+  to 122 with a still head, against 202 and 221. The smaller noise ratio brings 88 to 113 in the one patient tried.
+- The breathing peak is too strong with a still head and too weak with a moving one. The scans used parallel imaging of
+  factor 2, which halves the shift of the image by the field of a breath; the simulations did not. Whether that is
+  the reason was not shown.
+
+A task at 7 T was compared for one subject only, whose sequence and region size differ from the simulation: no
+conclusion rests on it.
 
 ## Result (`FunctionalSeries`)
 
