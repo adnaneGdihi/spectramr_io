@@ -510,7 +510,7 @@ views made contiguous), `kspace_2ch` 55.9 ms against 73.3 ms; peak RSS 1012 and 
 1041 to 1046 MiB (no import floor was measured; the harness is not committed).
 
 **Row 37 on `dicom`** (`datasets/universal_dicom.rs`, family `dicom_series`). A DICOM file or folder is
-served exactly as a NIfTI file is, so training needs no conversion:
+served with the axes (x, y, z) and the RAS frame of a NIfTI item, so training needs no conversion:
 
 - **Array** `(1, X, Y, Z)`: column, row, slice, slices ascending along the slice normal. With a slice
   index the item is `(1, X, Y, 1)`, and only that slice's file is read. Raw samples, or float64 where a
@@ -518,6 +518,11 @@ served exactly as a NIfTI file is, so training needs no conversion:
 - **Affine** RAS, of the whole volume on a slice too, as the NIfTI route gives the header's. The axes
   are always right-handed: a volume stored left-handed comes back with its slices reversed and an
   affine that says so.
+- **Direction of an axis** is that of the file, in both routes. A DICOM scan and the NIfTI file a
+  converter made of it can therefore hold mirrored arrays with equally correct affines. Before mixing
+  the two, or comparing them voxel by voxel, pass both through
+  `spectramr_io.reorient.canonical_tensor(x, affine)`, which makes them equal
+  (`test_a_scan_and_its_conversions_are_equal_once_canonical`).
 - **Volumes.** A folder of several (echoes, b-values, magnitude and phase, time points, series) needs a
   name. An entry is `(path, slice, group, links, meta, derived)`, where `derived` may hold
   `("volume", name)` and, with a `target` link, `("target_volume", name)`; the names are those of

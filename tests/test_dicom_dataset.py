@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import spectramr_io as sio
 from spectramr_io import read
+from spectramr_io.reorient import canonical_tensor
 from spectramr_io.testing.dicom import rotation
 from spectramr_io.write import to_dicom_axes, write_dicom
 
@@ -32,6 +33,11 @@ def ras(seed=3, mirrored=False):
         a[:3, 0] *= -1
     a[:3, 3] = -30, 12, 5
     return a
+
+
+def rotation_by(t):
+    """A turn of `t` radians about z: oblique, and near enough to the axes to keep their order."""
+    return np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]])
 
 
 def write(folder, x, a, **labels):
@@ -100,6 +106,28 @@ def test_the_nifti_family_gives_the_same_item(tmp_path):
     same = item("volume", tmp_path / "x.nii", 2, options=UNIVERSAL)["image"]
     np.testing.assert_array_equal(array(one), array(same))
     np.testing.assert_allclose(one.affine, same.affine, atol=1e-5)
+
+
+def test_a_scan_and_its_conversions_are_equal_once_canonical(tmp_path):
+    """One RAS frame, three directions of the axes: the affines are right and the arrays mirrored."""
+    x, a = phantom(), np.diag([-0.8, -1.1, 2.5, 1.0])
+    a[:3, :3] = rotation_by(0.2) @ a[:3, :3]
+    a[:3, 3] = 30, 12, 5
+    rows, b = x[:, ::-1], a.copy()
+    b[:3, 1] *= -1
+    b[:3, 3] += a[:3, 1] * (SHAPE[1] - 1)
+    ras_x, ras_a, _ = canonical_tensor(x.copy(), a)
+    images = [item("dicom_series", write(tmp_path / "s", x, a))["image"]]
+    for name, y, c in (("rows", rows, b), ("ras", ras_x, ras_a)):
+        sio.save(str(tmp_path / f"{name}.nii"), y, affine=c)
+        images.append(item("volume", tmp_path / f"{name}.nii", options=UNIVERSAL)["image"])
+    held = [array(i) for i in images]
+    assert not np.array_equal(held[0], held[1]) and not np.array_equal(held[0], held[2])
+    for i in images:
+        assert_at_its_place(i, x, a)
+        y, c, _ = canonical_tensor(i.data[0], i.affine)
+        np.testing.assert_array_equal(y.numpy(), ras_x)
+        np.testing.assert_allclose(c, ras_a, atol=1e-5)
 
 
 def test_a_slice_is_the_slice_of_the_volume(tmp_path):
