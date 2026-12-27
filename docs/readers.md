@@ -49,13 +49,16 @@ the paths in a dataset index do not change. spectramr_io makes no copies: the ca
 1. `staged_identity(source)` before the copy. It raises `ValueError` for a file changed in the last
    2 s, because a rewrite within the same clock tick would leave the same identity,
 2. `staged_register(source, copy, identity)` once the copy is complete. It raises `ValueError` if the
-   source changed since step 1 or the sizes differ.
+   source changed since step 1 or the sizes differ. Give the copy the source's mtime first.
 
 - A copy has its source's identity, so cached blocks and memos survive the switch. An open HDF5
   handle on the source is replaced at the file's next use.
 - Each open compares the source's `stat` with the registered identity, and the copy's `fstat` with
   the copy that was registered. When either differs, the entry is dropped, `staged_stats()` counts it
   (`stale` for a changed source, `vanished` for a missing or replaced copy), and the source is read.
+- Limits: a source on a file server whose clock is more than 2 s behind this host can be rewritten
+  unseen. A copy is known by inode, size and mtime, so one that kept the mtime of its own writing, and
+  is replaced by a file of the same size within the same clock tick, is still served.
 - With nothing registered, an open costs one atomic load and one atomic add more than before.
 - `staged_stats()` counts opens since the process started: `served` from a copy, `source` from the
   file itself. A cached HDF5 handle is not opened again, so these are opens, not reads.
