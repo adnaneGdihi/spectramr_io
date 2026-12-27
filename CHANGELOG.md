@@ -120,6 +120,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `write_tck`. CPU and CUDA; the writer is host only.
 - `spectramr_io.diffusion.noddi`: NODDI maps (intracellular fraction, orientation dispersion, free
   water). CPU and CUDA.
+- `PulseqSequence.gradients`: the gradients of a `.seq` file as samples in T/m, for the stimulation
+  estimates; `sequence_safety.sequence_rf_exposure`: B1+rms of all its pulses. See `docs/sequence-safety.md`.
 
 ## [0.1.0]
 
