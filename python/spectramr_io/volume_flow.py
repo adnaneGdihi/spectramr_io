@@ -117,6 +117,10 @@ class VolumeFlow:
     ``onward_mm``, alike, is what it moves from the far and from the near end of the cell to where blood
     leaves the slab, infinite where the vessel ends inside. A flow with a negative speed needs it.
 
+    ``spread`` float32 ``(n,)`` is the standard deviation of the velocity inside a cell, along every axis,
+    over the speed on the axis (``turbulence``); ``onset_cm_s`` ``(vessel,)`` the speed on the axis at which
+    it begins.
+
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
     and with ``frame=None`` each readout takes the frame its excitation falls in. Without a
     ``heartbeat`` the flow is steady at ``frame``, or with ``frame=None`` at the mean over the beat."""
@@ -133,6 +137,8 @@ class VolumeFlow:
     inflow: bool = True
     record: dict = field(default_factory=dict)
     onward_mm: Any = None
+    spread: Any = None
+    onset_cm_s: Any = None
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
 
@@ -149,6 +155,14 @@ class VolumeFlow:
         }  # fmt: skip
         if self.onward_mm is not None:
             want["onward_mm"] = want["travel_mm"]
+        if self.spread is not None:
+            want["spread"] = (torch.float32, (n,))
+            onset = np.zeros(len(waves)) if self.onset_cm_s is None else self.onset_cm_s
+            onset = np.array(onset, dtype=np.float64)
+            onset.setflags(write=False)
+            object.__setattr__(self, "onset_cm_s", onset)
+            if onset.shape != (len(waves),) or not (np.isfinite(onset) & (onset >= 0)).all():
+                raise ValueError("VolumeFlow: onset_cm_s needs a speed >= 0 for every vessel")
         for name, (dtype, shape) in want.items():
             v = getattr(self, name)
             if v.dtype != dtype or tuple(v.shape) != shape or v.device != self.cells.device:
@@ -170,6 +184,8 @@ class VolumeFlow:
         good = inside & self.unit.isfinite().all(0) & (near >= 0) & (far > near)
         good &= (self.vessel >= 0) & (self.vessel < len(waves))
         good |= near.isinf() & far.isinf() & inside
+        if self.spread is not None:
+            good &= self.spread.isfinite() & (self.spread >= 0)
         if self.onward_mm is not None:
             ahead, all_ = self.onward_mm
             good &= ((ahead >= 0) & (all_ > ahead)) | (ahead.isinf() & all_.isinf())
@@ -188,6 +204,7 @@ class VolumeFlow:
         return replace(
             self, cells=self.cells[own], unit=self.unit[:, own], vessel=self.vessel[own],
             travel_mm=self.travel_mm[:, own], onward_mm=onward,
+            spread=None if self.spread is None else self.spread[own],
         )  # fmt: skip
 
     def axis_cm_s(self, frame: int | Instant | None) -> np.ndarray:
@@ -203,6 +220,16 @@ class VolumeFlow:
         w = self.axis_cm_s(frame)
         w = torch.tensor(w, dtype=torch.float32, device=self.unit.device)
         return self.unit * w[self.vessel]
+
+    def spread_cm_s(self, frame: int | Instant | None) -> Any:
+        """``(n,)`` float64: the standard deviation of the velocity in each cell, along every axis, at ``frame``."""
+        import torch
+
+        if self.spread is None:
+            return torch.zeros(len(self.cells), dtype=torch.float64, device=self.unit.device)
+        w = self.axis_cm_s(frame)
+        w = torch.tensor(np.where(w > self.onset_cm_s, w, 0.0), device=self.unit.device)
+        return self.spread.double() * w[self.vessel]
 
     def on_grid(self, frame: int | None) -> Any:
         """``(3, layers, h, w)`` float32 cm/s of ``frame``, 0 where nothing moves."""

@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.turbulence import Turbulence, Wake, behind_stenoses
 from spectramr_io.vessel_flow import (
     _BLOOD_MAPS,
     VESSELS,
@@ -210,9 +211,18 @@ def _through(
         ahead.append(torch.stack([rest - far, rest - near]).clamp_min(0.0))
         if not leaves:
             ahead[-1] = torch.full_like(ahead[-1], math.inf)
+    wakes = ()
+    if jet is not None:
+        lumen = torch.cat([parts[i][0] + i * y.numel() for i in held])
+        behind = torch.cat([
+            torch.full_like(parts[i][1], sign * (z[i] - throat), dtype=torch.float64) for i in held
+        ])  # fmt: skip
+        many = len(parts[ref][0])
+        across = 2 * math.sqrt(many * _cell(layers[0])[0] * _cell(layers[0])[1] / math.pi)
+        wakes = (Wake(name, lumen, behind, across, jet.narrowing, 1.0, float(plain) / many),)
     return Tube(
         torch.cat(cells), torch.cat(unit, 1), torch.cat(travel, 1),
-        torch.cat(ahead, 1) if onward else None,
+        torch.cat(ahead, 1) if onward else None, wakes,
     )  # fmt: skip
 
 
@@ -246,9 +256,12 @@ def vessel_flow(
     jet: Jet | None = None,
     heartbeat: Heartbeat | None = None,
     inflow: bool = True,
+    turbulence: Turbulence | None = None,
 ) -> VolumeFlow:
     """The moving blood of ``layers`` (inferior first, as ``render_volume`` gives them), ``frames``
-    frames over a beat, on their device. The options are those of ``vessel_flow.vessel_velocity``."""
+    frames over a beat, on their device. The options are those of ``vessel_flow.vessel_velocity``.
+    ``turbulence`` spreads the velocities behind every stenosis; ``record["pressure_drop_mmhg"]`` is the drop
+    over each in every frame."""
     import torch
 
     if profile not in ("laminar", "plug"):
@@ -314,13 +327,14 @@ def vessel_flow(
         record["nets"] = {n: net.record() | carries[n] for n, net in nets.items()}
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.centre_mm, jet.length_mm]
-    return VolumeFlow(
+    flow = VolumeFlow(
         (len(layers), *ref.pd.shape), torch.cat([t.cells for t in found]),
         torch.cat([t.unit for t in found], 1),
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
         torch.cat([t.travel_mm for t in found], 1),
         heartbeat=heartbeat, inflow=inflow, record=record, onward_mm=_onward(found),
     )  # fmt: skip
+    return behind_stenoses(flow, found, turbulence, "vessel_flow")
 
 
 def _onward(tubes: Sequence[Tube]) -> Any:
@@ -333,7 +347,7 @@ def _onward(tubes: Sequence[Tube]) -> Any:
 
 def slice_flow(
     maps: Any, table: Mapping[str, Vessel], *, frames: int, profile: str, jet: Jet | None,
-    heartbeat: Heartbeat | None,
+    heartbeat: Heartbeat | None, turbulence: Turbulence | None = None,
 ) -> VolumeFlow:  # fmt: skip
     """The blood of one slice in the vessels painted along a path, as a slab of one layer. A cell has
     the velocity in the middle of the slice, with the speed of ``table`` on the axis; its blood came
@@ -372,12 +386,13 @@ def slice_flow(
             along(path, y, x, z, size, profile=profile, jet=own, carry=False, onward=turns)
         )
         waves.append([waveform(table[name], (i + 0.5) / frames) for i in range(frames)])
-    return VolumeFlow(
+    flow = VolumeFlow(
         (1, *maps.pd.shape), torch.cat([t.cells for t in found]),
         torch.cat([t.unit for t in found], 1),
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
         torch.cat([t.travel_mm for t in found], 1), heartbeat=heartbeat, onward_mm=_onward(found),
     )  # fmt: skip
+    return behind_stenoses(flow, found, turbulence, "vessel_velocity")
 
 
 def _blood(layers: list, paths: Mapping[str, Path], z: np.ndarray) -> list[Any]:

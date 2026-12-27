@@ -9,6 +9,8 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.turbulence import Wake
+
 __all__ = ["Path", "Tube", "along", "cells_across", "cerebral_paths", "near_path", "profile_gain"]
 
 #: Heights closer than this to a face of the slab are on it, mm.
@@ -73,6 +75,7 @@ class Tube:
     unit: Any
     travel_mm: Any
     onward_mm: Any = None
+    wakes: tuple[Wake, ...] = ()
 
 
 def profile_gain(r: Any, rho: Any, profile: str) -> Any:
@@ -280,6 +283,10 @@ def along(
         held = _held(at, frame, path.radius_mm * wide, box, profile)
         width = max(4 * max(size), path.radius_mm)
         speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
+    wakes = ()
+    if jet is not None:
+        mean = 1.0 if profile == "plug" else 0.5
+        wakes = (Wake(jet.vessel, cells, s - throat, 2 * path.radius_mm, jet.narrowing, 1.0, mean),)
     moving = gain > 0
     unit = (speed * (tangent + off * (slope / rho)))[:, moving].float()
     s, off, t, rho = s[moving], off[:, moving], tangent[:, moving], rho[moving]
@@ -304,7 +311,7 @@ def along(
         )  # fmt: skip
         turned = [-v for v in s_axes]
         ahead = _span(back, length - s, place, turned, aside, size) / gain[moving]
-    return Tube(cells[moving], unit, travel, ahead)
+    return Tube(cells[moving], unit, travel, ahead, wakes)
 
 
 def _span(ways: _Ways, s: Any, place: Any, s_axes: list, aside: list, size: tuple) -> Any:

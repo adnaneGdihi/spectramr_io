@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.patient_motion import END_SYSTOLE, FILLED, Heartbeat
+from spectramr_io.turbulence import Turbulence
 from spectramr_io.velocity_field import VelocityField
 
 __all__ = ["VESSELS", "Jet", "Vessel", "add_cerebral_vessels", "vessel_velocity", "waveform"]
@@ -268,10 +269,13 @@ def vessel_velocity(
     jet: Jet | None = None,
     heartbeat: Heartbeat | None = None,
     inflow: bool = True,
+    turbulence: Turbulence | None = None,
 ) -> VelocityField:
     """The velocity of the blood of ``maps``, ``frames`` frames over a beat, on their device.
     ``profile`` is ``laminar`` (``1 - (r/R)^2`` of the axis speed) or ``plug``. ``speeds`` replaces
-    entries of :data:`VESSELS`. Use ``dataclasses.replace(maps, flow=...)``; ``.record`` states what was used."""
+    entries of :data:`VESSELS`. Use ``dataclasses.replace(maps, flow=...)``; ``.record`` states what was used.
+    ``turbulence`` spreads the velocities behind the stenosis of a vessel along a path or of a net; a slice through
+    a disc is at the throat, where there is none."""
     import torch
 
     if profile not in ("laminar", "plug"):
@@ -321,7 +325,13 @@ def vessel_velocity(
     along = None
     if paths:
         along = slice_flow(
-            maps, table, frames=frames, profile=profile, jet=jet, heartbeat=heartbeat
+            maps,
+            table,
+            frames=frames,
+            profile=profile,
+            jet=jet,
+            heartbeat=heartbeat,
+            turbulence=turbulence,
         )
         for i in range(frames):
             out[i] += along.on_grid(i)[:, 0]
@@ -333,6 +343,13 @@ def vessel_velocity(
     record |= turning(table, used)
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
+    if along is not None:
+        record |= along.record
+    elif turbulence is not None:
+        raise ValueError(
+            "vessel_velocity: turbulence needs a stenosis of a vessel along a path or of a net; a slice through "
+            "a disc is at the throat"
+        )
     if own_paths:
         record["paths"] = {n: [p.points_mm.tolist(), p.radius_mm] for n, p in own_paths.items()}
     if nets := maps.record.get("vessel_nets", {}):

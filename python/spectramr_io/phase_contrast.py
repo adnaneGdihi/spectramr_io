@@ -32,7 +32,8 @@ class PhaseContrast:
     image grid; ``coil_maps`` ``(coil, ny * os, nx * os)``. ``venc_cm_s`` follows from the played
     first moments. ``encodings`` names the k-space entries, the reference first. ``noise_std`` float64
     ``(phase, encoding, ny)`` is the noise level of each line, as ``Played.noise_std``: what
-    ``noise_seed`` draws from, and given without a seed too.
+    ``noise_seed`` draws from, and given without a seed too. ``spread_cm_s`` ``(phase, ny, nx)`` is the truth of a
+    ``turbulence``: the root mean square over the lumen of the velocity spread along one axis; else None.
 
     Of a volume (``phase_contrast_volume``) every image has a partition axis before ``ny``, as have
     the lines of ``noise_std``; ``coil_maps`` are ``(coil, layer, ny * os, nx * os)``, and
@@ -51,6 +52,7 @@ class PhaseContrast:
     simulated: bool = True
     noise_std: Any = None
     sampling: Any = None
+    spread_cm_s: Any = None
 
 
 def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:
@@ -74,6 +76,22 @@ def pooled_truth(
     mean = pool(chosen * weight) / torch.where(total > 0, total, torch.ones_like(total))
     share = pool(lumen[None, None].float())[0, 0]
     return mean, share, pool(pd[None, None])[0, 0]
+
+
+def pooled_spread(pd: Any, lumen: Any, flows: Any, pool: Any) -> Any:
+    """``PhaseContrast.spread_cm_s`` of ``flows`` ``(VolumeFlow, frame)``, as :func:`pooled_truth`; None without a
+    spread."""
+    import torch
+
+    if any(flow is None or flow.spread is None for flow, _ in flows):
+        return None
+    weight = torch.where(lumen, pd, torch.zeros_like(pd))
+    square = pd.new_zeros((len(flows), 1, pd.numel()))
+    for row, (flow, frame) in zip(square, flows, strict=True):
+        row[0, flow.cells] = flow.spread_cm_s(frame).to(pd.dtype) ** 2
+    total = pool(weight[None, None])
+    mean = pool(square.view(-1, 1, *pd.shape) * weight)
+    return (mean / torch.where(total > 0, total, torch.ones_like(total)))[:, 0].sqrt()
 
 
 def encoding_files(
@@ -119,6 +137,7 @@ def acquire_phase_contrast(
     else the field's ``frame``, or its mean over the beat. ``sequence`` holds further options of the
     ``phase_contrast`` family (``dummies``, ``dwell_us``, gradient limits)."""
     import torch
+    from torch.nn import functional as F
 
     field = getattr(maps, "flow", None)
     if not isinstance(field, VelocityField):
@@ -156,6 +175,13 @@ def acquire_phase_contrast(
     truth = [flow.at(flow.frame) for flow in still]
     levels = [out.noise_std for phase in zip(*shots, strict=True) for out in phase]
     velocity, share, pd = _truth(maps, torch.stack(truth), axes)
+    own = maps.labels == maps.label_names.index("blood")
+    spread = pooled_spread(
+        maps.pd,
+        own,
+        [(f.along, f.frame) for f in still],
+        lambda t: F.avg_pool2d(t, maps.oversample),
+    )
     record = {
         "simulated": "SIMULATED", "venc_cm_s": played[0], "venc_reference": reference,
         "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
@@ -168,7 +194,7 @@ def acquire_phase_contrast(
         kspace=kspace, velocity_cm_s=velocity, vessel_mask=share >= 0.5,
         blood_fraction=share, magnitude=pd, coil_maps=coils, venc_cm_s=float(played[0]),
         encodings=("reference", *axes), axes=axes, record=record,
-        noise_std=np.reshape(levels, (len(frames), len(files), ny)),
+        noise_std=np.reshape(levels, (len(frames), len(files), ny)), spread_cm_s=spread,
     )  # fmt: skip
 
 

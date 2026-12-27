@@ -158,6 +158,7 @@ python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds be
 python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
 python/spectramr_io/tissue_pools.py,314,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
+python/spectramr_io/turbulence.py,167,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
 python/spectramr_io/vessel_anatomy.py,247,py,impl,R-TWIN-016,Circle of Willis, branching aorta and carotid bifurcation from published calibres
 python/spectramr_io/vessel_net.py,473,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,304,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow

@@ -30,6 +30,7 @@ import numpy as np
 from spectramr_io import _native, scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
+from spectramr_io.turbulence import spread_loss
 from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
@@ -91,8 +92,9 @@ def check_flow(
 
 def _by_frame(
     flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray
-) -> tuple[np.ndarray, Any, Any]:
-    """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s)``."""
+) -> tuple[np.ndarray, Any, Any, list]:
+    """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s, frame of
+    each state)``."""
     import torch
 
     if flow.heartbeat is None or flow.frame is not None:
@@ -110,7 +112,7 @@ def _by_frame(
     ]  # fmt: skip
     waves = flow.waves_cm_s * 1e-2
     speed = np.stack([waves.mean(1) if f is None else flow.axis_cm_s(f) * 1e-2 for f in frames])
-    return state, torch.stack(more), torch.as_tensor(speed, device=t1_s.device)
+    return state, torch.stack(more), torch.as_tensor(speed, device=t1_s.device), frames
 
 
 def closed_changes(
@@ -128,6 +130,8 @@ def closed_changes(
 
     coils, b0, b1 = fields
     flow, device, first = flows[0], coils.device, layers[0]
+    if flow.spread is not None:
+        raise ValueError("volume: the closed form does not hold turbulence yet; use play_volume")
     (ny, nx), (h, w) = matrix, first.pd.shape
     count, os = len(a["ky"]), w // nx
     out = [coils.new_zeros((count, len(coils), nx)) for _ in flows]
@@ -176,7 +180,7 @@ def closed_changes(
     for lines in torch.arange(count, device=device).split(max(1, _BYTES // size)):
         at_rest = seen(lines, slice(0, 3)).transpose(1, 2) if per_line else None  # (line, n, nx)
         lean = moments[lines] @ unit
-        for f, (state, more, speed), total in zip(flows, states, out, strict=True):
+        for f, (state, more, speed, _), total in zip(flows, states, out, strict=True):
             now = torch.as_tensor(state, device=device)[lines]
             for i in range(len(more)):
                 # Gated scans have one state, the same for all lines.
@@ -218,7 +222,7 @@ def _factors(
     """``velocity_field._factors`` of a volume, with factors ``(P, L, h, w)``."""
     import torch
 
-    from spectramr_io.velocity_field import sample_weights
+    from spectramr_io.velocity_field import _TAIL, sample_weights
     from spectramr_io.vessel_flow import _positions
 
     events = seq.timeline()
@@ -228,7 +232,7 @@ def _factors(
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3
     t1_s = torch.where(t1_s > 0, t1_s, 1.0)
     flips = torch.deg2rad(events[0].flip_excitation_deg * b1.flatten()[flow.cells].double())
-    state, more, speed = _by_frame(flow, events, flips, t1_s, lines)
+    state, more, speed, frames = _by_frame(flow, events, flips, t1_s, lines)
     if not flow.velocity_phase:
         moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     y, x = (v.flatten()[flow.cells % v.numel()] * 1e-3 for v in _positions(layers[0]))
@@ -237,6 +241,9 @@ def _factors(
         v = flow.unit.double() * speed[i][flow.vessel]
         vmax = v.abs().amax(1).cpu().numpy()
         apart = split(of, lines, np.flatnonzero(state == i), where, v * flow.velocity_phase)
+        wide = None if flow.spread is None else flow.spread_cm_s(frames[i]) * 1e-2
+        if wide is not None:
+            vmax = vmax + _TAIL * float(wide.max())
         for chosen, lost in apart:
             here = torch.where(lost, 0.0, more[i])
             taken, nodes, weights = sample_weights(moments, gains, chosen, vmax)
@@ -245,7 +252,8 @@ def _factors(
             )
             for row, node in zip(out, nodes, strict=True):
                 turns = torch.as_tensor(node, device=v.device) @ v
-                row[flow.cells] = torch.polar(here, -2 * math.pi * turns).to(torch.complex64)
+                left = here if wide is None else here * spread_loss(wide, node)
+                row[flow.cells] = torch.polar(left, -2 * math.pi * turns).to(torch.complex64)
             yield taken, out.unflatten(1, flow.shape), weights
 
 

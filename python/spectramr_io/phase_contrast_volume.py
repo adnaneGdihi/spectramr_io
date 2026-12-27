@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.phase_contrast import PhaseContrast, encoding_files, pooled_truth
+from spectramr_io.phase_contrast import PhaseContrast, encoding_files, pooled_spread, pooled_truth
 from spectramr_io.volume_flow import VolumeFlow
 
 __all__ = ["acquire_volume_phase_contrast"]
@@ -132,7 +132,9 @@ def acquire_volume_phase_contrast(
     lumen = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
     lumen |= (velocity != 0).any(dim=0).any(dim=0)
     size = (len(layers) // nz, first.oversample, first.oversample)
-    velocity, share, pd = pooled_truth(pd, lumen, velocity, axes, lambda t: F.avg_pool3d(t, size))
+    pool = lambda t: F.avg_pool3d(t, size)  # noqa: E731
+    spread = pooled_spread(pd, lumen, [(f, f.frame) for f in flows], pool)
+    velocity, share, pd = pooled_truth(pd, lumen, velocity, axes, pool)
     record = {
         "simulated": "SIMULATED", "venc_cm_s": venc[0], "venc_reference": reference,
         "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
@@ -147,4 +149,5 @@ def acquire_volume_phase_contrast(
         kspace=kspace, velocity_cm_s=velocity, vessel_mask=share >= 0.5, blood_fraction=share,
         magnitude=pd, coil_maps=coils, venc_cm_s=float(venc[0]), encodings=("reference", *axes),
         axes=axes, record=record, noise_std=levels, sampling=kept,
+        spread_cm_s=spread,
     )  # fmt: skip

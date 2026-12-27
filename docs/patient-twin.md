@@ -274,7 +274,7 @@ chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r
 to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
-spins between cells from one excitation to the next, acceleration, turbulence, motion (refused).
+spins between cells from one excitation to the next, acceleration, motion (refused).
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -381,6 +381,37 @@ follow the breath, the ends of the renal arteries do not.
 
 `vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
 its cells cost.
+
+### Turbulence behind a stenosis (`turbulence`)
+
+```python
+from spectramr_io.turbulence import Turbulence
+
+flow = vessel_flow(layers, jet=Jet("aorta", 0.5, centre_mm=20.0), turbulence=Turbulence())
+flow.spread_cm_s(frame)               # standard deviation of the velocity in each cell, along every axis
+flow.record["pressure_drop_mmhg"]     # {"aorta": [drop over the throat in every frame]}
+```
+
+Behind the throat the velocity in a cell spreads: Gaussian, alike along the three axes, with the standard deviation
+`sigma`. The mean velocity and the mean phase stay; of the signal is left
+
+`exp(-(2 pi)^2 sigma^2 |M|^2 / 2)`, `M = int g(t) t dt` in cycles s / m from the excitation to the sample,
+
+with the moment of every sample, that of the readout included. An encoding of `venc` differs by `1 / (2 venc)`, so a
+spread of `venc / pi` leaves 61 % of the encoded signal. The spread is the same in the jet and in the slow blood beside it; it is
+zero before the throat, highest 4 diameters behind it and cut at 14, and follows the speed of the beat, from a
+Reynolds number of 400 on. `intensity` is its root mean square over six diameters, 0.13 of the mean speed in the throat.
+`PhaseContrast.spread_cm_s` is the truth in the voxels. The pressure drop is `rho / 2 (v2^2 - v1^2)` with the speeds on the axis.
+
+It works in slabs and in slices of vessels along a path or of nets (the `jets` of a net, whose lumen is truly narrow). A slice
+through a drawn disc is at the throat and is refused, as is `scan_volume` for now: use `play_volume`. ASSUMPTIONS: the course of `sigma` between the
+measured values, one share for all narrowings, no change within an encoding. In a net the wake ends with its artery.
+
+| Checked | |
+| --- | --- |
+| the loss in `play_volume` against 343 spins to a cell, each with a velocity of its own | 1.5e-4 of the signal |
+| the loss in the image of a slice against the formula (0.65 left) | within 0.02 |
+| turbulent energy behind a throat of 75 % at 10 and 20 ml/s against doi:10.1002/mrm.25698 | +4 %, -9 % |
 
 ## Phase contrast
 

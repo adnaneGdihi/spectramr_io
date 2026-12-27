@@ -3,11 +3,13 @@ slab. SIMULATED. ``vessel_net`` owns the lumen and the flow, ``flow_trace`` the 
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
 from spectramr_io.flow_trace import comes_back, way
+from spectramr_io.turbulence import Wake
 from spectramr_io.vessel_flow import _BLOOD_MAPS, _blood_values, _name, _positions, _regions
 from spectramr_io.vessel_net import Grid, VesselNet, check, lumen, solve
 from spectramr_io.vessel_path import Tube
@@ -126,5 +128,15 @@ def net_tube(
     ways = [
         way(flow, here, slab, onward=o) if o in (False, onward) else None for o in (False, True)
     ]
-    tube = Tube(index[here], flow.unit[:, here].float(), *ways)
-    return tube, {"reference": net.reference, "carries": flow.carried()}
+    carries, names, wakes = flow.carried(), list(net.parts), []
+    for jet in net.jets:
+        path, share = net.parts[jet.vessel], carries[jet.vessel]
+        own = here[flow.cells.part[here] == names.index(jet.vessel)]
+        centre = path.dense(0.1)[0][-1] / 2 if jet.centre_mm is None else jet.centre_mm
+        behind = math.copysign(1.0, share) * (flow.cells.along_mm[own] - centre)
+        axis = abs(share) * (net.parts[net.reference].radius_mm / path.radius_mm) ** 2
+        mean = axis * (1.0 if profile == "plug" else 0.5)
+        about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
+        wakes.append(Wake(*about, jet.narrowing, axis, mean))
+    tube = Tube(index[here], flow.unit[:, here].float(), *ways, tuple(wakes))
+    return tube, {"reference": net.reference, "carries": carries}

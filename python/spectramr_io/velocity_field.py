@@ -12,7 +12,7 @@ many, and every frame of a cine.
 
 Blood that has left the field of view along the readout gives no signal (``flow_edge``).
 
-Not modelled: the motion of the vessel walls, acceleration, turbulence, and what earlier repetitions
+Not modelled: the motion of the vessel walls, acceleration, and what earlier repetitions
 leave on moving transverse magnetisation. Blood is not carried from one cell to the next between
 excitations.
 """
@@ -31,6 +31,7 @@ from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, _turns, echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.turbulence import spread_loss
 from spectramr_io.volume_flow import Instant, VolumeFlow, instants
 
 __all__ = [
@@ -41,6 +42,8 @@ __all__ = [
 _MOST, _PLAYS = 256, 1024
 #: Coil maps of so many factors go through the engine in one play.
 _SETS = 32
+#: Standard deviations of a spread velocity that count as its band.
+_TAIL = 6.0
 #: Bound of the interpolation error of the phase factor.
 _TOL = 1e-6
 
@@ -233,6 +236,7 @@ def _factors(
         times = np.asarray([e.t_excitation_s for e in events])
         found, index = instants(times, flow.heartbeat, flow.frames, events[0].tr_s)
         frames = [(f, np.flatnonzero(index == i)) for i, f in enumerate(found)]
+    still = flow.along is None or flow.along.spread is None
     of, every = edges(seq, maps.field_t), np.arange(len(events))
     y, x = _positions(maps)
     where = torch.stack([x.flatten(), y.flatten(), torch.zeros_like(x).flatten()]) * 1e-3
@@ -243,7 +247,11 @@ def _factors(
             ratio = _inflow(seq, maps, now[2].abs(), moving, b1, pulses, events)
             ratio = _inflow_along(flow.along, frame, ratio, seq, maps, b1, pulses, events)
         speed = now.double() * 1e-2
-        vmax = speed.abs().amax(dim=(1, 2)).cpu().numpy()
+        vmax, wide = speed.abs().amax(dim=(1, 2)).cpu().numpy(), None
+        if not still:
+            wide = torch.zeros_like(ratio)
+            wide.view(-1)[flow.along.cells] = flow.along.spread_cm_s(frame) * 1e-2
+            vmax = vmax + _TAIL * float(wide.max())
         for some, lost in split(of, every, chosen, where, speed.flatten(1) * flow.velocity_phase):
             here = torch.where(lost.view_as(ratio), 0.0, ratio)
             taken, nodes, weights = sample_weights(moments, gains, some, vmax)
@@ -251,7 +259,11 @@ def _factors(
                 torch.tensordot(torch.as_tensor(n, device=speed.device), speed, dims=1)
                 for n in nodes
             ]
-            cells = [torch.polar(here, -2 * math.pi * t).to(torch.complex64) for t in turns]
+            left = [here if still else here * spread_loss(wide, n) for n in nodes]
+            cells = [
+                torch.polar(a, -2 * math.pi * t).to(torch.complex64)
+                for a, t in zip(left, turns, strict=True)
+            ]
             yield taken, torch.stack(cells), weights
 
 
@@ -286,6 +298,8 @@ def flowing_frames(
     exact, threads = replace(scanner, digitiser=None), keywords.get("threads")
     still = run(seq, replace(maps, flow=None), exact, noise_seed=None)
     moving = (v != 0).any(dim=0).any(dim=0)
+    if flow.along is not None and flow.along.spread is not None:
+        moving.view(-1)[flow.along.cells] = True
     parts: list[list] = [[] for _ in flows]
     if bool(moving.any()):
         moments, pulses = echo_moments(seq, maps.field_t)
