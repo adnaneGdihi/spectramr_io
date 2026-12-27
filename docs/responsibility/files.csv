@@ -1124,7 +1124,7 @@ crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pul
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
 crates/spectramr_io/src/kernels/sequence/propagate.rs,309,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
 crates/spectramr_io/src/kernels/sequence/readout.rs,177,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
-crates/spectramr_io/src/kernels/sequence/tests.rs,409,cpu,test-support,R-TWIN-002,Unit tests
+crates/spectramr_io/src/kernels/sequence/tests.rs,434,cpu,test-support,R-TWIN-002,Unit tests
 crates/spectramr_io/src/kernels/shift.rs,197,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
 crates/spectramr_io/src/kernels/simd.rs,144,cpu,impl,R-SOLVERS-001,A register type and the dispatch to the widest one
 crates/spectramr_io/src/kernels/simd_x86.rs,131,cpu,impl,R-SOLVERS-001,Its AVX2 and AVX-512 forms
@@ -1251,9 +1251,9 @@ crates/spectramr_io/src/pulseq/ext.rs,89,cpu,impl,R-TWIN-009,[EXTENSIONS]
 crates/spectramr_io/src/pulseq/lines.rs,90,cpu,impl,R-TWIN-009,"The file as numbered, non-comment lines grouped by section"
 crates/spectramr_io/src/pulseq/md5.rs,39,cpu,impl,R-TWIN-009,MD5 (RFC 1321) of a byte string as lowercase hex
 crates/spectramr_io/src/pulseq/mod.rs,42,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
-crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
-crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
-crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
+crates/spectramr_io/src/pulseq/parse.rs,260,cpu,impl,R-TWIN-009,The reader
+crates/spectramr_io/src/pulseq/played.rs,176,cpu,impl,R-TWIN-009,The blocks as played
+crates/spectramr_io/src/pulseq/program.rs,244,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
 crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
 crates/spectramr_io/src/pulseq/sampled.rs,34,cpu,impl,R-TWIN-009,The gradients of a sequence on a uniform raster
@@ -1396,7 +1396,7 @@ crates/spectramr_io/src/py/precision.rs,279,py,shim,R-SAMP-016,"Bindings of `sam
 crates/spectramr_io/src/py/probe.rs,240,py,owner,R-PYAPI-014,"Python shims of the metadata probes (`core/hdf5_list.rs`): listing, key test, attributes and string datasets of an HDF5 file, and th..."
 crates/spectramr_io/src/py/pt.rs,149,py,owner,R-PYAPI-015,"Python shims of the `.pt` reader: a tensor (or one entry of a dict, list or tuple) read into a fresh array or a caller's buffer, the..."
 crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
-crates/spectramr_io/src/py/pulseq.rs,142,cpu,glue,R-TWIN-009,Python bindings of pulseq
+crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
 crates/spectramr_io/src/py/read_cache.rs,131,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
@@ -2262,7 +2262,7 @@ python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue
 python/spectramr_io/dispatch.py,321,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/elastography.py,181,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
 python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
-python/spectramr_io/flow_moments.py,119,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
+python/spectramr_io/flow_moments.py,118,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,The public names of spectramr_io.fmri
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
 python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
@@ -2324,7 +2324,7 @@ python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/phase_contrast_volume.py,146,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
 python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
-python/spectramr_io/pulseq.py,131,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
 python/spectramr_io/read.py,29,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.

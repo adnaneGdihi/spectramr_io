@@ -47,6 +47,9 @@ pub struct Sequence {
     pub adc: HashMap<u64, Adc>,
     pub shapes: HashMap<u64, Vec<f64>>,
     pub(super) ext: Extensions,
+    /// What is transverse when an excitation starts is taken as gone. A property of the
+    /// simulation, which no file states.
+    pub ideal_spoiling: bool,
 }
 
 impl Sequence {
@@ -169,6 +172,7 @@ pub fn read(bytes: &[u8]) -> Result<Sequence> {
         adc: events::adc(sec("ADC"), v15)?,
         shapes: shapes::parse(sec("SHAPES"))?,
         ext: Extensions::parse(sec("EXTENSIONS"))?,
+        ideal_spoiling: false,
     };
     if seq.blocks.is_empty() {
         return Err(Error::Value("pulseq file declares no blocks".into()));

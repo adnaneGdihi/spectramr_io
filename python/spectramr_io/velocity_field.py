@@ -186,8 +186,6 @@ def _inflow_along(
         return ratio
     if any(p["refocusing"] for p in pulses) or not all(p["excitation"] for p in pulses):
         return ratio
-    from spectramr_io.blood_flow import _balanced
-
     if _balanced(seq, maps.field_t, float(maps.slice_mm)):
         raise ValueError(
             "velocity field: the inflow along a path in the slice is that of a spoiled gradient echo; "

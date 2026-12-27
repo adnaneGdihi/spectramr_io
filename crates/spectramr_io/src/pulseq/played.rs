@@ -79,6 +79,14 @@ pub(super) struct Events {
     pub pulses: Vec<Pulse>,
 }
 
+impl Events {
+    /// Whether what is transverse after pulse `i` is gone at the next one.
+    pub fn spoiled_after(&self, s: &Sequence, i: usize) -> bool {
+        let next = self.pulses.get(i + 1);
+        s.ideal_spoiling && next.is_some_and(|p| p.use_ == RfUse::Excitation)
+    }
+}
+
 pub(super) fn events(s: &Sequence) -> Result<Events> {
     let unit = ps(s.block_raster);
     let mut units: i64 = 0;
