@@ -123,11 +123,6 @@ def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
     return heart_state(times_s, heartbeat, tr_s).cycle % 1.0 < END_SYSTOLE
 
 
-def _shares(times: Any, h: Heartbeat, tr_s: float) -> Any:
-    """The beats and the share of a regular beat at which each excitation lies."""
-    return heart_state(times, h, tr_s).cycle
-
-
 def play_moving(
     seq: PulseqSequence,
     render: Callable[[tuple[float, float]], Any],
