@@ -8,10 +8,9 @@ how many head poses there are to tell apart, as that of ``scanner_tissue_fit`` d
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
+from spectramr_io.dispatch import by_backend, exact_products
 from spectramr_io.scanner_tissue_fit import Cells, Rows, Seen
 
 __all__ = ["images_of", "summed", "worth"]
@@ -33,22 +32,7 @@ def images_of(seen: Seen, cells: Cells, times: Any) -> float:
 
 def worth(cells: Cells, images: float) -> bool:
     """Whether the sum over the cells is the faster way for a fit of so many ``images``."""
-    return len(cells.pd) <= _CELLS_OF_IMAGE.get(cells.pd.device.type, 250) * images
-
-
-@contextmanager
-def _single_precision(device: str) -> Iterator[None]:
-    """Products of float32 as they are, also where a training allows TF32 or autocasts to float16."""
-    import torch
-
-    flags = torch.backends.cuda.matmul
-    before = flags.allow_tf32
-    flags.allow_tf32 = False
-    try:
-        with torch.autocast(device, enabled=False):
-            yield
-    finally:
-        flags.allow_tf32 = before
+    return len(cells.pd) <= by_backend(cells.pd, _CELLS_OF_IMAGE) * images
 
 
 def summed(
@@ -86,7 +70,7 @@ def summed(
                     size *= torch.sinc(spread * total).float()
             angle = (-2.0 * math.pi * (turns - turns.round())).float().view_as(size)
             wave = (torch.polar(size, angle) * start).flatten(0, 1)
-            with _single_precision(out.device.type):
+            with exact_products(out):
                 real, imag = (v @ columns for v in (wave.real, wave.imag))
             (rr, ri), (ir, ii) = real.chunk(2, 1), imag.chunk(2, 1)
             got = torch.complex(rr - ii, ri + ir)
