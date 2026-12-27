@@ -1,19 +1,20 @@
 r"""Flowing blood in the scans of a volume: what ``volume_flow.VolumeFlow`` changes in the samples of
 ``scan_volume`` and ``play_volume``. SIMULATED.
 
-A scan with flow is the scan of the object at rest plus the change of the moving cells. In readout
-``j`` a cell at ``r`` with velocity ``v`` carries
+A scan with flow is the scan of the object at rest plus the change of the moving cells. A cell that is
+at ``r`` at the excitation and moves with ``v`` carries in sample ``n`` of readout ``j``
 
-.. math:: e(r) \exp(-2 \pi i\, v \cdot M_{1,j})
+.. math:: e(r) \exp(-2 \pi i\, v \cdot M_{1,jn})
 
 over the same cell at rest: ``e`` the enhancement of ``VolumeFlow.enhancement`` and ``M_1`` the first
-moment of the played gradients about all three axes, phase and partition encoding included
-(``blood_flow.echo_moments``). A cell at rest has the factor 1, so a flow of zero changes no bit.
+moment of the played gradients about the excitation, along all three axes, phase and partition
+encoding included. It grows along a readout, which displaces blood by its velocity times the echo
+time. A cell at rest has the factor 1, so a flow of zero changes no bit.
 
 :func:`closed_changes` sums the moving cells over the lines directly, a matrix product for the lines
 of a Cartesian scan; all heart phases share the object at rest. :func:`played_frames` weights the
 coil maps of the sequence engine as ``velocity_field`` does for a slice, a play per factor: the
-reference, and slow. Neither models the velocity within a readout, acceleration, or transverse
+reference, and slow. Neither models acceleration or transverse
 magnetisation that moves from one repetition to the next.
 """
 
@@ -40,9 +41,9 @@ def check_flow(
     seq: Any, layers: Sequence[Any], scanner: Any, flows: Sequence[VolumeFlow], voxel_mm: float
 ) -> None:
     """Refuses by name what the model of the flow does not hold for."""
-    first, flow = layers[0], flows[0]
     import torch
 
+    first, flow = layers[0], flows[0]
     for f in flows:
         if not isinstance(f, VolumeFlow):
             raise TypeError(f"volume: flow must be a VolumeFlow, got {type(f).__name__}")
@@ -53,7 +54,6 @@ def check_flow(
         raise ValueError(
             f"volume: the flow is of a stack {flow.shape}, not {shape} on {first.pd.device}"
         )
-    errors = scanner.errors or scanner_errors.ScannerErrors()
     made, here = flow.record.get("stack"), stack_identity(layers)
     if made is not None and made != here:
         raise ValueError(f"volume: the flow is of the layers {made}, not of {here}")
@@ -61,6 +61,7 @@ def check_flow(
     own = torch.stack([m.labels == code for m, code in zip(layers, names, strict=True)])
     if not bool(own.flatten()[flow.cells].all()):
         raise ValueError("volume: the flow moves cells of these layers that are not blood")
+    errors = scanner.errors or scanner_errors.ScannerErrors()
     bend = errors.gradient_nonlinearity
     beyond = {
         "motion": errors.motion is not None,
@@ -81,7 +82,6 @@ def check_flow(
         raise ValueError("volume: flowing blood in a balanced sequence is not modelled")
 
 
-def _by_frame(
 def _since_centre(k: Any, t: Any) -> Any:
     """What the first moment about the excitation gains between the middle sample, where
     ``echo_moments`` is taken, and every other: ``int G t dt`` of the played ``k`` ``(..., sample,
@@ -95,6 +95,7 @@ def _since_centre(k: Any, t: Any) -> Any:
     return moment - moment[..., mid : mid + 1, :]
 
 
+def _by_frame(
     flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray
 ) -> tuple[np.ndarray, Any, Any]:
     """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s)``."""
@@ -179,24 +180,30 @@ def closed_changes(
             f, cells=index, unit=f.unit[:, own], vessel=vessel, travel_mm=f.travel_mm[:, own]
         )
         states.append(_by_frame(of_cells, a["events"], flips, t1_s, a["readouts"]))
-    size = 8 * n * (nx if per_line else len(coils))
+    gained = _since_centre(k if per_line else k[:1], on(a["t"]))
+    size = 24 * n * (nx if per_line else len(coils))
     for lines in torch.arange(count, device=device).split(max(1, _BYTES // size)):
-        at_rest = seen(lines, slice(0, 3)).transpose(1, 2) if per_line else None
+        at_rest = seen(lines, slice(0, 3)).transpose(1, 2) if per_line else None  # (line, n, nx)
         lean = moments[lines] @ unit
         for f, (state, more, speed), total in zip(flows, states, out, strict=True):
             now = torch.as_tensor(state, device=device)[lines]
-            # Gated scans have one state: its speed is one row for all lines.
-            size_of = more[now] if len(more) > 1 else more
-            move = (speed[now] if len(speed) > 1 else speed)[:, vessel]
-            turns = lean * move if f.velocity_phase else torch.zeros_like(lean)
-            change = _phasor(turns) * size_of.float() - 1.0
-            if per_line:
-                rows = change[:, None] * weights
-                total[lines] = torch.bmm(rows, at_rest)
-            else:
-                change = change * _phasor(k[lines, 0, 1:] @ cells.where[1:])
-                total[lines] = ((change[:, None] * weights).flatten(0, 1) @ along).unflatten(
-                    0, (len(lines), -1)
+            for i in range(len(more)):
+                # Gated scans have one state, the same for all lines.
+                some = slice(None) if len(more) == 1 else torch.nonzero(now == i)[:, 0]
+                v = unit * speed[i, vessel] * f.velocity_phase
+                moved = _phasor(lean[some] * speed[i, vessel] * f.velocity_phase) * more[i].float()
+                if per_line:
+                    still = at_rest[some]
+                    turned = still * (_phasor(gained[lines[some]] @ v).transpose(1, 2) - 1.0)
+                    total[lines[some]] = torch.bmm((moved - 1.0)[:, None] * weights, still)
+                    total[lines[some]] += torch.bmm(moved[:, None] * weights, turned)
+                    continue
+                turned = along * (_phasor(gained[0] @ v).T - 1.0)
+                place = _phasor(k[lines[some], 0, 1:] @ cells.where[1:])
+                rows = torch.cat([(moved - 1.0) * place, moved * place], 1)[:, None]
+                rows = (rows * weights.repeat(1, 2)).flatten(0, 1)
+                total[lines[some]] = (rows @ torch.cat([along, turned])).unflatten(
+                    0, (-1, len(coils))
                 )
     fov = first.fov_mm
     cell_m = on([fov[1] / w * 1e-3, fov[0] / h * 1e-3])
@@ -216,13 +223,19 @@ def _phasor(turns: Any) -> Any:
 def _factors(
     flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
-    """``velocity_field._factors`` of a volume: ``(lines, factors (P, L, h, w), weights)``."""
+    """``velocity_field._factors`` of a volume: ``(lines, factors (P, L, h, w), weights (line,
+    sample, P))``."""
     import torch
 
     from spectramr_io.velocity_field import moment_nodes
 
     events = seq.timeline()
     moments = echo_moments(seq, float(layers[0].field_t))[0][lines]
+    _, readouts = _native.sequence_periods(seq.native, float(layers[0].field_t))
+    k, t = (torch.as_tensor(np.array([readouts[j][n] for j in lines])) for n in ("q", "t_s"))
+    if not torch.allclose(t, t[:1], atol=1e-10):
+        raise ValueError("volume: the readouts of a scan with flow must share their timing")
+    moments = moments[:, None] + _since_centre(k, t[0]).numpy()  # (line, sample, 3)
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3
     t1_s = torch.where(t1_s > 0, t1_s, 1.0)
     flips = torch.deg2rad(events[0].flip_excitation_deg * b1.flatten()[flow.cells].double())
@@ -232,7 +245,9 @@ def _factors(
     for i in range(len(more)):
         chosen = np.flatnonzero(state == i)
         v = flow.unit.double() * speed[i][flow.vessel]
-        nodes, weights = moment_nodes(moments[chosen], v.abs().amax(1).cpu().numpy())
+        of_all = moments[chosen]
+        nodes, weights = moment_nodes(of_all.reshape(-1, 3), v.abs().amax(1).cpu().numpy())
+        weights = weights.reshape(*of_all.shape[:2], -1)
         out = torch.ones(
             (len(nodes), math.prod(flow.shape)), dtype=torch.complex64, device=v.device
         )

@@ -299,6 +299,11 @@ lines; a line has the samples and the noise of the full scan, the others are 0, 
 the pattern. `method="closed"` (default) is `scan_volume` with `ideal_spoiling`, `"played"` the sequence
 engine: far slower, and exact about what a short TR leaves of the last echo.
 
+The truth is the velocity at the place where the blood is **at the excitation**. The image shows blood
+where it is when its place is encoded: along the readout it is displaced by `v_x TE` (2.8 mm for 80 cm/s
+at 3.5 ms), along the phase and partition directions by the velocity times the time of those lobes, about
+1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
+
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
 and the history of the blood follows the beat. Not modelled: a scan whose heart rate varies, breathing.
 

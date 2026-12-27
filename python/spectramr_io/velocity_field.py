@@ -240,8 +240,8 @@ def with_changes(
     threads: int | None,
 ) -> list[Any]:  # fmt: skip
     """``still``, the noise-free play of an object at rest, with the change of its moving cells and
-    its own noise for each of ``parts``: ``(readouts, factors on the coil maps, weight of each factor
-    in each of the readouts)`` per state of the flow. ``blood`` is the moving cells alone."""
+    its own noise for each of ``parts``: ``(readouts, factors on the coil maps, weight (readout, factor)
+    or (readout, sample, factor))`` per state of the flow. ``blood`` is the moving cells alone."""
     import torch
 
     from spectramr_io import dispatch
@@ -254,9 +254,11 @@ def with_changes(
         base = next(sets)
         samples = torch.as_tensor(still.samples, device=base.device)
         # The weight of a readout, repeated over its samples.
-        each = lambda w: torch.repeat_interleave(  # noqa: E731
-            torch.as_tensor(w, device=base.device), samples
-        ).to(base.real.dtype)[None]
+        def each(w: np.ndarray) -> Any:
+            w = torch.as_tensor(w, device=base.device)
+            w = torch.repeat_interleave(w, samples) if w.ndim == 1 else w.flatten()
+            return w.to(base.real.dtype)[None]
+
     out = []
     for part, seed in zip(parts, noise_seeds, strict=True):
         signal = still.signal.clone()
@@ -267,8 +269,8 @@ def with_changes(
         if part:
             change = torch.zeros_like(signal)
             for chosen, cells, weights in part:
-                for _, column in zip(cells, weights.T, strict=True):
-                    factor = np.zeros(len(still.samples))
+                for _, column in zip(cells, np.moveaxis(weights, -1, 0), strict=True):
+                    factor = np.zeros((len(still.samples), *column.shape[1:]))
                     factor[chosen] = column
                     change += each(factor) * next(sets)
                 inside = np.zeros(len(still.samples))

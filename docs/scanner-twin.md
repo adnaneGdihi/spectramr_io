@@ -338,10 +338,13 @@ volume (above).
 [`vessel_volume.vessel_flow`](patient-twin.md#vessels-through-a-slab-vessel_volume-volume_flow) makes it, for
 a spoiled gradient echo. `scan_flows` and `play_flows` scan one stack with several flows, as the phases
 of a beat, and share the object at rest. The scan is that of the object at rest plus the change of the
-moving cells, each times `e exp(-2 pi i v . M1) - 1`: `M1` the first moment of the played gradients of the
-readout, phase and partition encoding included, and `e` the inflow enhancement.
+moving cells, each times `e exp(-2 pi i v . M1) - 1`: `M1` the first moment of the played gradients about
+the excitation at **every sample** of the readout, phase and partition encoding included, and `e` the
+inflow enhancement. `M1` grows along the readout as `k_x` times the time since the excitation, which
+displaces blood along the readout by `v_x TE` from its place at the excitation. `play_volume` needs more
+plays for it, at most 256 of the moving cells; use it for small matrices.
 
-**Inflow.** Blood enters the slab at equilibrium and stays on its streamline. With `D_n` the way of the
+**Inflow.** Blood enters the slab at equilibrium, each streamline at its own place, and stays on it. With `D_n` the way of the
 vessel's axis in the last `n` TR, over the waveform of the beat, a cell whose blood needs the way `x` from
 the face of the slab saw `n` pulses where `D_n <= x < D_(n+1)`. Its magnetisation is that of a spoiled
 gradient echo after `n` excitations, `Mss + (1 - Mss) (E1 cos a)^n`; the cell takes the mean over its
@@ -349,7 +352,11 @@ length on the path. For a slab of one layer this is the inflow of `blood_flow`. 
 inside the slab is in the steady state.
 
 Assumed: a pulse every TR, between heart phases too; the slab excited uniformly; the flip angle and T1 of
-a cell hold on its whole way; no mixing. Not modelled: the velocity within a readout, acceleration,
+a cell hold on its whole way; no mixing. A `b1_scale` that changes along the way therefore errs: rising
+from 0.9 to 1.1 over 48 mm, the magnetisation at the far end is 5 % low at 60 cm/s and 18 % at 10 cm/s,
+from 0.7 to 1.3 it is 14 % and 44 % low (TR 6.5 ms, 12 degrees, T1 1.7 s). A cell has the speed of its
+centre, so in laminar flow the enhancement of cells at the wall is up to 70 % off that of their mean.
+Not modelled: acceleration,
 transverse magnetisation that moves on. Refused by name: spin echo and **fast spin echo**, whose refocusing
 pulses act on blood that moved on, preparation pulses, balanced sequences, `motion`, `slice_profile`,
 nonlinear gradients, and `flow` in `scan_moving_volume`.
@@ -360,7 +367,11 @@ nonlinear gradients, and `flow` in `scan_moving_volume`.
 | `Mss + (1 - Mss) (E1 cos a)^n` against the Bloch recursion, 400 pulses | 1e-12 |
 | one layer against `play` with a `VelocityField`, the change by flow | below 2e-4 |
 | `scan_volume` against `play_volume`, the change by flow | below 2e-5 |
+| moving blood against a direct sum over cells with `M1` of every sample, both methods | below 1e-3 |
 | flow of 0 against no flow | the same to the bit |
+
+With a `digitiser` the range is set by the lines that are read, so a pattern without the centre of
+k-space gives finer steps than the full scan.
 
 ### Fast spin echo
 

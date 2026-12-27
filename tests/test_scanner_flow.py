@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pytest
+from _flow_reference import direct_sum, readouts
 
 torch = pytest.importorskip("torch")
 
@@ -22,7 +24,7 @@ from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.scanner_volume import play_volume
-from spectramr_io.sequence_library import parsed_sequence
+from spectramr_io.sequence_library import parsed_sequence, write_sequence
 from spectramr_io.velocity_field import VelocityField
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -114,6 +116,53 @@ def test_the_closed_form_changes_what_the_engine_changes(device, case):
     assert relative(closed[1] - closed[0], engine[1] - engine[0]) < 2e-5
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("method", ["closed", "played"])
+def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(method, device):
+    """Against gradients integrated from the text of the file: blood in the plane is displaced along
+    the readout by its velocity times the echo time."""
+    layers = render_volume(
+        pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=16, fov_mm=200.0, slices=4,
+        slice_mm=6.0, field_t=3.0, device=device,
+    )  # fmt: skip
+    layers = vv.paint_vessels(layers, {"p": vv.Path([[-60, -30, -20], [60, 20, 20]], 14.0)})
+    flow = vv.vessel_flow(
+        layers,
+        frames=1,
+        profile="plug",
+        speeds={"p": vf.Vessel(60.0, 60.0, (0, 0, 1))},
+        inflow=False,
+    )
+    blood = (flow.on_grid(0) != 0).any(0)
+    layers = [
+        replace(m, pd=own.float(), t2_ms=torch.full_like(m.t2_ms, 20.0), ppm=0 * m.ppm)
+        for m, own in zip(layers, blood, strict=True)
+    ]
+    kw = {"matrix": (16, 16), "fov_mm": (200.0, 200.0), "slice_mm": 24.0, "partitions": 4}
+    kw |= {"tr_ms": 300.0, "te_ms": 6.0, "flip_deg": 40.0}
+    ones = torch.ones((1, 32, 32), dtype=torch.complex64, device=device)
+    scanner = ScannerCondition(3.0, 1, coil_seed=None, coil_maps=ones)
+    run = scan_volume if method == "closed" else partial(play_volume, min_amplitude=1e-5)
+    got = run(
+        parsed_sequence("gradient_echo", dummies=60, **kw), layers, scanner, flow=flow,
+        matrix=(4, 16, 16), slab_mm=24.0, noise_seed=None,
+    ).signal.cpu().numpy().ravel()  # fmt: skip
+    k, m1 = readouts(write_sequence("gradient_echo", dummies=0, **kw))
+    layer, row, col = np.unravel_index(flow.cells.cpu().numpy(), flow.shape)
+    y, x = (v.cpu().numpy() for v in vf._positions(layers[0]))
+    where = np.stack([x[row, col], y[row, col], (layer + 0.5 - 2 - 0.5) * 6.0]) * 1e-3
+    v = flow.velocity(0).cpu().numpy() * 1e-2
+    # T2 decays over the samples as at rest; a cell is a box along z and a point in the plane.
+    t = 6.0 + (np.arange(16) - 8) * 0.02
+    fade = np.exp(-t / 20.0) * np.sinc(k[..., 2] * 6e-3)
+    own = lambda m: (direct_sum(k, m, where, v, 1.0) * fade).ravel()  # noqa: E731
+    want, middle = own(m1), own(np.repeat(m1[:, 8:9], 16, 1))
+    scale = np.vdot(want, got) / np.vdot(want, want)
+    assert abs(np.angle(scale)) < 1e-3
+    assert np.linalg.norm(got - scale * want) < 1e-3 * np.linalg.norm(got)
+    assert np.linalg.norm(want - middle) > 0.1 * np.linalg.norm(want), "the test can see it"
+
+
 def test_a_slab_of_one_layer_is_the_slice_with_a_velocity_field():
     maps = stack(slices=1, dz=8.0)
     seq = parsed_sequence(
@@ -170,6 +219,25 @@ def test_scans_of_many_phases_share_the_object_at_rest():
     assert not torch.equal(got[1].signal, got[2].signal)
 
 
+def test_a_flow_of_other_layers_is_refused():
+    layers, seq = stack(), gradient_echo()
+    flow = blood(layers)
+    other = render_volume(
+        pt.PatientSpec("abdomen", "healthy", 5), matrix=N, fov_mm=FOV, slices=NZ, slice_mm=SLAB / NZ,
+        field_t=3.0,
+    )  # fmt: skip
+    for given in (list(other), layers[::-1]):
+        for image in (scan_volume, play_volume):
+            with pytest.raises(ValueError, match="the flow is of the layers"):
+                image(seq, given, SCANNER, flow=flow, **KW)
+    # A flow made by hand has no record; it may move blood only.
+    bare = [replace(m, labels=torch.zeros_like(m.labels)) for m in layers]
+    with pytest.raises(ValueError, match="not blood"):
+        scan_volume(seq, bare, SCANNER, flow=replace(flow, record={}), **KW)
+    with pytest.raises(ValueError, match="follow each other upwards"):
+        vv.vessel_flow(layers[::-1])
+
+
 def test_what_is_not_modelled_is_refused_by_name():
     layers, seq = stack(), gradient_echo(dummies=2)
     flow = blood(layers)
@@ -218,22 +286,3 @@ def test_cpu_and_cuda_agree():
         flow = blood(layers, heartbeat=Heartbeat(900.0))
         out.append(scan_volume(seq, layers, scanner, flow=flow, **KW).signal.cpu())
     assert relative(out[1], out[0]) < 2e-6
-def test_a_flow_of_other_layers_is_refused():
-    layers, seq = stack(), gradient_echo()
-    flow = blood(layers)
-    other = render_volume(
-        pt.PatientSpec("abdomen", "healthy", 5), matrix=N, fov_mm=FOV, slices=NZ, slice_mm=SLAB / NZ,
-        field_t=3.0,
-    )  # fmt: skip
-    for given in (list(other), layers[::-1]):
-        for image in (scan_volume, play_volume):
-            with pytest.raises(ValueError, match="the flow is of the layers"):
-                image(seq, given, SCANNER, flow=flow, **KW)
-    # A flow made by hand has no record; it may move blood only.
-    bare = [replace(m, labels=torch.zeros_like(m.labels)) for m in layers]
-    with pytest.raises(ValueError, match="not blood"):
-        scan_volume(seq, bare, SCANNER, flow=replace(flow, record={}), **KW)
-    with pytest.raises(ValueError, match="follow each other upwards"):
-        vv.vessel_flow(layers[::-1])
-
-
