@@ -90,7 +90,7 @@ crates/spectramr_io/src/core/hdf5_writer_tests.rs,194,cpu,test-support,R-CORE-05
 crates/spectramr_io/src/core/ismrmrd.rs,248,cpu,owner,R-CORE-058,ISMRMRD acquisitions as a Reader
 crates/spectramr_io/src/core/ismrmrd_attrs.rs,146,cpu,owner,R-CORE-062,Per-acquisition header arrays and XML scalars record
 crates/spectramr_io/src/core/ismrmrd_bound.rs,131,cpu,owner,R-CORE-063,Header-table allocation bound judged by stored bytes
-crates/spectramr_io/src/core/ismrmrd_flags.rs,148,cpu,owner,R-CORE-061,Imaging acquisition flag logic and row checks
+crates/spectramr_io/src/core/ismrmrd_flags.rs,157,cpu,owner,R-CORE-061,Imaging acquisition flag logic and row checks
 crates/spectramr_io/src/core/ismrmrd_head.rs,271,cpu,owner,R-CORE-059,Acquisition table compound located by field name
 crates/spectramr_io/src/core/ismrmrd_header.rs,143,cpu,owner,R-CORE-110,ISMRMRD XML header as a dict of scalars
 crates/spectramr_io/src/core/ismrmrd_heap.rs,133,cpu,impl,R-CORE-059,Variable-length payloads from HDF5 global heap

@@ -110,6 +110,7 @@ were combined, degraded and reconstructed with this library.
 | [architecture](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
 | [writers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/writers.md) | the file writers and their parity |
+| [MRD streaming](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mrd-streaming.md) | the Gadgetron/OpenRecon session protocol, server and client |
 | [spatial](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/spatial.md) | resampling onto a grid, rigid, affine and deformable registration, mask tools and skull stripping on CPU and CUDA |
 | [cleanup](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/cleanup.md) | N4 bias field correction, Gibbs ringing removal, defacing, susceptibility distortion and diffusion motion correction on CPU and CUDA |
 | [solvers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/solvers.md) | named reconstructions (CG-SENSE, L1-wavelet, ...) on CPU and CUDA, their metadata and checks |

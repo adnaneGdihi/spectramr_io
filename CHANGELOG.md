@@ -125,6 +125,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   water). CPU and CUDA.
 - `PulseqSequence.gradients`: the gradients of a `.seq` file as samples in T/m, for the stimulation
   estimates; `sequence_safety.sequence_rf_exposure`: B1+rms of all its pulses. See `docs/sequence-safety.md`.
+- `mrd_stream`: the ISMRMRD (MRD) streaming session protocol, with a TCP server and client, decoding
+  under length and time limits, and 2-D Cartesian gridding. No authentication or encryption; loopback
+  unless `allow_remote=True`. Not tested against a scanner. See `docs/mrd-streaming.md`.
 
 ## [0.1.0]
 
