@@ -123,7 +123,7 @@ def closed_changes(
     ideal_spoiling: bool, per_line: bool,
 ) -> list[Any]:  # fmt: skip
     """For each of ``flows`` what it adds to the ``(coil, line, nx)`` k-space of the object at rest.
-    The arguments are those of ``scanner_closed._kspace`` and ``scanner_lines.played_kspace``."""
+    The arguments are those of ``scanner_at_rest.at_rest`` and ``scanner_lines.played_kspace``."""
     import torch
 
     from spectramr_io.scanner_factor import Factor

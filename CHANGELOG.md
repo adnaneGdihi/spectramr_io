@@ -17,6 +17,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   norm; scans with gradient errors or concomitant fields, and scans at rest, keep their bits.
 - The sequences of the encodings of a phase contrast are written and read in a third of the time. A `tr_ms`
   that is too short for one is refused as such; the message named `venc_cm_s` and `te_ms`.
+- The encodings of a phase-contrast volume share the readout of the tissue at rest
+  (`scanner_at_rest.Encodings`).
 - Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
   stroke of its beat, and the inflow history runs over the beats before it.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`

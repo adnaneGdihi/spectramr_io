@@ -124,7 +124,7 @@ python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of t
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
-python/spectramr_io/phase_contrast_volume.py,146,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
+python/spectramr_io/phase_contrast_volume.py,153,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
 python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
@@ -133,7 +133,8 @@ python/spectramr_io/saturation_check.py,197,py,impl,R-TWIN-021,Refusals of a sat
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
 python/spectramr_io/saturation_scan.py,217,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
-python/spectramr_io/scanner_closed.py,342,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
+python/spectramr_io/scanner_at_rest.py,186,py,impl,R-TWIN-001,Closed-form k-space of layers at rest for one sequence or all encodings of a protocol
+python/spectramr_io/scanner_closed.py,246,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS

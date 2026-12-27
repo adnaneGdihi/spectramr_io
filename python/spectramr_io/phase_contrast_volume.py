@@ -66,6 +66,7 @@ def acquire_volume_phase_contrast(
     import torch
     from torch.nn import functional as F
 
+    from spectramr_io.scanner_at_rest import Encodings
     from spectramr_io.scanner_closed import noisy, scan_flows
     from spectramr_io.scanner_twin import _convert
     from spectramr_io.scanner_volume import _coils, play_flows
@@ -107,9 +108,11 @@ def acquire_volume_phase_contrast(
     )
     levels = np.zeros((len(flows), len(files), nz, ny))
     kept = torch.as_tensor(read.copy(), device=kspace.device)
-    for e, seq in enumerate(files):
-        lines = np.flatnonzero(read[:, e].any(axis=0))
-        taken = None if len(lines) == nz * ny else lines
+    per_file = [np.flatnonzero(read[:, e].any(axis=0)) for e in range(len(files))]
+    takens = [None if len(lines) == nz * ny else lines for lines in per_file]
+    if method == "closed":
+        scan["encodings"] = Encodings(files, takens)
+    for e, (seq, lines, taken) in enumerate(zip(files, per_file, takens, strict=True)):
         shots = run(seq, layers, exact, flows, [None] * len(flows), lines=taken, **scan)
         at = torch.as_tensor(lines, device=kspace.device)
         for p, shot in enumerate(shots):
