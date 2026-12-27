@@ -255,3 +255,17 @@ def test_cpu_and_cuda_agree():
     a, b = (run(head(d, slices=2), 4, spec, nuisance=nuisance, noise_seed=3) for d in DEVICES)
     assert torch.equal(a.activation, b.activation.cpu())
     assert (a.kspace - b.kspace.cpu()).abs().amax() < 1e-3 * a.kspace.abs().amax()
+
+
+def test_the_head_motion_is_not_a_draw_of_the_next_run():
+    from spectramr_io.functional_nuisance import HeadMotion, draw_poses
+
+    motion = HeadMotion(walk_mm=1.0, walk_deg=1.0, jerk_rate=0.0)
+    poses = [draw_poses(motion, 64, seed) for seed in range(3)]
+    assert np.array_equal(poses[0], draw_poses(motion, 64, 0))
+    steps = [np.diff(p, axis=0) for p in poses]
+    for seed in range(5):
+        g = torch.Generator().manual_seed(seed)
+        walk = torch.randn((64, 3), generator=g, dtype=torch.float64).numpy()[1:]
+        assert all(abs(np.corrcoef(s.ravel(), walk.ravel())[0, 1]) < 0.4 for s in steps)
+    assert np.std(np.concatenate(steps)) == pytest.approx(1.0, rel=0.1)
