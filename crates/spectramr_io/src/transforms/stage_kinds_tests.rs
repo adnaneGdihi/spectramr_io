@@ -24,6 +24,14 @@ fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
 }
 
 #[test]
+fn python_steps_are_in_name_order_and_have_no_build() {
+    let names = PYTHON_STEPS.map(|s| s.0);
+    assert!(names.is_sorted(), "{names:?}");
+    assert!(names.contains(&"CanonicalOrientation"));
+    assert_eq!(without_a_build(names), names.to_vec());
+}
+
+#[test]
 fn a_planted_repeat_is_named() {
     let planted = every_name().chain(["Gamma"]);
     assert_eq!(repeated(planted), Some("Gamma"));

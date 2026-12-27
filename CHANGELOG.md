@@ -13,6 +13,30 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
+- Changed: `dicom_series` items are (1, x, y, z) with the RAS affine of that array, the axes and frame
+  of NIfTI items. The direction in which an axis runs is still that of the file, so a scan and its converted
+  NIfTI can be mirrored; `reorient.canonical_tensor` makes them equal, and the plan
+  table lists the Python step `CanonicalOrientation`, which applies it.
+  They were (1, slice, row, column) beside an LPS affine of other axes, so results of runs on DICOM
+  folders change.
+- Changed: `quantitative` reads a DICOM folder as `dicom_series` does. Its maps and inputs from DICOM
+  folders are (1, x, y, z), as those from NIfTI files, and no longer (1, slice, row, column), so earlier
+  results through DICOM folders are not comparable. A folder of several volumes raises with their names,
+  and one without positions is refused.
+- `dicom_series` reads one slice at the cost of that slice, and one volume of a folder that holds
+  several: `volume` and `target_volume` in the entry. Without a name such a folder raises with its names.
+- Manifests of DICOM folders: profiles `dicom_folders`, `dicom_session_folders` and
+  `dicom_split_folders`, one record per volume, with the new columns `volume` and `target_volume`, and
+  nothing of the patient from a header. `manifest_build` takes `exclude_dirs`. See `docs/manifests.md`.
+- Fixed: the profiles `nist_mrf` and `zenodo_7789414` gave every file its own subject, so a split could put
+  one person on two sides. They are now scanned by volume with the person's folder as the subject, from
+  `external/nist_mrf/MRF_invivo_anon` and `external/zenodo_7789414/extracted`. Manifests of these two
+  datasets change and must be rebuilt, and splits drawn from the old ones are not by person.
+- `read.list_dicom` also gives each volume's RAS `affine`, the `acquisition` values `write_dicom` takes, and
+  one source `file`. `write.DICOM_IDENTITY` holds the keywords `write_dicom` copies from a source.
+- `reader_cache_configure_memo` sets the budget of the metadata the readers keep per process.
+- `read.dicom_files` lists the files a read of a DICOM folder opens; `staged_first_use` gives them in place
+  of the folder.
 - **Changed default:** the bound pool of deep grey matter has a ratio of 0.062 instead of the 0.050 of cortex
   (Hou 2024, 17 people at 3 T), with the spread of that paper. The MT ratio there rises by 5 points in a
   gradient-echo pair at 1.5 to 7 T, Z(+3.5 ppm) falls by 0.01 to 0.03, the asymmetry changes by 0.02 at 3 T and

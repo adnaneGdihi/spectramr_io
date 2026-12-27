@@ -1,0 +1,90 @@
+{
+ "profiles": [
+  {
+   "key": "dicom_folders",
+   "path": null,
+   "scan": {
+    "kind": "dicom",
+    "folders": [
+     "subject"
+    ]
+   },
+   "dataset": {
+    "name": "DICOM folders",
+    "kind": "dicom_series",
+    "standards": [
+     "dicom"
+    ],
+    "representation": "image",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "{subject}/{series}",
+    "files": {
+     "extension_set": []
+    }
+   }
+  },
+  {
+   "key": "dicom_session_folders",
+   "path": null,
+   "scan": {
+    "kind": "dicom",
+    "folders": [
+     "subject",
+     "session"
+    ]
+   },
+   "dataset": {
+    "name": "DICOM folders by session",
+    "kind": "dicom_series",
+    "standards": [
+     "dicom"
+    ],
+    "representation": "image",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "{subject}/{session}/{series}",
+    "files": {
+     "extension_set": []
+    }
+   }
+  },
+  {
+   "key": "dicom_split_folders",
+   "path": null,
+   "scan": {
+    "kind": "dicom",
+    "folders": [
+     "split",
+     "subject"
+    ]
+   },
+   "dataset": {
+    "name": "DICOM folders by split",
+    "kind": "dicom_series",
+    "standards": [
+     "dicom"
+    ],
+    "representation": "image",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "{split}/{subject}/{series}",
+    "files": {
+     "extension_set": []
+    }
+   }
+  }
+ ]
+}

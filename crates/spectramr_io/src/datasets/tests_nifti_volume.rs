@@ -6,7 +6,7 @@ use super::super::sample::precision::{Mode, PrecisionPlan};
 use super::index::Entry;
 use super::nifti_volume::volume;
 use super::tests_files::{nifti, nifti_at, scratch, val};
-use super::universal_image;
+use super::universal_image::{self, Format, Nifti};
 
 fn plan() -> PrecisionPlan {
     PrecisionPlan::new(Mode::Single, None).unwrap()
@@ -79,7 +79,7 @@ fn a_target_on_another_grid_keeps_the_affine_of_its_file() {
     let mut e = Entry::new(nifti(&dir.join("lf.nii"), &[4, 3, 5], &val), None);
     let target = nifti_at(&dir.join("hf.nii"), &[2, 6, 3], &own, &val);
     e.links.push(("target".into(), target));
-    let got = universal_image::item(&e, &plan(), volume).unwrap();
+    let got = universal_image::item(&e, &plan(), Nifti::READ).unwrap();
     assert_eq!(*got.subject.image("target").unwrap().affine(), own);
     assert_eq!(got.subject.image("image").unwrap().affine()[0][3], 0.0);
 }
