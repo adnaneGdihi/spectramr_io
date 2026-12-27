@@ -197,8 +197,8 @@ def test_head_motion_moves_later_volumes():
     spec = FunctionalSpec(ALWAYS, 1, regions=0)
     out = run(maps, 3, spec, nuisance=Nuisance(motion=motion))
     still = run(maps, 3, spec)
-    assert torch.equal(out.kspace[0], still.kspace[0])
-    assert not torch.allclose(out.kspace[2], still.kspace[2])
+    away = (out.kspace - still.kspace).abs().amax((1, 2, 3, 4)) / still.kspace.abs().amax()
+    assert away[0] < 5e-5 < 0.01 < away[2]
     np.testing.assert_array_equal(out.motion, poses)
 
 
@@ -208,6 +208,14 @@ def field(maps):
     y = torch.linspace(-1, 1, h, device=maps[0].pd.device)[:, None]
     x = torch.linspace(-1, 1, w, device=maps[0].pd.device)
     return 50 * torch.exp(-((y + 0.4) ** 2 + x**2) / 0.05) + 10 * x * y
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_default_shares_the_plays(device):
+    maps, spec = head(device), FunctionalSpec(ALWAYS, 1, radius_mm=15)
+    default = run(maps, 2, spec)
+    assert default.record["method"] == "shared"
+    assert torch.equal(default.kspace, run(maps, 2, spec, method="shared").kspace)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -227,6 +235,57 @@ def test_one_shared_play_agrees_with_the_cells_in_every_pose(device):
     assert len(np.unique(fast.motion, axis=0)) == 4
     assert (fast.kspace - full.kspace).abs().amax() < 1e-4 * full.kspace.abs().amax()
     assert torch.equal(fast.activation, full.activation)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_weights_of_the_fit_may_be_interpolated_over_a_readout(device, monkeypatch):
+    """Against the weights evaluated at every sample, with a field gradient and moving poses."""
+    from spectramr_io import scanner_tissue_sum as tissue_sum
+
+    monkeypatch.setattr(tissue_sum, "worth", lambda *_: False)
+    maps = head(device)
+    spec = FunctionalSpec(ALWAYS, 1, radius_mm=15)
+    motion = HeadMotion(walk_mm=1.0, walk_deg=1.0, jerk_rate=0.0)
+    scanner = dataclasses.replace(SCANNER, b0_hz=field(maps))
+    seen, nodes = [], tissue_sum._interpolation
+    monkeypatch.setattr(tissue_sum, "_interpolation", lambda t: seen.append(1) or nodes(t))
+    kw = {"scanner": scanner, "nuisance": Nuisance(motion=motion, seed=3)}
+    fast = run(maps, 4, spec, **kw).kspace
+    assert seen
+    seen.clear()
+    monkeypatch.setattr(tissue_sum, "_NODES", 10**6)
+    full = run(maps, 4, spec, **kw).kspace
+    assert not seen
+    assert 0 < (fast - full).abs().amax() < 3e-5 * full.abs().amax()
+
+
+def test_a_field_that_turns_far_in_a_readout_is_not_interpolated(monkeypatch):
+    from spectramr_io import scanner_tissue_sum as tissue_sum
+
+    def refuse(_):
+        raise AssertionError("interpolated")
+
+    monkeypatch.setattr(tissue_sum, "worth", lambda *_: False)
+    monkeypatch.setattr(tissue_sum, "_interpolation", refuse)
+    maps, spec = head("cpu"), FunctionalSpec(ALWAYS, 1, radius_mm=15)
+    with pytest.raises(AssertionError, match="interpolated"):
+        run(maps, 1, spec, scanner=dataclasses.replace(SCANNER, b0_hz=field(maps)))
+    # The field reaches 60 Hz and a readout lasts about 0.25 ms: 0.05 rad to either side.
+    monkeypatch.setattr(tissue_sum, "_SMOOTH_RAD", 0.02)
+    run(maps, 1, spec, scanner=dataclasses.replace(SCANNER, b0_hz=field(maps)))
+
+
+def test_the_interpolation_is_exact_for_polynomials():
+    from spectramr_io.scanner_tissue_sum import _NODES, _SMOOTH_RAD, _interpolation
+
+    t = np.linspace(0.02, 0.05, 2048)[None] + np.array([[0.0], [0.1]])
+    nodes, matrix = _interpolation(t)
+    x = np.linspace(-1, 1, 2048)
+    assert len(nodes) == _NODES and nodes[_NODES // 2] == 1024
+    for power in (0, 1, 5, _NODES - 1):
+        np.testing.assert_allclose(matrix @ x[nodes] ** power, x**power, atol=1e-11)
+    wave = np.exp(1j * _SMOOTH_RAD * x)
+    assert abs(matrix @ wave[nodes] - wave).max() < 2e-7
 
 
 def test_the_copies_of_a_sequence_start_from_equilibrium():

@@ -92,18 +92,29 @@ class Physiology:
 
 def draw_physiology(
     seed: int, *, breath_hold: bool = False, gated: bool = False, shots_per_beat: int = 1,
-    levels: int = 6,
+    levels: int = 6, period_s: tuple[float, float] = (3.5, 5.5),
+    rr_ms: tuple[float, float] = (750.0, 1100.0), start: tuple[float, float] = (0.0, 1.0),
 ) -> Physiology:  # fmt: skip
-    """A period of 3.5 to 5.5 s and an RR interval of 750 to 1100 ms, each started anywhere; the
-    gate, if any, at 70 percent of the interval. The amplitudes belong to the patient."""
+    """A breath of ``period_s`` and an RR interval of ``rr_ms``, each uniform in its range (equal ends for one
+    value). The breath starts anywhere, the beat within the share ``start`` of its interval; the gate, if any,
+    is at 70 percent of the interval. The amplitudes belong to the patient."""
     import torch
+
+    for name, (low, high) in (("period_s", period_s), ("rr_ms", rr_ms), ("start", start)):
+        if not 0 <= low <= high < np.inf or (low == 0 and name != "start"):
+            raise ValueError(f"{name}: needs 0 < low <= high, got {(low, high)}")
+    if start[1] > 1:
+        raise ValueError(f"start is a share of the beat, 0 to 1, got {start}")
+
+    def within(limits: tuple[float, float], share: float) -> float:
+        return limits[0] + (limits[1] - limits[0]) * share
 
     g = torch.Generator().manual_seed(int(seed))
     period, breath, rr, beat = torch.rand(4, generator=g, dtype=torch.float64).tolist()
-    rr = 750.0 + 350.0 * rr
+    rr = within(rr_ms, rr)
     return Physiology(
-        None if breath_hold else Breathing(3.5 + 2.0 * period, breath),
-        Heartbeat(rr, beat, 0.7 * rr if gated else None, shots_per_beat),
+        None if breath_hold else Breathing(within(period_s, period), breath),
+        Heartbeat(rr, within(start, beat), 0.7 * rr if gated else None, shots_per_beat),
         levels,
     )
 

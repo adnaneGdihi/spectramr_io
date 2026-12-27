@@ -42,10 +42,40 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (`scanner_at_rest.Encodings`).
 - Flowing blood follows the real beats of an irregular rhythm: what passes in a systole is the stroke of its
   beat, and the inflow history runs over the beats before it.
+- Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
+  100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
+  in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one
+  shaped pulse, block pulses and the CPU give the same bits.
+  Two short pulses are slower: 2 of 10 ms at 128 x 128 take 0.91 s instead of 0.76 s with seven lines, 0.15 s
+  instead of 0.06 s with none.
+- Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
+  1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
+  matter is not that of a table: `values=`, or pools made by hand.
+- `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
+  each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
+- `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
+  negative responses (`relative_amplitudes`), draining veins (`Veins`), networks that correlate
+  (`Rest(between=...)`), and the truth of a series as `percent_change`, `correlation`, `vein_fraction`
+  and `vein_courses`. Off by default, without change.
+- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
+  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
+  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
+- Changed default: `functional_series` plays all regions and head poses of a slice at once
+  (`method="shared"`), more than ten times faster for a head that moves, with and without a B0 field. The series
+  differs from that of `method="tissues"`, the default before, by the tolerance of its fit: 4e-5 of the
+  largest sample, 0.001 in a percent change of 1.4 and 0.07 % of a tSNR without a field, 2e-4 of the
+  largest sample with one.
+- Node-local copies: a test that failed on file systems that reuse inodes at once is fixed, and `docs/readers.md`
+  states which rewrites of a source or a copy go unseen. The library is unchanged.
+- Fixed: a played sequence lost an eddy current that is slow against its TR whenever the lag came near 0 on a flat
+  part, again in every repetition. A term is now dropped 14 time constants after the last change of the gradient, and the
+  gradient is cut as finely as the terms that are left need. Scans with eddy currents change; without them every
+  sample is the same to the bit.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
   heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
+  `draw_physiology` takes the ranges of the breath, the RR interval and the start of the beat.
 - `PatientSpec(heart=HeartFunction(...))`: ejection fraction, size of the cavity and wall, and how the wall of an
   infarct moves (hypokinetic, akinetic, dyskinetic or by depth) and thins as a scar;
   `heart_function.ventricle_truth` gives masks, thickening, circumferential strain, volume and ejection
@@ -59,13 +89,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   of every frame. Its lines are in the steady state (`scanner_running.play_running`), or start up on request;
   concomitant fields and nonlinear gradients are in them, and eddy currents in RF-spoiled ones; balanced ones
   refuse those, and concomitant fields below 0.5 T with B0 across the bore. `record["order_error"]` says how far its
-  lines are off because each remembers the one before, where that was measured.
-- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
-  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
-  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
-- `functional_series(method="shared")`: one play for all regions and head poses of a slice, about ten times
-  faster for a head that moves without a B0 field. With the air field of a patient it can be slower than the
-  default, which is unchanged. See `docs/functional-twin.md`.
+  lines are off because each remembers the one before, where that was measured. `method="stepped"` plays the
+  lines of a balanced cine in their order, one rotation of every cell per pulse, and has both. `offset_mm` places the slice
+  along z. Concomitant fields are those of the gradients with their eddy currents.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
