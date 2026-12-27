@@ -290,7 +290,12 @@ for each tissue, off-resonance, B1 and place in the slice profile, not the end o
 (balanced), 0.004 (RF-spoiled) and less than 0.0001 (ideally spoiled). After 20 dummies a balanced sequence of TR 3.4 ms is still 0.33 off.
 With `start_up=True` a real-time cine begins right after the dummies of `seq`, as a real scan does; `record["settling_lines"]`
 says how many lines are not steady yet. Diffusion between the pulses is left out, and refused where it would take more than 1 percent.
-Eddy currents, concomitant and nonlinear gradient fields and errors of the scanner's own `Motion` are refused in a cine.
+Eddy currents, concomitant fields and nonlinear gradients are in it too (`running_errors`), as a phase of every cell per line and
+per sample. Each line is taken as repeated for ever: its eddy currents are periodic and its concomitant phase is the same
+in every repetition. Against long plays of the engine that is off by less than 0.0005, where the effect itself is 0.015 to 0.39; by up
+to 0.005 where neighbouring lines differ (concomitant fields of a balanced sequence at 64 mT with B0 across, effect 1.0; eddy
+currents of 5 ms), because a real line remembers the one before. The jumps between lines of a gated scan, whose eddy currents
+disturb a balanced steady state, are not in it. `start_up` refuses all three, and a cine refuses the scanner's own `Motion`.
 
 **What a line does not remember.** Each line is that of a patient who has always been in its state: the magnetisation does not know
 that the wall, or the slice of tissue, was elsewhere a moment ago. Against particles that keep their magnetisation

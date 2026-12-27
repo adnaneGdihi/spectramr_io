@@ -9,7 +9,9 @@ from _bloch_lines import lines, materials, shots
 from _error_problems import relative
 from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
 from spectramr_io.pulseq import read_pulseq
+from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_states import play_states
 from spectramr_io.scanner_steady import balanced, coherences, repetition
@@ -81,8 +83,7 @@ def test_errors_of_the_scanner_are_those_of_a_long_play(device, kind):
     """Slice profile, B1, a late gradient and a spread of the field, once the engine has run long enough:
     short T1 makes that few pulses."""
     seq = sequence(*kind, dummies=60)
-    maps = heart(device)
-    maps = replace(maps, t1_ms=maps.t1_ms * 0 + 40.0, t2_ms=maps.t2_ms * 0 + 15.0)
+    maps = short(heart(device))
     b1 = torch.ones_like(maps.pd)
     b1[:, N:] = 0.8
     errors = ScannerErrors(slice_profile="bloch", gradient_delay_us=(2.0, 0.0, 0.0), slice_bins=9)
@@ -95,6 +96,62 @@ def test_errors_of_the_scanner_are_those_of_a_long_play(device, kind):
         got = run(seq, maps, scanner)
         assert relative(got.signal[0].cpu(), want.signal.unflatten(1, (N, N)).cpu()) < 5e-3
         assert got.noise_std == pytest.approx(float(want.noise_std[0]))
+
+
+def short(maps, t1=40.0, t2=15.0):
+    return replace(maps, t1_ms=maps.t1_ms * 0 + t1, t2_ms=maps.t2_ms * 0 + t2)
+
+
+BENT = GradientNonlinearity(x={"x3-3xy2": 2.0}, y={"x3-3xy2": 1.5}, radius_mm=100.0)
+FULL = {"eddy": ((0.01, 1.0),), "slice_profile": "bloch", "slice_bins": 9}
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize(
+    ("kind", "change", "close"),
+    [
+        (SSFP, {"concomitant": True}, 2e-4),
+        (GRE, {"concomitant": True}, 2e-4),
+        (SSFP, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
+        (GRE, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
+        (SSFP, {"errors": ScannerErrors(eddy=((0.01, 100.0),), eddy_merge_per_m=0.2)}, 1e-3),
+        (GRE, {"errors": ScannerErrors(**FULL, gradient_delay_us=(2.0, 0.0, 0.0))}, 1e-3),
+        # Every line has another concomitant phase per repetition, and remembers that of the one before.
+        (SSFP, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 8e-3),
+        (GRE, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 5e-4),
+    ],
+)  # fmt: skip
+def test_bent_and_late_gradients_are_those_of_a_long_play(device, kind, change, close):
+    seq, maps = sequence(*kind, dummies=60), short(heart(device))
+    maps = replace(maps, field_t=change.get("field_t", 1.5))
+    scanner = replace(SCANNER, **change)
+    low = {"min_amplitude": 1e-3} if kind is SSFP and "errors" in change else {}
+    want, plain = (
+        play(seq, maps, v, matrix=(N, N), noise_seed=None, **low).signal.unflatten(1, (N, N)).cpu()
+        for v in (scanner, replace(SCANNER, field_t=scanner.field_t))
+    )
+    got = run(seq, maps, scanner).signal[0].cpu()
+    assert relative(got, want) < close < 0.01 < relative(want, plain)
+
+
+def test_an_eddy_current_of_the_phase_encoding_reaches_into_the_readout():
+    """A long one after 5 ms, ideally spoiled, so the engine can follow it."""
+    seq, maps = sequence(*GRE, ideal=True, dummies=60), short(heart())
+    scanner = replace(SCANNER, errors=ScannerErrors(eddy=((0.02, 5.0),)))
+    want = play(seq, maps, scanner, matrix=(N, N), noise_seed=None).signal.unflatten(1, (N, N))
+    assert relative(run(seq, maps, scanner).signal[0], want) < 6e-3
+    with pytest.raises(ValueError, match="start_up"):
+        run(seq, maps, scanner, start=(np.zeros(4, int), np.arange(4)))
+
+
+def test_a_periodic_eddy_current_leaves_no_moment():
+    seq = sequence(*GRE)
+    rep = repetition(seq, 1.5, (0.0, 0.0, 0.0))
+    wave = Waveform(seq, rep, (0.0, 0.0, 0.0))
+    wave.samples = np.arange(len(wave.t))
+    for tau in (1e-4, 1e-3, 0.1):
+        more = wave.eddy([(0.01, tau)])
+        assert np.abs(more).max() > 0.01 and np.abs(more[-1]).max() < 1e-6 * np.abs(more).max()
 
 
 def test_states_played_together_are_those_played_alone_and_dummies_do_not_matter():
@@ -138,8 +195,6 @@ def test_without_a_step_of_phase_the_coherences_sum_to_the_closed_form():
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"concomitant": True}, "concomitant"),
-        ({"errors": ScannerErrors(eddy=((0.01, 5.0),))}, "eddy"),
         ({"errors": ScannerErrors(motion=Motion(np.ones((N + 20, 3)), np.zeros((N + 20, 3))))},
          "motion"),
         ({"field_t": 3.0}, "field_t"),

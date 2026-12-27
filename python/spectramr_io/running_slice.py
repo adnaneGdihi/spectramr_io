@@ -46,7 +46,12 @@ class SliceStates:
         from spectramr_io.scanner_volume import _coils, _layered
 
         errors = scanner.errors or scanner_errors.ScannerErrors()
-        first = states[0]
+        first, bend = states[0], errors.gradient_nonlinearity
+        #: Whether a cell is encoded elsewhere than on the grid, or by more than its place.
+        self.bent = bool(
+            scanner.concomitant or any(a for a, _ in errors.eddy)
+            or (bend is not None and not bend.linear())
+        )  # fmt: skip
         self.rep = rep = _served(seq, first, scanner, errors)
         self.device, self.shape = first.pd.device, tuple(first.pd.shape)
         on = lambda v: torch.as_tensor(np.asarray(v), dtype=torch.float64, device=self.device)  # noqa: E731
@@ -143,6 +148,15 @@ class SliceStates:
                 if total < left}  # fmt: skip
         return [v for i, v in enumerate(out) if i not in weak]
 
+    def kinds(self) -> tuple[Any, Any, Any, Any]:
+        """T1, T2 (s) and B1 of every distinct material, and which one each cell is."""
+        import torch
+
+        rows, of = torch.unique(
+            torch.stack([self.t1, self.t2, self.b1]), dim=1, return_inverse=True
+        )
+        return *rows, of
+
     def waved(self, order: int) -> Any:
         """What the precession and the moment of ``order`` repetitions make of each cell."""
         import torch
@@ -159,15 +173,8 @@ class SliceStates:
 
 
 def _served(seq: Any, maps: Any, scanner: Any, errors: Any) -> Repetition:
-    bend = errors.gradient_nonlinearity
-    for name, there in (
-        ("concomitant fields", scanner.concomitant),
-        ("nonlinear gradients", bend is not None and not bend.linear()),
-        ("eddy currents, which leave no two repetitions alike,", any(a for a, _ in errors.eddy)),
-        ("motion of the scanner's own", errors.motion is not None),
-    ):
-        if there:
-            raise ValueError(f"steady state: {name} are not in it")
+    if errors.motion is not None:
+        raise ValueError("steady state: motion of the scanner's own is not in it")
     if float(scanner.field_t) != float(maps.field_t):
         raise ValueError(
             f"play: scanner.field_t {scanner.field_t} is not maps.field_t {maps.field_t}"

@@ -8,6 +8,7 @@ import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
 from spectramr_io.cine import acquire_cine, history_error, measured_phase, retrospective_plan
+from spectramr_io.cine_order import rows_of
 from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
 from spectramr_io.pulseq import read_pulseq
@@ -285,3 +286,14 @@ def test_the_record_says_how_far_the_heart_goes_through_the_slice(seq):
     assert breathing.record["through_slice_mm"] == pytest.approx(-full)
     assert breathing.record["history_error"] == history_error(-full, True)
     assert history_error(4.0, False) == 0.049 and history_error(10.0, True) > 0.15
+
+
+def test_the_errors_of_the_scanner_are_in_a_cine(seq):
+    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(eddy=((0.02, 1.0),)))
+    given = {"frames": 2, "matrix": (N, N), "noise_seed": None}
+    physiology = pm.Physiology(BREATH, HEART, levels=3)
+    plain, got = (acquire_cine(seq, painter(), s, physiology, **given) for s in (SCANNER, bent))
+    maps = got.maps[got.truth[1]]
+    own = play_running(seq, [maps], bent, matrix=(N, N)).signal[0]
+    assert relative(got.true_kspace()[1], own[:, rows_of(seq, N, FOV)[0].tolist()]) < 1e-5
+    assert relative(got.kspace, plain.kspace) > 0.02

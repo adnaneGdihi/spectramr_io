@@ -4,8 +4,9 @@ state (``scanner_steady``), or on request as the scan approaches it from its fir
 A Cartesian line sees of every cell one complex weight, the magnetisation after its pulse, times what the
 time since that pulse makes of it. So a state is one weighted image, whose lines are sums over the
 cells: exact, for any number of tissues, field maps of B0 and B1, a slice profile and a spread of the
-field within a voxel. Refused by name: eddy currents, concomitant and nonlinear gradients, motion of
-the scanner's own, a phase encoding that is not over when the readout begins. SIMULATED data.
+field within a voxel. Eddy currents, concomitant fields and nonlinear gradients take ``running_errors``. Refused
+by name: motion of the scanner's own, a phase encoding that is not over when the readout begins. SIMULATED
+data.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.running_errors import bent_steady
 from spectramr_io.running_slice import SliceStates, Term, nodes, wave
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_steady import balanced, coherences, settle
 
 __all__ = ["Running", "play_running"]
@@ -41,14 +44,6 @@ class Running:
     first: Any = None
 
 
-def _kinds(s: SliceStates) -> tuple[Any, Any, Any, Any]:
-    """T1, T2 (s) and B1 of every distinct material, and which one each cell is."""
-    import torch
-
-    rows, of = torch.unique(torch.stack([s.t1, s.t2, s.b1]), dim=1, return_inverse=True)
-    return *rows, of
-
-
 def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term], Any]:
     """``([(term or None, (time or 1, cell))], terms, times)`` in the steady state: what readouts take of each
     cell, one entry for every image that has lines of its own."""
@@ -62,7 +57,7 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term], Any]:
             turns = s.hz * rep.tr_s + rep.turn
             total = total + complex(share[i]) * balanced(s.t1, s.t2, flip, turns, rep.tr_s)
         return [(None, total[None])], [], None
-    t1, t2, b1, of = _kinds(s)
+    t1, t2, b1, of = s.kinds()
     each = [coherences(rep, t1, t2, rep.flip * float(v) * b1) for v in s.flips[:, -1]]
     orders, amps = each[0][0], torch.stack([a for _, a in each], 1)  # (order, bin, kind)
     size = amps.abs().amax(2).cpu().numpy()
@@ -127,7 +122,7 @@ def _started(
     whole = [Term(0, s.on(v.real) + 1j * s.on(v.imag), torch.ones_like(s.kx, dtype=torch.bool),
                    torch.ones_like(s.ky, dtype=torch.bool), None) for v in (s.share(0),)]  # fmt: skip
     if terms:
-        t1, t2, b1, of = _kinds(s)
+        t1, t2, b1, of = s.kinds()
         n = 1 if s.rep.spoiled else 2 * math.ceil(9.0 * float(t2.max()) / s.rep.tr_s) + 2
         grid = torch.arange(n, dtype=torch.float64, device=s.device)[:, None] / n
         zero = torch.zeros_like(t1)
@@ -205,6 +200,14 @@ def play_running(
     beginning, one repetition after the other: ``first`` then holds those before it had settled, each as if the
     patient had been in its state since the first pulse."""
     s = SliceStates(seq, states, scanner, matrix, threads)
+    if s.bent:
+        if start is not None:
+            raise ValueError(
+                "start_up: eddy currents, concomitant fields and nonlinear gradients are in the steady "
+                "state alone"
+            )
+        errors = scanner.errors or ScannerErrors()
+        return Running(bent_steady(s, scanner, errors, seq), s.noise_std, s.flat)
     images, terms, _ = _weights(s)
     signal = _steady(s, images, len(s.coils))
     first = None if start is None else _started(s, images, terms, *map(np.asarray, start))
