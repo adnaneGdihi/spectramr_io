@@ -81,6 +81,7 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod nufft;
+mod parcels;
 mod patient;
 #[cfg(feature = "cuda")]
 mod patient_cuda;
@@ -215,6 +216,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
+    parcels::register(m)?;
     patient::register(m)?;
     #[cfg(feature = "cuda")]
     patient_cuda::register(m)?;

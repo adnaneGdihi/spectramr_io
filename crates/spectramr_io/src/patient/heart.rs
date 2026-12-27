@@ -145,7 +145,13 @@ pub fn build(
     let mut region = [endo, epi];
     if let Some((b, v)) = &ventricle {
         region = v.radii(true);
-        put(record, "heart", Rec::M(b.record(phase.beat, dz)));
+        let mut heart = b.record(phase.beat, dz);
+        let mut of = Record::new();
+        put(&mut of, "centre_mm", floats(&hub));
+        put(&mut of, "rest_mm", floats(&[34.0 * right, 33.0, LENGTH]));
+        put(&mut of, "now_mm", floats(&rv));
+        put(&mut heart, "right", Rec::M(of));
+        put(record, "heart", Rec::M(heart));
     }
     Ok(Heart {
         centre: c,

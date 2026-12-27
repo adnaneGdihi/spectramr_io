@@ -1,0 +1,253 @@
+"""Blood that enters the slice of a cine: its history against closed forms, its volume, and the cine."""
+
+import numpy as np
+import pytest
+import torch
+from spectramr_io import patient_motion as pm
+from spectramr_io.balanced_history import over_rest
+from spectramr_io.blood_flow import inflow_ratio
+from spectramr_io.chamber_flow import Track, chambers
+from spectramr_io.cine import acquire_cine
+from spectramr_io.heart_function import HeartFunction
+from spectramr_io.patient_twin import PatientSpec, render_phases
+from spectramr_io.pulseq import read_pulseq
+from spectramr_io.scanner_running import play_running
+from spectramr_io.scanner_steady import balanced
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.sequence_library import write_sequence
+from test_scanner_closed import devices
+
+N, FOV, TR = 48, 300.0, 0.006
+SPEC = PatientSpec("heart", "healthy", 3, heart=HeartFunction())
+SCANNER = ScannerCondition(1.5, 2, coil_seed=3)
+HEART = pm.Heartbeat(900.0, 0.1)
+
+
+def painter(device="cpu", spec=SPEC, matrix=N):
+    return lambda phases: render_phases(
+        spec, phases, matrix=matrix, fov_mm=FOV, field_t=1.5, device=device
+    )
+
+
+def sequence(family, **kw):
+    kw = {"matrix": (N, N), "fov_mm": (FOV, FOV), "slice_mm": 8.0, "tr_ms": 1e3 * TR, **kw}
+    return read_pulseq(write_sequence(family, dummies=4, **kw).encode())
+
+
+@pytest.fixture(scope="module")
+def ssfp():
+    return sequence("balanced_ssfp", flip_deg=50.0)
+
+
+def cine(seq, device="cpu", heart=HEART, breathing=None, spec=SPEC, scanner=SCANNER, **kw):
+    kw = {"frames": 12, "noise_seed": None, "inflow": True, "acceleration": 4} | kw
+    return acquire_cine(
+        seq, painter(device, spec), scanner, pm.Physiology(breathing, heart), matrix=(N, N), **kw
+    )
+
+
+def kinds(device, t2, flips, turns):
+    """The relaxation, flips and steady signal of kinds of blood, as ``over_rest`` takes them."""
+    on = {"dtype": torch.float64, "device": device}
+    flips, turns = torch.tensor(flips, **on), torch.tensor(turns, **on)
+    t1, t2 = (torch.full_like(turns, v) for v in (1.5, t2))
+    return {
+        "flips": flips, "e1": torch.exp(-TR / t1), "e2": torch.exp(-TR / t2), "turns": turns,
+        "still": balanced(t1, t2, flips, turns, TR),
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("t2", [0.25, 1e-9])
+@pytest.mark.parametrize("crossing", [1, 5, 40])
+def test_blood_of_one_speed_is_that_of_the_closed_form(crossing, t2, device):
+    # Everything rises by the ``crossing``-th part of the slice from pulse to pulse, one parcel each.
+    step, pulses = 8.0 / crossing, 100
+    edges = np.arange(-pulses - 2, crossing + 1) * step - 4.0
+    rising = Track(np.stack([edges, edges]), 0.0, 1.0, np.full(pulses, 1e6))
+    got = over_rest(
+        [rising], np.zeros(pulses), np.arange(pulses) * step, [pulses - 1],
+        **kinds(device, t2, [[0.8]], [0.5]), low=-4.0, width=8.0, periodic=False,
+    )  # fmt: skip
+    want = inflow_ratio(
+        8e-3 / crossing / TR, thickness_m=8e-3, tr_s=TR, flip_rad=0.8, t1_s=1.5, t2_s=t2,
+        balanced=t2 > 1e-3,
+    )  # fmt: skip
+    assert abs(complex(got[0, 0, 0]) - float(want)) < 1e-4 * float(want)
+
+
+def plain(tracks, level, lift, wanted, k, low, width, laps):
+    """``over_rest`` parcel by parcel and pulse by pulse in double precision, ``laps`` times over."""
+    k = {n: v.cpu().numpy() for n, v in k.items()}
+    out = np.ones((len(wanted), len(tracks), len(k["e1"])), complex)
+    fall = k["e2"] * np.exp(-2j * np.pi * k["turns"])
+    for g, t in enumerate(tracks):
+        m = np.zeros((t.heights.shape[1] - 1, len(fall)), complex)
+        z = np.ones(m.shape)
+        middle = t.first + (np.arange(len(m)) + 0.5) * t.one
+        for i in range(laps * len(level)):
+            q = i % len(level)
+            row = min(int(level[q]), len(t.heights) - 2)
+            at = t.heights[row] + (t.heights[row + 1] - t.heights[row]) * (level[q] - row) + lift[q]
+            m, z = m * fall, 1 + (z - 1) * k["e1"]
+            gone = middle > t.held[q]
+            m[gone], z[gone] = 0, 1
+            place = np.floor((0.5 * (at[1:] + at[:-1]) - low) / width).astype(int)
+            inside = ~gone & (place >= 0) & (place < len(k["flips"]))
+            c, s = (f(k["flips"][place[inside]]) for f in (np.cos, np.sin))
+            x, zz = m[inside], z[inside]
+            m[inside] = c * x.real + s * zz + 1j * x.imag
+            z[inside] = c * zz - s * x.real
+            if q in wanted and i >= (laps - 1) * len(level) and inside.any():
+                high = low + width * len(k["flips"])
+                size = np.diff(np.clip(at, low, high))[inside, None]
+                rest = (size * k["still"][place[inside]]).sum(0)
+                out[wanted.index(q), g] = (size * m[inside]).sum(0) / rest
+    return out
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("periodic", [False, True])
+def test_the_kernel_is_the_plain_recursion(periodic, device):
+    rest, full = painter()([(0.0, 0.0), (0.0, 1.0)])
+    share = np.arange(60) / 60
+    beat, lift = pm.contraction(share), 3.0 * np.sin(2 * np.pi * share)
+    both = chambers(rest, full, 1.0)
+    tracks = [c.track(beat, lift, (-6.0, 6.0), 20) for c in both.values()]
+    k = kinds(device, 0.05, [[0.3, 0.2], [0.9, 0.6], [0.3, 0.2]], [0.5, 0.31])
+    k["e1"], k["e2"] = k["e1"] ** 5, k["e2"] ** 5  # a lap of five times the length
+    k["still"] = k["still"].clone() + 0.1
+    level, wanted = both["left"].level(beat), [0, 7, 31, 59]
+    got = over_rest(tracks, level, lift, wanted, **k, low=-6.0, width=4.0, periodic=periodic)
+    want = plain(tracks, level, lift, wanted, k, -6.0, 4.0, 12 if periodic else 1)
+    assert got.shape == want.shape == (4, 2, 2)
+    np.testing.assert_allclose(got.cpu().numpy(), want, rtol=2e-4)
+
+
+@pytest.mark.parametrize("stage", [None, "chronic"])
+def test_the_chambers_hold_the_volume_of_the_record(stage):
+    spec = SPEC if stage is None else PatientSpec("heart", "infarct", 3, stage=stage, heart=HeartFunction())  # fmt: skip
+    rest, half, full = painter(spec=spec, matrix=128)([(0.0, 0.0), (0.0, 0.5), (0.0, 1.0)])
+    left = chambers(rest, full, 1.0)["left"]
+    for maps, beat in ((rest, 0.0), (half, 0.5), (full, 1.0)):
+        assert left.total(beat) == pytest.approx(maps.record["heart"]["now"]["volume_ml"], rel=2e-3)
+
+
+def test_blood_keeps_the_volume_below_it_and_leaves_when_there_is_no_room():
+    rest, full = painter()([(0.0, 0.0), (0.0, 1.0)])
+    share = np.arange(200) / 200
+    beat = pm.contraction(share)
+    for name, chamber in chambers(rest, full, 1.0).items():
+        t = chamber.track(beat, np.zeros(200), (-4.0, 4.0), 32)
+        volume = t.first + t.one * np.arange(t.heights.shape[1])
+        for row, below in zip(t.heights, chamber.below, strict=True):
+            there = volume < below[-1]
+            np.testing.assert_allclose(np.interp(row[there], chamber.z, below), volume[there], atol=2e-2)  # fmt: skip
+        gone = volume[:-1] + 0.5 * t.one > t.held[:, None]
+        assert not gone[0].any()  # room for all at end-diastole
+        # At mid-height only the left ventricle ejects so much that blood of the slice leaves it.
+        assert gone.any() == (name == "left")
+        inside = np.diff(np.clip(t.heights[0], -4.0, 4.0)).astype(bool).sum()
+        assert inside in (32, 33)
+
+
+@pytest.mark.parametrize("device", devices())
+def test_blood_that_stays_changes_nothing(ssfp, device):
+    still = PatientSpec("heart", "healthy", 3, heart=HeartFunction(ejection_fraction=0.05))
+    scan = cine(ssfp, device, spec=still)
+    moved = cine(ssfp, device)
+    assert max(abs(v - 1) for v in moved.record["inflow_gain"]) > 0.05
+    off = cine(ssfp, device, inflow=False)
+    assert off.record["inflow_gain"] is None
+    assert torch.equal(off.kspace == 0, moved.kspace == 0)
+    assert np.array_equal(off.states[off.truth], moved.states[moved.truth])
+    assert max(scan.record["inflow_gain"]) < max(moved.record["inflow_gain"])
+
+
+@pytest.mark.parametrize("kind", ["ssfp", "spoiled"])
+def test_a_regular_beat_followed_pulse_by_pulse_is_the_periodic_one(ssfp, kind):
+    seq = ssfp if kind == "ssfp" else sequence("gradient_echo", flip_deg=20.0, te_ms=2.0)
+    regular = cine(seq)
+    beats = pm.Heartbeat(900.0, 0.1, beats_ms=(900.0,) * 4, before=1)
+    listed = cine(seq, heart=beats)
+    off = cine(seq, inflow=False)
+    size = (regular.kspace - off.kspace).norm()
+    assert size > 0.02 * off.kspace.norm()
+    assert (regular.kspace - listed.kspace).norm() < 0.1 * size
+
+
+def test_both_methods_have_the_same_blood(ssfp):
+    ways = [cine(ssfp, method=m) for m in ("steady", "stepped")]
+    assert (ways[0].kspace - ways[1].kspace).norm() < 1e-4 * ways[0].kspace.norm()
+    assert (ways[0].still - ways[1].still).norm() < 1e-4 * ways[0].still.norm()
+
+
+def test_both_methods_have_the_same_blood_under_concomitant_fields(ssfp):
+    bent = ScannerCondition(1.5, 2, coil_seed=3, concomitant=True)
+    adds = [
+        cine(ssfp, method=m, scanner=bent).kspace
+        - cine(ssfp, method=m, scanner=bent, inflow=False).kspace
+        for m in ("steady", "stepped")
+    ]
+    assert (adds[0] - adds[1]).norm() < 0.01 * adds[0].norm()
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize(
+    ("family", "more"),
+    [
+        ("balanced_ssfp", {}), ("gradient_echo", {"spread": True}),
+        ("balanced_ssfp", {"concomitant": True}),
+    ],
+)  # fmt: skip
+def test_gains_multiply_the_cells_of_a_steady_state(family, more, device):
+    seq = sequence(family, flip_deg=50.0, **({} if family == "balanced_ssfp" else {"te_ms": 2.0}))
+    maps = painter(device)([(0.0, 0.0), (0.0, 1.0)])
+    if "spread" in more:
+        more = {"b0_spread_hz": torch.full((3, *maps[0].pd.shape), 20.0, device=device)}
+    scanner = ScannerCondition(1.5, 2, coil_seed=3, **more)
+    heavy = torch.full((2, maps[0].pd.numel()), 1.0 + 0j, device=device, dtype=torch.complex64)
+    heavy[1] = 0.5j
+    play = lambda **kw: play_running(seq, maps, scanner, matrix=(N, N), **kw).signal  # noqa: E731
+    plain, got = play(), play(gains=[heavy, heavy])
+    assert got.shape == (2, 2, *plain.shape[1:])
+    limit = 2e-6 * float(plain.abs().max())
+    assert (got[:, 0] - plain).abs().max() < limit
+    assert (got[:, 1] - 0.5j * plain).abs().max() < limit
+    with pytest.raises(ValueError, match="gains are those"):
+        play(gains=[heavy, heavy], start=(np.zeros(4, int), np.arange(4)))
+
+
+def test_a_frame_of_all_lines_without_noise_shows_the_blood_of_its_truth(ssfp):
+    slow = pm.Heartbeat(60000.0, 0.8)  # at rest during the scan, between both fillings
+    scan = cine(ssfp, heart=slow, frames=2, acceleration=1)
+    assert torch.allclose(scan.kspace, scan.true_kspace(), rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("mode", ["prospective", "retrospective"])
+def test_gated_and_breathing_cines_take_it(ssfp, mode):
+    heart = pm.Heartbeat(900.0, gate_ms=20.0 if mode == "prospective" else None)
+    kw = {"mode": mode, "frames": 8, "views": 6, "acceleration": 1}
+    held = cine(ssfp, heart=heart, **kw)
+    breath = cine(ssfp, heart=heart, breathing=pm.Breathing(4.0, 0.2), **kw)
+    # The frames of a gated cine are those of a breath held out.
+    assert torch.allclose(held.true_kspace(), breath.true_kspace(), rtol=0, atol=1e-6)
+    assert not torch.allclose(held.kspace, breath.kspace)
+
+
+def test_the_record_names_what_is_assumed(ssfp):
+    record = cine(ssfp).record
+    assert record["filling"]["left"] == 0.259 and record["inflow"] == "plug"
+    assert cine(ssfp, inflow=False).record["inflow"] is None
+    assert record["filling"]["assumed"] == {"rr_ms_of_the_rates": 925.0, "atrial": 0.14}
+
+
+def test_what_inflow_does_not_have_is_refused(ssfp):
+    with pytest.raises(ValueError, match="does not beat"):
+        cine(ssfp, heart=None)
+    with pytest.raises(ValueError, match="HeartFunction"):
+        cine(ssfp, spec=PatientSpec("heart", "healthy", 3))
+    with pytest.raises(ValueError, match="inflow_profile 'laminar'"):
+        cine(ssfp, inflow_profile="laminar")
+    with pytest.raises(ValueError, match="start_up: the inflow"):
+        cine(ssfp, start_up=True)

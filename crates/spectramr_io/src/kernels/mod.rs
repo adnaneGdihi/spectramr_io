@@ -14,6 +14,7 @@ pub mod math;
 pub mod mkl;
 pub mod norm;
 pub mod nufft;
+pub mod parcels;
 pub mod philox;
 pub mod repetition;
 pub mod saturation;

@@ -29,6 +29,8 @@ __all__ = ["Running", "play_running"]
 _SETTLED = 1e-4
 #: Readouts summed together, between two looks at whether the scan has settled.
 _TOGETHER = 256
+#: Gains of one state summed together.
+_GAINS = 6
 
 
 @dataclass(frozen=True)
@@ -76,8 +78,10 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term]]:
     return ([] if isinstance(together, float) else [(None, together)]) + alone, terms
 
 
-def _steady(s: SliceStates, images: list[tuple[Any, Any]], n_coils: int) -> Any:
-    """``(state, coil, line, sample)``."""
+def _steady(s: SliceStates, images: list[tuple[Any, Any]], n_coils: int, gains: Any = None) -> Any:
+    """``(state, coil, line, sample)``, or ``(state, gain, coil, line, sample)``."""
+    if gains is not None:
+        return _weighed(s, images, gains)
     import torch
 
     (h, w), t = s.shape, s.t.float()
@@ -105,6 +109,49 @@ def _steady(s: SliceStates, images: list[tuple[Any, Any]], n_coils: int) -> Any:
                 lines = lines * phase[:, None] * term.samples
             out[i] += lines
     return out * s.scale
+
+
+def _weighed(s: SliceStates, images: list[tuple[Any, Any]], gains: Any) -> Any:
+    """``(state, gain, coil, line, sample)``: the cells times each of their gains, summed over the part of
+    the grid that has cells."""
+    import torch
+
+    w, t = s.shape[1], s.t.float()
+    ex, ey = wave(s.kx, s.x), wave(s.ky, s.y)
+    out = s.coils.new_zeros((len(gains), len(gains[0]), len(s.coils), len(s.ky), len(s.kx)))
+    lag = None
+    if s.spread is not None:
+        lag = nodes(s.t, float(s.spread.abs().sum(0).amax()))[1].to(torch.complex64)
+    for i, mine in enumerate(s.members):
+        if not len(mine):
+            continue
+        row, column = s.place[mine] // w, s.place[mine] % w
+        (y0, y1), (x0, x1) = (torch.stack([v.min(), v.max() + 1]).tolist() for v in (row, column))
+        box, place = (y1 - y0, x1 - x0), (row - y0) * (x1 - x0) + column - x0
+        coils = s.coils[:, y0:y1, x0:x1].permute(1, 0, 2)
+        since = torch.polar(
+            torch.exp(-t[:, None] / s.t2[mine].float()),
+            -2 * math.pi * t[:, None] * s.hz[mine].float(),
+        )
+        for term, weight in images:
+            own = (weight[:, mine] * s.pd[mine]).to(torch.complex64)
+            own = own if lag is None or len(own) == 1 else lag.T @ own
+            for first in range(0, len(gains[i]), _GAINS):
+                some = gains[i][first : first + _GAINS][:, s.place[mine]]
+                volume = out.new_zeros((len(some), len(t), math.prod(box)))
+                volume[..., place] = some[:, None] * (own * since)
+                volume = volume.unflatten(2, box) * ex[:, None, x0:x1]
+                lines = coils @ volume.flatten(0, 1).permute(1, 2, 0)  # (y, coil, gain * sample)
+                lines = (ey[:, y0:y1] @ lines.flatten(1)).unflatten(
+                    1, (len(s.coils), len(some), -1)
+                )
+                lines = lines.permute(2, 1, 0, 3)
+                if term is not None:
+                    phase = torch.polar(term.lines.float(), term.phase.float())
+                    lines = lines * phase[:, None] * term.samples
+                out[i, first : first + len(some)] += lines
+    out *= s.scale
+    return out
 
 
 def _started(
@@ -194,13 +241,16 @@ def _first(
 def play_running(
     seq: Any, states: Sequence[Any], scanner: Any, *, matrix: tuple[int, int],
     start: tuple[np.ndarray, np.ndarray] | None = None, offset_mm: float = 0.0,
-    threads: int | None = None,
+    gains: Sequence[Any] | None = None, threads: int | None = None,
 ) -> Running:  # fmt: skip
     """The lines of ``seq`` in each of ``states``, maps on one grid, once the scan has run for long; its
     dummies do not matter. ``start`` ``(state, line)`` names what each readout of a scan reads from its
     beginning, one repetition after the other: ``first`` then holds those before it had settled, each as if the
     patient had been in its state since the first pulse. ``offset_mm`` is the slice position along z, which matters
-    with concomitant fields and nonlinear gradients."""
+    with concomitant fields and nonlinear gradients. ``gains``, ``(gain, cell)`` complex64 of the grid for each state, multiply
+    its cells: ``signal`` is then ``(state, gain, coil, line, sample)`` (``cine_inflow``); not with ``start``."""
+    if gains is not None and start is not None:
+        raise ValueError("start_up: the gains are those of a steady state")
     s = SliceStates(seq, states, scanner, matrix, threads, offset_mm=offset_mm)
     if s.bent:
         if start is not None:
@@ -209,8 +259,8 @@ def play_running(
                 "state alone"
             )
         errors = scanner.errors or ScannerErrors()
-        return Running(bent_steady(s, scanner, errors, seq), s.noise_std, s.flat)
+        return Running(bent_steady(s, scanner, errors, seq, gains), s.noise_std, s.flat)
     images, terms = _weights(s)
-    signal = _steady(s, images, len(s.coils))
+    signal = _steady(s, images, len(s.coils), gains)
     first = None if start is None else _started(s, images, terms, *map(np.asarray, start))
     return Running(signal, s.noise_std, s.flat, first)

@@ -155,7 +155,7 @@ the first `n` of them precede the scan, and before the list every beat was regul
   beat/min that the rate of the interval before is higher (1.6 in men, 1.8 in women, one fit over all beats of
   volunteers at rest in real-time MRI [Meyer 2017]). A change of the interval from 600 to 1200 ms lengthens systole
   by 85 ms; diastole takes the other 515. That one person's beats follow the slope of the pooled fit is an assumption.
-* **Filling** (`heart_filling`) has two parts: early, right after systole, and by the atrium, in the last 0.14 of the regular interval
+* **Filling** (`heart_filling`, in `record["filling"]` of a cine) has two parts: early, right after systole, and by the atrium, in the last 0.14 of the regular interval
   before the next R wave. Their peak rates are the means of 120 healthy adults [Maceira 2006]: 3.6 and 2.5 end-diastolic
   volumes per second over all ages, 4.8 and 1.5 at 20 to 29 years, 2.3 and 3.5 at 70 to 79.
   `Heartbeat(filling=Filling.published(age, sex))` takes those of one age, `Filling.of_rates` any others. The atrium then fills 0.30 of the area that a beat
@@ -355,9 +355,37 @@ that the wall, or the slice of tissue, was elsewhere a moment ago. Against parti
 
 `record["through_slice_mm"]` is the largest way of the heart through the slice in the scan, and `record["history_error"]` the mean error
 the table gives for it (`cine.history_error`): an estimate, not a bound. In a breath-hold it is that of the beat alone.
-Blood that flows into the slice, brighter in a real cine, is not modelled either. Where all blood that enters in diastole is fresh, from
-equilibrium, 59 % of the cavity in each beat, a balanced frame is 13 % off (18 % at most), the blood 1.05 to 1.43 times brighter: an upper
-estimate from one phantom, and larger than every error of the line order.
+
+**Fresh blood (`inflow=True`).** Blood that enters the slice has not seen its pulses and is brighter. By default all blood is as at rest.
+With `inflow=True` and a patient with a `HeartFunction`, the volume of each ventricle moves its blood (`chamber_flow`): the apex is closed, so a layer
+of blood keeps the volume below it, going down as the ventricle fills and up as it empties; what the ventricle has no room for has
+left it, and blood at equilibrium takes its place. Parcels of equal volume, 512 in the slice, are followed pulse by pulse, all three
+components of their magnetisation and the slice profile included (`balanced_history`, `kernels/parcels.rs`). A regular beat in a
+breath-hold is one lap that repeats for ever; else every pulse is played from six T1 before the scan. The signal of the parcels over that of blood at
+rest multiplies the blood in every line, at its own pulse, and in the true frames (`cine_inflow`), with both methods. No speed is given: it
+follows from the ejection fraction, the rhythm and the filling.
+
+```python
+got = acquire_cine(..., inflow=True)
+got.record["inflow_gain"]  # of every frame: signal of the blood of the left ventricle over that at rest
+```
+
+Balanced, flip 50 degrees, TR 6 ms, 1.5 T, 8 mm: 1.17 to 1.77 over the frames, k-space 0.14 off that without inflow. A spoiled gradient echo of 20 degrees: 1.4
+to 9.9, 0.32. `states`, `maps` and `still` then have one row for every state and pulse that a frame shows. Checked against closed
+forms of one speed (1e-4, balanced and spoiled) and a plain recursion of its own in double precision (2e-4); 512 parcels, the
+rounding of off-resonance and flip angle, and the few modes that carry the gain are 0.0031 off a much finer cine at most.
+
+Cost on a V100 for 200 frames, 36 states and 8 coils, without and with it: at 128, steady 0.16 and 0.42 s, stepped 2.7 and 3.1 s; at 192, 0.19 and 0.57 s, 6.0 and
+6.6 s. With maps of B0 and B1 the steady one takes 0.6 s at 128 and 1.3 s at 192, breathing up to 2.3 s, most of it to play the blood once for each of about 35 modes of its gain; memory at
+192 is 1.7 to 3.4 GiB instead of 1.3 to 1.4, and 1.3 GiB for 30 frames.
+
+What it leaves out: the speed is the same over each section (`inflow_profile="plug"`, the only one yet). With a parabolic
+profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
+the spoiled one. Nor is there the jet through the valve, vortices and mixing. The blood of the ventricles alone moves; that of the aorta in the
+slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
+seen in, and gets no phase from its velocity. The right ventricle of the twin ejects less than the left one, so its inflow is too small. With eddy
+currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
+spread of the field within a voxel.
 
 **Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.
 `cine_order.retrospective_plan(lines, frames, tr_s, views, heartbeat)` gives the frame, line, time and readout of every sample line.

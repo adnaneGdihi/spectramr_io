@@ -48,6 +48,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   lines are off because each remembers the one before, where that was measured. `method="stepped"` plays the
   lines of a balanced cine in their order, one rotation of every cell per pulse, and has both. `offset_mm` places the slice
   along z. Concomitant fields are those of the gradients with their eddy currents.
+- `acquire_cine(..., inflow=True)`: blood that enters the slice of a cine is fresh. The volume of the ventricles moves it, and every
+  parcel is followed pulse by pulse, balanced or spoiled, on the CPU and CUDA (`balanced_history`,
+  `chamber_flow`, `cine_inflow`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
 - Changed default: a ventricle fills early and by its atrium (`heart_filling`), with the peak rates of 120 healthy adults, by age and sex
   on request; before, all filling was early and over at 0.60 of the beat. Volumes at end-diastole and end-systole and the ejection fraction are
   unchanged. In atrial fibrillation no atrium fills, so its beats eject 30 % less, and none does before an ectopic

@@ -73,6 +73,8 @@ class SliceStates:
         self.os = self.shape[1] // nx
         b0, b1 = (_layered(n, getattr(scanner, n), shape, self.device).flatten()
                   for n in ("b0_hz", "b1_scale"))  # fmt: skip
+        #: B0 in Hz and the scale of B1 of every cell of the grid.
+        self.fields = (b0, b1)
         spread = _spread(scanner, first.pd, 1)
         layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in states]
         kept = [torch.stack([getattr(m, n) for m in layers]).flatten(1) for n in

@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["ADULT", "EJECTION", "Filling", "volume"]
+__all__ = ["ADULT", "ASSUMED", "EJECTION", "Filling", "volume"]
 
 #: Radius of the cavity at end-systole over end-diastole, and how much one over its length grows, as
 #: ``patient/heart.rs`` draws them.
@@ -26,6 +26,8 @@ _RATES = {
 #: The RR interval, s, at which the paper's rates are taken to hold, as it states none, and the share of it that the
 #: contraction of the atrium lasts: ASSUMPTIONS.
 _RR_S, _ATRIAL = 0.925, 0.14
+#: The same for a record of a scan.
+ASSUMED = {"rr_ms_of_the_rates": _RR_S * 1e3, "atrial": _ATRIAL}
 
 
 def volume(contraction: Any) -> Any:
