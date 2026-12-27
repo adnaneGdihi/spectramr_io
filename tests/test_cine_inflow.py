@@ -12,6 +12,7 @@ from spectramr_io.cine_pulses import pulses_of
 from spectramr_io.heart_function import HeartFunction
 from spectramr_io.patient_twin import PatientSpec, render_phases, render_slices
 from spectramr_io.pulseq import read_pulseq
+from spectramr_io.scanner_errors import ScannerErrors, profile_scales
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_steady import balanced
 from spectramr_io.scanner_twin import ScannerCondition
@@ -291,3 +292,28 @@ def test_a_slice_beyond_the_ventricles_is_as_without_inflow(ssfp, method):
     )  # fmt: skip
     assert on.record["inflow_gain"] == [1.0] * 4
     torch.testing.assert_close(on.kspace, off.kspace)
+
+
+@pytest.mark.parametrize(
+    ("profile", "bins", "holes"),
+    [("small_tip", 15, True), ("bloch", 15, False), ("bloch", 31, True)],
+)
+def test_blood_goes_through_the_parts_of_the_slice_that_no_pulse_turns(
+    monkeypatch, profile, bins, holes
+):
+    """Every bin has the flip angle of its own height, also above one that the slice drops."""
+    seen = []
+
+    def spy(*args, **k):
+        seen.append((k["flips"][:, 0], k["low"], k["width"]))
+        return over_rest(*args, **k)
+
+    monkeypatch.setattr("spectramr_io.cine_inflow.over_rest", spy)
+    seq = sequence("gradient_echo", flip_deg=20.0, te_ms=2.0)
+    errors = ScannerErrors(slice_profile=profile, slice_bins=bins)
+    cine(seq, scanner=ScannerCondition(1.5, 2, coil_seed=3, errors=errors), frames=2)
+    flips, low, width = seen[0]
+    z = low + width * (np.arange(len(flips)) + 0.5)
+    want = np.radians(20.0) * profile_scales(seq, profile, z)[:, -1]
+    np.testing.assert_allclose(flips.cpu(), want, atol=1e-4)
+    assert bool((np.abs(want) < 1e-4 * np.radians(20.0)).any()) == holes

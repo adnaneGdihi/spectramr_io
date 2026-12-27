@@ -207,7 +207,11 @@ class Inflow:
         )  # fmt: skip
         t1 = rows.new_full((rows.shape[1],), self._t1)
         t2 = torch.full_like(t1, self._t2 if self._flat else 1e-9)
-        flips = s.rep.flip * s.on(s.flips[:, -1])[:, None] * rows[1]
+        # The slice drops bins without a flip; blood goes through them all the same.
+        at = np.round((s.z - s.z[0]) / s.layer).astype(int)
+        profile = np.zeros(at[-1] + 1)
+        profile[at] = s.flips[:, -1]
+        flips = s.rep.flip * s.on(profile)[:, None] * rows[1]
         still = balanced(t1, t2, flips, rows[0], tr)  # (bin, kind)
         width = s.layer * 1e3
         slab = (float(s.z[0]) * 1e3 - 0.5 * width, float(s.z[-1]) * 1e3 + 0.5 * width)
