@@ -110,7 +110,7 @@ exchanging system is `1/T1`; T2 is taken as that of water with its bound pool.
 |---|---|---|---|---|
 | cortical grey | 0.050 | 40 | 9 | [van Zijl 2018](https://doi.org/10.1016/j.neuroimage.2017.04.045), Table 1 |
 | white matter | 0.139 | 23 | 10 | [Stanisz 2005](https://doi.org/10.1002/mrm.20605), in vitro; copied from the pulseq-cest library, the paper's table was not read |
-| deep grey | as cortical grey | | | assumption |
+| deep grey | 0.062 | *40* | *9* | [Hou 2024](https://doi.org/10.1038/s41598-024-67445-4), 3 T, 17 people: mean of thalamus, caudate, putamen and pallidum, 6.00 (0.41), 5.53 (0.58), 5.79 (0.50) and 6.02 (0.83) % |
 | cerebellum and brainstem | mean of grey and white | | | assumption |
 | CSF, ventricle, fat | none | | | assumption |
 | tumour | white matter x 0.27 | as white | as white | from the fractions 6.0 % and 1.7 % of [Tozer 2011](https://doi.org/10.1002/nbm.1614): seven gliomas of grade II, one of grade III |
@@ -132,8 +132,11 @@ number as an assumption. The pulseq-cest white-matter file has -3 ppm, which it 
 | `noe` | -1.75, -2.25, -2.75, -3.25, -3.75 | 100 in each | 16 | 5 |
 
 These are grey-matter values of van Zijl 2018. `noe` is one pool to the user: `noe_ratio` counts all five
-lines, which share it equally. The hydroxyl pool of that table (0.9 ppm, 45 mM, 2000 1/s) is left out. Other
-tissues have the same solutes, an assumption, except:
+lines, which share it equally. Two more can be asked for by name: `hydroxyl` at 0.9 ppm (that of myo-inositol in
+the same table, 45 mM, 2000 1/s, T2 55 ms; glycosaminoglycan and glycogen outside the brain) and
+`phosphocreatine` at 2.6 ppm, which is empty in the brain. The kernel takes eight lines: the three default
+solutes have seven, so one more fits, not two. Other tissues of the brain have the same solutes, an
+assumption, except:
 
 * tumour: amide x 1.3 and `noe` x 0.62, the fitted fractions of tumour over normal tissue in **rats** with
   9L tumours at **9.4 T**, 0.13 over 0.10 % and 0.95 over 1.53 %
@@ -148,10 +151,68 @@ Human data do not agree on the amide of tumours. It was higher in rat glioma
 T1 of the bound pool, 1 s, is the value van Zijl 2018 simulates with (caption of Fig. 4). T1 of the solutes
 (1.3 s) is an assumption.
 
-Every other tissue (muscle, liver, cartilage, blood, ...) is **unknown and refused by name**; give
-`tissue_pools(values={"muscle": {"bound_ratio": ...}})` for it. The values serve 1.5 to 7 T; other
-fields need `extrapolate=True`, which the record then says. Line positions scale with the field, pool
-sizes and exchange rates do not.
+The values serve 1.5 to 7 T; other fields need `extrapolate=True`, which the record then says. Line
+positions scale with the field, pool sizes and exchange rates do not. That holds for all tissues.
+
+### Outside the brain
+
+| Tissue | Bound fraction, % | Rate, 1/s | T2, us | Measured in |
+|---|---|---|---|---|
+| cartilage | 12.5 | 50.7 | 6.5 | patella of 20 people, 3 T: [Sritanyaratana 2014](https://doi.org/10.1016/j.joca.2014.06.004) |
+| damaged cartilage | 12.8 | 41.8 | 6.8 | 11 people with osteoarthritis, the same paper |
+| meniscus | 11.5 | *50.7* | *6.5* | 20 people, 3 T, ultrashort echo: [Athertya 2022](https://doi.org/10.3390/s22197459) |
+| muscle | 8.0 | 50.9 | 5.9 | calf of 10 people, 3 T: [Sinclair 2010](https://doi.org/10.1002/mrm.22562) |
+| liver | 5.7 | 55 | 8.3 | one person, 3 T: [Yarnykh 2015](https://doi.org/10.1002/nbm.3437) |
+| spleen | 3.9 | *55* | *8.3* | two patients, the same paper |
+| renal cortex, medulla | 6.4, 4.7 | *55* | 10.7, 10.5 | 10 **pigs**, 3 T: [Jiang 2022](https://doi.org/10.1097/RLI.0000000000000843) |
+| myocardium | 4.1 | *50.9* | *5.9* | 10 people: [Lopez 2021](https://doi.org/10.1002/mrm.28577), abstract only read |
+| infarct | 2.8 | *50.9* | *5.9* | ratio of fibrotic to remote myocardium, 3.12/4.68, the same abstract |
+| blood | 1.0 | 10.3 | 93 | **ex vivo**, 7 T, six pools with Lorentzian lines: [Shah 2018](https://doi.org/10.1016/j.neuroimage.2017.10.053) |
+| prostate, peripheral and transition zone, cancer | 2.9, 5.4, 4.9 | *55* | *8.3* | see below |
+| *liver lesion, infarct oedema, fatty liver* | *3.5, 3.3, 5.7* | *55, 51, 55* | *8.3, 5.9, 8.3* | not measured |
+| *lung, bowel* | *2.9, 3.8* | *50.9* | *5.9* | not measured |
+| fat, marrow, fluid, urine | none | | | taken to have none |
+
+Numbers in italics are assumptions; `pool_table()` has the ratio, status and reference of each. All fits are in
+vivo at body temperature with two pools and a super-Lorentzian line, unless the table says otherwise.
+**Fractions of different models are not interchangeable**: blood is the case here, its Lorentzian T2 is used
+with whatever `lineshape` the pools have.
+
+No fitted bound pool of the prostate was found. The three values are those that give the transfer ratios
+measured in patients at 3 T, 20.0, 26.9 and 25.0 %
+([Barrett 2018](https://doi.org/10.1007/s00330-017-5169-1)), with the pulse of that paper, the T1 and T2 of the
+twin and the rate and bound T2 of liver. A rate of 40 1/s instead changes them by 3 %, a bound T2 of 6 or
+10.5 us by 17 and 10 %, another shape of the pulse by up to 20 %.
+
+The solutes were measured for few of these tissues:
+
+| Tissue | Solutes of its own |
+|---|---|
+| muscle | `guanidinium` 80 mM (10 mM creatine, 39.6 mM phosphocreatine: [Ju 2024](https://doi.org/10.1002/mrm.29907)) at 648 1/s ([Henriet 2026](https://doi.org/10.1002/nbm.70352)); `phosphocreatine` 79 mM of protons at *200* 1/s; `hydroxyl` *300 mM, glycogen* |
+| myocardium, infarct | *`guanidinium` 76 mM, `phosphocreatine` 24 mM*; both x 10/26 in an infarct ([Bottomley 1998](https://doi.org/10.1016/s0140-6736(97)06402-7)) |
+| cartilage, damaged, meniscus | *`hydroxyl` 0.27 % at 1000 1/s ([Brinkhof 2018](https://doi.org/10.1007/s00330-017-5277-y)), 0.12 %, 0.07 %* |
+| liver | *`hydroxyl` 600 mM, glycogen of a fed liver* |
+| blood | amide 0.78 % at 33 1/s, `guanidinium` 0.39 % at 339 1/s, `noe` 3.2 % at 5.7 1/s, all of Shah 2018 |
+| prostate cancer | *amide x 1.3* |
+
+The glycosaminoglycan of cartilage is the pool that Brinkhof 2018 simulate with, not a fit. With their train at 7 T
+the twin shows an effect of 4.1 % where they measured 2.6 to 12.4 % in healthy cartilage; the 2 % at 1500 1/s of
+[Clark 2016](https://doi.org/10.1002/mrm.25987) would show 19 %.
+
+The rate of creatine is disputed: 151 1/s in mice (Ju 2024), 648 or 1161 1/s in human leg with and without
+a correction of the background (Henriet 2026). Where nothing was measured, the solutes hold the **numbers of
+grey matter, marked as an assumption**. T2 and place of a solute are the same in all tissues; the amide line
+of blood was fitted 70 times broader.
+
+```python
+pools = tissue_pools(maps, measured=("bound_ratio", "bound_rate"))  # raises where one of these is assumed
+pools.record["assumptions"]                       # {"spleen": ["bound_rate", ...], ...}
+tissue_pools(maps, measured=("bound_rate",), values={"spleen": {"bound_rate": 40.0}})   # your own number
+```
+
+Joint fluid where cartilage is lost and the fat of a fatty liver carry the label of the lesion but get no
+pools: the first is told by a T2 above 200 ms, the second by its place on the frequency axis. The pancreas is
+in no anatomy of the patient twin and has no values.
 
 ## Spread between patients and within a tissue
 
@@ -190,11 +251,15 @@ The values of `"table"` (rows `*_cv` and `*_spatial_cv` of `pool_table()`):
 |---|---|---|
 | bound ratio between patients, white matter | 0.031 | from the fraction 12.34 (0.34) % of 11 people, Yarnykh 2021 |
 | the same, cortical grey | 0.019 | from 6.33 (0.11) % of all grey matter, the same paper |
-| bound ratio, deep grey; cerebellum and brainstem | as cortical grey; as white matter | assumption |
+| bound ratio, deep grey | 0.105 | from the four deviations of Hou 2024, mean 0.58 of 5.84 %; repeats are not taken off |
+| bound ratio, cerebellum and brainstem | as white matter | assumption |
 | amide ratio, white and grey matter | 0.12, 0.14 | assumption: the spread between 12 people of an amide contrast, 12.6 and 15.2 %, less that of a repeated scan ([Cronin 2024](https://doi.org/10.1038/s41598-024-75777-4)), all given to the ratio |
 | `noe` ratio, white and grey matter | 0.027, 0.039 | assumption, likewise, from 3.4 and 4.2 % |
 | bound rate, other solutes, rates of solutes | 0.10 | assumption |
 | lesions, bound ratio; all else | 0.20; 0.10 | assumption |
+| bound ratio of cartilage, meniscus, muscle | 0.08, 0.23, 0.14 | from the deviations between people of the papers above |
+| of liver, myocardium, renal cortex and medulla | 0.05, 0.15, 0.15, 0.25 | likewise; kidneys of pigs. Repeats of a scan are not separated |
+| of the other organs; all else outside the brain | 0.10 | assumption |
 | within a tissue, all quantities | 0.05, lesions 0.10 | assumption |
 | `pool_length_mm` | 15 | assumption |
 
@@ -209,26 +274,82 @@ host (P100 node); the field is interpolated on the device of the maps.
 
 ## Asymmetry against measurements
 
-`100 (Z(-d) - Z(+d))` in percent, homogeneous field:
+**The asymmetry at 3.5 ppm is not quantitative.** `100 (Z(-d) - Z(+d))` in percent, each with the paper's own
+saturation, readout and definition, solved by a separate double-precision program, against people. The spread
+is between people; where a paper gives none, a deviation is counted in units of 0.5. The last column is the
+table `noe_liu_2013`.
+
+| | Tissue | Measured | Twin | Deviation, spreads | `noe_liu_2013` |
+|---|---|---|---|---|---|
+| 3 T, 0.6 uT, 75 pulses of 20 ms, half duty (Sun, in [Zhou 2022](https://doi.org/10.1002/mrm.29241)) | white | -4.2 | -0.9 | 6.5 | -2.5 |
+| 3 T, 1 uT, 500 ms ([Zhao 2011](https://doi.org/10.1002/mrm.22891), 4 people) | white | about -2.2 | -1.4 | 1.6 | -2.6 |
+| the same, 2 uT | white | 0.21 (0.17) | -1.7 | -11.2 | -2.7 |
+| the same, 4 uT | white | about 2.2 | -0.6 | -5.5 | -0.9 |
+| 3 T, 2 uT, 4 x 200 ms ([Kroh 2025](https://doi.org/10.1002/nbm.70177), 10 people) | white | 0.03 (0.45) | -1.7 | -3.9 | -2.7 |
+| the same | cortical grey | 0.33 (0.50) | -1.9 | -4.4 | -1.9 |
+| the same train ([Zhang 2016](https://doi.org/10.1007/s00330-015-4188-z), children, value at maturity) | white | -0.44 | -1.7 | -2.6 | -2.7 |
+| the same | deep grey | 0.79 | -1.9 | -5.3 | -1.9 |
+| 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 0.7 uT rms of the train ([Paech 2014](https://doi.org/10.1371/journal.pone.0104181)) | white | -8.4 (1.2) | -3.6 | 4.0 | -4.5 |
+| 7 T, 25 ms pulse of 1 uT peak ([Jones 2012](https://doi.org/10.1002/mrm.23141)) | white | -3.5 (1.3) | -1.2 | 1.8 | -1.9 |
+| the same | cortical grey | -1.5 (1.3) | -0.4 | 0.9 | -0.4 |
+| the same | caudate | -2.7 (2.6) | -0.5 | 0.8 | -0.5 |
+
+The sum of squared deviations is 270 at 3 T and 21 at 7 T, and 445 and 14 with `noe_liu_2013`; with no spread
+taken below 0.5 it is 157 and 21, and 183 and 14.
+
+What is wrong, as far as it is known:
+
+* **It is not the comparison.** The 0.17 of Zhao 2011, of four people, makes one point out of eight half of the
+  sum, but with 0.5 for it the point still lies 3.8 spreads away. Three papers with two trains and two
+  readouts agree on zero at 2 uT, all divide by an unsaturated image, and the twin is below zero at every
+  amplitude, so no other reading of the amplitude helps. T1 from 0.8 to 1.3 s changes 0.2.
+* **It is the dependence on the amplitude.** Measured, the asymmetry of white matter runs from -4 at 0.6 uT to +2 at
+  4 uT; the twin stays between -0.6 and -1.7. It has too little slow Overhauser effect at low amplitude and
+  too little downfield exchange at high amplitude, 2 to 3 points at 2 uT and above.
+* **What makes up the twin's value** at 2 uT in white matter: without the shift of the bound line it is -0.5,
+  without the Overhauser pool -0.7, without either +0.5. The shift must stay: with it the asymmetry is -3.4 at
+  10 ppm, where the solutes do not reach and "a few percent" are measured
+  ([Hua 2007](https://doi.org/10.1002/mrm.21387),
+  [van Zijl 2018](https://doi.org/10.1016/j.neuroimage.2017.04.045)); without it, -0.1.
+* **No published pool fills the gap.** The amine of the table adds 0.07, `hydroxyl` 0.02. Three times
+  the rate of the amide, its size doubled, or the bound line of 500 or 1500 Hz (Limits) bring no agreement
+  either.
+
+Therefore: use differences between tissues of one scan, not the level of the asymmetry; do not train a
+network to give the APT-weighted value of healthy brain in percent. The record of a CEST scan says so:
+`record["asymmetry_check"]` holds `quantitative: False` and the comparison above that is nearest in field and
+amplitude (`tissue`, `field_t`, `b1_ut`, `measured`, `simulated`, `doi`).
+
+`tissue_pools(maps, table="noe_liu_2013")` takes the Overhauser pool of white matter 2.03 times that of grey
+matter, the ratio 2.39 to 1.18 % of [Liu 2013](https://doi.org/10.1002/mrm.24560) at 7 T;
+[Geades 2017](https://doi.org/10.1002/mrm.26459) has 5 and 3 %. The table `standard` copies grey matter. MS
+lesions, stroke, cerebellum and brainstem follow; grey matter, oedema and tumour are the same in both. It is
+closer at 7 T and below 1 uT, and farther at 2 uT and 3 T. Only the ratio is taken: the size, rate (26 1/s) and
+T2 (0.34 ms) of Liu 2013 belong to a model of one broad line on a bound pool centred on water, and all of it
+together fits the table above worse than either. The record names the table.
+
+Magnetisation transfer is closer. With the train of Zhang 2016 at 15.6 ppm the ratio is 30 % in white matter,
+measured 32 to 35 % in that of the lobes. **Deep grey matter has too little**: 20 % against 28 to 32 % in
+caudate, putamen and thalamus of children, at maturity. The fraction of Hou 2024 is used because its model is
+that of the twin: super-Lorentzian line, 40 1/s and 10 us held. Fits differ: [Yarnykh
+2012](https://doi.org/10.1002/mrm.23224) has 7.2, 6.8 and 8.9 % in putamen, caudate and thalamus of two people,
+which would give 25 %, and 14.2 % in white matter. The 11 to 17 % of [van Gelderen
+2017](https://doi.org/10.1002/mrm.26304) come with a rate near 10 1/s and do not fit this table. Hou 2024 has
+5.2 % in cortex and 10.3 % in white matter, against 4.7 and 12.2 % here.
+
+At 7 T, for one reading of the amplitude of Paech 2014 ("pulse-train-average" 0.7 uT) in white matter, oedema
+and tumour rim, measured -8.4, -3.6 and -2.0 (1.2 each):
 
 | | White matter | Oedema | Tumour rim |
 |---|---|---|---|
-| 3 T, 3.5 ppm, 20 blocks of 100 ms, 1.5 uT | -1.9 | -2.5 | -1.1 |
-| 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 100 ms apart, 0.7 uT rms of a pulse | -2.2 | -1.4 | -0.9 |
-| the same, 0.7 uT rms of the train | -3.2 | -2.0 | -1.3 |
-| measured with that train, [Paech 2014](https://doi.org/10.1371/journal.pone.0104181) | -8.4 | -3.6 | -2.0 |
+| 0.7 uT rms of a pulse | -2.5 | -1.9 | -1.4 |
+| 0.7 uT rms of the train | -3.6 | -2.6 | -1.9 |
+| 0.7 uT linear mean of the train | -5.3 | -3.9 | -3.0 |
+| 1.14 uT rms of a pulse, which gives the `Z(+3.3)` of 0.855 seen in one patient | -4.3 | | |
 
-The last row is of normal-appearing white matter, peritumoral hyperintensity and enhancing tumour. The twin
-has their order and sign at 7 T and 38, 55 and 66 % of their size with the stronger reading of the amplitude
-(the paper gives the average over the train). No value was changed to come closer. What may explain the rest
-is not established: the parabola near water (below), sizes and rates of grey matter used for the solutes of
-white matter, the T1 and B1 of the subjects, and a readout that is not that of the paper.
-
-Most of the asymmetry of white matter is the shift of the bound line: with `bound_ppm` 0 the third row
-would be -0.6, -0.8 and -0.4. At 3 T the tumour lies above white matter for its solutes; with those
-of white matter it would lie below (-2.7). Oedema lies below white matter at 3 T, because less of the
-bound pool leaves more of the Overhauser effect visible. That is a result of the assumptions, not a
-finding.
+Oedema and tumour are inside the spread, white matter is not. At 3 T the tumour lies above white matter for
+its solutes; with those of white matter it would lie below. Oedema lies below white matter at 3 T, because less
+of the bound pool leaves more of the Overhauser effect visible: a result of the assumptions, not a finding.
 
 ## Cost and accuracy of the solution
 
