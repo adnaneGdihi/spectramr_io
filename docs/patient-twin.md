@@ -610,6 +610,7 @@ from spectramr_io.vessel_anatomy import add_aortic_branches, add_circle_of_willi
 layers = add_circle_of_willis(brain, seed=7)  # or add_aortic_branches(abdomen, seed=7)
 flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
 flow.record["nets"]["circle_of_willis"]["carries"]  # flow of every artery over that of the reference
+flow.record["nets"]["circle_of_willis"]["systolic_cm_s"]  # peak speed on the axis of every artery
 ```
 
 A `VesselNet` is a set of `Path`s. A path that begins or ends inside another one joins it there; the other ends
@@ -625,12 +626,27 @@ one shows the layer that the slab would.
 
 | Net | From | Assumed |
 | --- | --- | --- |
-| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people), shares of the flow, carotid flow and its waveform | the course of each artery, 2.8 mm for the middle cerebral |
+| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people; the middle cerebral from CT angiography), shares of the flow, carotid flow and its waveform | the course of each artery |
 | `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
 | `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
 
 The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
 communicating artery turns round between systole and diastole.
+
+The flows in the brain are near the measured ones, the speeds are too high. One waveform and Poiseuille's parabola, whose axis runs at twice the
+mean, fix the speed of every branch by its share of the flow and its calibre (means, systolic, on the axis):
+
+| Artery | Net: flow, speed | Measured |
+| --- | --- | --- |
+| middle cerebral | 169 ml/min, 124 cm/s | 21 % of 717 ml/min; 73 to 75 cm/s in 4-D flow at 3 T, 77 to 83 in Doppler (doi:10.3390/diagnostics12010023) |
+| aorta at the start of the net | 2.6 l/min, 100 cm/s | 2.3 +- 0.4 l/min (doi:10.1016/S0021-9150(03)00099-6), 102 cm/s |
+| aorta below the kidneys | 0.94 l/min, 36 cm/s | 0.9 +- 0.3 l/min |
+| renal | 830 ml/min, 340 cm/s | 365 to 717 ml/min per kidney (doi:10.1007/s10334-019-00772-0), 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+
+Carotids and basilar bring 92 % of the flow to the brain, and the arteries behind them take 82 % (the rest leaves by branches
+that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The renal
+arteries are **about 4 times too fast**: the kidneys get the blood of the missing coeliac and mesenteric arteries too, and have
+the steep pulse of the aorta (peak 2.9 times the mean), where theirs is flatter. Their speeds are no reference for a renal scan; `seed` spreads them from 250 to 490 cm/s.
 
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and

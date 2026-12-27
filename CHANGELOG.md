@@ -14,6 +14,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   A sequence read with `read_pulseq(..., ideal_spoiling=True)` is served by `scan` and `scan_volume` now, and the message says so.
 - `object_from_labels` and `class_values` know the labels that the patient twin gives a tumour, its oedema, an MS lesion and the
   cerebellum with the brainstem, which were refused at every field.
+- Changed: the middle cerebral arteries of the circle of Willis are 3.1 +- 0.4 mm wide (Rai 2013) instead of an assumed 2.8 +- 0.3, so
+  their blood is 18 % slower. Scans of `add_circle_of_willis` change; other nets keep their bits.
+- The record of a net has `systolic_cm_s`, the peak speed on the axis of every part. The patient guide compares them with
+  measured ones: the renal arteries of `add_aortic_branches` are about 4 times too fast.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.
