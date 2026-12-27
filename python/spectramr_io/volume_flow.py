@@ -44,7 +44,7 @@ import numpy as np
 from spectramr_io.beat_ways import BeatClock, paces
 from spectramr_io.heart_rhythm import Heartbeat, heart_state
 
-__all__ = ["Instant", "VolumeFlow", "instants", "mz_after", "stack_identity"]
+__all__ = ["Instant", "VolumeFlow", "instants", "stack_identity"]
 
 #: What is left of the way to the steady state when the history of a cell is cut.
 _LEFT = 1e-9
@@ -56,14 +56,6 @@ _PLACES = 8
 _KEPT = 32
 #: Bytes that the histories of an irregular rhythm may take when kept, and cells whose histories are made at once.
 _BEATS, _TOGETHER = 1 << 29, 1 << 16
-
-
-def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
-    """The longitudinal magnetisation, of an equilibrium of 1, that a spoiled gradient echo finds
-    after ``pulses`` earlier excitations."""
-    e1 = math.exp(-tr_s / t1_s)
-    steady = (1 - e1) / (1 - e1 * math.cos(flip_rad))
-    return steady + (1 - steady) * (e1 * math.cos(flip_rad)) ** np.asarray(pulses, np.float64)
 
 
 def stack_identity(layers: Any) -> dict:

@@ -84,12 +84,13 @@ def _repeated(e1: Any, e2: Any, c: Any, s: Any, angles: Any) -> tuple[Any, Any]:
 
 def play_ordered(
     seq: Any, states: Sequence[Any], scanner: Any, *, matrix: tuple[int, int], rows: Any, pulse: Any,
-    state: Any, offset_mm: float = 0.0, threads: int | None = None,
+    state: Any, offset_mm: float = 0.0, gain: Any = None, threads: int | None = None,
 ) -> tuple[Any, float]:  # fmt: skip
     """``(read, coil, nx)`` of a scan whose pulse ``i`` plays the readout ``rows[i]`` of ``seq``, and the noise of a
     sample. Read ``r`` is that of the pulse ``pulse[r]`` in ``states[state[r]]``: the patient was always in that
     state, but the lines before were those that the scan played. Its first lines, as many as an image has, were
-    played over and over before."""
+    played over and over before. ``gain(reads, state, cells)`` is what multiplies the ``cells`` of the grid in some
+    reads of one state, ``(read, cell)`` complex64, or None (``cine_inflow``)."""
     import torch
 
     s = SliceStates(seq, states, scanner, matrix, threads, ordered=True, offset_mm=offset_mm)
@@ -182,7 +183,10 @@ def play_ordered(
                             for k, (_, slope) in enumerate(slopes):
                                 size = on(apart[reads[r], k])[:, None]
                                 turns = turns + size * own(slope, line)[..., cells]
-                            left = held[slots][:, cells] * turned(turns)
+                            left = held[slots[:, None], cells] * turned(turns)
+                            size = None if gain is None else gain(r, one, s.place[cells])
+                            if size is not None:
+                                left = left * size
                             weight = coils[:, s.place[cells]] * s.pd[cells].float()
                             spokes = [(None, None)]
                             if interpolated:
@@ -203,18 +207,25 @@ def play_ordered(
 
 def play_cine(
     seq: Any, states: Sequence[Any], scanner: Any, matrix: tuple[int, int], rows: Any, pulse: Any,
-    state: Any, offset_mm: float, threads: int | None,
+    state: Any, offset_mm: float, threads: int | None, blood: Any = None,
 ) -> tuple[Any, Any, float]:  # fmt: skip
     """``(state, coil, line, nx)`` of a scan of whole frames, line after line, of each state, the reads of
-    ``play_ordered`` and the noise of a sample."""
+    ``play_ordered`` and the noise of a sample. With ``blood``, a ``cine_inflow.Blood``, whole frames are those of its
+    rows."""
     ny, n = matrix[0], len(states)
+    shown, own = np.arange(n), {}
+    if blood is not None:
+        shown, own = np.append(shown, n + blood.state), {"gain": blood.of_frames(n, ny)}
     given = {"matrix": matrix, "threads": threads, "offset_mm": offset_mm}
     whole, std = play_ordered(
-        seq, states, scanner, **given, rows=np.arange(ny), pulse=np.tile(np.arange(ny), n),
-        state=np.repeat(np.arange(n), ny),
+        seq, [*states, *(blood.alone if blood else ())], scanner, **given, **own, rows=np.arange(ny),
+        pulse=np.tile(np.arange(ny), len(shown)), state=np.repeat(shown, ny),
     )  # fmt: skip
-    whole = whole.unflatten(0, (n, ny)).transpose(1, 2)
+    whole = whole.unflatten(0, (-1, ny)).transpose(1, 2)
+    if blood is not None:
+        whole = whole[:n][blood.state] + whole[n:]
+        own = {"gain": blood.of_reads}
     if not len(pulse):
         return whole, whole.new_empty((0, *whole.shape[1:2], matrix[1])), std
-    got, _ = play_ordered(seq, states, scanner, **given, rows=rows, pulse=pulse, state=state)
+    got, _ = play_ordered(seq, states, scanner, **given, rows=rows, pulse=pulse, state=state, **own)
     return whole, got, std

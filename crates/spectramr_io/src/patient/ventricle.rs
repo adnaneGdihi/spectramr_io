@@ -78,7 +78,7 @@ pub struct Beating {
     /// Contraction over that of the healthy heart.
     pub gain: f64,
     /// Stroke volume in ml of the patient's heart in health.
-    usual: f64,
+    pub usual: f64,
 }
 
 pub fn check(f: &Function) -> Result<()> {
@@ -201,7 +201,7 @@ impl Beating {
     }
 
     /// Volume in ml that a regular beat ejects.
-    fn stroke(&self) -> f64 {
+    pub fn stroke(&self) -> f64 {
         self.at(0.0).volume(false) - self.at(1.0).volume(false)
     }
 

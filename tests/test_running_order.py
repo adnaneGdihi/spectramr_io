@@ -25,6 +25,7 @@ N, FOV, TR = 16, 360.0, 3.4e-3
 SCANNER = ScannerCondition(1.5, 2, coil_seed=3, snr0=50.0)
 HEART = pm.Physiology(None, pm.Heartbeat(400.0), levels=3)
 EDDY = ScannerErrors(eddy=((0.02, 0.4), (0.01, 6.0)))
+SLOW = ScannerErrors(eddy=((0.01, 60.0), (0.01, 100.0)))
 LOW = {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}
 
 
@@ -125,6 +126,7 @@ def segments():
     [
         (LOW, 0.0),
         ({"errors": EDDY}, 0.0),
+        ({"errors": SLOW}, 0.0),
         ({**LOW, "errors": EDDY}, 0.0),
         ({**LOW, "errors": EDDY}, 50.0),
     ],

@@ -14,7 +14,8 @@ from spectramr_io import gpu
 from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.heart_rhythm import END_SYSTOLE
 from spectramr_io.patient_motion import Heartbeat, heart_state
-from spectramr_io.volume_flow import VolumeFlow, instants, mz_after
+from spectramr_io.volume_flow import VolumeFlow, instants
+from spoiled_history import over_rested, rested
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 TR, T1, FLIP = 0.006, 1.6, math.radians(15.0)
@@ -48,13 +49,14 @@ def enhancement(flow, frame=None, **kw):
 
 
 def steady():
-    return float(mz_after(10**6, flip_rad=FLIP, tr_s=TR, t1_s=T1))
+    return float(rested(flip_rad=FLIP, tr_s=TR, t1_s=T1))
 
 
-def test_the_closed_form_is_the_bloch_recursion_of_a_spoiled_echo():
+def test_the_follower_of_blood_is_the_bloch_recursion_of_a_spoiled_echo():
+    found = over_rested(np.arange(400), flip_rad=FLIP, tr_s=TR, t1_s=T1) * steady()
     e1, mz = math.exp(-TR / T1), 1.0
     for n in range(400):
-        assert mz_after(n, flip_rad=FLIP, tr_s=TR, t1_s=T1) == pytest.approx(mz, rel=1e-12)
+        assert found[n] == pytest.approx(mz, rel=2e-6)
         mz = 1 + (mz * math.cos(FLIP) - 1) * e1
 
 

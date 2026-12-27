@@ -15,15 +15,16 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.heart_filling import ADULT, EJECTION, Filling
+
 __all__ = [
     "END_SYSTOLE", "FILLED", "HeartState", "Heartbeat", "contraction", "end_systoles",
     "expected_stroke", "heart_state", "real_times", "true_waves",
 ]  # fmt: skip
 
-#: Shares of the RR interval of a regular beat: end-systole, and the end of the early filling after it.
+#: Shares of the RR interval of a regular beat: end-systole, and the end of the backflow in the arteries after it.
+#: How the ventricle fills is ``heart_filling``.
 END_SYSTOLE, FILLED = 0.35, 0.60
-#: Radius of the cavity at end-systole over end-diastole, as ``patient/heart.rs`` draws it.
-EJECTION = 0.64
 #: The strongest contraction the renderer draws, over that of a regular beat; a beat that asks for more is
 #: refused. Its stroke, an area ratio, is 1.34.
 STRONGEST = 1.5
@@ -51,7 +52,8 @@ class Heartbeat:
     whose systole, filling and stroke are the measure of the others. The first ``before`` of them are
     over when the scan starts in the next; before the list every beat was regular. ``strengths``, one per
     beat, multiply its stroke volume (an ectopic beat ejects less than its filling allows). A scan
-    longer than the list is refused.
+    longer than the list is refused. ``kicks``, one per beat, say whether the atrium contracts at its end; empty:
+    always. ``filling`` is how the ventricle fills.
 
     ``triggers_s``, seconds after the start of the scan and none before it, are the R waves the scanner detects;
     None is every true one from the start on.
@@ -67,6 +69,8 @@ class Heartbeat:
     before: int = 0
     strengths: tuple[float, ...] = ()
     triggers_s: tuple[float, ...] | None = None
+    kicks: tuple[bool, ...] = ()
+    filling: Filling = ADULT
 
     def __post_init__(self) -> None:
         if not (self.rr_ms > 0 and 0 <= self.start <= 1 and self.shots_per_beat >= 1):
@@ -89,6 +93,8 @@ class Heartbeat:
             )
         if self.strengths and len(self.strengths) != len(beats):
             raise ValueError(f"strengths: {len(self.strengths)} values for {len(beats)} beats")
+        if self.kicks and len(self.kicks) != len(beats):
+            raise ValueError(f"kicks: {len(self.kicks)} values for {len(beats)} beats")
         if not all(0 <= v <= 2 for v in self.strengths):
             raise ValueError(f"strengths must lie in [0, 2], got {self.strengths}")
         if waves is not None and not (
@@ -119,13 +125,13 @@ class HeartState:
     stroke: Any
 
 
-def contraction(share: Any) -> Any:
+def contraction(share: Any, filling: Filling = ADULT) -> Any:
     """How contracted the ventricle is at the shares ``share`` of the RR interval: a cosine to 1 at
-    end-systole and back to 0, then rest."""
+    end-systole, then down as ``filling`` says, to 0 at the next R wave."""
     s = np.asarray(share, dtype=np.float64) % 1.0
     rise = 0.5 * (1 - np.cos(math.pi * s / END_SYSTOLE))
-    fall = 0.5 * (1 + np.cos(math.pi * (s - END_SYSTOLE) / (FILLED - END_SYSTOLE)))
-    return np.where(s < END_SYSTOLE, rise, np.where(s < FILLED, fall, 0.0))
+    fall = filling.contraction(np.maximum(s - END_SYSTOLE, 0.0), 1.0 - END_SYSTOLE, 1.0)
+    return np.where(s < END_SYSTOLE, rise, fall)
 
 
 def _area(beat: Any) -> Any:
@@ -145,7 +151,7 @@ def _beats(h: Heartbeat) -> dict[str, np.ndarray]:
     before = np.concatenate([[usual], last[:-1]])
     systole = END_SYSTOLE * usual + SYSTOLE_SLOPE * 1e-3 * (60.0 / last - 60.0 / usual)
     systole = np.minimum(systole, LONGEST_SYSTOLE * rr)
-    filling = (FILLED - END_SYSTOLE) * usual
+    kicks = np.asarray(h.kicks if h.kicks else np.ones(len(rr)), bool)
     want = 1 + INTERVAL_FORCE[0] * np.log(last / usual) + INTERVAL_FORCE[1] * np.log(before / usual)
     want = np.clip(want, 0.0, None) * (np.asarray(h.strengths) if h.strengths else 1.0)
     full = 1.0 - _area(1.0)
@@ -161,12 +167,12 @@ def _beats(h: Heartbeat) -> dict[str, np.ndarray]:
                 f"beats_ms: beat {i} after intervals of {1e3 * before[i]:.0f} and {1e3 * last[i]:.0f} ms "
                 f"would contract {peak[i]:.2f} times as much as a regular one; at most {STRONGEST} is drawn"
             )
-        rest = min((rr[i] - systole[i]) / filling, 1.0)
-        left = 0.5 * peak[i] * (1 + math.cos(math.pi * rest))
+        rest = (rr[i] - systole[i]) / usual
+        left = max(float(h.filling.contraction(rest, rest, peak[i], kicks[i])), 0.0)
     stroke = (_area(start) - _area(peak)) / full
     return {
         "waves": waves, "rr": rr, "systole": systole, "start": start, "peak": peak,
-        "stroke": stroke,
+        "stroke": stroke, "kicks": kicks,
     }  # fmt: skip
 
 
@@ -187,7 +193,6 @@ def _at(times: np.ndarray, h: Heartbeat) -> HeartState:
         )
     i = np.searchsorted(waves, times, side="right") - 1
     t, rr, systole = times - waves[i], b["rr"][i], b["systole"][i]
-    filling = (FILLED - END_SYSTOLE) * h.rr_ms * 1e-3
     early = t < systole
     share = np.where(
         early, END_SYSTOLE * t / systole,
@@ -195,8 +200,10 @@ def _at(times: np.ndarray, h: Heartbeat) -> HeartState:
     )  # fmt: skip
     start, peak = b["start"][i], b["peak"][i]
     rise = start + (peak - start) * 0.5 * (1 - np.cos(math.pi * t / systole))
-    rest = np.minimum((t - systole) / filling, 1.0)
-    fall = 0.5 * peak * (1 + np.cos(math.pi * rest))
+    usual = h.rr_ms * 1e-3
+    fall = h.filling.contraction(
+        np.maximum(t - systole, 0.0) / usual, (rr - systole) / usual, peak, b["kicks"][i]
+    )
     beat = i - h.before
     # The share stays below 1, so that no rounding moves a time into the next beat.
     cycle = beat + np.minimum(share, 1.0 - 2.0**-40)
@@ -267,4 +274,4 @@ def heart_state(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> HeartState:
         shot = np.arange(len(times))
         cycle = (h.gate_ms * 1e-3 + shot % h.shots_per_beat * tr_s) / rr
         beat = shot // h.shots_per_beat
-    return HeartState(cycle, contraction(cycle), beat, np.ones(len(times)))
+    return HeartState(cycle, contraction(cycle, h.filling), beat, np.ones(len(times)))
