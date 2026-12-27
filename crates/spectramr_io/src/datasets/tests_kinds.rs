@@ -237,6 +237,38 @@ fn dicom_series_refuses_a_nifti_file_at_build() {
     f.derive(&mut dicom).unwrap();
 }
 
+fn text(k: &str, v: &str) -> (String, Meta) {
+    (k.into(), Meta::Str(v.into()))
+}
+
+#[test]
+fn a_volume_name_is_checked_at_build() {
+    let dicom = family::parse("dicom_series", &pc()).unwrap();
+    let entry = |target: bool, derived: Vec<(String, Meta)>| {
+        let mut e = Entry::new("/x/series_dir".into(), None);
+        if target {
+            e.links.push(("target".into(), "/x/series_dir".into()));
+        }
+        e.derived = derived;
+        vec![e]
+    };
+    let both = vec![text("volume", "echo1"), text("target_volume", "echo2")];
+    dicom.derive(&mut entry(true, both.clone())).unwrap();
+    let refused = |mut e: Vec<Entry>| dicom.derive(&mut e).unwrap_err().to_string();
+    assert!(refused(entry(false, both)).contains("no target"));
+    assert!(
+        refused(entry(false, vec![text("echo", "1")])).contains("unknown entry value \"echo\"")
+    );
+    let number = vec![("volume".to_owned(), Meta::Int(1))];
+    assert!(refused(entry(false, number)).contains("is the name of a volume"));
+    let o = with(&[("layout", Meta::Str("universal".into()))], pc());
+    let nifti = family::parse("volume", &o).unwrap();
+    let mut e = vec![Entry::new("/x/a.nii".into(), None)];
+    e[0].derived = vec![text("volume", "echo1")];
+    let m = nifti.derive(&mut e).unwrap_err().to_string();
+    assert!(m.contains("a NIfTI file is one volume"), "{m}");
+}
+
 #[test]
 fn volume_universal_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
     let o = with(&[("layout", Meta::Str("universal".into()))], pc());

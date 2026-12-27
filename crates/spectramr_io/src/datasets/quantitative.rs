@@ -3,7 +3,8 @@
 //! and the declared maps (links `map:<name>`, in the option `target_maps`' order), each read by
 //! path through the plane's one reader of its format (RULING row 33):
 //!
-//! - a directory: `dicom_series`' read (`universal_dicom::image`), its affine dropped;
+//! - a directory: the DICOM reader's own (1, slice, row, column) order (`universal_dicom::image`),
+//!   not the (1, x, y, z) of `dicom_series`, and no affine, so its published results stay;
 //! - NIfTI: `universal_nifti`'s whole-file read (`nifti_volume::volume`), its affine dropped;
 //! - `.npy` and `.pt` (one top-level tensor): `as_float`, then a 3-D array gains a leading axis
 //!   and a 2-D one a leading and a trailing axis; any other suffix the owner's `ValueError`.
@@ -51,7 +52,7 @@ pub struct Quantitative {
 /// `_load_volume`: the volume at `path`, read by the plane's reader of its format.
 pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     if Path::new(path).is_dir() {
-        return Ok(universal_dicom::image(path, None, plan)?.0);
+        return universal_dicom::image(path, plan);
     }
     if is_nifti(path) {
         let src = Opened::open(Path::new(path), &Selector::all())?;
