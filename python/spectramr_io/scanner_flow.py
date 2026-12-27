@@ -62,6 +62,12 @@ def check_flow(
     if not bool(own.flatten()[flow.cells].all()):
         raise ValueError("volume: the flow moves cells of these layers that are not blood")
     errors = scanner.errors or scanner_errors.ScannerErrors()
+    slab, stack = seq.definitions.get("FOV", "").split(), len(layers) * float(first.slice_mm)
+    if len(slab) == 3 and not math.isclose(float(slab[2]) * 1e3, stack, rel_tol=1e-3):
+        raise ValueError(
+            f"volume: the sequence excites a slab of {float(slab[2]) * 1e3:g} mm, but the flow enters at "
+            f"the faces of a stack of {stack:g} mm"
+        )
     bend = errors.gradient_nonlinearity
     beyond = {
         "motion": errors.motion is not None,

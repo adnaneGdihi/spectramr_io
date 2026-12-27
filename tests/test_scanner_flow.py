@@ -36,10 +36,8 @@ SPEEDS = {"aorta": vf.Vessel(20.0, 8.0, (0, 0, -1)), "vena_cava": vf.Vessel(9.0,
 
 def gradient_echo(**kw):
     # A long TR and a short T2 leave nothing across the beam of the next pulse: the closed form holds.
-    args = {"tr_ms": 300.0, "te_ms": 5.0, "flip_deg": 40.0, "dummies": 60} | kw
-    return parsed_sequence(
-        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, partitions=NZ, **args
-    )
+    args = {"tr_ms": 300.0, "te_ms": 5.0, "flip_deg": 40.0, "dummies": 60, "slice_mm": SLAB} | kw
+    return parsed_sequence("gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, **args)
 
 
 def stack(device="cpu", slices=NZ, dz=SLAB / NZ):
@@ -249,6 +247,27 @@ def test_what_is_not_modelled_is_refused_by_name():
     echo = parsed_sequence(
         "spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, tr_ms=2000.0, te_ms=40.0,
         dummies=1, dwell_us=20.0,
+def test_a_flow_of_other_vessels_or_another_slab_is_refused():
+    speeds = {"p": vf.Vessel(40.0, 40.0, (0, 0, 1))}
+    path = [[0, -20, -60], [0, -20, 60]]
+    thin, wide = (
+        [
+            replace(m, t2_ms=m.t2_ms.clamp(max=20.0))
+            for m in vv.paint_vessels(stack(), {"p": vv.Path(path, r)})
+        ]
+        for r in (12.0, 16.0)
+    )
+    flow, seq = vv.vessel_flow(thin, frames=1, speeds=speeds), gradient_echo()
+    other = gradient_echo(slice_mm=2 * SLAB)
+    for image in (scan_volume, play_volume):
+        image(seq, thin, SCANNER, flow=flow, **KW)
+        with pytest.raises(ValueError, match="the flow is of the layers"):
+            image(seq, wide, SCANNER, flow=flow, **KW)
+        with pytest.raises(ValueError, match="excites a slab of"):
+            image(other, thin, SCANNER, flow=flow, **KW)
+        image(other, thin, SCANNER, **KW)
+
+
     )  # fmt: skip
     errors = lambda **kw: replace(SCANNER, errors=ScannerErrors(**kw))  # noqa: E731
     bent = GradientNonlinearity(x={"x3-3xy2": 2.0})

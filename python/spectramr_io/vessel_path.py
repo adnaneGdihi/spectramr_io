@@ -258,8 +258,9 @@ def along(
     way, again = ways.since(s, place)
     if bool(again.any()):
         raise ValueError(
-            "a path leaves the slab and comes back, with blood that partly recovered outside; end it "
-            "where it leaves and give the part that returns as a path of its own (fresh blood)"
+            "a path leaves the slab and comes back, with blood that partly recovered outside; smooth a "
+            "noisy centreline, or end the path where it leaves and give the part that returns as a path "
+            "of its own (fresh blood)"
         )
     # A cell holds the ways between its faces along x, y and z.
     half = torch.zeros_like(way)

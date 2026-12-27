@@ -115,7 +115,8 @@ def add_cerebral_paths(layers: Any) -> tuple[Any, ...]:
     """``layers`` of a brain with the vessels of ``vessel_flow.add_cerebral_vessels`` as tubes: the
     middle cerebral arteries come up from below 0.2 of the half width off the midline, bend at the
     reference height and run outwards; the anterior cerebral artery rises on the midline; the
-    sagittal sinus follows the back of the brain down. Vessels outside the layers are left out."""
+    sagittal sinus follows the back of the brain down. A vessel that meets no cell of the layers is left
+    out and named in ``record["vessel_paths_left_out"]``."""
     layers = _checked(layers)
     if layers[0].record.get("anatomy") != "brain":
         raise ValueError("add_cerebral_paths needs a brain")
@@ -134,13 +135,11 @@ def add_cerebral_paths(layers: Any) -> tuple[Any, ...]:
         "anterior_cerebral": Path([[0.0, -0.45 * ay, -0.3 * az], [0.0, -0.45 * ay, 0.8 * az]], 2.0),
         "sagittal_sinus": Path(np.stack([0 * height, behind, height], 1), 4.5),
     }
-    z, half = _heights(layers), 0.5 * float(layers[0].slice_mm)
-    seen = {}
-    for name, path in paths.items():
-        at = path.points_mm[:, 2]
-        if at.max() + path.radius_mm > z[0] - half and at.min() - path.radius_mm < z[-1] + half:
-            seen[name] = path
-    return paint_vessels(layers, seen)
+    z, (y, x) = _heights(layers), _positions(layers[0])
+    seen = {n: p for n, p in paths.items() if len(near_path(p, y, x, z, _cell(layers[0]))[0])}
+    left_out = {"vessel_paths_left_out": sorted(set(paths) - set(seen))}
+    painted = paint_vessels(layers, seen)
+    return tuple(replace(m, record={**m.record, **left_out}) for m in painted)
 
 
 def _cell(maps: Any) -> tuple[float, float, float]:

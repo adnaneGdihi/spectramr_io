@@ -212,7 +212,7 @@ def test_blood_that_comes_back_into_the_slab_is_refused():
         arch = np.stack([30 * np.sin(a), 0 * a - 10, 30 * np.cos(a) - 30 + top + over], 1)
         legs = [[[arch[0, 0] - 0.01, -10, -40]], arch, [[arch[-1, 0] + 0.01, -10, -40]]]
         layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack(legs), 6.0)})
-        with pytest.raises(ValueError, match="leaves the slab and comes back"):
+        with pytest.raises(ValueError, match="leaves the slab and comes back.*smooth a noisy centreline"):
             vv.vessel_flow(layers, frames=1, speeds=TUBE)
     arch[:, 2] -= 11.0  # all of it stays in
     layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack([legs[0], arch]), 6.0)})
@@ -236,6 +236,24 @@ def test_thin_vessels_carry_their_flow_or_are_refused():
     )  # fmt: skip
     with pytest.raises(ValueError, match="cells per diameter"):
         vv.vessel_flow(vv.add_cerebral_paths(coarse), frames=1)
+
+
+@pytest.mark.parametrize("slices, dz", [(4, 2.0), (8, 3.0), (16, 1.5)])
+def test_cerebral_vessels_that_only_graze_the_layers_are_left_out(slices, dz):
+    ran = 0
+    for offset in (-12, -6, 0, 5, 10):
+        layers = render_volume(
+            pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=64, fov_mm=220.0,
+            slices=slices, slice_mm=dz, field_t=3.0, offset=offset,
+        )  # fmt: skip
+        painted = vv.add_cerebral_paths(layers)
+        record = painted[0].record
+        names = {*record["vessel_paths"], *record["vessel_paths_left_out"]}
+        assert len(names) == 4 == len(record["vessel_paths"]) + len(record["vessel_paths_left_out"])
+        flow = vv.vessel_flow(painted, frames=1)
+        assert len(torch.unique(flow.vessel)) == len(record["vessel_paths"])
+        ran += 1
+    assert ran == 5
 
 
 def test_painting_changes_the_tube_only():

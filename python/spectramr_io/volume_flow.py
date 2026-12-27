@@ -49,10 +49,12 @@ def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
 
 
 def stack_identity(layers: Any) -> dict:
-    """Whose layers these are and at which heights, as the records of the maps tell; None where a
-    record does not."""
+    """Whose layers these are, at which heights and with which painted vessels, as the records of the
+    maps tell; None where a record does not."""
     names = ("anatomy", "pathology", "seed", "body_size")
+    painted = layers[0].record.get("vessel_paths", {})
     return {
+        "vessels": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in sorted(painted.items())},
         "patient": [layers[0].record.get(n) for n in names],
         "z_mm": [m.record.get("volume", {}).get("z_mm") for m in layers],
     }
