@@ -100,7 +100,8 @@ def read_pulseq(
     """Read a text ``.seq`` from a path or from its bytes.
 
     With ``ideal_spoiling`` a play of it takes the transverse magnetisation left at each excitation as
-    gone, as the closed forms do: no scanner does, but a short TR then needs few states.
+    gone, as the closed forms do: no scanner does, but a short TR then needs few states. The closed forms, which
+    refuse a sequence that leaves much of it, then serve it.
     """
     if not isinstance(ideal_spoiling, bool):
         raise TypeError(f"ideal_spoiling must be a bool, got {ideal_spoiling!r}")

@@ -262,8 +262,8 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
                 if survives > MAX_SURVIVAL:
                     raise refuse(
                         f"{survives:.2f} of the transverse magnetisation survives to the next "
-                        f"repetition (at most {MAX_SURVIVAL}); ideal_spoiling=True takes the "
-                        "signal as if none did"
+                        f"repetition (at most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True "
+                        "(read_pulseq) takes the signal as if none did"
                     )
         s = pd * unit
         if adc_known and a["b"] > 0:

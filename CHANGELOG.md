@@ -10,6 +10,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Fixed: `scan` of a `Slab` made of layers as `render_volume` gives them, each with its own `slice_mm`, had the noise of one thin
   layer (25 times too much for 25 layers of 1 mm), and a `course` on it took the wrong spacing. Both are refused now, with the
   way to make the slab. Volume scans take such layers as before.
+- Fixed: the refusal of a sequence that leaves transverse magnetisation named `ideal_spoiling=True`, which `scan` does not have.
+  A sequence read with `read_pulseq(..., ideal_spoiling=True)` is served by `scan` and `scan_volume` now, and the message says so.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.
