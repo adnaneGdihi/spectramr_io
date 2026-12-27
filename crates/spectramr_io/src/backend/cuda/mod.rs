@@ -74,6 +74,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &patient::MODULE,
     &patient::growth::MODULE,
     &saturation::MODULE,
+    &saturation::TEAM,
 ];
 
 /// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.

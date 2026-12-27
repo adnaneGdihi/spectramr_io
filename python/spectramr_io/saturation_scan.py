@@ -182,9 +182,7 @@ def _acquire(
         "field_t": float(maps.field_t), "lineshape": pools.lineshape, "poses": poses.tolist(),
     }  # fmt: skip
     if kind == "cest":
-        # Pools made by hand name no table.
-        table = pools.record.get("table", "standard")
-        record["asymmetry_check"] = asymmetry_check(table, float(maps.field_t), train.b1_ut)
+        record["asymmetry_check"] = asymmetry_check(pools.record, float(maps.field_t), train.b1_ut)
     return SaturationScan(
         kspace=series, sampled=sampled, weight=over(weight), coil_maps=coils, record=record,
         offsets_ppm=torch.tensor([o for o, _ in images], dtype=torch.float32, device=series.device),

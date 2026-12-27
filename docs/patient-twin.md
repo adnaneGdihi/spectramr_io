@@ -310,9 +310,30 @@ It grows with the number of lines and with a shorter TR; more than 96 lines were
 scan, so averaging does not remove it, and noise-free targets hold it. `record["order_error"]` holds the measured value where the cine lies
 within these cases and None beyond, and `record["order_case"]` says which. Of the RF-spoiled rows, 0.003 is there without any of these errors.
 
-Two cases are refused by name, because a jump disturbs the magnetisation of the pulses that follow: a balanced sequence below 0.5 T with
+Two cases are refused by name by the usual method, because a jump disturbs the magnetisation of the pulses that follow: a balanced sequence below 0.5 T with
 concomitant fields and B0 across the bore, and eddy currents of a balanced sequence (0.19 off where the effect itself is 0.08 to 0.14).
-`scanner_twin.play` and `patient_motion.play_moving` play them pulse by pulse. `start_up` refuses all three errors, and a cine the
+**`acquire_cine(..., method="stepped")`** has both: it plays the pulses of a balanced sequence in the order of the scan, one rotation of
+every cell each (`running_order`), waits of a gate and lines that no frame takes included. The first lines, as many as an image has, were
+played over and over before the scan. Each state of the patient is still taken as having always been there.
+What that leaves out was measured with the usual method, next paragraph, and the stepped method takes the states alike.
+`still` is a scan of whole frames, line after line. Errors of k-space against scans played pulse by pulse, whose own steps are 0.0009
+to 0.0016 of them, at 48 to 192 lines and all orders of the table: concomitant fields at 64 mT with B0 across 0.0009 to 0.0024;
+eddy currents of 0.3 to 100 ms 0.0006 to 0.0026; both together, 64 mT to 1.5 T, 0.0008 to 0.0019, on and off the isocentre. The concomitant
+field is that of the gradients with their eddy currents, in both methods; without them it
+would be 0.036 off at 64 mT for an eddy current of 0.005 and 3 ms. RF-spoiled sequences are refused there; the usual method has them.
+
+`offset_mm` is the place of the slice along z from the isocentre, as in `scanner_twin.play`, and is in the record. With concomitant fields at
+64 mT, k-space of a slice at 50 mm is 0.03 to 0.13 off that at the isocentre, at 1.5 T 0.002. With B0 along the bore the lines of a slice
+off the isocentre remember those before too, so below 0.5 T a balanced one further than 20 mm away needs `stepped`: `steady` would
+be up to 0.032 off at 50 mm and 0.068 at 80 mm (64 mT, 96 lines).
+
+| 200 real-time frames of every 4th line, 36 states, 8 coils, V100 | 96 x 96 | 128 x 128 | 192 x 192 |
+|---|---|---|---|
+| `steady`, no errors | 0.07 s, 0.4 GiB | 0.09 s, 0.7 GiB | 0.18 s, 1.7 GiB |
+| `stepped`, concomitant fields | 2.0 s, 0.8 GiB | 3.0 s, 1.1 GiB | 6.7 s, 2.4 GiB |
+| `stepped`, concomitant fields and two eddy currents | 3.7 s, 0.9 GiB | 5.9 s, 1.4 GiB | 17 s, 2.9 GiB |
+
+`start_up` refuses all three errors, and a cine the
 scanner's own `Motion`.
 
 **What a line does not remember.** Each line is that of a patient who has always been in its state: the magnetisation does not know
@@ -327,7 +348,9 @@ that the wall, or the slice of tissue, was elsewhere a moment ago. Against parti
 
 `record["through_slice_mm"]` is the largest way of the heart through the slice in the scan, and `record["history_error"]` the mean error
 the table gives for it (`cine.history_error`): an estimate, not a bound. In a breath-hold it is that of the beat alone.
-Blood that flows into the slice, brighter in a real cine, is not modelled either.
+Blood that flows into the slice, brighter in a real cine, is not modelled either. Where all blood that enters in diastole is fresh, from
+equilibrium, 59 % of the cavity in each beat, a balanced frame is 13 % off (18 % at most), the blood 1.05 to 1.43 times brighter: an upper
+estimate from one phantom, and larger than every error of the line order.
 
 **Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.
 `cine_order.retrospective_plan(lines, frames, tr_s, views, heartbeat)` gives the frame, line, time and readout of every sample line.

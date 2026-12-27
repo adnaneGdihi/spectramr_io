@@ -12,13 +12,13 @@ from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_steady import balanced, coherences
 
-__all__ = ["bent_steady"]
+__all__ = ["bent_steady", "turned"]
 
 #: Cells of a product at once.
 _CELLS = 1 << 15
 
 
-def _turned(turns: Any, size: Any = None) -> Any:
+def turned(turns: Any, size: Any = None) -> Any:
     """``size exp(-2 pi i turns)`` complex64."""
     import torch
 
@@ -41,10 +41,12 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
     eddy = [(a, tau * 1e-3) for a, tau in errors.eddy if a]
     if eddy or scanner.concomitant:
         waves = Waveform(seq, rep, [v * 1e-6 for v in errors.gradient_delay_us])
-    late = None
+    # What the eddy currents along z turn where the slice lies off the isocentre.
+    late, aside = None, 0.0
     if eddy:
         more = on(waves.eddy(eddy))  # (line, sample, 3), along x and z the same in every line
         kx, kz = kx + more[0, :, 0], kz + more[0, :, 2]
+        aside = (more[0, :, 2] * s.offset)[:, None]
         late = more[..., 1] - more[..., 1].mean(1, keepdim=True)
         ky = ky + more[..., 1].mean(1)
     if flat:
@@ -57,20 +59,22 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
     bend = errors.gradient_nonlinearity
     y, x = s.y[s.place // s.shape[1]], s.x[s.place % s.shape[1]]
     out = s.coils.new_zeros((len(s.members), len(s.coils), len(s.ky), len(s.kx)))
-    coils = s.coils.flatten(1)
+    coils, away = s.coils.flatten(1), on([[0.0], [0.0], [s.offset]])
     for b, height in enumerate(s.z):
         where = torch.stack([x, y, torch.full_like(x, float(height))]).double()
         seen = where
         if bend is not None and not bend.linear():
-            seen = where + bend.block(where * 1e3)[:3].double()
+            seen = where + bend.block((where + away) * 1e3)[:3].double()
         whole = ahead = along = 0.0
         if scanner.concomitant:
             larmor = GAMMA_HZ_PER_T * float(scanner.field_t)
-            whole, ahead, along = waves.concomitant(where, larmor, "xyz".index(scanner.b0_axis))
+            whole, ahead, along = waves.concomitant(
+                where + away, larmor, "xyz".index(scanner.b0_axis), eddy
+            )
         q = on(rep.q)
         turns = s.hz * rep.tr_s + q[0] * seen[0] + q[1] * seen[1] + whole
         to_line = ky[:, None] * seen[1] + ahead
-        to_sample = kx[:, None] * seen[0] + s.hz * s.t[:, None] + along
+        to_sample = kx[:, None] * seen[0] + s.hz * s.t[:, None] + along + aside
         size = torch.exp(-s.t[:, None] / s.t2)
         flip = rep.flip * float(s.flips[b, -1])
         for term in terms:
@@ -81,7 +85,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
             else:
                 weight = amps[at[order], b][of]
                 line = to_line + order * turns
-            left = weight.to(torch.complex64) * _turned(line)
+            left = weight.to(torch.complex64) * turned(line)
             if term is not None:
                 phase = torch.polar(term.lines.float(), term.phase.float())
                 left = left * phase[:, None]
@@ -91,7 +95,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
             fine = size * share[:, None]
             if s.spread is not None:
                 fine = fine * s.blurred(order, s.t)
-            right = _turned(sample, fine)
+            right = turned(sample, fine)
             if term is not None:
                 right = right * term.samples[:, None]
             parts = [(None, None)]
@@ -99,7 +103,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
                 places = torch.sort(s.y).values
                 spots, lag = nodes(places, float(late.abs().max()))
                 lag = lag[:, torch.searchsorted(places, y)]
-                parts = [(lag[i].float(), _turned(late * spots[i])) for i in range(len(spots))]
+                parts = [(lag[i].float(), turned(late * spots[i])) for i in range(len(spots))]
             for i, mine in enumerate(s.members):
                 for some in mine.split(_CELLS):
                     held = coils[:, s.place[some]] * s.pd[some].float()

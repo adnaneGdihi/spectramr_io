@@ -9,6 +9,15 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `("children")` give measured sizes. The random walk stays the default, with the same bits. `draw_poses` takes `tr_s`.
 - `PhysiologicalNoise(ratio=)` takes the two ratios measured at 3 T by name (`functional_values.NOISE_RATIOS`). The
   default is unchanged.
+- Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
+  100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
+  in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one
+  shaped pulse, block pulses and the CPU give the same bits.
+  Two short pulses are slower: 2 of 10 ms at 128 x 128 take 0.91 s instead of 0.76 s with seven lines, 0.15 s
+  instead of 0.06 s with none.
+- Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
+  1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
+  matter is not that of a table: `values=`, or pools made by hand.
 - `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
   each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
 - `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
@@ -27,6 +36,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
   heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
+  `draw_physiology` takes the ranges of the breath, the RR interval and the start of the beat.
 - `PatientSpec(heart=HeartFunction(...))`: ejection fraction, size of the cavity and wall, and how the wall of an
   infarct moves (hypokinetic, akinetic, dyskinetic or by depth) and thins as a scar;
   `heart_function.ventricle_truth` gives masks, thickening, circumferential strain, volume and ejection
@@ -40,7 +50,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   of every frame. Its lines are in the steady state (`scanner_running.play_running`), or start up on request;
   concomitant fields and nonlinear gradients are in them, and eddy currents in RF-spoiled ones; balanced ones
   refuse those, and concomitant fields below 0.5 T with B0 across the bore. `record["order_error"]` says how far its
-  lines are off because each remembers the one before, where that was measured.
+  lines are off because each remembers the one before, where that was measured. `method="stepped"` plays the
+  lines of a balanced cine in their order, one rotation of every cell per pulse, and has both. `offset_mm` places the slice
+  along z. Concomitant fields are those of the gradients with their eddy currents.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
