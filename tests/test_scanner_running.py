@@ -310,3 +310,21 @@ def test_the_errors_of_the_scanner_take_a_bounded_memory():
     scanner = replace(SCANNER, n_coils=8, concomitant=True, errors=errors)
     play_running(seq, [maps], scanner, matrix=(n, n))
     assert torch.cuda.max_memory_allocated() - before < 1.5 * 2**30
+
+
+@pytest.mark.parametrize("device", devices())
+def test_the_kinds_of_matter_are_solved_in_blocks(device, monkeypatch):
+    """Maps of the flip angle make a kind of every cell; blocks and kept orders change nothing."""
+    from spectramr_io import scanner_steady
+
+    seq = read_pulseq(write_sequence("gradient_echo", matrix=(32, 32), fov_mm=(200.0, 200.0),
+                                     slice_mm=5.0, tr_ms=9.0, te_ms=3.0, flip_deg=15.0).encode())  # fmt: skip
+    rep = repetition(seq, 1.5, (0.0, 0.0, 0.0))
+    t1 = torch.linspace(0.3, 1.5, 50, dtype=torch.float64, device=device)
+    kinds = t1, t1 / 10, t1 / 5
+    orders, whole = scanner_steady.coherences(rep, *kinds)
+    monkeypatch.setattr(scanner_steady, "_BYTES", 1 << 22)
+    few, some = scanner_steady.coherences(rep, *kinds, lambda order: abs(order) < 3)
+    assert sorted(few.tolist()) == [-2, -1, 0, 1, 2] and len(orders) > 100
+    want = whole[[orders.tolist().index(v) for v in few.tolist()]]
+    assert float((some - want).abs().max()) < 1e-12

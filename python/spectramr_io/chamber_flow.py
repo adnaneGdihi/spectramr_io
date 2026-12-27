@@ -13,10 +13,14 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from spectramr_io import _native
+
 __all__ = ["Chamber", "Track", "chambers"]
 
 #: Heights and contractions of the table of volumes, and rays around the ventricle.
 _HEIGHTS, _BEATS, _RAYS = 513, 33, 96
+#: Heights over half of the right ventricle at which its volume is counted.
+_HALF = 32
 
 
 class Track(NamedTuple):
@@ -87,21 +91,6 @@ def _heart_at(rest: Mapping, full: Mapping, beat: float) -> dict[str, Any]:
     return {**full, "now": now | {"half_lengths_mm": (1 / _between(*ends, beat)).tolist()}}
 
 
-def _beside(size: Any, long: Any, hub: Any, walls: Any, angle: Any, z: Any) -> Any:
-    """``(beat, height)`` mm^2: the part outside the left ventricle, whose outer radii are ``walls`` ``(beat, ray,
-    height)``, of ellipsoids with the radii ``size`` ``(beat, 2)`` and the half-lengths ``long``."""
-    import torch
-
-    cos, sin = torch.cos(angle)[:, None], torch.sin(angle)[:, None]
-    a, b, long = (v[:, None, None] for v in (*size.T, long))
-    p = (cos / a) ** 2 + (sin / b) ** 2
-    q = cos * hub[0] / a**2 + sin * hub[1] / b**2
-    left = 1 - (z / long) ** 2 - (hub[0] / a) ** 2 - (hub[1] / b) ** 2
-    root = (q**2 + p * left).clamp_min(0).sqrt()
-    near, far = (torch.maximum((q + sign * root) / p, walls) for sign in (-1, 1))
-    return (far**2 - near**2).mean(1) * math.pi
-
-
 def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
     """``{"left", "right"}`` of a heart from its maps at end-diastole and end-systole, for contractions up to
     ``strongest``."""
@@ -122,17 +111,14 @@ def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
     held = left.below[:, -1]
     want = np.maximum(right["end_diastolic_ml"] - (held[0] - held), right["least_ml"])
     lengths = np.asarray([h["now"]["half_lengths_mm"][0] for h in states])
-    long = torch.from_numpy(right["rest_mm"][2] * lengths / lengths[0])
-    hub = np.asarray(right["centre_mm"]) - np.asarray(rest.record["lv_centre_mm"])
-    walls = torch.stack([outer for _, outer in radii])
-    size = torch.tensor(right["rest_mm"][:2], dtype=torch.float64)
-    low = torch.zeros(len(beats), dtype=torch.float64)
-    top = low + 1.5
-    few = z[::8]
-    for _ in range(14):
-        k = 0.5 * (low + top)
-        area = _beside(k[:, None] * size, long, hub, walls[..., ::8], angle, few)
-        small = torch.trapezoid(area, few) * 1e-3 < torch.from_numpy(want)
-        low, top = torch.where(small, k, low), torch.where(small, top, k)
-    area = _beside(0.5 * (low + top)[:, None] * size, long, hub, walls, angle, z)
-    return {"left": left, "right": Chamber(z, beats, area.numpy())}
+    long = right["rest_mm"][2] * lengths / lengths[0]
+    # Its radii are solved where the renderer's are, from the wall of the left one at some heights of its own.
+    share = (torch.arange(_HALF, dtype=torch.float64) + 0.5) / _HALF
+    area = [
+        _native.patient_right_sections(
+            one, held, _HALF, z.numpy(),
+            wall_radii(h, "now", angle[None], torch.cat([share * one, z])[:, None])[1].flatten().numpy(),
+        )
+        for h, one, held in zip(states, long.tolist(), want.tolist(), strict=True)
+    ]  # fmt: skip
+    return {"left": left, "right": Chamber(z, beats, np.stack(area))}

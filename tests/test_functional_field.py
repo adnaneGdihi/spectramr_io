@@ -174,9 +174,13 @@ def test_products_of_single_precision_are_exact(monkeypatch):
     )
     plain = call()
     monkeypatch.setattr(torch, "einsum", watched)
-    monkeypatch.setattr(torch.backends.cuda.matmul, "allow_tf32", True)
-    with torch.autocast("cpu", dtype=torch.bfloat16):
-        guarded = call()
+    flags = torch.backends.cuda.matmul
+    before, flags.allow_tf32 = flags.allow_tf32, True
+    try:
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            guarded = call()
+        assert flags.allow_tf32
+    finally:
+        flags.allow_tf32 = before
     assert len(seen) == 3 and not any(a or b for a, b in seen)
-    assert torch.backends.cuda.matmul.allow_tf32
     assert all(torch.equal(a, b) for a, b in zip(plain, guarded, strict=True))

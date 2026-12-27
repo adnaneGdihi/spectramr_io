@@ -210,11 +210,27 @@ fn patient_tissue_table(field_t: Option<f64>) -> Vec<values::Listed> {
     field_t.map_or_else(values::listing, values::listing_at)
 }
 
+/// `patient::right::sections`: what `spectramr_io.chamber_flow` makes a table of.
+#[pyfunction]
+fn patient_right_sections<'py>(
+    py: Python<'py>,
+    long: f64,
+    want: f64,
+    heights: usize,
+    z: PyReadonlyArray1<'_, f64>,
+    walls: PyReadonlyArray1<'_, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let (z, walls) = (c_slice("z", &z)?, c_slice("walls", &walls)?);
+    let out = patient::right::sections(long, want, heights, z, walls).map_err(err)?;
+    Ok(PyArray1::from_vec(py, out))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(patient_build, m)?)?;
     m.add_function(wrap_pyfunction!(patient_render_cpu, m)?)?;
     m.add_function(wrap_pyfunction!(patient_breathing, m)?)?;
     m.add_function(wrap_pyfunction!(patient_list, m)?)?;
+    m.add_function(wrap_pyfunction!(patient_right_sections, m)?)?;
     m.add_function(wrap_pyfunction!(patient_labels, m)?)?;
     m.add_function(wrap_pyfunction!(patient_tissue_table, m)?)
 }

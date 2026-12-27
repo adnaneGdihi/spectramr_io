@@ -8,7 +8,7 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::prelude::*;
 
 /// `sizes` are the levels, the bins and the rows of the result; `slab` the low end of the slice and the
-/// thickness of a bin. The arrays are flat; the result is `(kind, wanted, group, 4)`, flat.
+/// thickness of a bin, then the turns per height at the pulse before and at the pulse. The arrays are flat; the result is `(kind, wanted, group, 4)`, flat.
 #[pyfunction]
 #[pyo3(signature = (kinds, table, train, groups, due, sizes, slab, periodic, threads=None))]
 #[allow(clippy::too_many_arguments)]
@@ -20,7 +20,7 @@ fn follow_parcels<'py>(
     groups: PyReadonlyArray1<'_, f32>,
     due: PyReadonlyArray1<'_, i32>,
     sizes: [usize; 3],
-    slab: [f32; 2],
+    slab: [f32; 4],
     periodic: bool,
     threads: Option<usize>,
 ) -> PyResult<Bound<'py, PyArray1<f32>>> {
@@ -37,6 +37,7 @@ fn follow_parcels<'py>(
         periodic,
         low: slab[0],
         width: slab[1],
+        spoil: [slab[2], slab[3]],
     };
     let out = py.detach(|| parcels::follow(&s, t)).map_err(err)?;
     Ok(out.into_pyarray(py))
@@ -55,7 +56,7 @@ fn gpu_follow_parcels(
     groups: PyReadonlyArray1<'_, f32>,
     due: PyReadonlyArray1<'_, i32>,
     sizes: [usize; 3],
-    slab: [f32; 2],
+    slab: [f32; 4],
     periodic: bool,
     on: [Bound<'_, PyAny>; 5],
     out: &Bound<'_, PyAny>,
@@ -75,6 +76,7 @@ fn gpu_follow_parcels(
         periodic,
         low: slab[0],
         width: slab[1],
+        spoil: [slab[2], slab[3]],
     };
     let device = frame.0;
     let b = Buffers {

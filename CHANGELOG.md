@@ -12,10 +12,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `ScannerErrors(fat_suppression=FatPulse(...))`: a fat pulse with a bandwidth, by the Bloch equations, that misses fat and takes water
   where the field is off. A number stays the ideal suppression, with the same bits, and the default stays none.
 - Fixed: `torch.backends.cuda.matmul.allow_tf32` and autocast, as a training sets them, no longer reach the
-  products of `method="tissues"` and `"shared"`, of the closed form of a volume and its flowing blood, of the transform
+  products of `method="tissues"` and `"shared"`, of the closed form of a volume and its flowing blood, of the running scan, the cine and its inflow, of the transform
   of straight lines and of the shim of a patient's field. From Ampere on, TF32 would have left them about three digits. With both off every bit is the same.
-  The other single-precision products are listed in `tests/exact_products_allowlist.txt`: the running scan and
-  the inflow of a cine.
+  What stays unguarded is listed in `tests/exact_products_allowlist.txt`, each with its reason.
 - `patient_field.carry_b0` gives the maps the off-resonance that the tissue makes (`TissueMaps.b0_hz`), so that it moves with the patient in every scan;
   `ScannerCondition.b0_hz` stays with the scanner, as before. `patient_b0` and `volume_b0` return the parts of the tissue
   and the shim (`parts=True`) and keep one shim over a breath (`shim_phase=`). Scans that do not use them keep their bits.
@@ -127,6 +126,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `acquire_cine(..., inflow=True)`: blood that enters the slice of a cine is fresh. The volume of the ventricles moves it, and every
   parcel is followed pulse by pulse, balanced or spoiled, on the CPU and CUDA (`balanced_history`,
   `chamber_flow`, `cine_inflow`, `cine_pulses`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
+  Blood is spoiled as the file says, like the tissue: by the phase cycle of its pulses and its gradients, at their own times. It is
+  ideally spoiled only in a file read with `ideal_spoiling=True` or without a phase cycle.
+  A spoiler too weak to leave one coherence is refused, as 1.5 turns across the slice.
+- Coherences that no sample sees are left out on the host: a cine of an RF-spoiled gradient echo of 200 frames at 128 takes
+  0.3 s instead of 1.1 s on a V100. With maps of B0 and B1 the steady state is solved in blocks of cells: 0.5 GiB instead of 6.7 at 128,
+  and 1.3 at 192, which did not fit in 16; same bits.
+- Products of `play_running`, `play_cine` and `acquire_cine` in single precision are exact also where a training allows TF32.
 - Changed: the right ventricle of a heart with a `HeartFunction` ejects the volume that the left one does, in every beat, with a published
   ejection fraction in health; before, it ejected 43 ml on average against 73 ml. `record["heart"]["right"]` has its
   volumes. A heart without the option is drawn as before.
