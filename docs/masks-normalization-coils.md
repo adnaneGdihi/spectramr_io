@@ -261,6 +261,22 @@ it is filled with zeros.
 - **Memory.** The covariance exists for a band of rows at a time: 32 rows per thread (8 above 32
   coils) on the CPU, and as many as fit 256 MiB on CUDA, for at most 128 coils.
 
+### Coil maps by root sum of squares
+
+`coils::csm_rss` (and `power_iter/rss.rs` on CUDA) divides the coil images of the centre of k-space
+by the root of their summed squares. The centre is the `acs_size` square (24 by default, at most the
+matrix), centred on DC, under a separable Hann window `0.5 + 0.5 cos(2 pi d / n)`, with `d` the
+distance from DC in lines and `n` the width; the rest of k-space is zero, so undersampled lines do not
+enter and the maps lie on the grid of the image. Without the window the edge of the square rings
+into the maps.
+
+- **Phase.** The maps hold the phase of the low-resolution image, which `espirit` and `power_iter`
+  remove. The combined image loses that phase.
+- **Accuracy.** On a simulated head of 128 x 128 pixels with eight known sensitivities and noise, the coil vectors are off by
+  1.3 degrees (RMS) with 24 lines, 4.6 with 8 (the object blurs into the maps) and 1.6 with 32 (more
+  noise).
+- **Limits.** Where the object has no signal the maps are noise of unit norm.
+
 Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
 component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
 have a real first component of unspecified sign, so the eigh basis matches the owner's up to one

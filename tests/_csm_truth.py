@@ -163,6 +163,24 @@ def calibrated_truth(k, log_scaled, acs, kernel_size, eps=1e-8):
     return maps / torch.sqrt((maps.abs() ** 2).sum(1, keepdim=True) + eps)
 
 
+def hann(size, acs):
+    """``(size,)``: the Hann window over the centred ``acs`` bins, 1 at DC, zero elsewhere."""
+    n = min(acs, size)
+    offset = torch.arange(size, dtype=torch.float64) - size // 2
+    kept = (offset >= -(n // 2)) & (offset < n - n // 2)
+    return torch.where(kept, 0.5 + 0.5 * torch.cos(2 * math.pi * offset / n), 0.0)
+
+
+def rss_truth(k, log_scaled=False, acs=24, eps=1e-8):
+    """``estimate_smaps_calibrated(method="rss")``: decompress, the coil images of the windowed
+    centre of k-space over their coil norm, unit RSS."""
+    k = k.cpu().to(torch.complex128)
+    lin = decompress_kspace_log(k) if log_scaled else k
+    x = ifft2c(lin * torch.outer(hann(k.shape[-2], acs), hann(k.shape[-1], acs)))
+    x = x / (torch.linalg.vector_norm(x, dim=1, keepdim=True) + 1e-8)
+    return x / torch.sqrt((x.abs() ** 2).sum(1, keepdim=True) + eps)
+
+
 def check(tag, got, truth, tol) -> None:
     r = relerr(got, truth)
     print(f"PARITY {tag} rel={r:.3e}")

@@ -1,14 +1,12 @@
-"""The other methods of ``estimate_smaps_calibrated`` against the owner, synthetic and M4Raw.
+"""``espirit`` and ``file`` of ``estimate_smaps_calibrated`` against the owner, synthetic and M4Raw
+(``rss`` is ``test_csm_rss.py``).
 
-* ``rss``: the owner's maps carry a defined phase (each coil image over the crop's RSS), so they are
-  compared elementwise, ``max |a - b| / max |b|`` (``TOL_RSS``; the FFTs differ, rustfft/cuFFT
-  against pocketfft).
 * ``espirit``: phase-canonical in both (reference coil real and non-negative), so elementwise and
   absolute like ``test_coils.py``'s ``ESPIRIT_TOL``, over the pixels whose unnormalised map has a
   coil RSS above ``SUPPORT``: the unit-RSS step divides a soft-thresholded map by its own norm, so
   outside the support it amplifies the eigen-solver's rounding by ``1 / weight``. The excluded
   fraction is printed.
-* ``file``: within ``TOL_FINISH`` of the owner on the same file for an unchanged size, ``TOL_RSS``
+* ``file``: within ``TOL_FINISH`` of the owner on the same file for an unchanged size, ``TOL_RESIZE``
   after a resize; ``pinn`` and unknown names raise.
 """
 
@@ -25,16 +23,12 @@ from spectramr_io import csm_calibrated as cc
 from test_csm_calibrated import compress
 from test_csm_power_iter import REAL, _np, _real, needs_cuda, needs_m4raw, phantom, relerr, report
 
-TOL_RSS = 1e-4
+TOL_RESIZE = 1e-4
 #: The unit-RSS step against torch's: a few ulp (torch's vectorised complex ``abs`` depends on the
 #: CPU's ISA, so the coil sum is not bitwise on every node).
 TOL_FINISH = {torch.complex64: 5e-7, torch.complex128: 1e-14}
 ESPIRIT_TOL = 1e-4
-TOL_DEVICE = 1e-4
 SUPPORT = 0.5
-
-SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47), (1, 4, 20, 18), (2, 8, 100, 90)]
-IDS = ["x".join(map(str, s)) for s in SHAPES]
 
 
 def owner_cal(k, method, log_scaled=False, **kw):
@@ -49,18 +43,6 @@ def espirit_err(got, want, k, log_scaled, acs, ks):
     keep = (raw.abs() ** 2).sum(1, keepdim=True).sqrt().expand_as(raw).numpy() > SUPPORT
     diff = np.abs(_np(got) - _np(want))
     return float(diff[keep].max()), float(1 - keep.mean())
-
-
-@pytest.mark.parametrize("shape", SHAPES, ids=IDS)
-@pytest.mark.parametrize("log_scaled", [False, True], ids=["linear", "log"])
-def test_rss_matches_the_owner(shape, log_scaled):
-    k = phantom(shape, amp=50.0)
-    k = compress(k) if log_scaled else k
-    want = owner_cal(k, "rss", log_scaled)
-    made = cc.calibrated_maps(k, log_scaled=log_scaled, method="rss")
-    assert made.backend == "cpu" and made.method == "rss"
-    r = report(f"rss/cpu/{'x'.join(map(str, shape))}/{log_scaled}", made.maps, want)
-    assert r < TOL_RSS
 
 
 @pytest.mark.parametrize(("shape", "acs"), [((2, 4, 64, 48), 24), ((1, 4, 41, 37), 21)])
@@ -83,12 +65,6 @@ def test_espirit_matches_the_owner(shape, acs, log_scaled):
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_real_scans_match_the_owner(path):
     k = _real(path)
-    r = report(
-        f"rss/real/{path[1]}",
-        cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss"),
-        owner_cal(k, "rss"),
-    )
-    assert r < TOL_RSS
     got = cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
     e, out = espirit_err(got, owner_cal(k, "espirit"), k, False, 24, 6)
     print(f"PARITY espirit/real/{path[1]} abs={e:.3e} excluded={out:.3f}")
@@ -118,7 +94,7 @@ def test_file_matches_the_owner(tmp_path, suffix):
         assert not got.is_cuda and got.dtype == want.dtype and got.shape == want.shape
         if size == (48, 36):
             r = report(f"file/{suffix}/resize", got, want)
-            assert r < TOL_RSS
+            assert r < TOL_RESIZE
         else:
             r = relerr(got, want)
             print(f"PARITY file/{suffix}/{size} rel={r:.3e}")
@@ -127,9 +103,6 @@ def test_file_matches_the_owner(tmp_path, suffix):
 
 def test_planted_violations_fail_the_checks(tmp_path):
     k = phantom((2, 4, 48, 40), amp=50.0)
-    rss = cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss")
-    assert relerr(rss, owner_cal(k, "rss").conj()) > 30 * TOL_RSS
-    assert relerr(rss, owner_cal(k, "power_iter")) > 30 * TOL_RSS
     # calibrating on log-compressed k-space (the owner's #2488) moves the ESPIRiT maps
     kc = compress(k)
     esp = cc.estimate_smaps_calibrated(kc, log_scaled=True, method="espirit", acs_size=24)
@@ -147,7 +120,7 @@ def test_planted_violations_fail_the_checks(tmp_path):
     ]
     corners = torch.complex(*up)
     corners = corners / torch.sqrt((corners.abs() ** 2).sum(1, keepdim=True) + 1e-8)
-    assert relerr(got, corners) > 30 * TOL_RSS and relerr(got, want) < TOL_RSS
+    assert relerr(got, corners) > 30 * TOL_RESIZE and relerr(got, want) < TOL_RESIZE
 
 
 def test_table_and_refusals(tmp_path):
@@ -163,57 +136,10 @@ def test_table_and_refusals(tmp_path):
         cc.estimate_smaps_calibrated(
             k, log_scaled=False, method="file", maps_path=str(tmp_path / "m.mat")
         )
-    with pytest.raises(NotImplementedError, match="out_size"):
-        cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss", out_size=(8, 8))
-    with pytest.raises(ValueError, match="4 x 4"):
-        cc.estimate_smaps_calibrated(phantom((1, 2, 3, 16)), log_scaled=False, method="rss")
     with pytest.raises(Exception, match="complex64"):
         cc.estimate_smaps_calibrated(
             k.to(torch.complex128), log_scaled=False, method="espirit", acs_size=16
         )
-
-
-@needs_cuda
-@pytest.mark.parametrize("shape", SHAPES, ids=IDS)
-@pytest.mark.parametrize("log_scaled", [False, True], ids=["linear", "log"])
-def test_cuda_rss_matches_host_and_the_owner(shape, log_scaled):
-    k = phantom(shape, amp=50.0)
-    k = compress(k) if log_scaled else k
-    host = cc.estimate_smaps_calibrated(k, log_scaled=log_scaled, method="rss")
-    made = cc.calibrated_maps(k.cuda(), log_scaled=log_scaled, method="rss")
-    assert made.backend == "cuda" and made.maps.is_cuda
-    tag = f"{'x'.join(map(str, shape))}/{log_scaled}"
-    r = report(f"rss/cuda_vs_host/{tag}", made.maps, host)
-    assert r < TOL_DEVICE
-    r = report(f"rss/cuda_vs_owner/{tag}", made.maps, owner_cal(k, "rss", log_scaled))
-    assert r < TOL_RSS
-
-
-@needs_cuda
-def test_cuda_rss_never_synchronises():
-    k = phantom((4, 4, 64, 64), amp=50.0).cuda()
-    cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss")
-    torch.cuda.synchronize()
-    torch.cuda.set_sync_debug_mode("error")
-    try:
-        out = cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss")
-    finally:
-        torch.cuda.set_sync_debug_mode("default")
-    assert out.is_cuda
-
-
-@needs_cuda
-@needs_m4raw
-@pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
-def test_cuda_rss_real_scans(path):
-    kr = _real(path)
-    host = cc.estimate_smaps_calibrated(kr, log_scaled=False, method="rss")
-    r = report(
-        f"rss/cuda_vs_host/real/{path[1]}",
-        cc.estimate_smaps_calibrated(kr.cuda(), log_scaled=False, method="rss"),
-        host,
-    )
-    assert r < TOL_DEVICE
 
 
 @needs_cuda
