@@ -137,7 +137,7 @@ temporal SNR with physiological noise 41 and 38, 34 and 31, 35 and 29. The perce
 Every other scan of the patient decays with the T2 of the maps unless they have been given an R2' by
 `with_r2_prime` ([T2* of the tissue](patient-twin.md#t2-of-the-tissue-tissue_dephasing)), which reads the same table. A series of
 such maps takes theirs and refuses another `r2_prime`. Without it one patient has a shorter T2* in a functional series
-than in another gradient echo. Lesions follow the rules given there.
+than in another gradient echo, and lesions keep the assumed 3 1/s at 3 T; the maps of `with_r2_prime` bring the rules for lesions given there.
 
 The simulated air field takes only 1 to 3 ms off T2* at 3 T, where the measurement lost 11 to 13 ms. The shim of order 2 is
 fitted to each patient without error and the head has no sinuses or ear canals of real shape, so the twin's field is

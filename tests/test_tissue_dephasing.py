@@ -9,7 +9,7 @@ import torch
 from spectramr_io.functional_paradigm import blocks
 from spectramr_io.functional_regions import FunctionalSpec
 from spectramr_io.functional_series import FunctionalProtocol, functional_series
-from spectramr_io.functional_tissue import t2_prime_map
+from spectramr_io.functional_tissue import OTHER_3T, chosen_t2_prime
 from spectramr_io.patient_twin import PatientSpec, disease_masks, render_patient
 from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import ScannerErrors
@@ -186,7 +186,9 @@ def test_a_functional_series_reads_the_same_table():
     a = functional_series(maps, on, noise_seed=None, **kw)
     b = functional_series(with_r2_prime(maps), on, noise_seed=None, **kw)
     assert (a.kspace - b.kspace).abs().max() < 1e-6 * a.kspace.abs().max()
-    assert a.record["r2_prime_published"] == b.record["r2_prime_published"]
+    (mine,), (all_of_them,) = (r.record["r2_prime_published"] for r in (a, b))
+    assert set(mine) == {"cortical_grey", "deep_grey", "white_matter"}
+    assert all(all_of_them[n] == row for n, row in mine.items())
     for other in ("assumed", False):
         with pytest.raises(ValueError, match="the maps have one already"):
             functional_series(with_r2_prime(maps), on, noise_seed=None, r2_prime=other, **kw)
@@ -200,8 +202,12 @@ def test_lesions_have_a_stated_rate():
     assert rates["ms_lesion"] == pytest.approx(0.85 * rates["white_matter"])
     assert note["ms_lesion"]["status"] == "rule" and note["ms_lesion"]["doi"]
     lesion = tissue_mask(maps, "ms_lesion")
-    assert t2_prime_map(maps, table="published")[lesion].unique().item() == pytest.approx(
+    assert chosen_t2_prime(held, "published")[lesion].unique().item() == pytest.approx(
         1e3 / rates["ms_lesion"], rel=1e-5
+    )
+    # A functional series of maps without the option keeps the rate it had.
+    assert chosen_t2_prime(maps, "published")[lesion].unique().item() == pytest.approx(
+        1e3 / OTHER_3T, rel=1e-5
     )
     stroke = with_r2_prime(patient(pathology="stroke", stage="acute", matrix=160))
     assert stroke.r2_prime["stroke"] == stroke.r2_prime["white_matter"]

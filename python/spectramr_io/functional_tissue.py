@@ -1,8 +1,8 @@
 """Reversible dephasing R2' of brain tissue in a functional series.
 
 :func:`t2_prime_map` gives the ``t2_prime_ms`` of ``scanner_twin.play``. ``"published"`` takes the rates of
-``tissue_dephasing``, from the measured T2* and its rules for lesions; without it the rates are the
-ASSUMPTIONS of ``R2_PRIME_3T``.
+``tissue_dephasing`` for :data:`MEASURED`; the others, lesions among them, keep the ASSUMPTIONS of
+``R2_PRIME_3T``. Maps from ``with_r2_prime`` bring the rates of every tissue, and its rules for lesions.
 """
 
 from __future__ import annotations
@@ -20,12 +20,15 @@ __all__ = [
     "OTHER_3T", "R2_PRIME_3T", "check_r2_prime", "chosen_t2_prime", "published_record", "t2_prime_map",
 ]  # fmt: skip
 
+#: The tissues whose T2* was measured from 0.5 to 7 T.
+MEASURED = ("cortical_grey", "deep_grey", "white_matter")
+
 
 def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -> Any:
     """``t2_prime_ms`` float32 on the object grid of ``maps``. R2' is that of ``table`` (1/s at
     3 T, :data:`R2_PRIME_3T` without one) times ``maps.field_t / 3``: linear in the field, an
-    ASSUMPTION. ``table="published"`` takes ``tissue_dephasing.tissue_rates``, and the default for the
-    tissues without a measurement."""
+    ASSUMPTION. ``table="published"`` takes ``tissue_dephasing.tissue_rates`` for :data:`MEASURED`, and
+    the default for the others."""
     import torch
 
     if isinstance(table, str) and table != "published":
@@ -33,7 +36,7 @@ def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -
     scale = float(maps.field_t) / 3.0
     if table == "published":
         rates, note = tissue_rates([maps], "published")
-        known = {n: rates[n] / scale for n, v in note.items() if "value" in v or "grew_in" in v}
+        known = {n: rates[n] / scale for n in MEASURED if "value" in note.get(n, ())}
         table = {**R2_PRIME_3T, **known}
     table = R2_PRIME_3T if table is None else table
     if unknown := sorted(set(table) - set(maps.label_names)):
@@ -74,6 +77,12 @@ def published_record(maps: Sequence[Any]) -> list[dict]:
     """What the R2' of each slice rests on, by tissue, 1/s at the field."""
     own = [m.record.get("r2_prime") for m in maps]
     return [
-        tissue_rates([m], "published")[1] if given is None else given["tissues"]
+        {
+            n: v
+            for n, v in tissue_rates([m], "published")[1].items()
+            if n in MEASURED and "value" in v
+        }
+        if given is None
+        else given["tissues"]
         for m, given in zip(maps, own, strict=True)
     ]
