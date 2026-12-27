@@ -23,6 +23,7 @@ from spectramr_io import (
     patient_entries,
     quantiles,
     resample_ops,
+    saturation_entries,
     scanner_entries,
     selection,
     sequence_entries,
@@ -139,6 +140,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": sequence_entries.play_cuda,
     },
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
+    # Magnetisation transfer and CEST (``spectramr_io.saturation_scan``): kernels/saturation.
+    "saturation:prepare": {
+        "cpu": saturation_entries.prepare_cpu,
+        "cuda": saturation_entries.prepare_cuda,
+    },
     # Spatial preparation (``spectramr_io.spatial``): one torch implementation on either device.
     REGISTER: {"cpu": register_run, "cuda": register_run},
     DEFORM: {"cpu": deform_run, "cuda": deform_run},
