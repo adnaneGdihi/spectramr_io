@@ -166,6 +166,10 @@ is torch's. `eddy_merge_per_m` is a setting of `"cells"` and any but the default
 Concomitant fields, nonlinear gradients, a slice profile that is not symmetric about the slice, a B1 map
 under a moving object, a slice profile with kz changing during a readout (eddy currents) and more than 64 tissues (a graded B1 map gives one per cell) are refused by name.
 
+On CUDA the readouts are matrix products: the lines of one waveform differ by their signal at the first
+sample only, so `coils times cells` meets `cells times lines`. The products are of doubles and are tested
+against the sum over the cells for every sample, within 5e-7 of the largest sample.
+
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a
 translation, the scan of rotated maps, single spins carried across changes of pose, `gamma G`
@@ -235,7 +239,7 @@ with `merged` at `5e-5`; `1e-3` was off by `1.6e-3` and `1.2e-2`. A smaller `min
 
 It also costs more, as the states multiply with the turns. `min_amplitude` bounds them: over 4096 in the
 sequence itself or 65536 ways are refused, but below that the memory grows with states times cells. On
-CUDA the amplitudes take 48 bytes per cell and state that leads to a readout (9651 of the 21787 below),
+CUDA the amplitudes take 48 bytes per occupied cell and state that leads to a readout (9651 of the 21787 below),
 and a play for which the device has no room is refused with the states, the cells and the GiB it asked
 for. On the CPU they take up to 0.1 MB per such state and thread, and nothing is refused: the cost is
 time. A 64 x 64 unspoiled gradient echo (128 x 128 cells) that turns at every excitation took, on a V100

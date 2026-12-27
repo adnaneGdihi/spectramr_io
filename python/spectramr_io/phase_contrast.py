@@ -10,6 +10,7 @@ currents and concomitant fields comes from ``ScannerCondition`` and stays in the
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -17,7 +18,7 @@ import numpy as np
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
-from spectramr_io.velocity_field import VelocityField
+from spectramr_io.velocity_field import VelocityField, flowing_frames
 
 __all__ = ["PhaseContrast", "acquire_phase_contrast", "reconstruct_velocity"]
 
@@ -109,20 +110,20 @@ def acquire_phase_contrast(
     coils = object_coils(scanner, maps, (ny, nx), threads)
     fixed = replace(scanner, coil_maps=coils, coil_seed=None)
     frames = list(range(field.frames)) if field.heartbeat is not None else [field.frame]
-    kspace, truth, levels = [], [], []
-    for p, frame in enumerate(frames):
-        still = replace(field, heartbeat=None, frame=frame)
-        shots = []
-        for e, seq in enumerate(files):
-            seed = None if noise_seed is None else (noise_seed + p * len(files) + e) % 2**64
-            out = play(
-                seq, replace(maps, flow=still), fixed, matrix=(ny, nx), noise_seed=seed,
-                min_amplitude=min_amplitude, threads=threads,
-            )  # fmt: skip
-            shots.append(out.signal.reshape(out.signal.shape[0], ny, nx))
-            levels.append(out.noise_std)
-        kspace.append(torch.stack(shots))
-        truth.append(still.at(frame))
+    still = [replace(field, heartbeat=None, frame=frame) for frame in frames]
+    run = partial(play, matrix=(ny, nx), min_amplitude=min_amplitude, threads=threads)
+    # One encoding plays every heart phase: only the velocities differ between them.
+    shots = []
+    for e, seq in enumerate(files):
+        seeds = [None if noise_seed is None else (noise_seed + p * len(files) + e) % 2**64
+                 for p in range(len(frames))]  # fmt: skip
+        shots.append(flowing_frames(run, seq, maps, fixed, still, seeds))
+    kspace = torch.stack([
+        torch.stack([o.signal.reshape(o.signal.shape[0], ny, nx) for o in phase])
+        for phase in zip(*shots, strict=True)
+    ])  # fmt: skip
+    truth = [flow.at(flow.frame) for flow in still]
+    levels = [out.noise_std for phase in zip(*shots, strict=True) for out in phase]
     velocity, share, pd = _truth(maps, torch.stack(truth), axes)
     record = {
         "simulated": "SIMULATED", "venc_cm_s": played[0], "venc_reference": reference,
@@ -133,7 +134,7 @@ def acquire_phase_contrast(
         "velocity_field": field.record,
     }  # fmt: skip
     return PhaseContrast(
-        kspace=torch.stack(kspace), velocity_cm_s=velocity, vessel_mask=share >= 0.5,
+        kspace=kspace, velocity_cm_s=velocity, vessel_mask=share >= 0.5,
         blood_fraction=share, magnitude=pd, coil_maps=coils, venc_cm_s=float(played[0]),
         encodings=("reference", *axes), axes=axes, record=record,
         noise_std=np.reshape(levels, (len(frames), len(files), ny)),

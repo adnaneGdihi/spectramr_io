@@ -1,7 +1,7 @@
 """The entries of the ``scanner_twin:play`` op of ``coverage.TENSOR_OPS``: the seven object maps
 in, the samples and the played trajectory out. The state graph depends on the sequence only and is
 built on the host for both devices. On CUDA its tables are uploaded, the maps are never read back,
-and the one device-to-host read is the flag of the maps' check."""
+and the device-to-host reads are the count of occupied cells and the flag of the maps' check."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from spectramr_io.dispatch import resolved
 #: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
 #: than that costs a pass of its own.
 _LAYER_BYTES = 6 << 30
+#: The CUDA player sums the cells for every sample instead of by matrix products; the tests set it.
+_DIRECT = False
 #: What ``scanner_errors`` and ``scanner_volume`` add to a plan.
 _EXTRA = (
     "gradient_delay_s",
@@ -163,20 +165,21 @@ def play_cuda(
     coils = resolved(coils.detach().contiguous())
     if t2_prime is not None:
         t2_prime = resolved(t2_prime.detach().contiguous())
-    shape = (info["held"], 3, cells)
+    # The amplitudes are kept for the occupied cells only.
+    at = torch.nonzero(maps[2].flatten() > 0).flatten().to(torch.int32)
+    shape = (info["held"], 3, len(at))
     layers = len(kw.get("layers") or ())
     capacity = 1
     if layers and info["combinable"]:
         capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["held"]) - 1))
-    with _room_for(info, cells, capacity + 1):
+    with _room_for(info, len(at), capacity + 1):
         amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
         scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)
-    coef = torch.empty((capacity, cells, 4), dtype=torch.float32, device=device)
-    seen = torch.empty(cells, dtype=torch.complex64, device=device)
+    coef = torch.empty((capacity + 1, len(at), 4), dtype=torch.float32, device=device)
     n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
-    rows = _native.gpu_sequence_rows(plan, n_coils)
-    rows = torch.empty(rows, dtype=torch.complex128, device=device)
+    work = _native.gpu_sequence_work(plan, n_coils, len(at), _DIRECT)
+    work = torch.empty(work, dtype=torch.uint8, device=device)
     status = torch.zeros(1, dtype=torch.int32, device=device)
     size = (n_coils, len(info["t_s"]))
     out = torch.zeros(size, dtype=torch.complex64, device=device)
@@ -187,18 +190,19 @@ def play_cuda(
         t2_prime,
         coils,
         tables,
+        at,
         amp,
         scratch,
         cycles,
         coef,
-        seen,
-        rows,
+        work,
         status,
         out,
         capacity,
         kw.get("warp"),
         kw.get("readouts"),
         None if spread is None else resolved(spread.detach().contiguous()),
+        _DIRECT,
     )
     if flags := int(status.item()):
         what = (
