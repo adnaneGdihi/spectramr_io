@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
+- **Changed default:** the bound pool of deep grey matter has a ratio of 0.062 instead of the 0.050 of cortex
+  (Hou 2024, 17 people at 3 T), with the spread of that paper. The MT ratio there rises by 5 points in a
+  gradient-echo pair at 1.5 to 7 T, Z(+3.5 ppm) falls by 0.01 to 0.03, the asymmetry changes by 0.02 at 3 T and
+  0.6 at 7 T. No other tissue changes.
+- `tissue_pools(table="noe_liu_2013")`: the Overhauser pool of white matter at the size of a fit at 7 T, closer to
+  the asymmetry measured there and farther from that at 3 T. The default table is unchanged. The docs now
+  compare the asymmetry with 12 published values: it is off by 2 to 3 points at 3 T and 2 uT. The record of a
+  CEST scan says it (`asymmetry_check`).
+- `tissue_pools` serves knees, hearts, abdomens and prostates: bound pools of cartilage, meniscus, muscle,
+  liver, spleen, kidney, myocardium, blood and prostate and their lesions, with paper, field and model of each,
+  and spreads between patients. New solutes `hydroxyl` and `phosphocreatine`. `record["assumptions"]` names what
+  was not measured, `measured=` refuses it. Brain values are the same to the bit. See `docs/saturation-twin.md`.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being
