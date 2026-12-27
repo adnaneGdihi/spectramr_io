@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Flowing blood in a patient that takes few poses is summed pose by pose in the closed form of a volume, up to six times
+  faster. The k-space differs from the sum line by line by at most 4e-7 of its norm.
 - Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
   (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
 - `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective
