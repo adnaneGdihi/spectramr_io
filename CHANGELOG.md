@@ -17,6 +17,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `("children")` give measured sizes. The random walk stays the default, with the same bits. `draw_poses` takes `tr_s`.
 - `PhysiologicalNoise(ratio=)` takes the two ratios measured at 3 T by name (`functional_values.NOISE_RATIOS`). The
   default is unchanged.
+- Flowing blood in a patient that takes few poses is summed pose by pose in the closed form of a volume, up to six times
+  faster. The k-space differs from the sum line by line by at most 4e-7 of its norm.
 - Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
   (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
 - `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective

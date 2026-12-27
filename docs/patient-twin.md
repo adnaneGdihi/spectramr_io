@@ -800,8 +800,8 @@ up to 3 s more), at most 1.4 GiB:
 | --- | --- | --- |
 | no errors | 0.35 | 1.0 |
 | eddy currents | 2.9 (interleaved 3.0) | 9.4 |
-| motion (`flow_pose`) | 4.5 | 6.1 |
-| motion, moving walls | 6.5 | 16.5 |
+| motion of 6 poses (`flow_pose`) | 1.3 | 2.4 |
+| motion of 6 poses, moving walls | 2.3 | 11.5 |
 | concomitant fields | 3.9 | 6.9 |
 | concomitant fields, moving walls | 5.3 | 17.5 |
 
@@ -818,6 +818,10 @@ is `(R^T M) . v` for the moment `M` of every sample; walls, turbulence, irregula
 the coils and B0 stay with the scanner. In a phase-contrast cine every phase and encoding goes through the same motion. A breath, which moves
 organs by different ways, is a volume of its own for each phase (`scan_moving_volume(flow=...)`).
 
+The closed form sums the lines of a pose at once, as of a patient at rest there. A pose costs about the time of 11 lines, so with
+fewer than 16 lines a pose, as in a steady drift, each line is summed alone: 17 s instead of 3 s for a cine of 160 x 160 x 32
+in 4 heart phases, with 853 lines for each of 4 encodings, on a V100.
+
 ASSUMPTIONS: the inflow history, and the B1 of its pulses, are those of the patient at rest, so the faces where fresh
 blood enters move with the patient (with a breath: as if the patient always was in that phase). For a shift along the slab
 the enhancement by fresh blood is then off by, rms over 36 mm at TR 8 ms and 12 degrees: at 3 mm 13, 5 and 1 % for 5, 15 and 80
@@ -828,6 +832,7 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 | --- | --- |
 | a quarter turn against the maps and the flow drawn turned, both engines, slice and volume | 2e-6 of what the blood adds |
 | 20, -15 and 30 degrees with a shift, against a sum over the blood with the gradients of the file | 9e-6 |
+| three poses summed pose by pose against line by line: laminar, turbulence, walls, irregular beats | 2e-6 of what the blood adds |
 | `scan_volume` against `play_volume` over several poses: laminar, turbulence, walls, irregular beats | within 5e-5 of what the blood adds; laminar 1e-6 to 1e-5 |
 
 ## Gas (`patient_susceptibility`)
