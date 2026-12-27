@@ -46,14 +46,17 @@ sio.load("series_dir")                                # a directory is a DICOM s
 sio.load("k.h5", format="ismrmrd", key="dataset")     # ISMRMRD shares the .h5 suffix: name it
 sio.load("big.npy", selector=(slice(0, 8),))          # reads only those bytes
 sio.load("a.npz", key="x")                            # key picks a member: npz array, HDF5 dataset, .mat variable
+sio.load("series_dir", key="echo1")                   # one volume of a folder that holds several
 
 sio.save("out.npy", array)
 sio.save("out.nii.gz", array, affine=affine)          # nifti needs a 4x4 affine
 sio.save("out.png", image_u8)                         # also .webp, .npz (a mapping of arrays)
+sio.save("out_series", volume, format="dicom", affine=lps_affine)    # a new folder of MR images
 ```
 
 `load` reads `FORMATS_READ` (npy/npz, NIfTI, DICOM, HDF5, ISMRMRD, MAT, NRRD, MetaImage, GIPL,
-BART cfl, PyTorch pt, PNG, JPEG, TWIX) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
+BART cfl, PyTorch pt, PNG, JPEG, TWIX, Bruker ParaVision,
+Philips list/data and PAR/REC, GE P-files) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
 unknown format or a `key` on a format without members raises; nothing falls back. Options of one
 format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
 (`sio.read_nifti`, ...) remain for anything beyond this layer.
@@ -107,8 +110,11 @@ were combined, degraded and reconstructed with this library.
 | [Python guide](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/python-guide.md) | using the package on its own: files, masks, reconstruction, training loops |
 | [architecture](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
+| [raw data of other vendors](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/vendor-raw.md) | Bruker ParaVision and Philips raw data and images, GE P-files |
 | [writers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/writers.md) | the file writers and their parity |
+| [MRD streaming](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mrd-streaming.md) | the Gadgetron/OpenRecon session protocol, server and client |
 | [spatial](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/spatial.md) | resampling onto a grid, rigid, affine and deformable registration, mask tools and skull stripping on CPU and CUDA |
+| [cleanup](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/cleanup.md) | N4 bias field correction, Gibbs ringing removal, defacing, susceptibility distortion and diffusion motion correction on CPU and CUDA |
 | [solvers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/solvers.md) | named reconstructions (CG-SENSE, L1-wavelet, ...) on CPU and CUDA, their metadata and checks |
 | [kernels](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/kernels.md) | random streams, FFT, NUFFT, Toeplitz, selection, convolution, resampling |
 | [masks, normalization, coils](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/masks-normalization-coils.md) | k-space masks, intensity normalization, coil operations |

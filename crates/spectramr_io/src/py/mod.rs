@@ -7,6 +7,7 @@ mod area;
 mod area_cuda;
 mod arith;
 mod bart;
+mod bruker;
 mod buffer;
 mod classes;
 #[cfg(feature = "cuda")]
@@ -46,10 +47,12 @@ mod degrade_twin_cuda;
 mod degrade_volume;
 #[cfg(feature = "cuda")]
 mod degrade_volume_cuda;
+mod dicom;
 #[cfg(feature = "cuda")]
 mod eigh_cuda;
 mod fft;
 mod freesurfer;
+mod ge;
 mod grid_arg;
 mod header;
 #[cfg(feature = "cuda")]
@@ -82,6 +85,7 @@ mod patient;
 #[cfg(feature = "cuda")]
 mod patient_cuda;
 mod percentile;
+mod philips;
 mod plane;
 mod plane_spec;
 mod precision;
@@ -226,11 +230,15 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     interp_cuda::register(m)?;
     freesurfer::register(m)?;
     surface::register(m)?;
+    dicom::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
     twix::register(m)?;
     pt::register(m)?;
     bart::register(m)?;
+    bruker::register(m)?;
+    philips::register(m)?;
+    ge::register(m)?;
     mat::register(m)?;
     read_cache::register(m)?;
     read_cache_device::register(m)?;

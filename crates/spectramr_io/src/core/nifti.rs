@@ -83,6 +83,8 @@ pub struct Header {
     pub intent_name: String,
     pub slice_code: i64,
     pub slice_duration: f64,
+    pub slice_start: i64,
+    pub slice_end: i64,
     pub xyzt_units: i64,
     pub dim_info: u8,
 }
@@ -138,6 +140,8 @@ pub(super) struct Layout {
     pub(super) at: [usize; 11],
     // intent_code, intent_name, slice_code, slice_duration, xyzt_units, dim_info
     pub(super) misc: [usize; 6],
+    // slice_start, slice_end
+    slice_range: [usize; 2],
 }
 
 /// Offset of NIfTI-1's `magic` (`n+1\0` single file); `nifti_writer.rs` writes the same layout.
@@ -148,12 +152,14 @@ pub(super) const NIFTI1: Layout = Layout {
     wide: 4,
     at: [40, 70, 76, 108, 112, 116, 252, 254, 256, 268, 280],
     misc: [68, 328, 122, 132, 123, 39],
+    slice_range: [74, 120],
 };
 const NIFTI2: Layout = Layout {
     version: 2,
     wide: 8,
     at: [16, 12, 104, 168, 176, 184, 344, 348, 352, 376, 400],
     misc: [504, 508, 496, 208, 500, 524],
+    slice_range: [224, 232],
 };
 
 /// Whether `head` holds enough bytes to parse; `None` until the size is known.
@@ -171,6 +177,10 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
 /// The `.hdr` of a NIfTI pair (magic `ni1`/`ni2`); its voxels live in the `.img`.
 pub fn parse_pair_header(b: &[u8]) -> Result<Header> {
     parse(b, true)
+}
+
+fn raw_int(f: &Fields, version: u8, at: usize) -> i64 {
+    if version == 1 { f.i16(at) } else { f.i64(at) }
 }
 
 fn parse(b: &[u8], pair: bool) -> Result<Header> {
@@ -293,6 +303,8 @@ fn parse(b: &[u8], pair: bool) -> Result<Header> {
         intent_name: f.name(m[1], 16),
         slice_code,
         slice_duration,
+        slice_start: raw_int(&f, v, l.slice_range[0]),
+        slice_end: raw_int(&f, v, l.slice_range[1]),
         xyzt_units,
         dim_info: f.u8(m[5]),
     })

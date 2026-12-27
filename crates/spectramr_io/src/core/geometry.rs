@@ -37,6 +37,11 @@ pub fn affine(cols: [[f64; 3]; 3], origin: [f64; 3]) -> Affine {
     m
 }
 
+/// The length of each index axis's vector (numpy's axis-0 sum order).
+pub fn spacing(a: &Affine) -> [f64; 3] {
+    [0, 1, 2].map(|j| ((a[0][j] * a[0][j] + a[1][j] * a[1][j]) + a[2][j] * a[2][j]).sqrt())
+}
+
 pub fn affine_attr(m: &Affine) -> Attr {
     f64_array(&[4, 4], m.iter().flatten().copied())
 }

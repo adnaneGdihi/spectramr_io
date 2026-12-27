@@ -154,6 +154,32 @@ def lattice_call(name, key):
 
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
+def contrast_call(name, key):
+    """:func:`calls` for the optional map of ``mtsat`` and ``cest_asym``."""
+    if (name, key) not in (("mtsat", "b1"), ("cest_asym", "shift")):
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    g = np.random.default_rng(3)
+
+    def real(x):
+        return torch.from_numpy(np.asarray(x, np.float32))
+
+    if name == "mtsat":
+        level = g.uniform(500, 1500, (8, 8))
+        y = np.stack([level * s for s in (0.10, 0.07, 0.08)])
+        arrays = {"flip_angle": real([6, 20, 6]), "tr": real([25, 18, 25])}
+        extra, kw = real(g.uniform(0.9, 1.1, (8, 8))), {}
+    else:
+        offsets = np.concatenate([[-300.0], np.arange(-6.0, 6.1, 0.5)])
+        o = offsets[:, None, None]
+        y = g.uniform(500, 1500, (8, 8)) * np.where(
+            o < -100, 1.0, 1 - 0.8 / (1 + o**2) - 0.1 / (1 + (o - 3.5) ** 2)
+        )
+        arrays = {"offsets": real(offsets)}
+        extra, kw = real(g.uniform(-0.3, 0.3, (8, 8))), {"offset": 3.5}
+    data = torch.from_numpy(y.astype(np.complex64))
+    return (data, {"arrays": arrays, **kw}), (data, {"arrays": arrays | {key: extra}, **kw})
+
+
 MAX_ITER = 10
 #: Settings under which a method's answer is determined well enough; the reason for ``nlcg`` is in the
 #: documentation of its ``smoothing``. ``jsense``'s default ``map_ridge`` leaves the maps of so
@@ -185,6 +211,8 @@ def calls(name, key):
         return blip_call(key)
     if "phase_cycle" in solvers.solver_meta(name)["arrays"]:
         return phase_cycle_call(name, key)
+    if name in ("mtsat", "cest_asym"):
+        return contrast_call(name, key)
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
     if "ties" in solvers.solver_meta(name)["arrays"]:

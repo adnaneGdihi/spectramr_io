@@ -49,6 +49,15 @@ pub fn is_kept(flags: u64, excluded: u64) -> bool {
     hit == 0
 }
 
+fn compression(flags: u64) -> Option<u32> {
+    COMPRESSION.into_iter().find(|&f| flags & bit(f) != 0)
+}
+
+/// A readout whose samples are not in k-space order as stored.
+pub fn is_reversed_or_compressed(flags: u64) -> bool {
+    flags & bit(REVERSE) != 0 || compression(flags).is_some()
+}
+
 /// An all-zero channel mask means "channels `0..active`": ismrmrd-python's
 /// `Acquisition.from_array` and several converters never set the mask, and the reference
 /// library reads such files.
@@ -63,7 +72,7 @@ pub fn fill_unset_mask(a: &mut Acq) {
 pub fn check(a: &Acq, path: &str) -> Result<()> {
     let row = a.row;
     let err = |m: String| Err(Error::Value(format!("{path}: acquisition {row}: {m}")));
-    if let Some(f) = COMPRESSION.iter().find(|&&f| a.flags & bit(f) != 0) {
+    if let Some(f) = compression(a.flags) {
         return Err(Error::Unsupported(format!(
             "acquisition {row} carries ACQ_COMPRESSION flag {f}"
         )));
