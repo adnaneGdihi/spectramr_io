@@ -41,7 +41,8 @@ headers fill them, and a declared `n_slices` or `field_strength` that differs fr
 (`"kind": "dicom"` with a `pairing` block) pairs in the scan.
 
 **Splits.** The subject comes from the folder the profile names, never from a header, and every split
-keeps a subject whole. A subject under two sides of `dicom_split_folders` raises.
+keeps a subject whole. `dicom_split_folders` stamps the side as `split_hint`; `load_index` with
+`{"kind": "pre_split", "by": "hints"}` takes it, and raises when a subject has folders under two sides.
 
 **Refused.** The scan opens every header, so what a dataset could not serve is refused here: volumes
 without a place in space (scouts, screenshots, reports), uneven or missing slices, a folder above the
@@ -50,5 +51,7 @@ the volumes; `exclude_dirs=["sub1/scout"]` leaves folders out by name and is sta
 
 **Identity.** From the headers a manifest takes the slice count, the field strength and the volume's
 name, which is built from numbers and fixed words. No name, patient ID, birth date, accession number,
-study text or date is read into it. Folder names are written as they are: a tree whose folders carry patient names or
-numbers must be renamed before it is scanned. The images themselves are not changed.
+study text or date is read into it. Folder names are written as they are, and an error message names
+folders and files as they are on disk, relative to the root. Exported file names often begin with the
+patient's name. Rename folders and files before a manifest is built or a message is shared. The images
+themselves are not changed.

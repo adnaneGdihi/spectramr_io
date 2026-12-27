@@ -526,9 +526,13 @@ served exactly as a NIfTI file is, so training needs no conversion:
 - **Refused by name**: a volume without position, orientation, pixel spacing or (one slice) slice
   thickness; colour images; a NIfTI file, as input or as target; a volume name on a NIfTI entry.
 
-The first slice read of a volume in a process parses the headers of its folder; they stay in the reader
-cache, and a later slice costs a `stat` of the folder and of its own file, and one read. A changed file or
-folder is read again. Nothing is written beside the data, so any number of processes may read a folder.
+The first read of a volume in a process parses the headers of its folder; they stay in the reader cache,
+and a later read, whole or one slice, costs a `stat` of the folder and of the files it picks, and their
+pixels. Other files of the folder are not looked at. When the folder or a picked file has changed, the
+folder is read again. Headers are kept under a budget of 64 MiB per process, about 180 folders of 176
+slices. Slices drawn at random from more folders than that parse a folder's headers again at almost
+every item: raise it with `reader_cache_configure_memo(budget_bytes)` in the main process and in each
+worker's `worker_init_fn`, and read `memo_evictions` in `reader_cache_stats()`. Nothing is written beside the data, so any number of processes may read a folder.
 `staged_first_use` lists the files of a folder, not the folder, so a node-local copy can be made and
 registered file by file. [manifests.md](manifests.md#dicom-folders) builds the records.
 

@@ -128,7 +128,7 @@ crates/spectramr_io/src/py/probe.rs,240,py,owner,R-PYAPI-014,"Python shims of th
 crates/spectramr_io/src/py/pt.rs,149,py,owner,R-PYAPI-015,"Python shims of the `.pt` reader: a tensor (or one entry of a dict, list or tuple) read into a fresh array or a caller's buffer, the..."
 crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
-crates/spectramr_io/src/py/read_cache.rs,131,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
+crates/spectramr_io/src/py/read_cache.rs,140,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
 crates/spectramr_io/src/py/readers.rs,167,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."

@@ -12,6 +12,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Manifests of DICOM folders: profiles `dicom_folders`, `dicom_session_folders` and
   `dicom_split_folders`, one record per volume, with the new columns `volume` and `target_volume`, and
   nothing of the patient from a header. `manifest_build` takes `exclude_dirs`. See `docs/manifests.md`.
+- Fixed: the profiles `nist_mrf` and `zenodo_7789414` gave every file its own subject, so a split could put
+  one person on two sides. They are now scanned by volume with the person's folder as the subject, from
+  `external/nist_mrf/MRF_invivo_anon` and `external/zenodo_7789414/extracted`. Manifests of these two
+  datasets change and must be rebuilt, and splits drawn from the old ones are not by person.
+- `reader_cache_configure_memo` sets the budget of the metadata the readers keep per process.
 - `read.dicom_files` lists the files a read of a DICOM folder opens; `staged_first_use` gives them in place
   of the folder.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
