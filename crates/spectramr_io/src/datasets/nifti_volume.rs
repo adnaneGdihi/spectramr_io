@@ -40,7 +40,7 @@ use super::options::Options;
 use super::steps::stamp;
 use std::path::Path;
 
-pub(super) fn select(slice: Option<i64>) -> Selector {
+fn select(slice: Option<i64>) -> Selector {
     let (items, form, repr) = match slice {
         Some(k) => (
             vec![Ax::Ellipsis, Ax::Int(k)],

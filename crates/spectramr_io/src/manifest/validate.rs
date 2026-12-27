@@ -69,6 +69,12 @@ pub fn validate_rows(m: &Manifest) -> Result<()> {
         for (key, p) in r.paths() {
             check_path(p, &format!("records[{i}].{key}"))?;
         }
+        if r.target_volume.is_some() && r.target_path.is_none() {
+            return bad(
+                &format!("records[{i}].target_volume"),
+                "names a volume of no target_path",
+            );
+        }
         if let Some(h) = &r.split_hint {
             side::NAMES
                 .parse_after(&format!("records[{i}].split_hint"), h)

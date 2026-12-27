@@ -12,7 +12,7 @@
 //!
 //! The affine maps (row, column, slice) indices of the on-disk volume, whatever the selection:
 //! columns `col_cos * PixelSpacing[0]`, `row_cos * PixelSpacing[1]`, `n * spacing`, and the IPP
-//! of slice 0. It is LPS, unlike NIfTI's RAS.
+//! of slice 0. It is LPS, unlike NIfTI's RAS; [`xyz_affine`] is the one change between the two.
 
 use super::dicom::{Error, Header, bad};
 use super::dicom_acq::one_acquisition;
@@ -35,6 +35,25 @@ pub struct Volume {
     pub slices: Vec<Slice>,
     pub affine: Option<Affine>,
     pub spacing: Option<Spacing>,
+}
+
+/// What a volume must state for its voxels to have a place in space, as refusals print it.
+pub const PLACE: &str = "position, orientation, pixel spacing or, for one slice, slice thickness";
+
+/// The RAS affine of the (x, y, z) = (column, row, slice) array whose (row, column, slice) voxels
+/// `a` places in LPS, and back again: the change is its own inverse.
+pub fn xyz_affine(a: &Affine) -> Affine {
+    let mut out = [[0.0; 4]; 4];
+    for (i, (row, to)) in a.iter().zip(&mut out).enumerate() {
+        let swapped = [row[1], row[0], row[2], row[3]];
+        // `0.0 - v` negates without writing a zero as -0.
+        *to = if i < 2 {
+            swapped.map(|v| 0.0 - v)
+        } else {
+            swapped
+        };
+    }
+    out
 }
 
 const GAP_RTOL: f64 = 1e-3;

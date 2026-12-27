@@ -7,7 +7,7 @@ import pytest
 import spectramr_io as sio
 from spectramr_io.read import read_dicom_volumes
 from spectramr_io.testing.dicom import ds, rotation, write
-from spectramr_io.write import to_dicom_axes, write_dicom
+from spectramr_io.write import DICOM_IDENTITY, to_dicom_axes, write_dicom
 
 pydicom = pytest.importorskip("pydicom")
 from pydicom.dataset import Dataset
@@ -203,6 +203,7 @@ def test_a_source_gives_patient_and_study_and_nothing_else(tmp_path, charset):
         )
         d = by_instance(tmp_path / name)[2]
         assert {k: str(d[k].value) for k in PATIENT} == PATIENT
+        assert set(PATIENT) <= set(DICOM_IDENTITY) and not set(hidden) & set(DICOM_IDENTITY)
         assert not any(k in d for k in hidden if k != "SeriesDescription")
         assert d.SeriesDescription == "denoised é" and d.DerivationDescription == "network output"
         assert (d.SeriesNumber, d.EchoTime, d.FlipAngle, d.SliceThickness) == (901, 3.5, 12, 2)
@@ -294,3 +295,13 @@ def test_refusals_leave_nothing_behind(tmp_path):
     with pytest.raises(ValueError, match="not an empty folder"):
         write_dicom(tmp_path / "s", x, a)
     assert [p.name for p in tmp_path.iterdir()] == ["s"]
+
+
+def test_the_identity_keywords_are_the_elements_copied(tmp_path):
+    """A source with a value in each of them gives each, so the list and the copy are one."""
+    text = {"PN": "A^B", "DA": "20200102", "TM": "101112", "AS": "030Y", "DS": "1.5", "UI": "1.2.3"}
+    given = {k: text.get(pydicom.datadict.dictionary_VR(k), "X") for k in DICOM_IDENTITY}
+    src = write(tmp_path / "src.dcm", np.zeros((4, 4), np.int16), **given)
+    write_dicom(tmp_path / "s", volume("i2"), affine(), source=src)
+    d = by_instance(tmp_path / "s")[0]
+    assert len(given) == 22 and {k: str(d[k].value) for k in given} == given
