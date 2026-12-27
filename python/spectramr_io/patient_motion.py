@@ -40,6 +40,7 @@ __all__ = [
     "Heartbeat",
     "Physiology",
     "blood_outflow",
+    "breathing_state",
     "contraction",
     "draw_physiology",
     "heart_state",
@@ -82,9 +83,10 @@ class Physiology:
         h = self.heartbeat
         if h is None or h.gate_ms is None:
             return 0.0, 0.0
-        return 0.0, float(self._rounded(contraction([h.gate_ms / h.rr_ms]))[0])
+        return 0.0, float(self.rounded(contraction([h.gate_ms / h.rr_ms]))[0])
 
-    def _rounded(self, state: Any) -> Any:
+    def rounded(self, state: Any) -> Any:
+        """``state`` at the nearest of the steps that are played."""
         return np.rint(np.asarray(state) * (self.levels - 1)) / (self.levels - 1)
 
 
@@ -106,16 +108,25 @@ def draw_physiology(
     )
 
 
+def breathing_state(times_s: Any, breathing: Breathing | None) -> Any:
+    """The breath at real times: 0 end-expiration, 1 end-inspiration."""
+    times = np.asarray(times_s, dtype=np.float64)
+    if breathing is None:
+        return np.zeros(len(times))
+    return np.asarray(
+        _native.patient_breathing(times.tolist(), breathing.period_s, breathing.start)
+    )
+
+
 def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
     """``(excitation, 2)``: the ``(breath, beat)`` at the excitation times ``times_s``."""
     times = np.asarray(times_s, dtype=np.float64)
     out = np.zeros((len(times), 2))
     if (b := physiology.breathing) is not None:
-        real = real_times(times, physiology.heartbeat, tr_s)
-        out[:, 0] = _native.patient_breathing(real.tolist(), b.period_s, b.start)
+        out[:, 0] = breathing_state(real_times(times, physiology.heartbeat, tr_s), b)
     if (h := physiology.heartbeat) is not None:
         out[:, 1] = heart_state(times, h, tr_s).contraction
-    return physiology._rounded(out)
+    return physiology.rounded(out)
 
 
 def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
@@ -245,12 +256,13 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
 
     Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
     one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
-    assumption; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
+    assumption), and scales with what the heart ejects (``heart_function.stroke_share``; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
     here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
     the share.
     """
     import torch
 
+    from spectramr_io.heart_function import stroke_share
     from spectramr_io.tissue_maps import Slab, slab
 
     if not span_ms >= 0 or (velocity_cm_s is not None and not velocity_cm_s >= 0):
@@ -263,6 +275,7 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
     if velocity_cm_s is None:
         g = torch.Generator().manual_seed(int(maps.record["seed"]))
         velocity_cm_s = 10.0 + 20.0 * float(torch.rand(1, generator=g, dtype=torch.float64))
+        velocity_cm_s *= stroke_share(maps)
     kept = max(0.0, 1.0 - velocity_cm_s * 1e-2 * span_ms / float(maps.slice_mm))
     blood = maps.labels == maps.label_names.index("blood")
     flow = {"velocity_cm_s": velocity_cm_s, "kept": kept}

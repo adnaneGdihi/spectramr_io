@@ -26,6 +26,17 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
   heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
+- `PatientSpec(heart=HeartFunction(...))`: ejection fraction, size of the cavity and wall, and how the wall of an
+  infarct moves (hypokinetic, akinetic, dyskinetic or by depth) and thins as a scar;
+  `heart_function.ventricle_truth` gives masks, thickening, circumferential strain, volume and ejection
+  fraction. `render_phases` and `render_slices` render many phases or slices in one launch. A beat may
+  contract up to 1.5 times as much as a regular one. `heart_function.stroke_share`, the volume ejected over that
+  in health, scales the speed `blood_outflow` draws. Without the option every render is the same to the bit.
+- `scanner_states.play_states` plays many states of one slice, such as the phases of a heart, together: 36 in
+  the time of two.
+- `cine.acquire_cine` makes real-time, prospectively and retrospectively gated cines of a breathing patient with any
+  rhythm, missed and false triggers included, with the time, beat and phase of every line and the true state
+  of every frame.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

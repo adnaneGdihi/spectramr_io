@@ -160,6 +160,21 @@ def test_missed_and_false_waves_are_as_frequent_as_asked():
     assert np.array_equal(same.triggers_s, true)
 
 
+def test_no_drawn_rhythm_reaches_the_strongest_contraction_and_beyond_it_is_refused():
+    """The most each law can ask for by default, then what is drawn."""
+    most = {}
+    for name in RHYTHMS:
+        for seed in range(20):
+            h = draw_beats(pm.Heartbeat(550.0 + 40 * seed), name, seed, 600.0)
+            if not h.regular:
+                most[name] = max(most.get(name, 0), hr._beats(h)["peak"].max())
+    assert most["variable"] < 1.15 and most["atrial_fibrillation"] < 1.3
+    assert 1.1 < most["ectopic"] < 1.45 < hr.STRONGEST
+    assert (1 - (1 - 0.36 * hr.STRONGEST) ** 2) / (1 - 0.64**2) == pytest.approx(1.335, abs=1e-3)
+    with pytest.raises(ValueError, match=r"beat 1 after intervals of 900 and 300 ms"):
+        pm.Heartbeat(900.0, beats_ms=(300.0, 3000.0, 900.0))
+
+
 @pytest.mark.parametrize(
     ("build", "message"),
     [
