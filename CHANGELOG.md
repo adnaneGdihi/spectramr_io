@@ -16,6 +16,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   in health, scales the speed `blood_outflow` draws. Without the option every render is the same to the bit.
 - `scanner_states.play_states` plays many states of one slice, such as the phases of a heart, together: 36 in
   the time of two.
+- `cine.acquire_cine` makes real-time, prospectively and retrospectively gated cines of a breathing patient with any
+  rhythm, missed and false triggers included, with the time, beat and phase of every line and the true state
+  of every frame.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

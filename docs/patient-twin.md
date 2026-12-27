@@ -134,7 +134,8 @@ each phase and takes the samples of every excitation from the phase at its time.
 phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
 echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
-playing the wait in a regular rhythm. A moving wall does not make its spins flow (next section). There is no real-time or navigator gating.
+playing the wait in a regular rhythm. A moving wall does not make its spins flow (next section). `cine`, below, gates by measured beats or
+not at all; navigator gating is not in it.
 
 `scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
 same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
@@ -243,6 +244,40 @@ against the same angle at rest. They are engineering strains, `length / length a
 `volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. The right ventricle has no such truth.
 
 `lesion_carry` follows the same motion, so a lesion drawn at rest moves with an infarcted wall.
+
+### Cine: real time, gated, and gated wrongly (`cine`)
+
+```python
+from spectramr_io.cine import acquire_cine
+
+render = lambda phases: pt.render_phases(spec, phases, matrix=128, fov_mm=360, field_t=1.5, device="cuda")
+heart = draw_beats(Heartbeat(850.0), "atrial_fibrillation", seed=1, duration_s=30.0)
+got = acquire_cine(seq, render, scanner, Physiology(Breathing(4.5), heart), frames=200, matrix=(128, 128),
+                   noise_seed=4, mode="real_time", acceleration=8)
+got.kspace, got.sampling, got.time_s, got.beat, got.true_kspace(), got.maps[got.truth[7]]
+```
+
+`seq` is the sequence of ONE frame that reads each line after its own excitation (`balanced_ssfp`,
+`gradient_echo`). Its dummies are taken as played before the scan. `mode`:
+
+* `real_time`: frame after frame without a gate. With `acceleration` R a frame reads every R-th line and
+  the next frame the lines beside them.
+* `prospective`: after each R wave the scanner sees and `gate_ms`, `views` lines of every frame in turn, the next
+  `views` in the next beat.
+* `retrospective`: `views` lines over and over until the next wave the scanner sees; afterwards each frame takes, for each line, the readout nearest in
+  `measured_phase`, the share of the interval between the two detected waves. A real beat of another length is
+  so stretched to one, and a missed wave makes one interval of two beats: the errors of a real reconstruction.
+
+`time_s`, `beat`, `cycle`, `contraction` and `breath`, `(frame, line)`, say what each line really saw, whatever the scanner
+believed. The truth of a frame is the state in the middle of its readouts (`real_time`) or, breath out, of its share of a regular
+beat (gated); `ventricle_truth(got.maps[got.truth[f]])` gives its areas and strains when the patient has a
+`HeartFunction`.
+
+Every distinct state of the scan, rounded to `Physiology.levels`, is rendered and played once, `batch` of them together
+(`scanner_states.play_states`), and the lines are gathered from those: a longer scan costs no more plays. As in `play_moving`,
+a line is that of a patient who has always been in its state; the steady state does not remember the wall that was elsewhere a
+moment ago. On a P100 with 8 coils and 6 levels, 200 frames of 128 x 128 take 0.7 s and 1000 take 0.8 s (4 and 0.8 ms a frame, at
+most 2.5 GiB); one still scan by cells takes 3.8 s. Flowing blood, radial and spiral readouts and echo trains are refused or not in it.
 
 ## Flowing blood (`blood_flow`)
 
