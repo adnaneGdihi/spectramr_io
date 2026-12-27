@@ -6,13 +6,11 @@
 //! `UniversalMRIDataset` (this check is the one owner; the Python shell does not repeat it), so a
 //! file has one reader.
 //!
-//! Affines: the primary's; the target keeps its own when `np.allclose` to it, else takes the
-//! primary's (`_enforce_consistent_affines`). Equivalence: bitwise (a read, a cast and a
-//! permutation). Peak memory: the read selection plus one converted copy per image.
+//! Affines: each file's own, so a pair on two grids is seen as one by the steps that align or refuse
+//! it. Equivalence: bitwise (a read, a cast and a permutation). Peak memory: the read selection plus one converted copy per image.
 
 use super::super::core::error::Result;
 use super::super::core::geometry::Affine;
-use super::super::core::nifti_writer::allclose;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
@@ -63,7 +61,7 @@ fn paths(entries: &[Entry]) -> impl Iterator<Item = &String> {
 }
 
 /// The universal item of entry `e`, every image read by `read`.
-fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
+pub(super) fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
     let (x, affine) = read(&e.path, e.slice, plan)?;
     let scale = Meta::Floats {
         shape: Vec::new(),
@@ -82,8 +80,7 @@ fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
     match e.links.iter().find(|(r, _)| r == "target") {
         Some((_, path)) => {
             let (t, own) = read(path, e.slice, plan)?;
-            let a = if allclose(&own, &affine) { own } else { affine };
-            let target = Image::new(t, Some(a), Kind::Scalar, Domain::Image)?;
+            let target = Image::new(t, Some(own), Kind::Scalar, Domain::Image)?;
             slots.push(("target".to_owned(), Slot::Image(target)));
         }
         None => links.push(Link::shared("target", "image")),

@@ -20,7 +20,7 @@ from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.volume_flow import mz_after
 
-DEVICES = ["cpu"] + (["cuda"] if gpu.available() else [])
+DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 SCANNER = ScannerCondition(3.0, 1, coil_seed=None)
 MIDDLE = ("middle_cerebral_left", "middle_cerebral_right")
 
