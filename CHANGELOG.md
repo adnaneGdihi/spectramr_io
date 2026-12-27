@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `ScannerErrors(fat_suppression=FatPulse(...))`: a fat pulse with a bandwidth, by the Bloch equations, that misses fat and takes water
+  where the field is off. A number stays the ideal suppression, with the same bits, and the default stays none.
 - `patient_field.carry_b0` gives the maps the off-resonance that the tissue makes (`TissueMaps.b0_hz`), so that it moves with the patient in every scan;
   `ScannerCondition.b0_hz` stays with the scanner, as before. `patient_b0` and `volume_b0` return the parts of the tissue
   and the shim (`parts=True`) and keep one shim over a breath (`shim_phase=`). Scans that do not use them keep their bits.

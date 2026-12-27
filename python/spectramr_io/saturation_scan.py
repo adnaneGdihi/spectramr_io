@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io.fat_pulse import weighted
 from spectramr_io.pool_values import asymmetry_check
 from spectramr_io.saturation_check import (
     check_patient,
@@ -27,7 +28,7 @@ from spectramr_io.saturation_check import (
 from spectramr_io.saturation_entries import PREPARE
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
 from spectramr_io.scanner_fields import positions
-from spectramr_io.scanner_twin import ScannerCondition, _convert, _object, object_coils, play
+from spectramr_io.scanner_twin import ScannerCondition, _object, object_coils, play
 from spectramr_io.sequence_encoding import played_kspace
 from spectramr_io.tissue_pools import TissuePools
 
@@ -112,19 +113,6 @@ def prepared(
     )
 
 
-def _played(run: Any, maps: Any, weight: Any, scanner: ScannerCondition, seed: int | None) -> Any:
-    """The scan of ``maps`` with their magnetisation times ``weight``. A train near the water line can
-    leave it inverted: those cells are played alone and subtracted, a density being positive."""
-    if not bool((weight < 0).any()):
-        return run(replace(maps, pd=maps.pd * weight), scanner, seed)
-    exact = replace(scanner, digitiser=None)
-    up, down = (
-        run(replace(maps, pd=maps.pd * w.clamp(min=0.0)), exact, s)
-        for w, s in ((weight, seed), (-weight, None))
-    )
-    return _convert(replace(up, signal=up.signal - down.signal), scanner)
-
-
 def _acquire(
     maps: Any, pools: TissuePools, scanner: ScannerCondition, train: SaturationTrain,
     readout: Readout, noise_seed: int | None, poses: Any, kind: str, threads: int | None,
@@ -161,7 +149,7 @@ def _acquire(
             None if noise_seed is None else _native.derive_seed(noise_seed, "saturation_scan", [e])
         )
         there = scanner_errors.held_at(fixed, code.sequence, poses[e].tolist())
-        out = _played(run, maps, w, there, seed)
+        out = weighted(run, lambda v: replace(maps, pd=maps.pd * v), w, there, seed)
         grid, sampled = played_kspace(out.signal, code, (ny, nx), maps.fov_mm)
         kspace.append(grid)
         levels[e, of_readout] = out.noise_std

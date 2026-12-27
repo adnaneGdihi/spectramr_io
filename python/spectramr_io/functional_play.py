@@ -15,6 +15,7 @@ import numpy as np
 
 from spectramr_io._kept import Kept
 from spectramr_io.contrast_signal import require_contrast
+from spectramr_io.fat_pulse import FatPulse, pulse_weight
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
 from spectramr_io.scanner_volume import play_slice
@@ -59,6 +60,23 @@ def shared_basis(
     of one volume. ``Played`` holds the readouts and noise levels of one volume."""
     import torch
 
+    pulse = None if scanner.errors is None else scanner.errors.fat_suppression
+    if isinstance(pulse, FatPulse):
+        fields = (scanner.b0_hz, scanner.b1_scale)
+        if np.any(poses) and any(isinstance(v, torch.Tensor) for v in fields):
+            raise ValueError(
+                'FatPulse: a map of B0 or B1+ that a moving head passes through needs method="tissues" or "cells"'
+            )
+        left = pulse_weight(copies(text, 1), [maps], scanner, kw.get("threads"))[0]
+        plain = replace(scanner, errors=replace(scanner.errors, fat_suppression=0.0))
+
+        def of_density(w: Any) -> tuple[Any, Any]:
+            return shared_basis(text, replace(maps, pd=maps.pd * w), weights, plain, poses, **kw)
+
+        basis, once = of_density(left.clamp(min=0.0))
+        if bool((left < 0).any()):
+            basis = basis - of_density((-left).clamp(min=0.0))[0]
+        return basis, once
     parts = torch.stack([torch.ones_like(maps.pd), *weights])
     size = parts.abs().amax((1, 2)).clamp_min(1.0)
     parts = parts / size[:, None, None]

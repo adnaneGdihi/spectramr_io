@@ -86,8 +86,9 @@ The shim in the map moves along too, though it belongs to the scanner. In three 
 little: the noise of motion of the median voxel is 0.39, 0.57 and 0.48 % for `published("adults")`, against 0.40, 0.58 and
 0.49 % with the shim held still, and 1.78, 2.06 and 1.79 against 1.73, 2.00 and 1.72 % for `published("children")`. For the exact
 split give the tissue its part with [`carry_b0`](scanner-twin.md#what-moves-with-the-patient) and use `field="scanner"`.
-Fat suppression picks fat by its chemical shift alone, for a still and a moving head; what a selective pulse misses
-where the field is off is not modelled in either.
+Fat suppression by a number picks fat by its chemical shift alone, for a still and a moving head. With
+[`FatPulse(every_ms=)`](scanner-twin.md#a-fat-pulse-with-a-bandwidth), `every_ms` the time from slice to slice, fat stays and water
+goes where the field is off. With a moving head and a map in `b1_scale`, or `field="scanner"`, it needs `method="tissues"` or `"cells"`.
 
 | `HeadMotion` | Path | Use |
 |---|---|---|

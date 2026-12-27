@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors, scanner_lines
+from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_at_rest import at_rest
 from spectramr_io.scanner_sequence import read_cartesian, refuse
@@ -153,6 +154,7 @@ def noisy(signal: Any, std: float, seed: int, threads: int | None) -> Any:
     )
 
 
+@with_fat_pulse("signal")
 def scan_volume(
     seq: PulseqSequence,
     layers: Sequence[Any],

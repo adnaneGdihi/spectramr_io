@@ -96,7 +96,7 @@ the largest of them.
 Limits:
 
 * A pulse is one rotation at its centre. A frequency offset, an adiabatic or a multiband pulse is
-  refused by name, so fat saturation pulses and slice shifts are not available.
+  refused by name, so slice shifts are not available, and a fat saturation pulse is given as a [`FatPulse`](#a-fat-pulse-with-a-bandwidth).
 * Without `slice_profile` the slice is excited uniformly; a crusher that is not a whole number of
   turns across it leaks as the sinc of a box.
 * `scanner_fields.coil_maps` is quasi-static and refuses fields above 1.5 T. Pass the maps of an
@@ -236,7 +236,7 @@ errors = ScannerErrors(
 | Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; a susceptibility field moves with the head only if `carry_b0` gave it to the tissue ([below](#what-moves-with-the-patient)) |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
-| Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
+| Fat suppression | a number: proton density of cells below -1 ppm times `1 - fat_suppression`. A `FatPulse`: [below](#a-fat-pulse-with-a-bandwidth) | with a number no pulse, recovery or water loss |
 
 In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
 A pose change and gradient errors make the phase graph larger. Under a rotation a state is one per way
@@ -264,6 +264,45 @@ and on 4 CPU threads:
 | `1e-6` | 21787 | 30 s, 7.6 GiB | 345 s, 2.6 GB |
 
 `scan` serves fat suppression only.
+
+### A fat pulse with a bandwidth
+
+`fat_suppression=0.9` is ideal: it finds fat wherever the field is. A `FatPulse` in its place is played on every cell:
+
+```python
+from spectramr_io.fat_pulse import FatPulse
+
+errors = ScannerErrors(fat_suppression=FatPulse(every_ms=70.0))
+```
+
+The defaults are the pulse of the spin-echo EPI example of PyPulseq (10.21105/joss.01725), written for 2.89 T: a Gaussian
+`exp(-pi (bandwidth t)^2)` of 8 ms and 110 degrees at -3.45 ppm, as wide as the shift of fat (`bandwidth_hz=None`). Its spoiler, 10000
+cycles/m at 32 mT/m and 130 T/m/s, lasts 7.6 ms; `delay_ms=9` adds half of a 3 ms excitation (ASSUMPTION). The Bloch equations of a cell see the chemical shift,
+the field of the tissue (`carry_b0`), the scanner's `b0_hz` and `b1_scale`. The longitudinal magnetisation that is left, over
+that without the pulse, weighs the cell. It is negative where the pulse leaves the cell inverted.
+
+For fat with a T1 of 380 ms and water with 1200 ms, both with a T2 of 70 ms:
+
+| Left of the signal, 3 T | on resonance | off by 1.15 ppm | off by 2.3 ppm | off by 3.45 ppm |
+|---|---|---|---|---|
+| Fat, a pulse every 70 ms | -0.01 | 0.11 | 0.68 | 0.98 |
+| Fat, one pulse from equilibrium | -0.28 | 0.37 | 0.93 | 1.00 |
+| Water, a pulse every 70 ms, field towards fat | 0.93 | 0.41 | 0.04 | 0.00 |
+| Water, one pulse from equilibrium, field towards fat | 1.00 | 0.92 | 0.36 | -0.31 |
+
+* `every_ms=None` plays one pulse per excitation of the sequence, in the steady state of its TR, or from equilibrium if
+  there is one excitation only, as in a single-shot EPI. A multi-slice scan plays the pulse, which selects no slice, before each slice: give
+  its spacing as `every_ms`. The steady state is then that of the pulses alone, and the slice's own excitation multiplies it.
+* At low field water and fat lie too close for 8 ms: at 0.3 T (44 Hz) one pulse leaves 0.17 of the water. Give a longer `pulse_ms`.
+* The pulse is not in the `.seq` file and must fit between a readout and the next excitation, or the scan is refused.
+  Inversion sequences are refused as well.
+* Served by `scan`, `play`, `play_volume`, `scan_volume`, their flowing blood and `functional_series`. A cine, a running
+  sequence, `scan_flows`, `play_flows` and the saturation scans refuse it and take a number.
+* A patient that moves during the scan is served if the scanner's `b0_hz` and `b1_scale` are numbers; give the map to
+  the tissue with `carry_b0`. In one pose throughout, a map of the scanner is taken where the cells lie.
+* Cells that the pulse leaves inverted are played alone and subtracted, so such a scan is two plays.
+* Left out: the spread of the field in a cell, the further lines of fat (olefinic fat near water survives in a
+  patient), water that a bound pool saturates, the time after a refocusing pulse in the steady state.
 
 ### What moves with the patient
 

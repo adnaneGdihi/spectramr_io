@@ -27,6 +27,7 @@ from typing import Any
 from spectramr_io import _native, dispatch
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
+from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm
@@ -199,6 +200,7 @@ def object_coils(
     return torch.from_numpy(host).to(maps.pd.device)
 
 
+@with_fat_pulse("kspace")
 def scan(
     seq: PulseqSequence,
     maps: Any,
@@ -323,6 +325,7 @@ class Played:
     fit_error: float | None = None
 
 
+@with_fat_pulse("signal")
 def play(
     seq: PulseqSequence,
     maps: Any,
