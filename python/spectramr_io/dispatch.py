@@ -115,7 +115,7 @@ def exact_products(t: Any) -> Iterator[None]:
     import torch
 
     flags, kind = torch.backends.cuda.matmul, t.device.type
-    if not (flags.allow_tf32 or torch.is_autocast_enabled(kind)):
+    if not (flags.allow_tf32 or torch._C._is_any_autocast_enabled()):  # one device only from torch 2.4
         return (yield)  # nothing to switch off: a guard inside another costs next to nothing
     before, flags.allow_tf32 = flags.allow_tf32, False
     try:

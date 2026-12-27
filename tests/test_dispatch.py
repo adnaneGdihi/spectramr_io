@@ -191,3 +191,11 @@ def test_exact_products_leaves_float32_alone_and_restores_what_was_set(device):
         assert flags.allow_tf32
     finally:
         flags.allow_tf32 = before
+
+
+def test_exact_products_does_not_need_the_autocast_query_of_one_device(monkeypatch):
+    """Before torch 2.4 ``is_autocast_enabled`` takes no argument."""
+    assert not torch.backends.cuda.matmul.allow_tf32
+    monkeypatch.setattr(torch, "is_autocast_enabled", lambda: False)
+    with dispatch.exact_products(torch.ones(1)):
+        pass
