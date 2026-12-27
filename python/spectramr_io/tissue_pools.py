@@ -7,7 +7,8 @@ and its place in ppm from water, positive downfield. The rate from water to the 
 that. The bound fraction of the literature is ``ratio / (1 + ratio)``.
 
 Every value is listed by :func:`pool_table` with its status: ``source``, ``derived`` or
-``assumption``. A label without values is refused by name, never filled in. SIMULATED data.
+``assumption``. A label without values is refused by name, never filled in. ``pool_spread`` lets them
+differ between patients and within a tissue. SIMULATED data.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.pool_spread import Spread, check_spread, spread_rows, varied
 
 __all__ = [
     "FIELDS_T",
@@ -143,7 +145,8 @@ _POOLS = _table()
 
 
 def pool_table() -> list[dict]:
-    """Every value: ``name``, ``quantity``, ``value``, ``unit``, ``status``, ``reference``."""
+    """Every value: ``name``, ``quantity``, ``value``, ``unit``, ``status``, ``reference``; after them the
+    spreads that ``pool_cv="table"`` (``<quantity>_cv``) and ``pool_spatial_cv="table"`` take."""
     units = {"rate": "1/s", "us": "us", "ppm": "ppm", "ratio": "1"}
     return [
         {
@@ -156,7 +159,7 @@ def pool_table() -> list[dict]:
         }
         for n, row in _POOLS.items()
         for q, (v, s, r) in row.items()
-    ]
+    ] + spread_rows()
 
 
 @dataclass(frozen=True)
@@ -223,9 +226,13 @@ def check_pools(
     lineshape: str = "super_lorentzian",
     values: Mapping[str, Mapping[str, float]] | None = None,
     extrapolate: bool = False,
+    pool_cv: Spread | None = None,
+    pool_spatial_cv: Spread | None = None,
+    pool_length_mm: float | None = None,
 ) -> None:
     """Raise what :func:`tissue_pools` refuses before it looks at a patient."""
     _check_lineshape(lineshape)
+    check_spread(pool_cv, pool_spatial_cv, pool_length_mm)
     if unknown := sorted(set(solutes) - set(SOLUTES)):
         raise ValueError(f"unknown solutes {unknown}; known: {sorted(SOLUTES)}")
     if len(set(solutes)) != len(solutes):
@@ -254,10 +261,20 @@ def tissue_pools(
     values: Mapping[str, Mapping[str, float]] | None = None,
     lineshape: str = "super_lorentzian",
     extrapolate: bool = False,
+    pool_cv: Spread | None = None,
+    pool_spatial_cv: Spread | None = None,
+    pool_length_mm: float | None = None,
+    seed: int | None = None,
 ) -> TissuePools:
     """The pools of the slice ``maps`` by its labels. ``values`` adds or replaces some, label to
     quantity (as :func:`pool_table` names them) to number. A label of a cell with protons that has no
-    value raises. ``extrapolate`` allows fields outside :data:`FIELDS_T`, which the record then says."""
+    value raises. ``extrapolate`` allows fields outside :data:`FIELDS_T`, which the record then says.
+
+    ``pool_cv`` is the coefficient of variation between patients of each ratio and rate, per label, and
+    ``pool_spatial_cv`` that of a smooth variation inside a tissue, of length ``pool_length_mm`` (None:
+    15): one number for all, label to quantity to number (what is not named does not vary), or
+    ``"table"``, the values of :func:`pool_table`. None: none. ``seed`` is the patient's, None that of
+    ``maps.record``. See ``pool_spread``; T1 does not follow. The record holds what was drawn."""
     import torch
 
     from spectramr_io.tissue_maps import Slab
@@ -265,7 +282,9 @@ def tissue_pools(
     if isinstance(maps, Slab) or maps.labels.ndim != 2:
         raise ValueError("tissue_pools: needs the maps of one slice")
     solutes, field_t, values = tuple(solutes), float(maps.field_t), values or {}
-    check_pools(field_t, solutes, lineshape, values, extrapolate)
+    check_pools(
+        field_t, solutes, lineshape, values, extrapolate, pool_cv, pool_spatial_cv, pool_length_mm
+    )
     outside = not FIELDS_T[0] <= field_t <= FIELDS_T[1]
     wanted = [*_BOUND, *(f"{s}_{q}" for s in solutes for q in ("ratio", "rate"))]
     rows = [_row(n, values.get(n, {}), wanted) for n in maps.label_names]
@@ -276,17 +295,18 @@ def tissue_pools(
         raise ValueError(
             f"tissue_pools: no exchange values are known for {missing}; give values= for them"
         )
-    lut = torch.tensor(
-        [r or [0.0] * len(wanted) for r in rows], dtype=torch.float32, device=at.device
-    )
+    table = [r or [0.0] * len(wanted) for r in rows]
     present = sorted({n for n, r in zip(maps.label_names, rows, strict=True) if r is not None})
+    held, spread = varied(
+        table, maps, wanted, pool_cv, pool_spatial_cv, pool_length_mm, seed, present
+    )
     record = {
         "simulated": "SIMULATED", "solutes": list(solutes), "lineshape": lineshape,
         "values_given": {k: dict(v) for k, v in values.items()}, "labels": present,
-        "field_status": "extrapolated" if outside else "within the range of the values",
+        "field_status": "extrapolated" if outside else "within the range of the values", **spread,
     }  # fmt: skip
     return TissuePools(
-        values=lut[at].movedim(-1, 0).contiguous(),
+        values=held,
         solutes={s: SOLUTES[s] for s in solutes},
         field_t=field_t,
         lineshape=lineshape,

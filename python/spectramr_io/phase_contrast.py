@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import _native
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
@@ -140,7 +141,8 @@ def acquire_phase_contrast(
     # One encoding plays every heart phase: only the velocities differ between them.
     shots = []
     for e, seq in enumerate(files):
-        seeds = [None if noise_seed is None else (noise_seed + p * len(files) + e) % 2**64
+        # Derived, so that scans of consecutive seeds share no noise.
+        seeds = [None if noise_seed is None else _native.derive_seed(noise_seed, "phase_contrast", [p, e])
                  for p in range(len(frames))]  # fmt: skip
         shots.append(flowing_frames(run, seq, maps, fixed, still, seeds))
     kspace = torch.stack([

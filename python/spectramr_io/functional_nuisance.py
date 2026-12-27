@@ -104,7 +104,8 @@ def draw_poses(motion: HeadMotion | None, volumes: int, seed: int) -> np.ndarray
     out = np.zeros((volumes, 3))
     if motion is None:
         return out
-    g = torch.Generator().manual_seed(int(seed) + 1)
+    # Derived: the nuisances of the run with seed + 1 are drawn from that number itself.
+    g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "head_motion", []))
     walk = torch.randn((volumes, 3), generator=g, dtype=torch.float64).numpy()
     jerk = torch.randn((volumes, 3), generator=g, dtype=torch.float64).numpy()
     now = torch.rand(volumes, generator=g, dtype=torch.float64).numpy() < motion.jerk_rate

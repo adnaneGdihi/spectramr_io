@@ -29,7 +29,7 @@ pub fn chunk(spec: &Spec, cells: usize) -> (usize, usize) {
         true => 6 * (2 * s + 2) * (2 * s + 2) + ORDERS,
         false => 10 * (3 * s + 5) * (3 * s + 5),
     };
-    let each = full + 12 * (s + 3) * (s + 3);
+    let each = full + 13 * (s + 3) * (s + 3);
     let block = BLOCK as usize;
     let most = SCRATCH / (8 * each) / block * block;
     let width = cells.div_ceil(block).saturating_mul(block).min(most);

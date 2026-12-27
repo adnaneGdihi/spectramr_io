@@ -28,7 +28,7 @@ pub struct Cell {
     pub(super) bound_t2_s: f64,
     /// Centre of the bound pool's line from that of water, Hz.
     pub(super) bound_hz: f64,
-    /// Frequency of the water line, Hz.
+    /// Frequency of the water line and the share of B1+ where the cell lies: [`Cell::place`].
     pub(super) line_hz: f64,
     pub(super) b1: f64,
 }
@@ -38,9 +38,10 @@ impl Cell {
     pub fn new(spec: &Spec, m: &Maps<'_>, i: usize) -> Result<Option<Cell>, u32> {
         let (n, solutes) = (m.pd.len(), spec.solutes.len());
         let row = |r: usize| f64::from(m.pools[r * n + i]);
-        let [t1, t2, pd, ppm, b0, b1] =
-            [m.t1_ms, m.t2_ms, m.pd, m.ppm, m.b0_hz, m.b1].map(|v| f64::from(v[i]));
-        let finite = [t1, t2, pd, ppm, b0, b1].iter().all(|v| v.is_finite());
+        let [t1, t2, pd, ppm] = [m.t1_ms, m.t2_ms, m.pd, m.ppm].map(|v| f64::from(v[i]));
+        let finite = [t1, t2, pd, ppm].iter().all(|v| v.is_finite())
+            && (0..spec.field_rows())
+                .all(|f| m.b0_hz[f * n + i].is_finite() && m.b1[f * n + i].is_finite());
         let pools_ok = (0..spec.rows()).all(|r| row(r).is_finite() && (r == 3 || row(r) >= 0.0));
         if !finite || !pools_ok || pd < 0.0 {
             return Err(1);
@@ -79,7 +80,7 @@ impl Cell {
         if r1 <= 0.0 {
             return Err(2);
         }
-        Ok(Some(Cell {
+        let mut cell = Cell {
             pools,
             solutes,
             r1,
@@ -87,9 +88,18 @@ impl Cell {
             seen_r1,
             bound_t2_s: row(2) * 1e-6,
             bound_hz: row(3) * GAMMA * spec.field_t,
-            line_hz: b0 + ppm * GAMMA * spec.field_t,
-            b1,
-        }))
+            line_hz: 0.0,
+            b1: 0.0,
+        };
+        cell.place(spec, m, i, 0);
+        Ok(Some(cell))
+    }
+
+    /// Cell `i` in row `f` of the fields.
+    fn place(&mut self, spec: &Spec, m: &Maps<'_>, i: usize, f: usize) {
+        let at = f * m.pd.len() + i;
+        self.line_hz = f64::from(m.b0_hz[at]) + f64::from(m.ppm[i]) * GAMMA * spec.field_t;
+        self.b1 = f64::from(m.b1[at]);
     }
 
     /// The generator of the longitudinal state without RF.
@@ -207,22 +217,28 @@ impl Cell {
         out
     }
 
-    /// The weight of every image, by `acts` ([`Spec::acts`]) or by matrices.
-    pub fn run(&self, spec: &Spec, acts: bool, out: &mut [f32]) {
-        let free = self.free();
-        let (delay, recovery) = (free.exp(spec.delay_s), free.exp(spec.recovery_s()));
+    /// The state after an excitation and the recovery from it, and the reference of the weight.
+    fn cycle(&self, spec: &Spec, recovery: &Mat) -> (Mat, f64) {
         let c = (spec.flip_deg * self.b1).to_radians().cos();
-        let n = self.solutes + 3;
         // The excitation turns water and solutes and leaves the bound pool.
-        let mut excite = Mat::identity(n);
+        let mut excite = Mat::identity(self.solutes + 3);
         (0..=self.solutes).for_each(|i| excite.set(i, i, c));
-        let before = recovery.times(&excite);
         let e1 = (-spec.tr_s * self.seen_r1).exp();
         let reference = if spec.steady {
             (1.0 - e1) / (1.0 - c * e1)
         } else {
             1.0
         };
+        (recovery.times(&excite), reference)
+    }
+
+    /// The weight of every image of cell `i`, by `acts` ([`Spec::acts`]) or by matrices.
+    pub fn run(&mut self, spec: &Spec, m: &Maps<'_>, i: usize, acts: bool, out: &mut [f32]) {
+        let free = self.free();
+        let (delay, recovery) = (free.exp(spec.delay_s), free.exp(spec.recovery_s()));
+        let n = self.solutes + 3;
+        self.place(spec, m, i, spec.field(0));
+        let (mut before, mut reference) = self.cycle(spec, &recovery);
         let mut state = [0.0; MAX_N];
         state[0] = 1.0;
         for (v, p) in state[1..].iter_mut().zip(&self.pools[..=self.solutes]) {
@@ -232,7 +248,12 @@ impl Cell {
         let gap = (acts && spec.pulses > 1).then(|| Gap::new(self, spec, &free));
         for (e, (o, image)) in out.iter_mut().zip(&spec.images).enumerate() {
             if e > 0 && !spec.steady {
+                // Still that of the image before.
                 state = before.on(&state);
+            }
+            if e > 0 && spec.field(e) != spec.field(e - 1) {
+                self.place(spec, m, i, spec.field(e));
+                (before, reference) = self.cycle(spec, &recovery);
             }
             if acts && image[1] > 0.0 {
                 let series = Series::new(self, spec, *image);
