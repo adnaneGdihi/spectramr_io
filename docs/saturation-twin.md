@@ -318,7 +318,8 @@ What is wrong, as far as it is known:
 Therefore: use differences between tissues of one scan, not the level of the asymmetry; do not train a
 network to give the APT-weighted value of healthy brain in percent. The record of a CEST scan says so:
 `record["asymmetry_check"]` holds `quantitative: False` and the comparison above that is nearest in field and
-amplitude (`tissue`, `field_t`, `b1_ut`, `measured`, `simulated`, `doi`).
+amplitude (`tissue`, `field_t`, `b1_ut`, `measured`, `simulated`, `doi`). `nearest` is None more than 0.5 T from
+3 and 7 T, and when white matter is not that of a table (`values=`, or pools made by hand).
 
 `tissue_pools(maps, table="noe_liu_2013")` takes the Overhauser pool of white matter 2.03 times that of grey
 matter, the ratio 2.39 to 1.18 % of [Liu 2013](https://doi.org/10.1002/mrm.24560) at 7 T;
@@ -361,7 +362,9 @@ leaves out less than 1e-9 of the equilibrium magnetisation per train, and the re
 exponentials. Both agree within 1e-6 with an independent matrix-exponential solution at 1.5, 3 and 7 T, on
 and off resonance, from 0.3 to 12 uT with eight lines, on the CPU and CUDA
 (`tests/test_saturation_prepare.py`), and with each other within 2e-7
-(`kernels/saturation/tests_action.rs`).
+(`kernels/saturation/tests_action.rs`). On CUDA a group of threads solves each cell of a train of block pulses,
+with its matrices in shared memory: 1 to 7 MiB on the device instead of up to 260, and the results of the
+kernel before it to the bit.
 
 Seconds for a brain slice at 3 T with the default seven lines, twofold oversampled, the readout not
 included. The first call on CUDA in a process also compiles the kernel (about 12 s).
@@ -371,7 +374,9 @@ included. The first call on CUDA in a process also compiles the kernel (about 12
 | MT pair, one Gaussian pulse of 10 ms, steady state | 0.04 | 0.10 | 0.3 |
 | 10 offsets, 5 Gaussian pulses, echo planar | 0.5 | 1.3 | 4.4 |
 | 10 offsets, 5 Gaussian pulses, gradient echo | 1.3 | 3.4 | 18 |
-| 10 offsets, 20 blocks of 100 ms, echo planar | 1.7 | 5.3 | 2.3 |
+| 10 offsets, 20 blocks of 100 ms, echo planar | 0.14 | - | 2.3 |
+
+At matrix 128 the solve alone of 8 offsets with 20 blocks takes 0.32 s; the whole slice was not timed.
 
 ## Limits
 

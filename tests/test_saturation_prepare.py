@@ -237,6 +237,22 @@ def test_the_device_agrees_with_the_host(solutes, steady):
     assert float((there / host - 1).abs().max()) < 2e-5
 
 
+@pytest.mark.skipif("cuda" not in DEVICES, reason="needs a GPU")
+@pytest.mark.parametrize("solutes", [0, 2, 3, 4, 5, 8])
+@pytest.mark.parametrize("steady", [True, False])
+def test_block_trains_on_the_device_agree_with_the_host(solutes, steady):
+    """Every number of solutes at which the kernel changes, and powers whose products end in either place."""
+    maps = cells(67, solutes=solutes)
+    for pulses, gap in [(1, 0.0), (2, 0.0), (2, 0.01), (3, 0.0), (6, 0.01), (7, 0.0), (20, 0.01)]:
+        spec = spec_of(
+            solutes=[list(s) for s in SOLUTES[:solutes]], pulse=[1.0], step_s=0.03,
+            pulses=pulses, gap_s=gap, tr_s=2.0, steady=steady,
+        )  # fmt: skip
+        here = dispatch.op(PREPARE, *maps, spec=spec)
+        there = dispatch.op(PREPARE, *(m.cuda() for m in maps), spec=spec).cpu()
+        assert float((here - there).abs().max()) < 2e-7, (pulses, gap)
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_without_pools_and_power_the_weight_is_exactly_one(device):
     maps = cells(500, device, solutes=0)

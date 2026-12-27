@@ -129,9 +129,9 @@ struct SaCell {
     int kind;
 };
 
-__device__ void sa_free(const SaCell& c, SaMat a) {
+// The entries of the generator without RF in a zeroed `a`.
+__device__ void sa_free_in(const SaCell& c, SaMat a) {
     sa_u32 last = a.n - 1;
-    sa_zero(a);
     a.at(0, 0) = -c.r1;
     a.at(0, last) = c.r1;
     for (sa_u32 i = 0; i <= c.s; ++i) {
@@ -142,6 +142,11 @@ __device__ void sa_free(const SaCell& c, SaMat a) {
         a.at(i + 1, i + 1) = -(c.pr1[i] + c.rate[i]);
         a.at(i + 1, last) = c.pr1[i] * c.ratio[i];
     }
+}
+
+__device__ void sa_free(const SaCell& c, SaMat a) {
+    sa_zero(a);
+    sa_free_in(c, a);
 }
 
 __device__ void sa_spin(SaMat a, sa_u32 at, double detuning, double w1, double r2, double r1,
@@ -155,9 +160,9 @@ __device__ void sa_spin(SaMat a, sa_u32 at, double detuning, double w1, double r
     a.at(at + 2, a.n - 1) = r1 * m0;
 }
 
-__device__ void sa_driven(const SaCell& c, SaMat a, double offset_hz, double b1_ut) {
+// The entries of the generator of the full state in a zeroed `a`.
+__device__ void sa_driven_in(const SaCell& c, SaMat a, double offset_hz, double b1_ut) {
     double w1 = SA_TAU * SA_GAMMA * b1_ut * c.b1, line = SA_TAU * (c.line_hz - offset_hz);
-    sa_zero(a);
     sa_spin(a, 0, line, w1, c.r2, c.r1, 1.0);
     for (sa_u32 i = 0; i < c.s; ++i) {
         const double* p = c.solute + 3 * i;
@@ -181,6 +186,11 @@ __device__ void sa_driven(const SaCell& c, SaMat a, double offset_hz, double b1_
     a.at(b, 2) = out;
     a.at(b, b) = -(c.pr1[c.s] + c.rate[c.s] + rf);
     a.at(b, b + 1) = c.pr1[c.s] * c.ratio[c.s];
+}
+
+__device__ void sa_driven(const SaCell& c, SaMat a, double offset_hz, double b1_ut) {
+    sa_zero(a);
+    sa_driven_in(c, a, offset_hz, b1_ut);
 }
 
 // The vector v = m v, m overwritten: Gaussian elimination with partial pivoting.

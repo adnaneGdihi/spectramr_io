@@ -3,7 +3,7 @@
 
 use crate::backend::cuda::runtime::common::{BLOCK, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::kernels::saturation::{ORDERS, Spec};
 
 pub(crate) static MODULE: Module = Module {
@@ -16,14 +16,38 @@ pub(crate) static MODULE: Module = Module {
     kernels: &["sa_prepare"],
 };
 
+/// Apart from [`MODULE`], so that a process compiles only the one its trains need.
+pub(crate) static TEAM: Module = Module {
+    name: "saturation_team.cu",
+    source: concat!(
+        include_str!("saturation_matrix.cu"),
+        include_str!("saturation_team.cu")
+    ),
+    kernels: &["sa_team_2", "sa_team_4", "sa_team_8"],
+};
+
 /// The largest [`Spec::acts`] here, where matrices wait for memory.
 const MOST_ACTS: usize = 128;
 /// Bytes the matrices of one launch may take.
 const SCRATCH: usize = 256 << 20;
 
+/// The kernel for trains of block pulses, whose matrices fit shared memory, and its threads per block:
+/// at least one per tile of a product.
+fn team(spec: &Spec) -> Option<(&'static str, u32)> {
+    match (spec.pulse.len(), spec.solutes.len()) {
+        (1, 0..=2) => Some(("sa_team_2", 64)),
+        (1, 3..=4) => Some(("sa_team_4", 96)),
+        (1, _) => Some(("sa_team_8", 256)),
+        _ => None,
+    }
+}
+
 /// `(cells per launch, float64 values of the scratch)`.
 pub fn chunk(spec: &Spec, cells: usize) -> (usize, usize) {
     let s = spec.solutes.len();
+    if team(spec).is_some() {
+        return (cells, 1);
+    }
     // The matrices of `sa_prepare` and, where the train acts on states, the orders of its series.
     let full = match spec.acts(MOST_ACTS) {
         true => 6 * (2 * s + 2) * (2 * s + 2) + ORDERS,
@@ -53,6 +77,25 @@ pub struct Buffers {
 }
 
 pub fn prepare((device, stream): (i32, u64), spec: &Spec, cells: usize, b: &Buffers) -> Result<()> {
+    if let Some((kernel, threads)) = team(spec) {
+        let blocks = u32::try_from(cells)
+            .map_err(|_| Error::Unsupported(format!("{cells} cells exceed one launch")))?;
+        let mut args = [
+            Arg::P(b.spec),
+            Arg::P(b.t1_ms),
+            Arg::P(b.t2_ms),
+            Arg::P(b.pd),
+            Arg::P(b.ppm),
+            Arg::P(b.b0_hz),
+            Arg::P(b.b1),
+            Arg::P(b.pools),
+            Arg::P(b.out),
+            Arg::P(b.status),
+            u(cells),
+        ];
+        let l = Launch::new(&TEAM, device, stream)?;
+        return l.run(kernel, (blocks, 1), threads, &mut args);
+    }
     let l = Launch::new(&MODULE, device, stream)?;
     let (width, _) = chunk(spec, cells);
     for first in (0..cells).step_by(width.max(1)) {

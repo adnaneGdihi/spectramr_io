@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
+  1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
+  matter is not that of a table: `values=`, or pools made by hand.
 - **Changed default:** the bound pool of deep grey matter has a ratio of 0.062 instead of the 0.050 of cortex
   (Hou 2024, 17 people at 3 T), with the spread of that paper. The MT ratio there rises by 5 points in a
   gradient-echo pair at 1.5 to 7 T, Z(+3.5 ppm) falls by 0.01 to 0.03, the asymmetry changes by 0.02 at 3 T and
