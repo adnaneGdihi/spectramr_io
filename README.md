@@ -121,6 +121,7 @@ were combined, degraded and reconstructed with this library.
 | [degradations](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/degradations.md) | the Sim2Rank degradation table and its parity |
 | [loader](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/loader.md) | patch samplers, project transforms, collate strategies |
 | [datasets](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/datasets.md) | the dataset classes and the owner decisions |
+| [manifests](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/manifests.md) | the records of a dataset, and training from DICOM folders |
 | [planespec](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/planespec.md) | the plan specification |
 | [MKL and CUDA](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mkl-and-cuda.md) | the opt-in `mkl` and `cuda` features |
 | [releasing](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md) | the release steps: tag, Zenodo, PyPI |

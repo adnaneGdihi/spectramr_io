@@ -45,8 +45,16 @@ def _ventricle(rest: Mapping, phase: Mapping, x: Any, y: Any, z: Any) -> tuple[A
     import torch
 
     (ax, ay, az), (bx, by, bz) = rest["lv_centre_mm"], phase["lv_centre_mm"]
-    (in0, out0), (in1, out1) = rest["lv_radii_mm"], phase["lv_radii_mm"]
     u, v = x - bx, y - by
+    if "heart" in phase:
+        from spectramr_io.heart_function import wall_radii
+
+        u, v, dz = torch.broadcast_tensors(u, v, torch.as_tensor(z - bz, device=u.device))
+        angle = torch.atan2(v, u)
+        in0, out0 = wall_radii(phase["heart"], "rest", angle, dz)
+        in1, out1 = wall_radii(phase["heart"], "now", angle, dz)
+    else:
+        (in0, out0), (in1, out1) = rest["lv_radii_mm"], phase["lv_radii_mm"]
     r = torch.sqrt(u * u + v * v)
     wall = in0 + (r - in1) * ((out0 - in0) / (out1 - in1))
     was = torch.where(r < in1, r * (in0 / in1), torch.where(r > out1, r + (out0 - out1), wall))

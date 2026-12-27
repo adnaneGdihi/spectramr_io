@@ -198,6 +198,17 @@ default settings and is refused. With `min_amplitude=1e-3` it plays at 1.4 times
 default-setting time (`eddy_merge_per_m=1.0`) or 1.7 times (0.5), against 0.4 for the same settings
 without errors.
 
+`scanner_states.play_states(seq, states, scanner, matrix=...)` plays many states of one slice, such as the phases of a
+heart, together: `signal` is `(state, coil, sample)`, without noise. The coherences are followed once, one set of images is
+fitted to every pair of a place and a material that some state holds, and coherences of one readout on one line share
+their transform. On a P100, balanced SSFP of 128 x 128 with 8 coils takes 0.4 s for one state and 0.7 s for 36; one
+by one they take 0.65 s each by tissue and 3.8 s by cell. The samples agree with those of the cells to 6e-5. An eddy current bends the lines and is slower.
+Refused: flowing blood, slabs, a converter.
+
+`scanner_running.play_running(seq, states, scanner, matrix=...)` gives the lines of a Cartesian gradient echo or balanced
+sequence that has run for long, `(state, coil, line, sample)`: the exact steady state of every cell, without playing the
+pulses that lead to it. With `start=` it adds the first readouts, on the way there. See the cine in `docs/patient-twin.md`.
+
 ## Scanner errors
 
 `ScannerCondition(errors=ScannerErrors(...))` adds what the reconstruction does not know. `play`

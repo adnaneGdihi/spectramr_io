@@ -123,6 +123,16 @@ class Points3d:
         return (out * self._shift[:, None]).T
 
 
+def phasor(k: Any, n: int, centre: float) -> Any:
+    """``(len(k), n)``: what ``n`` cells from ``-centre`` on turn at ``k`` cycles per cell."""
+    import torch
+
+    at = torch.arange(n, dtype=torch.float64, device=k.device) - centre
+    turns = k[:, None] * at
+    angle = (-2.0 * math.pi * (turns - turns.round())).float()
+    return torch.polar(torch.ones_like(angle), angle)
+
+
 class Lattice3d:
     """``Points3d`` for lines of ``nx`` points that all have the same ``k`` along x and each one
     ``k`` along y and z: ``line`` ``(2, lines)`` of z and y, ``along`` ``(nx,)``."""
@@ -131,12 +141,6 @@ class Lattice3d:
         self, line: Any, along: Any, cells: tuple[int, int, int], origin: tuple[float, ...]
     ) -> None:
         import torch
-
-        def phasor(k: Any, n: int, centre: float) -> Any:
-            at = torch.arange(n, dtype=torch.float64, device=k.device) - centre
-            turns = k[:, None] * at
-            angle = (-2.0 * math.pi * (turns - turns.round())).float()
-            return torch.polar(torch.ones_like(angle), angle)
 
         self._pick, self._sums = [], []
         for a in (0, 1):

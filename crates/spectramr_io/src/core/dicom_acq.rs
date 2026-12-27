@@ -151,6 +151,23 @@ pub fn differs(a: &Acq, b: &Acq) -> Option<&'static str> {
 }
 
 impl Acq {
+    /// The parameters that are present, as `write_dicom` takes them: the `COLUMN` of an Enhanced MR
+    /// file is a written image's `COL`, and a direction that is neither row nor column is left out.
+    pub fn writable(&self) -> Vec<(String, Attr)> {
+        let pe_dir = match self.pe_dir.as_deref() {
+            Some("ROW") => Some("ROW".into()),
+            Some("COL" | "COLUMN") => Some("COL".into()),
+            _ => None,
+        };
+        let a = Acq {
+            pe_dir,
+            ..self.clone()
+        };
+        let mut out = a.attrs();
+        out.retain(|(_, v)| !matches!(v, Attr::None));
+        out
+    }
+
     /// The attrs entries; an absent parameter is None, never a default.
     pub fn attrs(&self) -> Vec<(String, Attr)> {
         let grad = self

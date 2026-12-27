@@ -161,8 +161,8 @@ def test_refusals_name_the_reason():
         render(pt.PatientSpec("knee", "healthy", 0), phase=(0.5, 0.0))
     with pytest.raises(ValueError, match="does not move with the beat"):
         render(pt.PatientSpec("prostate", "healthy", 0), phase=(0.0, 0.5))
-    with pytest.raises(ValueError, match=r"beat must be in \[0, 1\]"):
-        render(pt.PatientSpec("heart", "healthy", 0), phase=(0.0, 1.5))
+    with pytest.raises(ValueError, match=r"beat must be in \[0, 1.5\]"):
+        render(pt.PatientSpec("heart", "healthy", 0), phase=(0.0, 1.6))
     with pytest.raises(ValueError, match="stroke|heart"):
         render(pt.PatientSpec("heart", "stroke", 0))
     with pytest.raises(ValueError):
