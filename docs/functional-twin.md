@@ -37,7 +37,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
 | Breathing and cardiac R2* share (`functional_layout.PHYSIO_WEIGHT`) | grey 1, white 0.4, CSF 1.5 |
 | `Nuisance.typical` | gain drift 1 %, frequency drift 3 Hz, breathing 0.15 1/s and 1 Hz, cardiac 0.1 1/s and 0.2 Hz |
-| `HeadMotion` | walk 0.05 mm and degrees per volume, jerks of 1 mm and degree in 2 % of volumes, poses rounded to 0.1 |
+| `HeadMotion` | walk 0.05 mm and degrees per volume, jerks of 1 mm and degree in 2 % of volumes, poses rounded to 0.1; or a [head that returns](#head-motion) |
 
 `Nuisance()` has everything off. Thermal noise is `noise_seed`. Geometric distortion is the
 scanner's `b0_hz` (`patient_susceptibility.volume_b0`), dropout its `b0_spread_hz`
@@ -70,6 +70,38 @@ The T2* is the default. The others are options whose defaults stay as they were:
 (10.1016/j.neuroimage.2021.118430) and a field change of 0.01 ppm over a breath (1.3 Hz at 3 T; 1.45 to 4 Hz at
 7 T, 10.1002/mrm.10145). The random walk of `HeadMotion` already gives the mean framewise displacement of adults
 who lie still, 0.114 mm (10.2463/mrms.mp.2020-0081). The gain drift (1 %) and the jerks stay ASSUMPTIONS.
+
+Two measurements at 3 T of the ratio of physiological noise to the signal of grey matter disagree by a factor of 1.7.
+`PhysiologicalNoise(ratio=)` takes either by name: `"kruger_2001"`, 1/88.5 (10.1002/mrm.1240), also the value without a
+name, or `"gonzalez_castillo_2011"`, 0.0067 (10.1016/j.neuroimage.2010.11.020).
+
+### Head motion
+
+| `HeadMotion` | Path | Use |
+|---|---|---|
+| `kind="walk"`, the default | a random walk: right from one volume to the next, but over 200 volumes 0.3 mm and degrees from its mean, and more with the lasting jerks (ASSUMPTION: 1 mm and 1 degree in 2 % of the volumes) | as before |
+| `kind="returns"` | wanders about its place by `spread_mm`, `spread_deg`, and forgets where it was within `return_s`; jerks that pass within `brief_s` or that last, each with a rate | `HeadMotion.published("adults")` or `("children")` |
+
+| RMS displacement, mm | Measured | `published`, about six axes |
+|---|---|---|
+| Adults of 20 to 27 years, from the middle volume | 0.28 +- 0.14 (10.3389/fnhum.2019.00087) | 0.29 +- 0.14 |
+| - from volume to volume, TR 2 s | 0.06 +- 0.02 (same) | 0.06 +- 0.03 |
+| Children of 5 and 6 years, from the reference, without runs beyond 1.5 mm | 0.64 +- 0.37 (10.1371/journal.pone.0094019) | 0.63 +- 0.31 |
+| - from volume to volume, translations, TR 1.7 s, without runs beyond 0.55 mm | 0.20 +- 0.13 (same) | 0.21 +- 0.11 |
+| - median step; median of the largest displacement | 0.03; 3.54 (same) | 0.07; 3.2 |
+
+In the same quantity about six axes the walk is 0.74 mm from the middle of 200 volumes without its jerks, and 0.11 mm
+from volume to volume. The rigid motion of two public resting scans at 3 T is 0.26 and 0.31 mm, and 0.09 and
+0.08 mm: from the middle as the published adults.
+
+The papers give sizes only. ASSUMPTIONS: as many mm as degrees and the same about every axis, although nodding is the
+largest part in children who move much (10.1371/journal.pone.0265112); the exponential return; that the jerks of children pass.
+Lasting ones at the same rate would put the head further from its place than was measured. Old age and patients are
+not covered: children move more than adults and older adults more than young ones (10.1016/j.neuroimage.2011.07.044).
+
+```python
+nuisance = replace(Nuisance.published(3.0, run_s=400), motion=HeadMotion.published("adults"))
+```
 
 ### T2* of tissue
 
@@ -218,6 +250,26 @@ every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volu
 A still head takes 0.1 to 0.3 s. Between `"shared"` and `"tissues"` the median tSNR is the same to 1e-4 and that
 of a voxel to 0.3 %; a percent change of 1.4 differs by 0.001 at most. The time grows with the number of
 poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
+
+## Against measured series
+
+Two public resting scans at 3 T (3 x 3 x 4 mm, TR 2 s, TE 30 ms) and simulations of 3.75 x 3.75 x 4 mm, TE 32 ms, with
+`Nuisance.published` and a thermal SNR chosen for the comparison. No default was tuned to them.
+
+| | Measured | `"adults"`, 3 patients | Walk, 3 patients | Still, 4 patients |
+|---|---|---|---|---|
+| Median temporal SNR | 65, 68 | 43 to 53 | 19 to 26 | 75 to 87 |
+| Variance below 0.01 Hz | 0.11, 0.17 | 0.15 to 0.23 | 0.25 to 0.35 | 0.05 to 0.12 |
+| Variance from 0.01 to 0.05 Hz | 0.20, 0.21 | 0.36 to 0.44 | 0.39 to 0.45 | 0.29 to 0.34 |
+| Variance from 0.2 to 0.25 Hz (breathing) | 0.16, 0.16 | 0.12 to 0.13 | 0.07 to 0.08 | 0.25 to 0.31 |
+| Correlation of neighbouring volumes | 0.09, 0.21 | 0.50 to 0.53 | 0.65 to 0.72 | 0.17 to 0.28 |
+| Temporal SNR of averages over 2000 mm3 | 202, 221 | 86 to 88 | 66 to 75 | 106 to 122 |
+
+What does not fit: with motion the noise is slower than measured, and in all three more of it is shared between
+voxels; the smaller noise ratio brings the last row from 88 to 113 in one patient. The breathing peak of a still head is
+the field change over a breath, which shifts the image; the scans used parallel imaging of factor 2, which halves such
+a shift, and the simulations did not. A task at 7 T was compared for one subject only, whose sequence and region size
+differ from the simulation: no conclusion rests on it.
 
 ## Result (`FunctionalSeries`)
 

@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `HeadMotion(kind="returns")`: a head that wanders about its place instead of ever further away, with jerks that
+  pass (`brief_rate`) or last (`jerk_rate`) and a spread between patients. `HeadMotion.published("adults")` and
+  `("children")` give measured sizes. The random walk stays the default, with the same bits. `draw_poses` takes `tr_s`.
+- `PhysiologicalNoise(ratio=)` takes the two ratios measured at 3 T by name (`functional_values.NOISE_RATIOS`). The
+  default is unchanged.
 - `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
   each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
 - `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
