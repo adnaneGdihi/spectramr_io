@@ -398,6 +398,21 @@ def test_the_truth_of_turbulence_and_of_one_phase(device):
         assert torch.equal(getattr(cine, name)[1], getattr(alone, name)[0]), name
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_flow_through_the_layers_is_the_same_to_the_bit_every_time(device):
+    """Sums without a fixed order on a GPU moved it by its last digits from call to call."""
+    # Many cells in one layer: a vessel that lies nearly in its plane.
+    path = Path([[-150.0, -60.0, -12.0], [150.0, -60.0, 12.0]], 9.0)
+    layers = vv.paint_vessels(stack(device, 8, 6.0, 256), {"a": path})
+    flow = vv.vessel_flow(
+        layers, frames=8, speeds={"a": vf.Vessel(60.0, 15.0, (1, 0, 0))}, heartbeat=BEAT,
+        walls=Walls({"a": 0.1}),
+    )  # fmt: skip
+    for frame in range(flow.frames):
+        first = flow.through_cm_s(frame)
+        assert all(torch.equal(flow.through_cm_s(frame), first) for _ in range(5))
+
+
 def test_refusals():
     layers = stack()
     kw = {"speeds": {"aorta": vf.Vessel(20.0, 8.0, (0, 0, -1))}, "frames": 4}

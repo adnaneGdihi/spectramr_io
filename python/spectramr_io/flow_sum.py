@@ -315,6 +315,7 @@ def summed(
     tiles = _tiles(where_m, (kx.abs().max(), lines.y[:, 0].abs().max()), 1 << 14)
     order, (off_x, off_y) = tiles.order, tiles.off
     unit, vessel = unit[:, order], vessel[order]
+    reach = None if reach is None else reach[:, order]
     weights, moment = weights[:, order].T[:, :, None], gained + lines.mx
 
     off, v, sigma, made, cells = _samples(
