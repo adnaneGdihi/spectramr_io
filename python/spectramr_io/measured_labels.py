@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io.contrast_signal import Contrast, as_contrast, signal
+from spectramr_io.lesion_insert import KINDS, lesion_ratios
 from spectramr_io.measured_object import (
     MeasuredObject,
     _image,
@@ -31,11 +32,23 @@ __all__ = ["class_values", "object_from_labels"]
 
 #: What a voxel holds where the density cannot be found.
 _UNRESOLVED = ("zero", "tissue_pd")
+#: Labels of the patient twin that hold several tissues of the table. The patient draws thin leaves of both there;
+#: half of each is an ASSUMPTION, as for the pools of ``tissue_pools``.
+_MIXED = {"cerebellum_brainstem": ("cerebellar_grey", "cerebellar_white")}
 
 
 def class_values(name: str, field_t: float) -> dict[str, float | None]:
     """``t1`` and ``t2`` (ms) of tissue ``name`` at ``field_t``; ``pd`` (relative to CSF) and
-    ``adc`` (mm^2/s, or None) are those of the 3 T rows, assumed to hold at every field."""
+    ``adc`` (mm^2/s, or None) are those of the 3 T rows, assumed to hold at every field.
+
+    A lesion with a tissue of its own in ``lesion_insert.KINDS`` has the values of that tissue at ``field_t`` times
+    its ratios of 3 T, as the patient twin draws it. A stroke or an infarct is refused: its values depend on its age."""
+    if name in _MIXED:
+        both = [class_values(n, field_t) for n in _MIXED[name]]
+        return {q: sum(v[q] for v in both) / len(both) for q in both[0]}
+    if (kind := KINDS.get(name)) is not None and kind.host is not None and kind.label == name:
+        host = class_values(kind.host, field_t)
+        return {q: host[q] * share for q, share in lesion_ratios(name).items()}
     out: dict[str, float | None] = {"t1": None, "t2": None, "pd": None, "adc": None}
     for rows, wanted, at in (
         (tissue_table(field_t), ("t1", "t2"), float(field_t)),
@@ -108,7 +121,7 @@ def object_from_labels(
     """The image ``(y, x)`` and its tissues as an object at ``target_field_t``.
 
     ``labels`` is a uint8 map indexing ``label_names``, or probabilities ``(class, y, x)``; the
-    names are those of :func:`patient_twin.tissue_table`, plus ``background``. Probabilities give a
+    names are those that :func:`class_values` knows, plus ``background``. Probabilities give a
     :class:`~spectramr_io.tissue_maps.Slab` with one layer per tissue, which ``scan`` adds as a
     voxel does (``play`` refuses it). A voxel is ill-conditioned when its signal is below
     ``min_signal`` of the strongest class's, or it is half background or more; its density is then

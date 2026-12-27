@@ -530,7 +530,8 @@ Systole is the first 0.35 of a beat; an artery or vein rises from its diastolic 
 chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r/R` from the distance
 to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
-over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
+over `(1 - narrowing)^2`. The lumen itself is not narrowed. The blood of the chambers does not follow the volume of a
+`HeartFunction`: between the two fillings, while that stands still, it moves at up to 50 cm/s. Not modelled: wall motion, transport of
 spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
@@ -610,6 +611,7 @@ from spectramr_io.vessel_anatomy import add_aortic_branches, add_circle_of_willi
 layers = add_circle_of_willis(brain, seed=7)  # or add_aortic_branches(abdomen, seed=7)
 flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
 flow.record["nets"]["circle_of_willis"]["carries"]  # flow of every artery over that of the reference
+flow.record["nets"]["circle_of_willis"]["systolic_cm_s"]  # peak speed on the axis of every artery
 ```
 
 A `VesselNet` is a set of `Path`s. A path that begins or ends inside another one joins it there; the other ends
@@ -625,12 +627,27 @@ one shows the layer that the slab would.
 
 | Net | From | Assumed |
 | --- | --- | --- |
-| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people), shares of the flow, carotid flow and its waveform | the course of each artery, 2.8 mm for the middle cerebral |
+| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people; the middle cerebral from CT angiography), shares of the flow, carotid flow and its waveform | the course of each artery |
 | `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
 | `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
 
 The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
 communicating artery turns round between systole and diastole.
+
+The flows in the brain are near the measured ones, the speeds are too high. One waveform and Poiseuille's parabola, whose axis runs at twice the
+mean, fix the speed of every branch by its share of the flow and its calibre (means, systolic, on the axis):
+
+| Artery | Net: flow, speed | Measured |
+| --- | --- | --- |
+| middle cerebral | 169 ml/min, 124 cm/s | 21 % of 717 ml/min; 73 to 75 cm/s in 4-D flow at 3 T, 77 to 83 in Doppler (doi:10.3390/diagnostics12010023) |
+| aorta at the start of the net | 2.6 l/min, 100 cm/s | 2.3 +- 0.4 l/min (doi:10.1016/S0021-9150(03)00099-6), 102 cm/s |
+| aorta below the kidneys | 0.94 l/min, 36 cm/s | 0.9 +- 0.3 l/min |
+| renal | 830 ml/min, 340 cm/s | 365 to 717 ml/min per kidney (doi:10.1007/s10334-019-00772-0), 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+
+Carotids and basilar bring 92 % of the flow to the brain, and the arteries behind them take 82 % (the rest leaves by branches
+that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The renal
+arteries are **about 4 times too fast**: the kidneys get the blood of the missing coeliac and mesenteric arteries too, and have
+the steep pulse of the aorta (peak 2.9 times the mean), where theirs is flatter. Their speeds are no reference for a renal scan; `seed` spreads them from 250 to 490 cm/s.
 
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
@@ -702,8 +719,9 @@ widest at 0.3 of the beat.
 
 The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
 keeps the rest, so that the volume of blood is exact for any cell size. The profile is stretched over the wider
-lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
-aorta stores about 15 ml/s over 5 cm. The waveform keeps its volume flow in the middle layer of a single vessel, and in a net
+lumen. Along the vessel the volume flow falls by what the wall takes up: early in systole the abdominal
+aorta stores at most 9.5 ml/s over 5 cm (strain 6.2 %, beats of 900 ms; 12 at 700 ms), 0.15 of a beat after the R wave.
+The waveform keeps its volume flow in the middle layer of a single vessel, and in a net
 where the blood enters the slab. Blood keeps its place between axis and wall, and its inflow history follows the moving wall and the blood
 that it stores. The inflow of the blood in the rings is right as a sum, within 0.5 %. A single ring cell can be wrong
 by 0.2 of a mean lumen cell (strain 6.2 %), so ring cells are no truth for inflow.
@@ -856,8 +874,9 @@ An eddy current of a line comes from the gradients before it, and those depend o
 `acquire_volume_phase_contrast(order="segmented")`, the default, plays one encoding after the other;
 `order="interleaved"` plays all encodings of a line in turn, the dummy repetitions too. With `views` it is always the latter, along the
 readouts of the real beats, so that every heart phase has a background of its own and costs a scan of the tissue of its own.
-`record["order"]` names it. The difference is large: at 1 % and 5 ms, tissue at rest 10 cm off the centre decodes to about 7 cm/s
-segmented and 12 interleaved. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
+`record["order"]` names it. The difference is large: at 1 % and 5 ms, tissue at rest 10 cm off the centre along
+the encoded axis decodes to 8 cm/s segmented and 13 interleaved at a TR of 10 and a TE of 5 ms, to 9 and 15 at 8 and 4 ms, and to 10
+and 18 at 6 and 3 ms. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
 eddy currents of an interleaved scan. In a slice, which is always played, an eddy current of 100 ms leaves every line another
 moment, so the play keeps more states: where it stops at 4096 of them, raise `min_amplitude`
 (1e-3 to 1e-2) or set `ideal_spoiling=True`.
@@ -1099,7 +1118,11 @@ names no source is an assumption.
 * **treatments** (tumour only, `patient_treatments.TREATMENTS`): `radiotherapy` leaves
   `exp(-alpha d - beta d^2)` of the cells per fraction (60 Gy in 30 fractions [42], alpha/beta 10 Gy [43],
   alpha 0.03 /Gy assumed), `chemotherapy` kills at a constant rate on 5 of 28 days [42] (rate assumed),
-  `surgery` turns the tissue of density 0.8 and above, plus `margin_mm`, into a fluid cavity.
+  `surgery` turns the tissue of density 0.8 and above, plus `margin_mm`, into a fluid cavity. A visible tumour
+  (density 0.16) need not have such tissue: at the default growth, most that grow from a seed in
+  a healthy patient are below 0.8 everywhere at day 360. The surgery then
+  removes nothing, with a warning. `record["course"]["surgery"]` holds the day and the `removed_area_mm2` (of a stack
+  `removed_volume_mm3`) of each surgery done.
 * **stroke**: ADC, T2, T1 and PD run between the table's stage ratios. ADC is 0.58 from 1 h to day 4,
   1 at day 10 (pseudo-normal) and 1.48 from day 90; T2 follows the hourly slope to 9 h and rises to the
   chronic ratio. From day 30 to 90 the deepest 30 percent of the lesion becomes a fluid cavity. The knot
@@ -1107,6 +1130,10 @@ names no source is an assumption.
 * **multiple_sclerosis**: 3 to 8 new lesions of 2 to 6 mm radius with onsets over a year. Each grows and
   is labelled `ms_enhancing` for 28 days, then shrinks to 60 percent with a time constant of 56 days
   (assumptions). Lesions the maps already hold stay.
+
+`play(method="tissues")`, the fast sum, takes at most 64 tissues. A rendered patient, also with a tumour or MS, has fewer; a soft
+lesion edge (`insert_lesion`, whose default `edge_mm` is 1) and a `course` make hundreds to thousands of values and are
+refused. Give `edge_mm=0`, or play them with `method="cells"`, best on a GPU.
 
 ### Courses, lesions and uptake on several slices
 

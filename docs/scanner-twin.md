@@ -384,7 +384,8 @@ its repetition, then a readout sum over x and one matrix transform each over y a
 the same for a 2-D spin echo with a `slice_profile`, the bins summed before the transform.
 
 It assumes that no transverse magnetisation reaches the next excitation. A sequence where more than
-`exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True` gives it the perfectly spoiled
+`exp(-TR/T2) = 0.1` of it survives is refused; `ideal_spoiling=True`, given to `scan_volume` or to `read_pulseq`
+(the way for `scan`, which has no such argument), gives it the perfectly spoiled
 signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
 (add dummies), preparation pulses (but the inversion of a fast spin echo), several readouts and
 non-Cartesian lines are refused by name. Errors, motion and concomitant fields of a fast spin echo

@@ -7,9 +7,10 @@ pytest.importorskip("spectramr_io")
 
 from _measured_helpers import KW, NAMES, N, error, image_of, labels, replay, spin_echo, truth
 from spectramr_io.contrast_signal import Contrast, contrast_of
-from spectramr_io.measured_labels import object_from_labels
+from spectramr_io.measured_labels import class_values, object_from_labels
 from spectramr_io.measured_noise import add_missing_noise, missing_noise, present_noise
 from spectramr_io.measured_object import object_from_image
+from spectramr_io.patient_twin import PatientSpec, render_patient
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_library import write_sequence
@@ -88,6 +89,29 @@ def test_labelled_object_replays_the_image_and_flags_the_background() -> None:
     assert torch.equal(ok, labels() > 0)
     assert error(replay(seq, obj.maps, 0.3).abs() * obj.unit, image, ok) < 2e-4
     assert obj.maps.pd[~ok].abs().max() == 0
+
+
+def test_the_labels_of_a_patient_with_a_tumour_are_known_at_every_field() -> None:
+    own = render_patient(PatientSpec("brain", "tumour", 3), matrix=64, fov_mm=224.0, field_t=0.3)
+    for name in ("oedema", "tumour_rim", "tumour_core", "cerebellum_brainstem"):
+        here = own.labels == own.label_names.index(name)
+        want = [float(getattr(own, k)[here].mean()) for k in ("t1_ms", "t2_ms", "pd", "adc")]
+        got = class_values(name, 0.3)
+        # Each patient has values of its own.
+        close = 0.25 if name == "cerebellum_brainstem" else 0.12
+        assert [got[k] for k in ("t1", "t2", "pd", "adc")] == pytest.approx(want, rel=close), name
+    names = ("background", "white_matter", "cerebellum_brainstem", "oedema", "tumour_rim")
+    shown = torch.zeros_like(own.labels)
+    for i, name in enumerate(names[1:], 1):
+        shown[own.labels == own.label_names.index(name)] = i
+    image = torch.where(shown > 0, 50.0, 0.0)
+    kw = {"field_t": 0.3, "target_field_t": 3.0, "fov_mm": (224.0, 224.0), "slice_mm": 5.0}
+    seq = Contrast("spin_echo", tr_ms=500.0, te_ms=18.0)
+    obj = object_from_labels(image, shown, label_names=names, contrast=seq, **kw).maps
+    rim = shown == names.index("tumour_rim")
+    assert float(obj.t1_ms[rim][0]) == pytest.approx(832.0 * 1.87)
+    with pytest.raises(ValueError, match="no .* of 'stroke'"):
+        class_values("stroke", 0.3)
 
 
 def test_probabilities_replay_the_image() -> None:

@@ -54,6 +54,7 @@ def _run(
 
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    ideal_spoiling = ideal_spoiling or seq.ideal_spoiling
     errors = scanner.errors or scanner_errors.ScannerErrors()
     first = layers[0]
     if float(scanner.field_t) != float(first.field_t):
@@ -177,7 +178,7 @@ def scan_volume(
     ``states`` is the number of transforms ``scanner_lines`` took and ``dropped`` their relative
     error; otherwise both are 0.
     A sequence whose transverse magnetisation survives its TR is refused (a short-TR gradient echo);
-    ``ideal_spoiling=True`` gives it the signal of a perfectly spoiled one, which is not what a
+    ``ideal_spoiling=True``, here or in ``read_pulseq``, gives it the signal of a perfectly spoiled one, which is not what a
     played or measured sequence does. ``flow`` is that of ``play_volume``, of a gradient echo.
     """
     return _volumes(

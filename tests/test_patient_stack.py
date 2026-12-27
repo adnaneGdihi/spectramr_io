@@ -17,6 +17,8 @@ from spectramr_io import patient_twin as pt
 from spectramr_io import tissue_micro as tm
 from spectramr_io import tissue_ops as ops
 from spectramr_io.patient_volume import render_volume
+from spectramr_io.scanner_twin import ScannerCondition, scan
+from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.tissue_maps import Slab, slab
 from spectramr_io.tumour_growth import GrowthParams, grow_tumour
 
@@ -106,6 +108,21 @@ def test_a_tumour_course_is_one_body_and_comes_back_as_it_went_in():
     assert isinstance(again, Slab) and len(again.layers) == 9
     for a, b in zip(again.layers, out[1], strict=True):
         assert torch.equal(a.t2_ms, b.t2_ms) and a.slice_mm == 36.0
+
+
+def test_a_slab_of_layers_with_their_own_thickness_is_refused_where_its_own_counts():
+    layers = stack(slices=5, slice_mm=2.0, matrix=16)
+    seq = parsed_sequence("spin_echo", matrix=(16, 16), fov_mm=(224.0, 224.0), slice_mm=10.0,
+                          tr_ms=3000.0, te_ms=90.0, dwell_us=20.0)  # fmt: skip
+    scanner = ScannerCondition(3.0, 1, coil_seed=None)
+    noise = lambda maps: scan(seq, maps, scanner, noise_seed=1).noise_std  # noqa: E731
+    with pytest.raises(ValueError, match=r"span 10 mm, and their slice_mm says 2 mm"):
+        noise(slab(layers))
+    with pytest.raises(ValueError, match="span 10 mm"):
+        pc.course(slab(layers), [300.0], kind="tumour", seed=3)
+    whole = [replace(m, slice_mm=10.0) for m in layers]
+    assert noise(slab(whole)) == noise(whole[2]) == pytest.approx(noise(layers[2]) / 5)
+    assert noise(slab(layers[2:3])) == noise(layers[2])  # one layer is its own slab
 
 
 def test_a_stroke_is_one_region_and_ms_lesions_are_bodies():

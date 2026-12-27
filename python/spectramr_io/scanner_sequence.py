@@ -207,5 +207,6 @@ def refuse_unsteady(checks: list) -> None:
     if left > MAX_SURVIVAL:
         raise refuse(
             f"{left:.2f} of the transverse magnetisation survives to the next excitation (at "
-            f"most {MAX_SURVIVAL}); ideal_spoiling=True takes the signal as if none did"
+            f"most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True (read_pulseq) takes the signal as "
+            "if none did"
         )

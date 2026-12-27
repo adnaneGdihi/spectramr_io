@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-__all__ = ["NONE_MS", "Slab", "TissueMaps", "slab", "t2_prime_of"]
+__all__ = ["NONE_MS", "Slab", "TissueMaps", "slab", "t2_prime_of", "whole_thickness"]
 
 #: T2' of a cell without reversible dephasing, ms: ``play`` wants a positive number everywhere.
 NONE_MS = 1e12
@@ -72,7 +72,9 @@ def total_ppm(maps: Any) -> Any:
 
 
 def slab(layers: Sequence[TissueMaps]) -> Slab:
-    """The slab of equally thick ``layers``, whose ``slice_mm`` is that of the whole slab.
+    """The slab of equally thick ``layers``. ``slice_mm`` of every layer is that of the whole slab, for a ``scan`` (its
+    voxel and noise) and for a change of the tissue; ``render_volume`` gives the thickness of one, so replace it first:
+    ``slab([replace(m, slice_mm=25.0) for m in layers])``. Only a scan of a volume takes layers with their own.
 
     ``labels`` are those of the middle layer; ``lesion`` is the share of the layers in the lesion.
     """
@@ -109,6 +111,20 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
         "record": {**first.record, "layers": len(layers)},
     }
     return Slab(**given, layers=layers)
+
+
+def whole_thickness(maps: Slab, op: str) -> float:
+    """``maps.slice_mm``, refused where the layers are slices of ``render_volume`` that span another thickness."""
+    n = len(maps.layers)
+    z = [m.record.get("volume", {}).get("z_mm") for m in maps.layers]
+    if n > 1 and None not in z and z[0] != z[-1]:
+        span = abs(z[-1] - z[0]) * n / (n - 1)
+        if not math.isclose(span, float(maps.slice_mm), rel_tol=1e-3):
+            raise ValueError(
+                f"{op}: the {n} layers of this Slab span {span:g} mm, and their slice_mm says {maps.slice_mm:g} mm "
+                f"for the whole slab; make it of replace(layer, slice_mm={span:g})"
+            )
+    return float(maps.slice_mm)
 
 
 def t2_prime_of(maps: Any, given: Any) -> Any:
