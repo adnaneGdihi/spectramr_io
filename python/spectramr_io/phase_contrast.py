@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import _native
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
@@ -114,7 +115,9 @@ def acquire_phase_contrast(
         still = replace(field, heartbeat=None, frame=frame)
         shots = []
         for e, seq in enumerate(files):
-            seed = None if noise_seed is None else (noise_seed + p * len(files) + e) % 2**64
+            seed = noise_seed
+            if seed is not None:  # derived, so that scans of consecutive seeds share no noise
+                seed = _native.derive_seed(seed, "phase_contrast", [p, e])
             out = play(
                 seq, replace(maps, flow=still), fixed, matrix=(ny, nx), noise_seed=seed,
                 min_amplitude=min_amplitude, threads=threads,

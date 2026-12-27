@@ -162,6 +162,23 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
     assert np.array_equal(fresh, want) and len(roles) == len(pulses)
 
 
+def test_scans_of_consecutive_seeds_share_no_noise():
+    maps, _ = vessel()
+    maps = replace(maps, flow=VelocityField(maps.flow.velocity_cm_s.repeat(2, 1, 1, 1),
+                                            Heartbeat(900.0), inflow=False))  # fmt: skip
+    kw = SCAN | {"venc_cm_s": 100.0}
+    quiet, *noisy = (
+        acquire_phase_contrast(maps, SCANNER, **(kw | {"noise_seed": s})).kspace
+        for s in (None, 5, 6)
+    )
+    noise = torch.stack([k - quiet for k in noisy]).flatten(0, 2)
+    assert len(noise) == 8  # two seeds, two heart phases, two encodings
+    for a in range(8):
+        for b in range(a):
+            alike = (noise[a] * noise[b].conj()).sum().abs() / noise[a].abs().square().sum()
+            assert float(alike) < 0.1, (a, b)
+
+
 def test_the_noise_level_is_that_of_the_play():
     maps, _ = vessel()
     kw = SCAN | {"venc_cm_s": 100.0}

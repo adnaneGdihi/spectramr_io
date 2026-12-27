@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: `acquire_phase_contrast` gave scans of consecutive `noise_seed`s the same noise in different
+  encodings or heart phases. The seed of each play is now derived, so scans with noise differ from before;
+  noise-free ones do not.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.
