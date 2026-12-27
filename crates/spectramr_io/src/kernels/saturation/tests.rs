@@ -4,11 +4,11 @@ use super::matrix::Mat;
 use super::*;
 use std::f64::consts::{PI, TAU};
 
-const T1: f32 = 1000.0;
-const T2: f32 = 80.0;
+pub(super) const T1: f32 = 1000.0;
+pub(super) const T2: f32 = 80.0;
 
 /// A continuous wave of 60 s, so that every pool is steady at its end.
-fn continuous(images: Vec<[f64; 2]>) -> Spec {
+pub(super) fn continuous(images: Vec<[f64; 2]>) -> Spec {
     Spec {
         field_t: 3.0,
         solutes: vec![],
@@ -23,6 +23,7 @@ fn continuous(images: Vec<[f64; 2]>) -> Spec {
         flip_deg: 90.0,
         steady: false,
         images,
+        fields: vec![],
     }
 }
 

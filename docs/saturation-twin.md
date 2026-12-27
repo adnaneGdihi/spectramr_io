@@ -63,15 +63,27 @@ moved.motion                                                             # (2, 3
 B0, B1+ and the coils stay with the scanner: the train and the readout act with the field where the
 head lies, between cells by linear interpolation. The noise does not depend on the poses. `weight` and
 `bound_fraction` stay on the grid of the maps, the head at rest. With all poses 0 the scan is that
-without them, to the bit, and so is each image at rest whatever the others do.
+without them, to the bit. With uniform B0 and B1+ the magnetisation is that of the still series.
 
 The head is still within an image: `ScannerErrors.motion` is refused by name, and so is motion out of the
-plane, for which `poses` has no column. In an echo-planar series what an image leaves to the next is taken
-with the fields of the place where the head lies in the next. With uniform B0 and B1+ this is exact.
+plane, for which `poses` has no column.
 
-With uniform B0 and B1+ the poses add only the cost of a moving play. With maps of them the train is solved
-once per pose, and in an echo-planar series again from its first image: ten offsets in ten poses took
-14.7 s instead of 1.9 s, and a gradient-echo pair 0.30 s instead of 0.23 s (64 x 64, one P100).
+In an echo-planar series the magnetisation goes on from image to image: what one leaves to the next is
+computed with the B0 and B1+ of the place where the head lay in **that** image, its excitation included,
+and the next train then acts with those of the new place. An image at rest after one that moved therefore
+differs from the still series. Before this version a series was solved as if the head had always lain where
+it lies in the image at hand; echo-planar series with `poses` and maps of B0 or B1+ have changed. A
+gradient-echo image is in the steady state of its own pose and has not, beyond rounding.
+
+A moving series costs hardly more than a still one (64 x 64, one P100, maps of B0 and B1+, the whole
+`acquire_mt` or `acquire_cest`; Gaussian or block train):
+
+| Scan | Lines | Still, s | A pose per image, s |
+|---|---|---|---|
+| pair, gradient echo | 1 | 0.21 / 0.20 | 0.27 / 0.26 |
+| pair, gradient echo | 7 | 0.24 / 0.30 | 0.30 / 0.36 |
+| ten offsets, echo planar | 1 | 0.32 / 0.24 | 0.40 / 0.33 |
+| ten offsets, echo planar | 7 | 1.85 / 2.35 | 1.93 / 2.43 |
 
 ## Model
 
@@ -85,7 +97,7 @@ the offset taken from the centre of its own line
 A cycle is excitation, recovery, train, spoiler, `delay_ms`. A gradient echo has one train per line and
 every image is in its steady state. An echo-planar image has one train and one excitation; images
 follow each other every `tr_ms`, the first from equilibrium, and each starts with what the one before
-left. The proton density times `weight` is then scanned by `play`; inverted cells (a train near the
+left, in the fields it had. The proton density times `weight` is then scanned by `play`; inverted cells (a train near the
 water line can leave them) are played alone and subtracted.
 
 T1 and T2 of the maps are observed values. The water pool's own R1 is set so that the slowest rate of the
