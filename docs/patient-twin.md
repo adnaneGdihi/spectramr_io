@@ -293,19 +293,25 @@ says how many lines are not steady yet. Diffusion between the pulses is left out
 Concomitant fields and nonlinear gradients are in it too (`running_errors`), and eddy currents if the sequence is RF-spoiled, as a phase
 of every cell per line and per sample, from the gradients each line really plays. Each line is taken as repeated for ever, but a real line
 remembers the one before, which is another one after every jump of the line order. Against a scan played pulse by pulse in the
-order of the cine, relative error of k-space (one heart, 48 lines):
+order of the cine, relative error of k-space (one heart):
 
-| Sequence and error | lines in order | every 4th line | retrospective, 8 lines a beat |
-|---|---|---|---|
-| balanced, concomitant and nonlinear fields, 1.5 T | 0.0014 or less | 0.0014 or less | 0.0014 or less |
-| balanced, concomitant fields, 64 mT with B0 across the bore | 0.011 | 0.015 | 0.021 |
-| RF-spoiled, any of the three; eddy currents of 0.3 to 100 ms (effect 0.08 to 0.14) | 0.006 or less | 0.006 or less | 0.006 or less |
+| Sequence and error | lines, TR | in order | every 4th line | retrospective, 8 a beat |
+|---|---|---|---|---|
+| balanced, concomitant (B0 along the bore) or nonlinear fields | 48, 3.4 ms | 0.0014 | 0.0014 | 0.0014 |
+| balanced, concomitant fields, B0 across, 0.55 T or more | 48, 3.4 ms | 0.0016 | 0.0020 | 0.0028 |
+| the same | 96, 5 ms | 0.0025 | 0.0035 | 0.0061 |
+| the same at 0.3 T (refused) | 96, 5 ms | 0.006 | 0.013 | 0.024 |
+| the same at 0.1 T (refused) | 96, 5 ms | 0.017 | 0.037 | 0.060 |
+| the same at 64 mT (refused) | 96, 5 ms | 0.024 | 0.053 | 0.086 |
+| RF-spoiled, any of the three; eddy currents of 0.3 to 100 ms | 48, 8 ms | 0.006 | 0.006 | 0.006 |
+| the same | 96, 8 ms | 0.007 | 0.018 | 0.011 |
 
-It is the same in every repetition of a scan, so averaging does not remove it, and noise-free targets hold it: at low field with B0
-across it is a systematic error to count. `record["order_error"]` holds the row that fits the cine.
-Of the RF-spoiled row, 0.003 is there without any of these errors. Eddy currents of a balanced cine are
-refused by name: a jump disturbs the magnetisation of the pulses that follow, and k-space would be up to 0.19 off where the
-effect itself is 0.08 to 0.14.
+It grows with the number of lines and with a shorter TR; more than 96 lines were not measured. It is the same in every repetition of a
+scan, so averaging does not remove it, and noise-free targets hold it. `record["order_error"]` holds the measured value where the cine lies
+within these cases and None beyond, and `record["order_case"]` says which. Of the RF-spoiled rows, 0.003 is there without any of these errors.
+
+Two cases are refused by name, because a jump disturbs the magnetisation of the pulses that follow: a balanced sequence below 0.5 T with
+concomitant fields and B0 across the bore, and eddy currents of a balanced sequence (0.19 off where the effect itself is 0.08 to 0.14).
 `scanner_twin.play` and `patient_motion.play_moving` play them pulse by pulse. `start_up` refuses all three errors, and a cine the
 scanner's own `Motion`.
 

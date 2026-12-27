@@ -118,7 +118,7 @@ FULL = {"eddy": ((0.01, 1.0),), "slice_profile": "bloch", "slice_bins": 9}
         (GRE, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
         (GRE, {"errors": ScannerErrors(**FULL, gradient_delay_us=(2.0, 0.0, 0.0))}, 1e-3),
         # Every line has another concomitant phase per repetition, and remembers that of the one before.
-        (SSFP, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 8e-3),
+        (SSFP, {"concomitant": True, "field_t": 0.55, "b0_axis": "x"}, 3e-3),
         (GRE, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 5e-4),
     ],
 )  # fmt: skip
@@ -262,6 +262,19 @@ def test_the_concomitant_phase_is_summed_in_blocks_of_a_bounded_size(monkeypatch
     monkeypatch.setattr(repetition_errors, "concomitant_hz", watched)
     assert relative(run(seq, maps, replace(SCANNER, concomitant=True)).signal, whole) < 1e-6
     assert len(sizes) > 10 and max(sizes) <= 1 << 18
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_a_balanced_scan_at_low_field_with_b0_across_is_refused(axis):
+    """Its lines remember the concomitant phase of those before."""
+    maps, across = heart(), replace(SCANNER, concomitant=True, b0_axis=axis)
+    for field in (0.064, 0.3):
+        with pytest.raises(ValueError, match=f"at {field} T with B0 across the bore"):
+            run(sequence(*SSFP), replace(maps, field_t=field), replace(across, field_t=field))
+    run(sequence(*SSFP), replace(maps, field_t=0.55), replace(across, field_t=0.55))
+    run(sequence(*GRE), replace(maps, field_t=0.3), replace(across, field_t=0.3))
+    along = replace(across, field_t=0.3, b0_axis="z")
+    run(sequence(*SSFP), replace(maps, field_t=0.3), along)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")

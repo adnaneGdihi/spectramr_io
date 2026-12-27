@@ -7,7 +7,13 @@ import pytest
 import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
-from spectramr_io.cine import acquire_cine, history_error, measured_phase, retrospective_plan
+from spectramr_io.cine import (
+    _order_error,
+    acquire_cine,
+    history_error,
+    measured_phase,
+    retrospective_plan,
+)
 from spectramr_io.cine_order import rows_of
 from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
@@ -302,27 +308,27 @@ def test_the_errors_of_the_scanner_are_in_a_cine(seq):
 
 
 @pytest.mark.parametrize(
-    ("mode", "acceleration", "want"),
-    [("real_time", 1, 0.011), ("real_time", 4, 0.015), ("retrospective", 1, 0.021)],
+    ("scan", "balanced", "axis", "want"),
+    [
+        ((48, 3.4e-3, 1, None), True, "z", 0.0014),
+        ((48, 3.4e-3, 4, None), True, "x", 0.002),
+        ((96, 5e-3, 1, 8), True, "x", 0.0061),
+        ((96, 8e-3, 4, None), False, "z", 0.0181),
+        # Beyond what was measured: more lines, a shorter TR, a wider comb, shorter segments.
+        ((128, 5e-3, 1, None), True, "x", None),
+        ((96, 3.4e-3, 1, None), True, "x", None),
+        ((48, 3.4e-3, 8, None), True, "z", None),
+        ((48, 3.4e-3, 1, 4), True, "z", None),
+    ],
 )
-def test_the_record_says_how_far_the_order_of_the_lines_puts_it_off(seq, mode, acceleration, want):
-    low = ScannerCondition(0.064, 2, coil_seed=3, snr0=50.0, concomitant=True, b0_axis="x")
-    physiology = pm.Physiology(None, HEART, levels=2)
-    given = {"frames": 2, "matrix": (N, N), "noise_seed": None, "mode": mode}
-    spec = PatientSpec("heart", "healthy", 3)
+def test_the_error_of_the_line_order_is_stated_where_it_was_measured(scan, balanced, axis, want):
+    found, case = _order_error(replace(SCANNER, concomitant=True, b0_axis=axis), balanced, *scan)
+    assert found == want and ("not measured" in case) == (want is None)
+    assert _order_error(SCANNER, balanced, *scan)[0] == 0.0
 
-    def render(phases):
-        return render_phases(spec, phases, matrix=N, fov_mm=FOV, field_t=0.064)
 
-    got = acquire_cine(seq, render, low, physiology, acceleration=acceleration, **given)
-    assert got.record["order_error"] == want
-    spoiled = read_pulseq(
-        write_sequence(
-            "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=6.0, te_ms=2.4,
-            flip_deg=12.0,
-        ).encode()
-    )  # fmt: skip
-    got = acquire_cine(spoiled, render, low, physiology, acceleration=acceleration, **given)
-    assert got.record["order_error"] == 0.006
-    plain = acquire_cine(seq, painter(), SCANNER, physiology, **given)
-    assert plain.record["order_error"] == 0.0
+def test_the_record_holds_the_error_of_the_line_order(seq):
+    physiology, given = pm.Physiology(None, HEART, levels=2), {"matrix": (N, N), "noise_seed": None}
+    bent = replace(SCANNER, concomitant=True)
+    got = acquire_cine(seq, painter(), bent, physiology, frames=2, **given).record
+    assert got["order_error"] == 0.0014 and got["order_case"] == "measured at 48 lines, TR 3.4 ms"
