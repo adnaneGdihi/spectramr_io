@@ -19,6 +19,7 @@ from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
 from spectramr_io.contrast_signal import require_contrast
+from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.tissue_maps import Slab, t2_prime_of
 
@@ -325,6 +326,7 @@ def slab_layout(
     return layers, per, voxel, z, scales
 
 
+@with_fat_pulse("signal")
 def play_volume(
     seq: PulseqSequence,
     layers: Sequence[Any],

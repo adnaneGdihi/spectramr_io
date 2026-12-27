@@ -12,6 +12,7 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io.contrast_signal import FROZEN
+from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.patient_twin import LESION_LABELS, PatientSpec
 from spectramr_io.pool_spread import Spread
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
@@ -79,6 +80,8 @@ def check_patient(maps: Any, pools: Any, scanner: ScannerCondition) -> None:
         raise ValueError(
             "saturation: motion within an image is not served; give poses=, one pose per image"
         )
+    if scanner.errors is not None and isinstance(scanner.errors.fat_suppression, FatPulse):
+        raise ValueError("saturation: a FatPulse beside the train is not served; give a share")
     if names := sorted(beyond - _SERVED):
         raise ValueError(f"saturation: {', '.join(names)} of the scanner is not served")
 

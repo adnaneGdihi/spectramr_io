@@ -8,6 +8,8 @@ chemical shift ``ppm``, by which fat is told from water.
 
 ASSUMPTION: the field turns with the patient. That is exact for shifts and for turns about the static field. After a
 turn about another axis the tissue lies otherwise in the static field and its own field changes, which is left out.
+Tissue that a growing lesion pushes aside (``tissue_ops.displace``) leaves the field at its place: air and bone,
+which make most of it, do not move.
 """
 
 from __future__ import annotations

@@ -8,7 +8,7 @@
 struct PaScan {
     const double* kind;    // e1, fall (2), then per bin cos, sin and the rest's signal (2)
     const float* table;    // (level, edge)
-    const float* train;    // (pulse, 2 + group): level, lift, volume the group holds
+    const float* train;    // (pulse, 3 + group): level, lift, volume the group holds, turns
     const float* groups;   // (group, 3): parcels, first volume, volume of one
     unsigned int levels, edges, ngroup, bins;
     float low, width;
@@ -35,8 +35,8 @@ __device__ PaParcel pa_parcel(const PaScan& s, unsigned int i) {
 
 // The bin of parcel `p` at a pulse, -1 outside; whether the ventricle has no room for it.
 __device__ int pa_place(const PaScan& s, const PaParcel& p, unsigned int pulse, bool& gone,
-                        float& length) {
-    const float* now = s.train + (size_t)pulse * (2 + s.ngroup);
+                        float& length, float& height) {
+    const float* now = s.train + (size_t)pulse * (3 + s.ngroup);
     unsigned int row = (unsigned int)now[0];
     if (row > s.levels - 2) row = s.levels - 2;
     float on = now[0] - (float)row;
@@ -44,7 +44,8 @@ __device__ int pa_place(const PaScan& s, const PaParcel& p, unsigned int pulse, 
     float a = t[0] + (t[s.edges] - t[0]) * on + now[1];
     float b = t[1] + (t[s.edges + 1] - t[1]) * on + now[1];
     gone = p.middle > now[2 + p.group];
-    float at = (0.5f * (a + b) - s.low) / s.width;
+    height = 0.5f * (a + b);
+    float at = (height - s.low) / s.width;
     length = 0.0f;
     if (gone || !(at >= 0.0f && at < (float)s.bins)) return -1;
     float high = s.low + s.width * (float)s.bins;
@@ -78,6 +79,15 @@ __device__ void pa_step(PaState<R>& m, const double* kind, int bin, bool gone, R
     m.z = z;
 }
 
+// The transverse part of `m` turned by `-turns`, as a pulse whose phase has grown by them sees it.
+__device__ void pa_turn(PaState<float>& m, float turns) {
+    float s, c;
+    sincospif(-2.0f * (turns - rintf(turns)), &s, &c);
+    float x = m.x * c - m.y * s;
+    m.y = m.x * s + m.y * c;
+    m.x = x;
+}
+
 // What a lap that made `lap` of the unit vectors and `own` of nothing repeats for ever.
 __device__ PaState<double> pa_fixed(const PaState<double> lap[3], const PaState<double>& own) {
     double a[3][4];
@@ -105,13 +115,15 @@ extern "C" __global__ void pa_follow(const double* kinds, const float* table, co
                                      unsigned int pulses, unsigned int parcels, unsigned int levels,
                                      unsigned int edges, unsigned int ngroup, unsigned int bins,
                                      unsigned int nkind, unsigned int wanted, unsigned int periodic,
-                                     float low, float width) {
+                                     float low, float width, float spoil_before, float spoil_now,
+                                     unsigned int turning) {
     unsigned int k = blockIdx.x, t = threadIdx.x;
     if (k >= nkind) return;
     const double* kind = kinds + (size_t)k * (3 + 4 * bins);
     PaScan s = {kind, table, train, groups, levels, edges, ngroup, bins, low, width};
     PaParcel p[PA_OWN];
     PaState<float> m[PA_OWN];
+    float last[PA_OWN];
     unsigned int own = 0;
     for (unsigned int i = t; i < parcels; i += PA_THREADS) {
         PaParcel me = pa_parcel(s, i);
@@ -120,8 +132,8 @@ extern "C" __global__ void pa_follow(const double* kinds, const float* table, co
             PaState<double> lap[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, rest = {0, 0, 0};
             for (unsigned int q = 0; q < pulses; ++q) {
                 bool gone;
-                float length;
-                int bin = pa_place(s, me, q, gone, length);
+                float length, height;
+                int bin = pa_place(s, me, q, gone, length, height);
                 for (int j = 0; j < 3; ++j) pa_step<double>(lap[j], kind, bin, gone, 0.0);
                 pa_step<double>(rest, kind, bin, gone, 1.0);
             }
@@ -135,10 +147,15 @@ extern "C" __global__ void pa_follow(const double* kinds, const float* table, co
     for (unsigned int q = 0; q < pulses; ++q) {
         float mine[4][4] = {};
         int at = due[q];
+        float grown = train[(size_t)q * (3 + ngroup) + 2 + ngroup];
         for (unsigned int i = 0; i < own; ++i) {
             bool gone;
-            float length;
-            int bin = pa_place(s, p[i], q, gone, length);
+            float length, height;
+            int bin = pa_place(s, p[i], q, gone, length, height);
+            if (turning) {
+                if (q > 0) pa_turn(m[i], grown + spoil_before * last[i] + spoil_now * height);
+                last[i] = height;
+            }
             pa_step<float>(m[i], kind, bin, gone, 1.0f);
             if (at < 0 || bin < 0) continue;
             float* to = mine[p[i].group];

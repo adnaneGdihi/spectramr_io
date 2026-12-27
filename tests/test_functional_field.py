@@ -7,6 +7,7 @@ import pytest
 import torch
 from spectramr_io import functional_series as series_module
 from spectramr_io import patient_twin as pt
+from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.functional_noise import PhysiologicalNoise, draw_noise
 from spectramr_io.functional_nuisance import HeadMotion, Nuisance
 from spectramr_io.functional_paradigm import Events
@@ -80,6 +81,18 @@ def test_the_volume_at_rest_of_a_moving_head_is_that_of_a_still_one(
     of = {f: moved(device, monkeypatch, shift_hz=shift_hz, errors=errors, field=f).kspace[0]
           for f in ("head", "scanner")}  # fmt: skip
     assert (of["head"] - of["scanner"]).abs().max() < 1e-4 * of["scanner"].abs().max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_fat_pulse_is_the_same_by_every_method(device, monkeypatch):
+    errors = ScannerErrors(fat_suppression=FatPulse(every_ms=70.0))
+    of = {
+        m: moved(device, monkeypatch, errors=errors, method=m).kspace for m in ("shared", "cells")
+    }
+    assert (of["shared"] - of["cells"]).norm() < 5e-3 * of["cells"].norm()
+    assert (of["shared"] - moved(device, monkeypatch).kspace).norm() > 0.02 * of["cells"].norm()
+    with pytest.raises(ValueError, match="needs method="):
+        moved(device, monkeypatch, errors=errors, field="scanner")
 
 
 def test_an_unknown_field_is_refused(monkeypatch):

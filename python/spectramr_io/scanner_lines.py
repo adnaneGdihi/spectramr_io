@@ -15,6 +15,7 @@ from typing import Any
 
 from spectramr_io import _native, scanner_errors
 from spectramr_io._kept import Kept, frozen
+from spectramr_io.dispatch import exact_products
 from spectramr_io.eddy_order import carried_gradients, carried_k
 from spectramr_io.nufft_3d import points_of
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
@@ -134,8 +135,9 @@ def _expanded(factor: Factor, cells: Cells, more: int) -> tuple[Any, Any, Any, f
     inverse = torch.linalg.pinv(rows[chosen].to(torch.complex128).cpu(), rcond=1e-7)
     inverse = inverse.to(rows.device, torch.complex64)
     every, fits = torch.arange(nx, device=rows.device), []
-    for some in torch.arange(count, device=rows.device).split(_CHUNK):
-        fits.append(factor.at(some, every, few).flatten(0, 1).flatten(1) @ inverse)
+    with exact_products(rows):
+        for some in torch.arange(count, device=rows.device).split(_CHUNK):
+            fits.append(factor.at(some, every, few).flatten(0, 1).flatten(1) @ inverse)
     fit = torch.cat(fits)
     at_line, at_sample = lines[chosen // len(samples)], samples[chosen % len(samples)]
     return at_line, at_sample, fit, _unseen(factor, cells, at_line, at_sample, fit)
@@ -156,7 +158,8 @@ def _unseen(factor: Factor, cells: Cells, at_line: Any, at_sample: Any, fit: Any
     pairs = zip(at_line.split(1), at_sample.split(1), strict=True)
     basis = torch.cat([factor.at(i, j, few).flatten()[None] for i, j in pairs])
     rows = (lines[:, None] * nx + samples).flatten()
-    return float((fit[rows] @ basis - want).norm() / want.norm().clamp_min(1e-30))
+    with exact_products(fit):
+        return float((fit[rows] @ basis - want).norm() / want.norm().clamp_min(1e-30))
 
 
 def _moved(
@@ -317,7 +320,8 @@ def played_kspace(
             row = factor.at(at_line[n : n + 1], at_sample[n : n + 1], cells)[0, 0]
             volume[i, :, index] = row if rest is None else row * rest
         terms = points.forward(volume.flatten(0, 1).view(-1, *shape)).unflatten(0, (len(some), -1))
-        out += torch.einsum("ncm,mn->cm", terms, weights[:, some.to(device)])
+        with exact_products(terms):
+            out += torch.einsum("ncm,mn->cm", terms, weights[:, some.to(device)])
     refuse_unsteady(checks)
     # Cells turn with the object, so in its frame.
     size = returned(seen, on(cell_m[:0:-1]), cell_m[0], weight / (os * os * math.sqrt(ny * nx)))

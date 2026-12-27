@@ -407,9 +407,22 @@ What it leaves out: the speed is the same over each section (`inflow_profile="pl
 profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
 the spoiled one. Nor is there the jet through the valve, vortices and mixing. The blood of the ventricles alone moves; that of the aorta in the
 slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
-seen in, and gets no phase from its velocity. The blood of a sequence that is not balanced is ideally spoiled, whatever the file plays: against particles with a phase cycle
-of 117 degrees and the spoiler of the file (TR 8 ms, one patient, one spoiler) its gain is 7 % off (rms) at a flip angle of 12 degrees and 17 % at 20 degrees. With eddy
-currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
+seen in, and gets no phase from its velocity.
+
+Blood is spoiled as the file says: the phase cycle of its pulses and its gradients along the slice, at the time that the file plays
+them, turn what is left of each parcel between two pulses, by the phase of the cell it is seen in, which spreads over the cell with the
+gradients in the plane. A file read with `ideal_spoiling=True` leaves nothing transverse, and so does a file without a phase cycle that is not balanced.
+Such a scan plays every pulse, also of a regular beat, and follows 16 phases, or 64 where the spoiler leaves less than three turns across the slice.
+Against particles in motion, a program of its own (TR 8 and 10 ms, flip 12 to 20 degrees, 6 to 15 mm, one patient, with breathing or irregular beats too), the gain is 0.3 to 0.9 % off
+(rms), what the blood adds to k-space 2 to 3 % and all of k-space 0.4 to 1 %. With the spoiler along the readout, 2.6 to 4 cycles per pixel, these are 0.2 to 0.5 %, 5 to 9 % and 1.4 to 2.2 %.
+The gain is that of the first coherence. A spoiler of no whole number of turns across the slice leaves a second one that the samples see: k-space is then 3.0 % off
+at 2.5 turns, 2.3 at 3.5, 1.8 at 4.5 and 1.6 at 5.5. Where the second has more than 0.15 of the signal of the first, as with 1.5 turns, or with about a cycle per pixel or less
+along the readout alone, the sequence is refused by name.
+On a V100, 200 frames, 36 states and 8 coils take 0.3 s without inflow and 1.9 s with it at 128, 0.6 and 2.7 s at 192 (9 and 13 ms per
+frame), with 1.5 and 3.8 GiB instead of 0.45 and 1.2; ideally spoiled 0.8 and 0.9 s. The blood is played once for each of about 30 modes of its gain, and in
+each coherence that the samples see. With maps of B0 and B1, where every cell is a kind of matter, it is 3.1 and 4.9 s at 128, 6.7 and 9.5 s at 192, in 1.6 and 4.0 GiB.
+
+With eddy currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
 spread of the field within a voxel.
 
 **Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.
@@ -920,8 +933,8 @@ def render(phase):
     return carry_b0(render_patient(spec, **grid, phase=phase), moved - rest)
 ```
 
-for `play_moving`, `scan_moving_volume` and `acquire_cine`, with `rest` in `scanner.b0_hz`. A cine with
-`inflow=True` refuses such maps, as its moving blood does not take their field. From breath out to breath in the field of the tissue then changes by 5 to 7 Hz in the median cell of a
+for `play_moving`, `scan_moving_volume` and `acquire_cine`, with `rest` in `scanner.b0_hz`. The
+blood of a cine with `inflow=True` takes the field of the cell and the state it is seen in. From breath out to breath in the field of the tissue then changes by 5 to 7 Hz in the median cell of a
 heart slice and 48 to 56 Hz in one of twenty, against under 1 Hz and 1 to 9 Hz in the abdomen (simulated, three patients
 each, 3 T).
 
