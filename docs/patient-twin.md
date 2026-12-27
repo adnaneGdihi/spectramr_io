@@ -248,7 +248,7 @@ region is dyskinetic (3.7 at severity 1). Blood fills what the wall leaves:
 its volume changes with the beat, as it does through the valves, which are not drawn. Nothing else of the body gives way.
 
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
-volumes) and of the wall, and per per cell of the wall the change of its thickness and the circumferential strain, both
+volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
 against the same angle at rest. They are engineering strains, `length / length at rest - 1`. The circumferential one is that of
 the line of tissue around the ventricle, `sqrt(r^2 + (dr/dtheta)^2)` over the same at rest: on the border of a region that does not
 move that line runs inwards too, and is stretched where the radius alone would call it shortened. `area_mm2` is of the slice,
@@ -290,12 +290,24 @@ for each tissue, off-resonance, B1 and place in the slice profile, not the end o
 (balanced), 0.004 (RF-spoiled) and less than 0.0001 (ideally spoiled). After 20 dummies a balanced sequence of TR 3.4 ms is still 0.33 off.
 With `start_up=True` a real-time cine begins right after the dummies of `seq`, as a real scan does; `record["settling_lines"]`
 says how many lines are not steady yet. Diffusion between the pulses is left out, and refused where it would take more than 1 percent.
-Eddy currents, concomitant fields and nonlinear gradients are in it too (`running_errors`), as a phase of every cell per line and
-per sample. Each line is taken as repeated for ever: its eddy currents are periodic and its concomitant phase is the same
-in every repetition. Against long plays of the engine that is off by less than 0.0005, where the effect itself is 0.015 to 0.39; by up
-to 0.005 where neighbouring lines differ (concomitant fields of a balanced sequence at 64 mT with B0 across, effect 1.0; eddy
-currents of 5 ms), because a real line remembers the one before. The jumps between lines of a gated scan, whose eddy currents
-disturb a balanced steady state, are not in it. `start_up` refuses all three, and a cine refuses the scanner's own `Motion`.
+Concomitant fields and nonlinear gradients are in it too (`running_errors`), and eddy currents if the sequence is RF-spoiled, as a phase
+of every cell per line and per sample, from the gradients each line really plays. Each line is taken as repeated for ever, but a real line
+remembers the one before, which is another one after every jump of the line order. Against a scan played pulse by pulse in the
+order of the cine, relative error of k-space (one heart, 48 lines):
+
+| Sequence and error | lines in order | every 4th line | retrospective, 8 lines a beat |
+|---|---|---|---|
+| balanced, concomitant and nonlinear fields, 1.5 T | 0.0014 or less | 0.0014 or less | 0.0014 or less |
+| balanced, concomitant fields, 64 mT with B0 across the bore | 0.011 | 0.015 | 0.021 |
+| RF-spoiled, any of the three; eddy currents of 0.3 to 100 ms (effect 0.08 to 0.14) | 0.006 or less | 0.006 or less | 0.006 or less |
+
+It is the same in every repetition of a scan, so averaging does not remove it, and noise-free targets hold it: at low field with B0
+across it is a systematic error to count. `record["order_error"]` holds the row that fits the cine.
+Of the RF-spoiled row, 0.003 is there without any of these errors. Eddy currents of a balanced cine are
+refused by name: a jump disturbs the magnetisation of the pulses that follow, and k-space would be up to 0.19 off where the
+effect itself is 0.08 to 0.14.
+`scanner_twin.play` and `patient_motion.play_moving` play them pulse by pulse. `start_up` refuses all three errors, and a cine the
+scanner's own `Motion`.
 
 **What a line does not remember.** Each line is that of a patient who has always been in its state: the magnetisation does not know
 that the wall, or the slice of tissue, was elsewhere a moment ago. Against particles that keep their magnetisation

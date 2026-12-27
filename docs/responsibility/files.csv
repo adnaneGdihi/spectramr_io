@@ -2287,7 +2287,7 @@ python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations o
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
-python/spectramr_io/heart_function.py,168,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
+python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
 python/spectramr_io/heart_rhythm.py,270,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
@@ -2335,12 +2335,12 @@ python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x an
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
 python/spectramr_io/read.py,29,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
-python/spectramr_io/repetition_errors.py,123,py,impl,R-TWIN-002,Moments and phases that late and imperfect gradients add in one repetition
+python/spectramr_io/repetition_errors.py,121,py,impl,R-TWIN-002,Phases that concomitant fields add in one repetition of each line
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/rhythm_draws.py,148,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
-python/spectramr_io/running_errors.py,110,py,impl,R-TWIN-002,"Steady state with eddy currents, concomitant fields and bent gradients"
-python/spectramr_io/running_slice.py,213,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
+python/spectramr_io/running_errors.py,91,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
+python/spectramr_io/running_slice.py,216,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
 python/spectramr_io/saturation_check.py,197,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
@@ -2355,7 +2355,7 @@ python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanne
 python/spectramr_io/scanner_flow.py,280,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
-python/spectramr_io/scanner_running.py,214,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
+python/spectramr_io/scanner_running.py,213,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
 python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
 python/spectramr_io/scanner_steady.py,234,py,impl,R-TWIN-002,The steady state of one repetition and the way to it

@@ -114,7 +114,6 @@ FULL = {"eddy": ((0.01, 1.0),), "slice_profile": "bloch", "slice_bins": 9}
         (GRE, {"concomitant": True}, 2e-4),
         (SSFP, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
         (GRE, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
-        (SSFP, {"errors": ScannerErrors(eddy=((0.01, 100.0),), eddy_merge_per_m=0.2)}, 1e-3),
         (GRE, {"errors": ScannerErrors(**FULL, gradient_delay_us=(2.0, 0.0, 0.0))}, 1e-3),
         # Every line has another concomitant phase per repetition, and remembers that of the one before.
         (SSFP, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 8e-3),
@@ -135,23 +134,61 @@ def test_bent_and_late_gradients_are_those_of_a_long_play(device, kind, change, 
 
 
 def test_an_eddy_current_of_the_phase_encoding_reaches_into_the_readout():
-    """A long one after 5 ms, ideally spoiled, so the engine can follow it."""
+    """Of 5 ms, ideally spoiled, so the engine can follow it."""
     seq, maps = sequence(*GRE, ideal=True, dummies=60), short(heart())
     scanner = replace(SCANNER, errors=ScannerErrors(eddy=((0.02, 5.0),)))
     want = play(seq, maps, scanner, matrix=(N, N), noise_seed=None).signal.unflatten(1, (N, N))
-    assert relative(run(seq, maps, scanner).signal[0], want) < 6e-3
-    with pytest.raises(ValueError, match="start_up"):
-        run(seq, maps, scanner, start=(np.zeros(4, int), np.arange(4)))
+    got = run(seq, maps, scanner).signal[0]
+    assert relative(got, want) < 6e-3
+    # The first line comes after dummies without a phase encoding: a jump of half of k-space.
+    assert relative(got[:, 0], want[:, 0]) < 0.05
 
 
 def test_a_periodic_eddy_current_leaves_no_moment():
     seq = sequence(*GRE)
     rep = repetition(seq, 1.5, (0.0, 0.0, 0.0))
     wave = Waveform(seq, rep, (0.0, 0.0, 0.0))
-    wave.samples = np.arange(len(wave.t))
+    times = np.linspace(0.0, rep.tr_s, 50)
     for tau in (1e-4, 1e-3, 0.1):
-        more = wave.eddy([(0.01, tau)])
-        assert np.abs(more).max() > 0.01 and np.abs(more[-1]).max() < 1e-6 * np.abs(more).max()
+        more = np.abs(wave.eddy([(0.01, tau)], times))
+        assert more.max() > 0.01 and more[:, -1].max() < 1e-6 * more.max()
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize(("tr_ms", "n"), [(3.4, 48), (3.4, 64), (3.4, 128), (5.0, 112)])
+def test_lines_may_differ_in_the_shape_of_their_gradients(device, tr_ms, n):
+    """Large phase encodings have longer ramps and small ones a plateau. A few cells weigh every line alike."""
+    text = write_sequence(
+        "balanced_ssfp", matrix=(n, n), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=tr_ms, dwell_us=4.0,
+        pulse_ms=0.6, flip_deg=50.0, dummies=80,
+    )  # fmt: skip
+    seq = read_pulseq(text.encode())
+    whole = Waveform(seq, repetition(seq, 1.5, (0.0, 0.0, 0.0)), (0.0, 0.0, 0.0)).whole
+    ky = np.abs(np.arange(n) - n // 2)[:, None] / (n // 2)
+    lobes = np.abs(np.abs(whole[..., 1]) - ky * np.abs(whole[0, :, 1]))
+    assert lobes.max() > 5e-3 * np.abs(whole).max()
+    if device == "cpu" and n > 48:
+        return  # minutes on the CPU
+    spec = PatientSpec("heart", "healthy", 3)
+    maps = short(render_patient(spec, matrix=n, fov_mm=FOV, field_t=1.5, device=device), t2=10.0)
+    cells = torch.randperm(maps.pd.numel(), generator=torch.Generator().manual_seed(1))[:40]
+    few = torch.zeros(maps.pd.numel())
+    few[cells] = 1.0
+    maps = replace(maps, pd=few.reshape(maps.pd.shape).to(device))
+    bent = ScannerCondition(1.5, 1, coil_seed=3, snr0=50.0, concomitant=True)
+    want, plain = (
+        play(seq, maps, v, matrix=(n, n), noise_seed=None).signal.unflatten(1, (n, n)).cpu()
+        for v in (bent, replace(bent, concomitant=False))
+    )
+    got = play_running(seq, [maps], bent, matrix=(n, n)).signal[0].cpu()
+    off = ((got - want).abs().square().sum((0, 2)) / want.abs().square().sum((0, 2))).sqrt()
+    assert float(off.max()) < 1e-4 < 0.01 < relative(want, plain)
+
+
+def test_a_start_with_bent_fields_is_refused():
+    with pytest.raises(ValueError, match="start_up"):
+        run(sequence(*GRE), heart(), replace(SCANNER, concomitant=True),
+            start=(np.zeros(4, int), np.arange(4)))  # fmt: skip
 
 
 def test_states_played_together_are_those_played_alone_and_dummies_do_not_matter():
@@ -198,8 +235,13 @@ def test_without_a_step_of_phase_the_coherences_sum_to_the_closed_form():
         ({"errors": ScannerErrors(motion=Motion(np.ones((N + 20, 3)), np.zeros((N + 20, 3))))},
          "motion"),
         ({"field_t": 3.0}, "field_t"),
+        ({"errors": ScannerErrors(eddy=((0.01, 1.0),))}, "play_moving"),
     ],
 )  # fmt: skip
 def test_what_it_does_not_have_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
-        run(sequence(*GRE), heart(), replace(SCANNER, **change))
+        run(
+            sequence(*(SSFP if message == "play_moving" else GRE)),
+            heart(),
+            replace(SCANNER, **change),
+        )

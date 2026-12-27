@@ -43,10 +43,10 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
         waves = Waveform(seq, rep, [v * 1e-6 for v in errors.gradient_delay_us])
     late = None
     if eddy:
-        more = on(waves.eddy(eddy))
-        kx, kz = kx + more[:, 0], kz + more[:, 2]
-        size, middle = on(waves.size), more[:, 1].mean()
-        ky, late = ky + size * middle, (size[:, None] * (more[:, 1] - middle))  # (line, sample)
+        more = on(waves.eddy(eddy))  # (line, sample, 3), along x and z the same in every line
+        kx, kz = kx + more[0, :, 0], kz + more[0, :, 2]
+        late = more[..., 1] - more[..., 1].mean(1, keepdim=True)
+        ky = ky + more[..., 1].mean(1)
     if flat:
         terms = [None]
     else:

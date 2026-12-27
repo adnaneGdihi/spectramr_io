@@ -13,6 +13,7 @@ from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_library import write_sequence
@@ -289,7 +290,8 @@ def test_the_record_says_how_far_the_heart_goes_through_the_slice(seq):
 
 
 def test_the_errors_of_the_scanner_are_in_a_cine(seq):
-    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(eddy=((0.02, 1.0),)))
+    bend = GradientNonlinearity(x={"x3-3xy2": 2.0}, y={"x3-3xy2": 1.5}, radius_mm=100.0)
+    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(gradient_nonlinearity=bend))
     given = {"frames": 2, "matrix": (N, N), "noise_seed": None}
     physiology = pm.Physiology(BREATH, HEART, levels=3)
     plain, got = (acquire_cine(seq, painter(), s, physiology, **given) for s in (SCANNER, bent))
@@ -297,3 +299,30 @@ def test_the_errors_of_the_scanner_are_in_a_cine(seq):
     own = play_running(seq, [maps], bent, matrix=(N, N)).signal[0]
     assert relative(got.true_kspace()[1], own[:, rows_of(seq, N, FOV)[0].tolist()]) < 1e-5
     assert relative(got.kspace, plain.kspace) > 0.02
+
+
+@pytest.mark.parametrize(
+    ("mode", "acceleration", "want"),
+    [("real_time", 1, 0.011), ("real_time", 4, 0.015), ("retrospective", 1, 0.021)],
+)
+def test_the_record_says_how_far_the_order_of_the_lines_puts_it_off(seq, mode, acceleration, want):
+    low = ScannerCondition(0.064, 2, coil_seed=3, snr0=50.0, concomitant=True, b0_axis="x")
+    physiology = pm.Physiology(None, HEART, levels=2)
+    given = {"frames": 2, "matrix": (N, N), "noise_seed": None, "mode": mode}
+    spec = PatientSpec("heart", "healthy", 3)
+
+    def render(phases):
+        return render_phases(spec, phases, matrix=N, fov_mm=FOV, field_t=0.064)
+
+    got = acquire_cine(seq, render, low, physiology, acceleration=acceleration, **given)
+    assert got.record["order_error"] == want
+    spoiled = read_pulseq(
+        write_sequence(
+            "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=6.0, te_ms=2.4,
+            flip_deg=12.0,
+        ).encode()
+    )  # fmt: skip
+    got = acquire_cine(spoiled, render, low, physiology, acceleration=acceleration, **given)
+    assert got.record["order_error"] == 0.006
+    plain = acquire_cine(seq, painter(), SCANNER, physiology, **given)
+    assert plain.record["order_error"] == 0.0

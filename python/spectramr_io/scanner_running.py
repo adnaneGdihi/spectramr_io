@@ -5,7 +5,7 @@ A Cartesian line sees of every cell one complex weight, the magnetisation after 
 time since that pulse makes of it. So a state is one weighted image, whose lines are sums over the
 cells: exact, for any number of tissues, field maps of B0 and B1, a slice profile and a spread of the
 field within a voxel. Eddy currents, concomitant fields and nonlinear gradients take ``running_errors``. Refused
-by name: motion of the scanner's own, a phase encoding that is not over when the readout begins. SIMULATED
+by name: eddy currents of a sequence without RF spoiling, motion of the scanner's own, a phase encoding that is not over when the readout begins. SIMULATED
 data.
 """
 
@@ -27,8 +27,8 @@ __all__ = ["Running", "play_running"]
 
 #: A scan is in its steady state when no cell is off by more, of the equilibrium.
 _SETTLED = 1e-4
-#: Readouts summed together, and pulses between two looks at whether the scan has settled.
-_TOGETHER, _LOOK = 256, 64
+#: Readouts summed together, between two looks at whether the scan has settled.
+_TOGETHER = 256
 
 
 @dataclass(frozen=True)
@@ -44,8 +44,8 @@ class Running:
     first: Any = None
 
 
-def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term], Any]:
-    """``([(term or None, (time or 1, cell))], terms, times)`` in the steady state: what readouts take of each
+def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term]]:
+    """``([(term or None, (time or 1, cell))], terms)`` in the steady state: what readouts take of each
     cell, one entry for every image that has lines of its own."""
     import torch
 
@@ -56,7 +56,7 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term], Any]:
             flip = rep.flip * float(s.flips[i, -1]) * s.b1
             turns = s.hz * rep.tr_s + rep.turn
             total = total + complex(share[i]) * balanced(s.t1, s.t2, flip, turns, rep.tr_s)
-        return [(None, total[None])], [], None
+        return [(None, total[None])], []
     t1, t2, b1, of = s.kinds()
     each = [coherences(rep, t1, t2, rep.flip * float(v) * b1) for v in s.flips[:, -1]]
     orders, amps = each[0][0], torch.stack([a for _, a in each], 1)  # (order, bin, kind)
@@ -73,7 +73,7 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term], Any]:
             together = together + w * torch.polar(torch.ones_like(term.phase[0]), term.phase[0])
         else:
             alone.append((term, w))
-    return ([] if isinstance(together, float) else [(None, together)]) + alone, terms, times
+    return ([] if isinstance(together, float) else [(None, together)]) + alone, terms
 
 
 def _steady(s: SliceStates, images: list[tuple[Any, Any]], n_coils: int) -> Any:
@@ -208,7 +208,7 @@ def play_running(
             )
         errors = scanner.errors or ScannerErrors()
         return Running(bent_steady(s, scanner, errors, seq), s.noise_std, s.flat)
-    images, terms, _ = _weights(s)
+    images, terms = _weights(s)
     signal = _steady(s, images, len(s.coils))
     first = None if start is None else _started(s, images, terms, *map(np.asarray, start))
     return Running(signal, s.noise_std, s.flat, first)
