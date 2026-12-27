@@ -193,13 +193,15 @@ def _first(
 
 def play_running(
     seq: Any, states: Sequence[Any], scanner: Any, *, matrix: tuple[int, int],
-    start: tuple[np.ndarray, np.ndarray] | None = None, threads: int | None = None,
+    start: tuple[np.ndarray, np.ndarray] | None = None, offset_mm: float = 0.0,
+    threads: int | None = None,
 ) -> Running:  # fmt: skip
     """The lines of ``seq`` in each of ``states``, maps on one grid, once the scan has run for long; its
     dummies do not matter. ``start`` ``(state, line)`` names what each readout of a scan reads from its
     beginning, one repetition after the other: ``first`` then holds those before it had settled, each as if the
-    patient had been in its state since the first pulse."""
-    s = SliceStates(seq, states, scanner, matrix, threads)
+    patient had been in its state since the first pulse. ``offset_mm`` is the slice position along z, which matters
+    with concomitant fields and nonlinear gradients."""
+    s = SliceStates(seq, states, scanner, matrix, threads, offset_mm=offset_mm)
     if s.bent:
         if start is not None:
             raise ValueError(

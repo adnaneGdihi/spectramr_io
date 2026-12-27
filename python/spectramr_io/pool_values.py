@@ -166,10 +166,13 @@ _ASYMMETRY = (
 )
 
 
-def asymmetry_check(table: str, field_t: float, b1_ut: float) -> dict:
-    """How far the asymmetry of ``table`` is from people in the comparison nearest to a scan: white matter,
-    percent. ``nearest`` is None more than 0.5 T from both fields."""
-    near = [row for row in _ASYMMETRY if abs(row[0] - field_t) <= 0.5]
+def asymmetry_check(pools: dict, field_t: float, b1_ut: float) -> dict:
+    """How far the asymmetry of the table in the record ``pools`` is from people in the comparison nearest to
+    a scan: white matter, percent. ``nearest`` is None more than 0.5 T from both fields, and for white matter
+    that is not that of a table: given by the caller, or pools made by hand."""
+    table, given = pools.get("table"), pools.get("values_given", {})
+    known = table in TABLES and "white_matter" not in given
+    near = [row for row in _ASYMMETRY if known and abs(row[0] - field_t) <= 0.5]
     if not near:
         return {"quantitative": False, "nearest": None}
     field, b1, measured, simulated, doi = min(near, key=lambda row: abs(row[1] - b1_ut))

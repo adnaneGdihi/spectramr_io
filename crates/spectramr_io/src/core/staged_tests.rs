@@ -18,19 +18,25 @@ fn dir(tag: &str) -> PathBuf {
     d
 }
 
+/// Set the mtime of `p` to an hour ago: a file [`staged::identity`] accepts is never as new as a test's.
+fn age(p: &Path) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    set_modified(p, then);
+}
+
+fn set_modified(p: &Path, t: std::time::SystemTime) {
+    let f = std::fs::File::options().write(true).open(p).unwrap();
+    f.set_modified(t).unwrap();
+}
+
 /// `src` and a copy of it with the source's mtime, as the stager leaves one. The copy's first byte
 /// differs, so a test sees which file was read.
 fn pair(d: &Path, name: &str) -> (PathBuf, PathBuf, FileId) {
     let (s, c) = (d.join(name), d.join(format!("copy_{name}")));
     std::fs::write(&s, b"source").unwrap();
     std::fs::write(&c, b"Copied").unwrap();
-    let m = std::fs::metadata(&s).unwrap().modified().unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&c)
-        .unwrap()
-        .set_modified(m)
-        .unwrap();
+    age(&s);
+    set_modified(&c, std::fs::metadata(&s).unwrap().modified().unwrap());
     let id = FileId::stat(&s).unwrap();
     (s, c, id)
 }
@@ -113,6 +119,31 @@ fn a_file_changed_just_now_has_no_identity_to_copy_under() {
     assert!(err.contains("changed less than 2 s ago"), "{err}");
     std::thread::sleep(std::time::Duration::from_millis(2100));
     assert_eq!(staged::identity(&s).unwrap(), id);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A rewrite that keeps inode, size and mtime, at once after the identity was taken or the copy was
+/// registered: the ctime alone tells, because `identity` waited out the clock tick.
+#[test]
+fn a_same_size_rewrite_with_its_mtime_put_back_is_seen() {
+    let d = dir("same");
+    let made = [pair(&d, "during"), pair(&d, "after")];
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let rewrite = |s: &Path| {
+        let m = std::fs::metadata(s).unwrap().modified().unwrap();
+        std::fs::write(s, b"SOURCE").unwrap();
+        set_modified(s, m);
+    };
+    let (s, c, _) = &made[0];
+    let id = staged::identity(s).unwrap();
+    rewrite(s);
+    let err = register(s, c, id).unwrap_err().to_string();
+    assert!(err.contains("changed while"), "{err}");
+    let (s, c, _) = &made[1];
+    register(s, c, staged::identity(s).unwrap()).unwrap();
+    rewrite(s);
+    assert_eq!(first(s), b'S');
+    assert!(!staged::has(s));
     std::fs::remove_dir_all(d).unwrap();
 }
 

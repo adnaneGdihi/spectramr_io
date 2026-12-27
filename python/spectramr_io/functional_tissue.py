@@ -2,20 +2,24 @@
 
 ``TissueMaps`` holds T2 and no R2', so without it a played gradient echo decays with T2 and the
 intravoxel field spread alone. :func:`t2_prime_map` gives the ``t2_prime_ms`` of
-``scanner_twin.play``; a play that is not given one is unchanged. The default rates are ASSUMPTIONS; ``"published"`` takes the measured T2* of
-``functional_values`` instead.
+``scanner_twin.play``; a play that is not given one is unchanged. The rates of :data:`R2_PRIME_3T` are
+ASSUMPTIONS; ``"published"`` takes the measured T2* of ``functional_values`` instead.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import Any
 
-from spectramr_io.functional_values import Value, value
+from spectramr_io.functional_values import FIELDS_T, Value, value
 from spectramr_io.tissue_ops import tissue_mask
 
-__all__ = ["R2_PRIME_3T", "published_r2_prime", "t2_prime_map"]
+__all__ = [
+    "R2_PRIME_3T", "check_r2_prime", "chosen_t2_prime", "published_r2_prime", "published_record",
+    "t2_prime_map",
+]  # fmt: skip
 
 #: R2' in 1/s at 3 T; a tissue not listed has :data:`OTHER_3T`. Assumptions.
 R2_PRIME_3T = {
@@ -69,3 +73,29 @@ def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -
         rate = torch.where(tissue_mask(maps, name), float(size), rate)
     rate = rate * scale
     return torch.where(rate > 0, 1000.0 / rate.clamp_min(1e-9), NONE_MS)
+
+
+def check_r2_prime(r2_prime: Any, field_t: float) -> None:
+    """Raises unless ``r2_prime`` is ``"published"``, ``"assumed"`` or False and holds at the field."""
+    if r2_prime is not False and r2_prime not in ("published", "assumed"):
+        raise ValueError(f"r2_prime is 'published', 'assumed' or False, got {r2_prime!r}")
+    if r2_prime == "published" and not FIELDS_T[0] <= field_t <= FIELDS_T[1]:
+        raise ValueError(
+            f"r2_prime='published': no T2* was measured at {field_t} T, only from {FIELDS_T[0]} to "
+            f"{FIELDS_T[1]} T; 'assumed' takes R2' in proportion to the field"
+        )
+
+
+def chosen_t2_prime(maps: Any, r2_prime: Any) -> Any:
+    """The ``t2_prime_ms`` of a checked ``r2_prime``, None for False."""
+    if r2_prime is False:
+        return None
+    return t2_prime_map(maps, table=None if r2_prime == "assumed" else r2_prime)
+
+
+def published_record(maps: Sequence[Any]) -> list[dict]:
+    """The R2' of each slice, 1/s at the field, with the T2* it follows from."""
+    return [
+        {n: {"r2_prime_per_s": rate, "t2_star": asdict(v)} for n, (rate, v) in found.items()}
+        for found in map(published_r2_prime, maps)
+    ]

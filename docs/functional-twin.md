@@ -32,8 +32,8 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 | Part | Default (ASSUMPTION) |
 |---|---|
 | R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
-| Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread between patients and regions |
-| Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion |
+| Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread of each delay between regions |
+| Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion; or [networks](#networks-along-the-cortex) |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
 | Breathing and cardiac R2* share (`functional_layout.PHYSIO_WEIGHT`) | grey 1, white 0.4, CSF 1.5 |
 | `Nuisance.typical` | gain drift 1 %, frequency drift 3 Hz, breathing 0.15 1/s and 1 Hz, cardiac 0.1 1/s and 0.2 Hz |
@@ -121,6 +121,67 @@ and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles
 part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
 Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
 
+## Networks along the cortex
+
+```python
+from spectramr_io.functional_networks import Veins
+from spectramr_io.functional_paradigm import Rest
+
+rest = FunctionalSpec(Rest(networks=2, between=-0.3), seed=1, networks=("default_mode", "visual"))
+task = FunctionalSpec(blocks(on_s=20, off_s=20, count=5), seed=1, networks=("motor",),
+                      relative_amplitudes=(1.0, -0.45), veins=Veins())
+```
+
+`networks` replaces the drawn discs by the nodes of `functional_networks.NETWORKS`: `default_mode` (4), `motor` (2)
+and `visual` (2), at published MNI places (arXiv 1603.01077, arXiv 2611.17211). A region holds the grey cells within
+`radius_mm` of its node **along the ribbon**, through grey matter alone and into the neighbouring slices, so it follows
+the folds and does not jump a sulcus. Regions do not overlap and leave lesions out. `record["places"]` names each
+region with its place, and `moved_mm`, how far it lies from the node. Slices that do not hold a node (it lies more than
+half the reach above or below them) are refused by name: the motor nodes lie some 40 mm above the centre.
+`outside="drop"` leaves such a region empty, its row in the truth zero, and marks its place `dropped`; `outside="move"`
+puts it into the nearest cortex of the slices, which is then not motor cortex. In the thin ribbon few voxels are more than half active;
+`region_fraction` and `percent_change` keep the rest.
+
+A `Rest` gives each network a fluctuation of its own, `between` correlates them (below 0: opposed), and `correlation` in
+the result is the true matrix. For a task, network `i` follows condition `i`. `relative_amplitudes` scales each region;
+below 0 the response is negative (`NEGATIVE_RATIO`, -0.45, read off a figure of a 3 T study, NeuroImage 94:263).
+
+`Veins` gives a tenth of the cells of a region, those beside CSF first, a larger and later response: the ratio of vessels
+to tissue of 10.1002/mrm.1910380220 (9.5 at 0.5 T, 9.7 at 1.5 T, 4.6 at 4 T; interpolated at 3 T, above 4 T the last one)
+and a delay of 1.3 s (10.1097/00001756-199806220-00010). `vein_fraction` and `vein_courses` are its truth.
+
+`percent_change` is exact for the cells of a voxel, veins included: the change of their summed signal at the echo time at
+sustained activity. It leaves out the field across the voxel and the blur of the image.
+
+ASSUMPTIONS: the transfer of MNI places by the semi-axes of the brain, 4 mm scatter of the nodes and 15 % of the reach
+between patients, a reach of 20 mm, the correlation of 0.7, the share of cells with a vein.
+
+## Response and event-related designs
+
+```python
+from spectramr_io.functional_paradigm import HRF, random_events
+
+faces, houses = random_events(2, 20, duration_s=1.0, gap_s=(2.0, 6.0), seed=5)
+spec = FunctionalSpec((faces, houses), seed=1, hrf=HRF.published())
+```
+
+`Events` takes any onsets, durations and weights; `blocks` and `random_events` make them. `random_events` puts the
+conditions in random order with gaps of at least `gap_s[0]` and a mean of `gap_s[1]`, exponential beyond the least.
+
+`HRF` sets the two delays and dispersions, the undershoot and `onset_s`, the time before the response starts. It varies
+by `spread` (each delay, between regions), `patient_spread` (both delays together, between patients),
+`dispersion_spread` and `undershoot_spread` (between regions); the last three are 0 by default. `record["responses"]`
+holds the true response of each region with its peak, width and undershoot (`hrf_shape`), while `design` keeps the
+response without spreads, as an analysis would.
+
+| | Default | `HRF.published()` | Measured |
+|---|---|---|---|
+| Peak, s | 5.0 | 4.55 | 4.57 +- 0.41 between seven tasks, 3 T (10.1177/0271678X251325413) |
+| Width at half height, s | 5.3 | 4.5 | 4.51 +- 0.45 (same) |
+| Range of the peak in 20 people, s | 0 but for the 10 % of each region | 4.1 | about 4, more between people than regions (10.1016/j.neuroimage.2003.11.029) |
+
+ASSUMPTIONS: the undershoot and the spread between regions, also in `HRF.published()`.
+
 ## Time series without a simulation per volume
 
 `K(t, s) = K0(s) + sum_q sum_{m=1}^{M} (c_q(t) s)^m / m! K_q(s)`: `K0` is the play of the slice,
@@ -130,20 +191,33 @@ distinct head pose. The part of a region's signal left out is at most `x^(M+1) /
 `x = max |c_q s|`; `record["taylor_bound"]` holds it (`order=M`, default 2, about 4e-5). The physiology
 outside the regions is taken to first order. A test compares a volume with the full simulation.
 
-On a Tesla V100, 4 slices of 64 x 64 with 4 coils: about 0.3 s for a run of 100 or 200 volumes with a
-still head; with `Nuisance.typical` (60 distinct poses in 100 volumes) 27 s, 0.27 s per volume.
-Motion costs one set of plays per pose: round poses coarser (`step_mm`, `step_deg`) to pay less.
+`method="shared"`, the default, plays the slice, its regions and up to 16 poses at once
+(`functional_play`). The states of a slice do not depend on its proton density, so its weighted copies
+share them; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
+within 1e-6. What the samples see is then found in the way that is faster (`scanner_tissue_direct.worth`):
 
-`method="shared"` plays the slice, its regions and up to 16 poses at once (`functional_play`). The states
-of a slice do not depend on its proton density, so its weighted copies share them, the fit and the
-transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
-within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
-off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
-Without a B0 field it is faster for a head that moves: on a Tesla P100, 4 slices of 64 x 64, 4 coils and 110
-volumes with `Nuisance.typical` (69 poses) take 3.3 s and 0.9 GB, against 33 s and 0.3 GB with `"tissues"`.
-With the air field of a patient (`volume_b0`) it can be slower: every pose sees another field, and the joint
-fit of the poses grows. On a CPU one slice of 64 x 64 with a field of -71 to 396 Hz and 6 poses took 29 s,
-against 3.1 s with `"tissues"`. Take `"tissues"` there.
+- With little B0 variation, as a few images that all poses share, each one transform. Their weights are
+  evaluated at 13 samples of a readout and interpolated to the others where they are smooth in time.
+- With a field, as a sum over the occupied cells, one matrix product per pose. A fit needs two images for every
+  turn by which the field drives the cells apart during the acquisition, and other ones in each pose; the
+  sum does not depend on the field and has no error of a fit.
+- With a field and more cells than the sum is worth, as a fit of each pose by itself.
+
+`method="tissues"`, the default before, plays every weight and pose on its own, and `method="cells"` follows
+every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volumes, `Nuisance.typical`
+(69 poses) at 3 T, in one run on a Tesla V100, with the field of `volume_b0` (-116 to 393 Hz):
+
+| | `"shared"` | `"tissues"` | `"cells"` |
+|---|---|---|---|
+| Time without a field, s | 2.2 | 34 | 21 |
+| Time with the field, s | 3.6 | 57 | 20 |
+| Peak memory with the field, GB | 0.8 | 0.7 | 0.4 |
+| Off `"cells"` without a field, of the largest sample | 4e-5 | 2e-5 | - |
+| Off `"cells"` with the field, of the largest sample | 3e-6 | 2e-4 | - |
+
+A still head takes 0.1 to 0.3 s. Between `"shared"` and `"tissues"` the median tSNR is the same to 1e-4 and that
+of a voxel to 0.3 %; a percent change of 1.4 differs by 0.001 at most. The time grows with the number of
+poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
 
 ## Result (`FunctionalSeries`)
 

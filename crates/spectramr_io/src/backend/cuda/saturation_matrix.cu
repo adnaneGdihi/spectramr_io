@@ -1,5 +1,4 @@
-// kernels/saturation on the device, one thread per cell, float64: a cell, its matrices and the train
-// as a matrix. The matrices of a thread lie interleaved with those of the others in a scratch the caller owns.
+// kernels/saturation on the device, float64: a cell and its matrices. With one thread per cell the matrices of a thread lie interleaved with those of the others in a scratch the caller owns.
 
 #define SA_PI 3.14159265358979323846
 #define SA_TAU 6.28318530717958647693
@@ -129,9 +128,9 @@ struct SaCell {
     int kind;
 };
 
-__device__ void sa_free(const SaCell& c, SaMat a) {
+// The entries of the generator without RF in a zeroed `a`.
+__device__ void sa_free_in(const SaCell& c, SaMat a) {
     sa_u32 last = a.n - 1;
-    sa_zero(a);
     a.at(0, 0) = -c.r1;
     a.at(0, last) = c.r1;
     for (sa_u32 i = 0; i <= c.s; ++i) {
@@ -142,6 +141,11 @@ __device__ void sa_free(const SaCell& c, SaMat a) {
         a.at(i + 1, i + 1) = -(c.pr1[i] + c.rate[i]);
         a.at(i + 1, last) = c.pr1[i] * c.ratio[i];
     }
+}
+
+__device__ void sa_free(const SaCell& c, SaMat a) {
+    sa_zero(a);
+    sa_free_in(c, a);
 }
 
 __device__ void sa_spin(SaMat a, sa_u32 at, double detuning, double w1, double r2, double r1,
@@ -155,9 +159,9 @@ __device__ void sa_spin(SaMat a, sa_u32 at, double detuning, double w1, double r
     a.at(at + 2, a.n - 1) = r1 * m0;
 }
 
-__device__ void sa_driven(const SaCell& c, SaMat a, double offset_hz, double b1_ut) {
+// The entries of the generator of the full state in a zeroed `a`.
+__device__ void sa_driven_in(const SaCell& c, SaMat a, double offset_hz, double b1_ut) {
     double w1 = SA_TAU * SA_GAMMA * b1_ut * c.b1, line = SA_TAU * (c.line_hz - offset_hz);
-    sa_zero(a);
     sa_spin(a, 0, line, w1, c.r2, c.r1, 1.0);
     for (sa_u32 i = 0; i < c.s; ++i) {
         const double* p = c.solute + 3 * i;
@@ -217,59 +221,6 @@ __device__ void sa_on(SaMat m, double* v) {
         for (sa_u32 j = 0; j < m.n; ++j) out[i] += m.at(i, j) * v[j];
     }
     for (sa_u32 i = 0; i < m.n; ++i) v[i] = out[i];
-}
-
-// The longitudinal map of a train into o; f are ten full matrices, r six reduced ones.
-__device__ void sa_train(const SaCell& c, const double* head, const double* pulse,
-                         const double* image, const SaMat* f, const SaMat* r, SaMat o) {
-    if (image[1] == 0.0) {
-        sa_free(c, r[0]);
-        sa_copy(o, sa_exp(r, c.train));
-        return;
-    }
-    double offset = image[0] * SA_GAMMA * c.field;
-    sa_u32 steps = (sa_u32)head[2], left = (sa_u32)head[5] - 1;
-    SaMat p = f[6], spare = f[7], base = f[8], last = f[9];
-    // A mirrored pulse: `last` is the product of its first half in reverse order.
-    bool mirrored = head[15] != 0.0;
-    sa_u32 half = steps / 2, own = mirrored ? half + steps % 2 : steps;
-    for (sa_u32 k = 0; k < own; ++k) {
-        sa_driven(c, f[0], offset, image[1] * pulse[k]);
-        SaMat step = sa_exp(f, head[8]);
-        if (k == 0) {
-            sa_copy(p, step);
-            if (mirrored) sa_copy(last, step);
-            continue;
-        }
-        sa_mul(spare, step, p);
-        SaMat s = p; p = spare; spare = s;
-        if (mirrored && k < half) {
-            sa_mul(spare, last, step);
-            s = last; last = spare; spare = s;
-        }
-    }
-    if (mirrored) {
-        sa_mul(spare, last, p);
-        SaMat s = p; p = spare; spare = s;
-    }
-    if (left > 0) {
-        sa_driven(c, f[0], offset, 0.0);
-        sa_mul(base, sa_exp(f, head[9]), p);
-        for (;;) {
-            if (left & 1) {
-                sa_mul(spare, p, base);
-                SaMat s = p; p = spare; spare = s;
-            }
-            left >>= 1;
-            if (left == 0) break;
-            sa_mul(spare, base, base);
-            SaMat s = base; base = spare; spare = s;
-        }
-    }
-    for (sa_u32 i = 0; i < o.n; ++i)
-        for (sa_u32 j = 0; j < o.n; ++j)
-            o.at(i, j) = p.at(i <= c.s ? 3 * i + 2 : 2 * c.s + 2 + i,
-                              j <= c.s ? 3 * j + 2 : 2 * c.s + 2 + j);
 }
 
 // Spec::field: the row of b0 and b1 that image e lies in.
