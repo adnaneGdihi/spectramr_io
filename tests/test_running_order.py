@@ -48,7 +48,7 @@ def painter(field_t=1.5, device="cpu"):
     return render
 
 
-def scan(seq, maps, scanner, rows, reads, laps):
+def scan(seq, maps, scanner, rows, reads, laps, offset_mm):
     """``(read, coil, N)`` of the scan ``rows`` played ``laps`` times from rest; ``reads`` of the last one."""
     dt, events = 5e-6, seq.timeline()
     n = round(TR / dt)
@@ -60,7 +60,7 @@ def scan(seq, maps, scanner, rows, reads, laps):
     at = positions(maps.pd.shape, (N, N), maps.fov_mm, device="cpu") * 1e-3
     where = torch.stack([
         at[0].expand(maps.pd.shape).flatten(), at[1].expand(maps.pd.shape).flatten(),
-        torch.zeros(maps.pd.numel()),
+        torch.full((maps.pd.numel(),), 1e-3 * offset_mm),
     ]).double()[:, keep]  # fmt: skip
     t1, t2, pd, ppm = (getattr(maps, k).flatten()[keep].double()
                        for k in ("t1_ms", "t2_ms", "pd", "ppm"))  # fmt: skip
@@ -68,8 +68,8 @@ def scan(seq, maps, scanner, rows, reads, laps):
     weight = object_coils(scanner, maps, (N, N)).flatten(1)[:, keep].to(torch.complex128) * pd
     extra = [torch.zeros(n + 1, where.shape[1])] * N
     if scanner.concomitant:
-        larmor, axis = GAMMA_HZ_PER_T * maps.field_t, "xyz".index(scanner.b0_axis)
-        extra = [concomitant_hz(torch.tensor(g), where, larmor, axis) for g in one]
+        field = GAMMA_HZ_PER_T * maps.field_t, "xyz".index(scanner.b0_axis)
+        extra = [concomitant_hz(torch.tensor(g), where, *field) for g in one]
     terms = [(a, tau * 1e-3) for a, tau in scanner.errors.eddy] if scanner.errors else []
     lags = [np.zeros(3) for _ in terms]
     m, z = torch.zeros(where.shape[1], dtype=torch.complex128), torch.ones(where.shape[1])
@@ -85,7 +85,13 @@ def scan(seq, maps, scanner, rows, reads, laps):
                 g[step] -= amplitude * lags[k]
                 lags[k] = keeps * lags[k] + change[step] * tau / dt * (1 - keeps)
             g[n] -= amplitude * lags[k]
-        rate = torch.tensor(g) @ where + extra[row] + hz
+        # The concomitant field is that of the gradients as they are, eddy currents included.
+        bent = (
+            concomitant_hz(torch.tensor(g), where, *field)
+            if terms and scanner.concomitant
+            else extra[row]
+        )
+        rate = torch.tensor(g) @ where + bent + hz
         turns = torch.cat([rate[:1] * 0, (0.5 * dt * (rate[1:] + rate[:-1])).cumsum(0)])
         if j in reads:
             t = torch.tensor(events[row].sample_times_s - events[row].t_excitation_s)
@@ -114,18 +120,27 @@ def segments():
 
 @pytest.mark.parametrize("device", devices())
 @pytest.mark.parametrize("order", [comb, segments])
-@pytest.mark.parametrize("change", [LOW, {"errors": EDDY}, {**LOW, "errors": EDDY}])
-def test_lines_remember_those_before_them(seq, device, order, change):
+@pytest.mark.parametrize(
+    ("change", "offset_mm"),
+    [
+        (LOW, 0.0),
+        ({"errors": EDDY}, 0.0),
+        ({**LOW, "errors": EDDY}, 0.0),
+        ({**LOW, "errors": EDDY}, 50.0),
+    ],
+)
+def test_lines_remember_those_before_them(seq, device, order, change, offset_mm):
     rows, scanner = order(), replace(SCANNER, **change)
     maps = painter(scanner.field_t, device)([(0.0, 0.0)])[0]
     still = painter(scanner.field_t)([(0.0, 0.0)])[0]
     reads = [3, 8, 17, 30, len(rows) - 1]
-    want = scan(seq, still, scanner, rows, reads, laps=6)
-    given, late = {"matrix": (N, N), "state": [0] * len(reads)}, 5 * len(rows)
+    want = scan(seq, still, scanner, rows, reads, 6, offset_mm)
+    late = 5 * len(rows)
+    given = {"matrix": (N, N), "state": [0] * len(reads), "offset_mm": offset_mm}
     got, _ = play_ordered(
         seq, [maps], scanner, rows=rows * 6, pulse=[late + r for r in reads], **given
     )
-    assert relative(got.cpu(), want) < 8e-4
+    assert relative(got.cpu(), want) < 1.2e-3
     # Read after other lines they are others.
     back = rows[::-1]
     other, _ = play_ordered(

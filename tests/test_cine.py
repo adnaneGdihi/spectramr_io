@@ -325,10 +325,14 @@ def test_the_error_of_the_line_order_is_stated_where_it_was_measured(scan, balan
     found, case = _order_error(replace(SCANNER, concomitant=True, b0_axis=axis), balanced, *scan)
     assert found == want and ("not measured" in case) == (want is None)
     assert _order_error(SCANNER, balanced, *scan)[0] == 0.0
+    if balanced and axis == "z":
+        bent = replace(SCANNER, concomitant=True)
+        assert _order_error(bent, balanced, *scan, 30.0)[0] is None
 
 
 def test_the_record_holds_the_error_of_the_line_order(seq):
     physiology, given = pm.Physiology(None, HEART, levels=2), {"matrix": (N, N), "noise_seed": None}
     bent = replace(SCANNER, concomitant=True)
     got = acquire_cine(seq, painter(), bent, physiology, frames=2, **given).record
+    assert got["offset_mm"] == 0.0
     assert got["order_error"] == 0.0014 and got["order_case"] == "measured at 48 lines, TR 3.4 ms"

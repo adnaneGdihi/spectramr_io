@@ -96,7 +96,13 @@ def history_error(through_mm: float, balanced: bool) -> float:
 
 
 def _order_error(
-    scanner: Any, balanced: bool, lines: int, tr_s: float, step: int, views: int | None
+    scanner: Any,
+    balanced: bool,
+    lines: int,
+    tr_s: float,
+    step: int,
+    views: int | None,
+    offset_mm: float = 0.0,
 ) -> tuple[float | None, str]:
     """About how far k-space is off because a line remembers the one before, and the case it was measured in;
     None outside of what was."""
@@ -106,6 +112,8 @@ def _order_error(
     if not (scanner.concomitant or bend or eddy):
         return 0.0, "no error of the scanner that a line remembers"
     across = bool(scanner.concomitant and scanner.b0_axis != "z")
+    if scanner.concomitant and balanced and not across and offset_mm:
+        return None, "not measured off the isocentre with B0 along the bore"
     order = min(step - 1, 1) if views is None else 2
     if step <= 4 and (views is None or views >= 8):
         for flat, side, most, least, found in _ORDER:
@@ -141,6 +149,7 @@ def acquire_cine(
     views: int = 8,
     start_up: bool = False,
     method: str = "steady",
+    offset_mm: float = 0.0,
     batch: int = 64,
     threads: int | None = None,
 ) -> Cine:
@@ -162,6 +171,8 @@ def acquire_cine(
     sequence pulse by pulse in the order of the scan, one rotation of every cell each: slower, and right where a
     line remembers those before it, which are eddy currents and, below 0.5 T with B0 across the bore,
     concomitant fields. ``still`` is then a scan of whole frames, line after line, of each state.
+
+    ``offset_mm`` is the place of the slice along z from the isocentre, as in ``scanner_twin.play``.
 
     The heart's ``beats_ms``, ``triggers_s`` and the breathing go by real time. The states are rounded to
     ``physiology.levels``; ``batch`` of them are rendered and played at a time. ``record`` has
@@ -238,6 +249,7 @@ def acquire_cine(
         true = physiology.rounded(np.stack([np.zeros(frames), contraction(share)], 1))
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
+    place = {"offset_mm": offset_mm, "threads": threads}
     maps, parts, ordered, std, first, flat = [], [], [], 0.0, None, True
     if method == "stepped":
         again = (ny, views, heart) if mode == "retrospective" else None
@@ -247,13 +259,13 @@ def acquire_cine(
         some = render([(float(b), float(c)) for b, c in states[i : i + batch]])
         maps += list(some)
         if method == "steady":
-            steady = play_running(seq, some, scanner, matrix=(ny, nx), threads=threads)
+            steady = play_running(seq, some, scanner, matrix=(ny, nx), **place)
             std, flat = steady.noise_std, steady.balanced
             parts.append(steady.signal)
             continue
         mine = np.flatnonzero((of[: len(time)] >= i) & (of[: len(time)] < i + batch))
         whole, got, std = play_cine(
-            seq, some, scanner, (ny, nx), rows, pulse[mine], of[mine] - i, threads
+            seq, some, scanner, (ny, nx), rows, pulse[mine], of[mine] - i, **place
         )
         parts.append(whole)
         ordered.append((mine, got))
@@ -264,9 +276,7 @@ def acquire_cine(
         lines[on(mine)] = got
     if start_up:
         start = (of[: len(time)], readout[row])
-        first = play_running(
-            seq, maps, scanner, matrix=(ny, nx), start=start, threads=threads
-        ).first
+        first = play_running(seq, maps, scanner, matrix=(ny, nx), start=start, **place).first
         lines[: len(first)] = first
     if noise_seed is not None:
         # A readout that several frames take has one noise.
@@ -287,9 +297,10 @@ def acquire_cine(
     off, case = 0.0, "the lines are played in their order"
     if method == "steady":
         by = None if mode == "real_time" else views
-        off, case = _order_error(scanner, flat, ny, tr_s, acceleration, by)
+        off, case = _order_error(scanner, flat, ny, tr_s, acceleration, by, offset_mm)
     record = {
-        "mode": mode, "method": method, "settling_lines": 0 if first is None else len(first),
+        "mode": mode, "method": method, "offset_mm": float(offset_mm),
+        "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),
         "order_error": off, "order_case": case,
         "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,

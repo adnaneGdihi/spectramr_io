@@ -21,6 +21,9 @@ _FAINT = 3e-4
 #: Below this field concomitant fields with B0 across the bore put a balanced line off by more than 0.01: 0.086 at
 #: 64 mT, 0.024 at 0.3 T, 0.006 at 0.55 T with 96 lines.
 _LOW_FIELD_T = 0.5
+#: With B0 along the bore, the same for a slice further than this from the isocentre: at 64 mT 0.004 at 20 mm, 0.032 at
+#: 50 mm and 0.068 at 80 mm.
+_NEAR_MM = 20.0
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,7 @@ class SliceStates:
 
     def __init__(
         self, seq: Any, states: Sequence[Any], scanner: Any, matrix: tuple[int, int],
-        threads: int | None, ordered: bool = False,
+        threads: int | None, ordered: bool = False, offset_mm: float = 0.0,
     ) -> None:  # fmt: skip
         import torch
 
@@ -48,6 +51,10 @@ class SliceStates:
         from spectramr_io.scanner_twin import _spread
         from spectramr_io.scanner_volume import _coils, _layered
 
+        if not math.isfinite(offset_mm):
+            raise ValueError(f"offset_mm must be finite, got {offset_mm}")
+        #: Of the slice along z from the isocentre, m.
+        self.offset = float(offset_mm) * 1e-3
         errors = scanner.errors or scanner_errors.ScannerErrors()
         first, bend = states[0], errors.gradient_nonlinearity
         #: Whether a cell is encoded elsewhere than on the grid, or by more than its place.
@@ -57,7 +64,7 @@ class SliceStates:
         )  # fmt: skip
         self.rep = rep = _served(seq, first, scanner, errors)
         if not ordered:
-            _forgets(rep, scanner, errors)
+            _forgets(rep, scanner, errors, float(offset_mm))
         self.device, self.shape = first.pd.device, tuple(first.pd.shape)
         on = lambda v: torch.as_tensor(np.asarray(v), dtype=torch.float64, device=self.device)  # noqa: E731
         self.on, (ny, nx) = on, matrix
@@ -194,7 +201,7 @@ def _served(seq: Any, maps: Any, scanner: Any, errors: Any) -> Repetition:
     return rep
 
 
-def _forgets(rep: Repetition, scanner: Any, errors: Any) -> None:
+def _forgets(rep: Repetition, scanner: Any, errors: Any, offset_mm: float) -> None:
     """Refuse a scan whose lines remember more of the lines before than a line repeated for ever does."""
     if any(a for a, _ in errors.eddy) and rep.step == 0 and not rep.spoiled:
         raise ValueError(
@@ -202,10 +209,13 @@ def _forgets(rep: Repetition, scanner: Any, errors: Any) -> None:
             "before, which are others after every jump; acquire_cine(method='stepped') plays the lines in their "
             "order, scanner_twin.play one state of the patient"
         )
-    low = scanner.concomitant and scanner.b0_axis != "z" and scanner.field_t < _LOW_FIELD_T
+    aside = "with B0 across the bore" if scanner.b0_axis != "z" else None
+    if aside is None and abs(offset_mm) > _NEAR_MM:
+        aside = f"with the slice {offset_mm:g} mm off the isocentre"
+    low = scanner.concomitant and aside and scanner.field_t < _LOW_FIELD_T
     if low and rep.step == 0 and not rep.spoiled:
         raise ValueError(
-            f"steady state: a balanced sequence at {scanner.field_t:g} T with B0 across the bore remembers the "
+            f"steady state: a balanced sequence at {scanner.field_t:g} T {aside} remembers the "
             "concomitant phase of the lines before, which differs from line to line; "
             "acquire_cine(method='stepped') plays the lines in their order, scanner_twin.play one state of "
             "the patient"

@@ -41,10 +41,12 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
     eddy = [(a, tau * 1e-3) for a, tau in errors.eddy if a]
     if eddy or scanner.concomitant:
         waves = Waveform(seq, rep, [v * 1e-6 for v in errors.gradient_delay_us])
-    late = None
+    # What the eddy currents along z turn where the slice lies off the isocentre.
+    late, aside = None, 0.0
     if eddy:
         more = on(waves.eddy(eddy))  # (line, sample, 3), along x and z the same in every line
         kx, kz = kx + more[0, :, 0], kz + more[0, :, 2]
+        aside = (more[0, :, 2] * s.offset)[:, None]
         late = more[..., 1] - more[..., 1].mean(1, keepdim=True)
         ky = ky + more[..., 1].mean(1)
     if flat:
@@ -57,20 +59,22 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
     bend = errors.gradient_nonlinearity
     y, x = s.y[s.place // s.shape[1]], s.x[s.place % s.shape[1]]
     out = s.coils.new_zeros((len(s.members), len(s.coils), len(s.ky), len(s.kx)))
-    coils = s.coils.flatten(1)
+    coils, away = s.coils.flatten(1), on([[0.0], [0.0], [s.offset]])
     for b, height in enumerate(s.z):
         where = torch.stack([x, y, torch.full_like(x, float(height))]).double()
         seen = where
         if bend is not None and not bend.linear():
-            seen = where + bend.block(where * 1e3)[:3].double()
+            seen = where + bend.block((where + away) * 1e3)[:3].double()
         whole = ahead = along = 0.0
         if scanner.concomitant:
             larmor = GAMMA_HZ_PER_T * float(scanner.field_t)
-            whole, ahead, along = waves.concomitant(where, larmor, "xyz".index(scanner.b0_axis))
+            whole, ahead, along = waves.concomitant(
+                where + away, larmor, "xyz".index(scanner.b0_axis), eddy
+            )
         q = on(rep.q)
         turns = s.hz * rep.tr_s + q[0] * seen[0] + q[1] * seen[1] + whole
         to_line = ky[:, None] * seen[1] + ahead
-        to_sample = kx[:, None] * seen[0] + s.hz * s.t[:, None] + along
+        to_sample = kx[:, None] * seen[0] + s.hz * s.t[:, None] + along + aside
         size = torch.exp(-s.t[:, None] / s.t2)
         flip = rep.flip * float(s.flips[b, -1])
         for term in terms:
