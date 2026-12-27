@@ -10,6 +10,7 @@ from typing import Any
 
 from spectramr_io._native import (
     append_h5,
+    dicom_xyz_affine,
     rewrite_h5,
     thumbnail_u8,
     write_dicom,
@@ -40,7 +41,7 @@ def to_dicom_axes(array: Any, affine: Any) -> tuple[Any, Any]:
     x, a = np.asarray(array), np.asarray(affine, dtype=np.float64)
     if x.ndim != 3 or a.shape != (4, 4):
         raise ValueError(f"expected a 3-D array and a 4x4 affine, got {x.shape} and {a.shape}")
-    return x.transpose(2, 1, 0), np.diag([-1.0, -1.0, 1.0, 1.0]) @ a[:, [1, 0, 2, 3]]
+    return x.transpose(2, 1, 0), dicom_xyz_affine(a)
 
 
 def vlen_dtype(base: Any) -> Any:

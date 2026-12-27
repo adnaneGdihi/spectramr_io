@@ -1,10 +1,13 @@
 //! Python surface of the DICOM reader and writer (`core/dicom*.rs`).
 
 use super::buffer::src_of;
+use super::classes::lift_entries::affine_array;
 use super::core::dicom_acq::Acq;
+use super::core::dicom_geometry::xyz_affine;
 use super::core::dicom_label::Part;
 use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::dicom_quantise::Pixels;
+use super::core::dicom_series;
 use super::core::dicom_volumes;
 use super::core::dicom_write_tags::Series;
 use super::core::dicom_writer;
@@ -128,6 +131,24 @@ fn read_dicom_volumes<'py>(
     Ok(out)
 }
 
+/// The files a read of a DICOM `folder` opens, in name order: every regular file but a `DICOMDIR`.
+/// A copy of the folder (a node-local one, say) needs all of them, under the same names.
+#[pyfunction]
+fn dicom_files(py: Python<'_>, folder: PathBuf) -> PyResult<Vec<PathBuf>> {
+    py.detach(|| dicom_series::files(&folder))
+        .map_err(|e| to_py("dicom", e))
+}
+
+/// The affine of an (x, y, z) array in RAS from the one of its (row, column, slice) voxels in LPS,
+/// or back (`core/dicom_geometry.rs`).
+#[pyfunction]
+fn dicom_xyz_affine<'py>(
+    py: Python<'py>,
+    affine: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyAny>> {
+    affine_array(py, &xyz_affine(&affine_of(&affine)?))
+}
+
 /// The acquisition parameters of a written series, under the names `attrs["acquisition"]` uses.
 fn acq_of(d: Option<&Bound<'_, PyDict>>) -> PyResult<Acq> {
     let mut a = Acq::default();
@@ -232,5 +253,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_dicom_into, m)?)?;
     m.add_function(wrap_pyfunction!(list_dicom, m)?)?;
     m.add_function(wrap_pyfunction!(read_dicom_volumes, m)?)?;
+    m.add_function(wrap_pyfunction!(dicom_files, m)?)?;
+    m.add_function(wrap_pyfunction!(dicom_xyz_affine, m)?)?;
     m.add_function(wrap_pyfunction!(write_dicom, m)?)
 }

@@ -6,6 +6,7 @@
 use super::dicom::{Error, bad};
 use super::dicom_bytes::Framing;
 use super::dicom_tags::err_at;
+use super::read_cache::FileId;
 use super::staged;
 use super::uninit;
 use std::fmt;
@@ -113,6 +114,14 @@ impl<'a> Handle<'a> {
         match &self.io {
             Io::File(f) => Ok(f.metadata().map_err(|e| err_at(self.label(), e))?.len()),
             Io::Mem(d) => Ok(d.len() as u64),
+        }
+    }
+
+    /// The identity of the opened file (the source's, for a node-local copy); none for a buffer.
+    pub fn id(&self) -> Res<Option<FileId>> {
+        match &self.io {
+            Io::File(f) => FileId::of(f).map(Some),
+            Io::Mem(_) => Ok(None),
         }
     }
 
