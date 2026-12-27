@@ -205,6 +205,10 @@ their transform. On a P100, balanced SSFP of 128 x 128 with 8 coils takes 0.4 s 
 by one they take 0.65 s each by tissue and 3.8 s by cell. The samples agree with those of the cells to 6e-5. An eddy current bends the lines and is slower.
 Refused: flowing blood, slabs, a converter.
 
+`scanner_running.play_running(seq, states, scanner, matrix=...)` gives the lines of a Cartesian gradient echo or balanced
+sequence that has run for long, `(state, coil, line, sample)`: the exact steady state of every cell, without playing the
+pulses that lead to it. With `start=` it adds the first readouts, on the way there. See the cine in `docs/patient-twin.md`.
+
 ## Scanner errors
 
 `ScannerCondition(errors=ScannerErrors(...))` adds what the reconstruction does not know. `play`

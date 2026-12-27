@@ -7,7 +7,8 @@ use super::body::*;
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::ventricle::{Beating, Region, Ventricle};
+use super::ventricle::{Beating, Region};
+use super::wall::Ventricle;
 use super::{Anat, Ctx, Phase, Spec};
 use crate::core::error::{Error, Result};
 
@@ -26,6 +27,8 @@ pub(super) const EJECTION: f64 = 0.64;
 pub(super) const SHORTENING: f64 = 0.136;
 /// Half-length of the ventricle, mm.
 pub(super) const LENGTH: f64 = 46.0;
+/// Half-length in mm of the ellipsoid of a lesion that goes through the whole wall.
+pub(super) const LESION: f64 = 30.0;
 /// The draws of the ventricle's function: a block after every disease's.
 const FUNCTION: u64 = 1 << 20;
 /// The strongest beat of an irregular rhythm.
@@ -253,7 +256,7 @@ pub fn infarct(ctx: &mut Ctx) -> Result<()> {
         let [endo, epi] = h.region;
         let r = endo + share * (epi - endo) + 0.01;
         let [p, q] = sector([c[0], c[1]], mid, half);
-        vec![solid(c, [r, r, 30.0 * r / epi]), p, q]
+        vec![solid(c, [r, r, LESION * r / epi]), p, q]
     };
     let wall = [MYOCARDIUM];
     if stage == STAGES[0] {

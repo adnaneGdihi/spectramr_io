@@ -1,4 +1,4 @@
-"""A cine against the plain plays of its states and the clock of its readouts."""
+"""A cine against the scans of its states and the clock of its readouts."""
 
 from dataclasses import replace
 
@@ -7,12 +7,14 @@ import pytest
 import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
-from spectramr_io.cine import acquire_cine, measured_phase
+from spectramr_io.cine import acquire_cine, history_error, measured_phase, retrospective_plan
+from spectramr_io.cine_order import rows_of
 from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import Motion, ScannerErrors
-from spectramr_io.scanner_twin import ScannerCondition, play
+from spectramr_io.scanner_running import play_running
+from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_library import write_sequence
 from test_scanner_closed import devices
 
@@ -61,9 +63,9 @@ def test_each_line_is_that_of_the_patient_in_the_state_of_its_time(seq, device, 
     for f, row in zip(rng.integers(0, 4, 5), rng.integers(0, N, 5), strict=True):
         state = physiology.rounded(np.array([[got.breath[f, row], got.contraction[f, row]]]))[0]
         maps = painter(device)([(float(state[0]), float(state[1]))])[0]
-        whole = play(seq, maps, SCANNER, matrix=(N, N), noise_seed=None).signal
-        want = whole.unflatten(1, (N, N))[:, int(readout[row])]
-        assert relative(got.kspace[f, :, row].cpu(), want.cpu()) < 1e-3
+        whole = play_running(seq, [maps], SCANNER, matrix=(N, N)).signal[0]
+        want = whole[:, int(readout[row])]
+        assert relative(got.kspace[f, :, row].cpu(), want.cpu()) < 1e-5
     clock = pm.heart_state(got.time_s.ravel(), replace(heart, gate_ms=None), TR)
     assert np.array_equal(clock.beat.reshape(4, N), got.beat)
     assert np.allclose(clock.contraction.reshape(4, N), got.contraction)
@@ -155,6 +157,12 @@ def test_the_states_are_rendered_in_batches_and_each_once(seq):
         ({"frames": 0}, "frames"),
         ({"mode": "retrospective", "acceleration": 2}, "reads every line"),
         ({"mode": "prospective"}, "gate_ms"),
+        ({"mode": "retrospective", "physiology": pm.Physiology(None, replace(HEART, gate_ms=0.0))},
+         "retrospective cine has no gate"),
+        ({"mode": "prospective",
+          "physiology": pm.Physiology(None, replace(HEART, gate_ms=0.0, shots_per_beat=3))},
+         "shots_per_beat"),
+        ({"mode": "retrospective", "start_up": True}, "start_up is for real_time"),
         ({"mode": "prospective", "physiology": pm.Physiology(BREATH, None)}, "needs a heartbeat"),
         ({"physiology": pm.Physiology(None, replace(HEART, gate_ms=0.0))}, "no gate"),
         (
@@ -201,3 +209,91 @@ def test_a_train_of_echoes_is_refused():
     )  # fmt: skip
     with pytest.raises(ValueError, match="excitation for each line"):
         cine(train, pm.Physiology(None, HEART))
+
+
+def test_a_scan_that_starts_up_comes_to_the_steady_one(seq):
+    still = pm.Physiology(None, None)
+    steady, start = (cine(seq, still, frames=60, start_up=v) for v in (False, True))
+    off = [relative(start.kspace[f], steady.kspace[f]) for f in (0, 10, 59)]
+    assert off[0] > 0.3 > off[1] > 0.01 > off[2]
+    assert 1000 < start.record["settling_lines"] <= 60 * N and not steady.record["settling_lines"]
+    # The patient of the first lines is that of their time, and so is the state of the spins.
+    moving = pm.Physiology(BREATH, HEART, levels=3)
+    got, calm = (cine(seq, moving, frames=2, start_up=v) for v in (True, False))
+    assert relative(got.kspace, calm.kspace) > 0.3 and torch.equal(got.still, calm.still)
+
+
+def test_the_defaults_of_a_sequence_run():
+    """Its own dummies are 3 s of pulses, more than the engine of states follows."""
+    own = read_pulseq(
+        write_sequence(
+            "balanced_ssfp", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=3.4,
+            dwell_us=4.0, pulse_ms=0.6, flip_deg=50.0,
+        ).encode()
+    )  # fmt: skip
+    assert cine(own, pm.Physiology(None, HEART, levels=3), frames=2).sampling.all()
+
+
+def one_by_one(lines, frames, tr_s, views, heart):
+    """The plan by its definition: for every line of every frame the nearest readout of its beat."""
+    count = -(-lines // views)
+    waves = np.asarray(true_waves(heart, 1e3) if heart.triggers_s is None else heart.triggers_s)
+    waves = waves[waves >= 0][: count + 1]
+    times = np.arange(int(np.ceil(waves[count] / tr_s)) + 1) * tr_s
+    out = []
+    for s in range(count):
+        rows = np.arange(s, lines, count)
+        mine = np.flatnonzero((times >= waves[s]) & (times < waves[s + 1]))
+        share = (times - waves[s]) / (waves[s + 1] - waves[s])
+        for v, row in enumerate(rows):
+            read = mine[v :: len(rows)]
+            for f in range(frames):
+                off = np.abs(share[read] - (f + 0.5) / frames)
+                out.append((f, row, read[np.minimum(off, 1 - off).argmin()]))
+    return tuple(np.asarray(v) for v in zip(*out, strict=True))
+
+
+@pytest.mark.parametrize("views", [6, 8, 16])
+@pytest.mark.parametrize("frames", [20, 30, 50])
+def test_the_plan_takes_the_nearest_readout_of_each_line(views, frames):
+    ragged = pm.Heartbeat(850.0, 0.3, beats_ms=(850.0, 620.0, 1100.0) * 9, before=1)
+    for heart in (pm.Heartbeat(850.0), ragged):
+        frame, line, time, readout = retrospective_plan(64, frames, 0.0034, views, heart)
+        want = one_by_one(64, frames, 0.0034, views, heart)
+        for got, own in zip((frame, line, readout), want, strict=True):
+            assert np.array_equal(got, own)
+        assert np.array_equal(time, readout * 0.0034)
+        assert len(np.unique(frame * 64 + line)) == 64 * frames
+
+
+def test_a_readout_in_two_frames_has_one_noise(seq):
+    physiology = pm.Physiology(None, pm.Heartbeat(850.0), levels=3)
+    noisy, clean = (
+        cine(seq, physiology, mode="retrospective", views=16, frames=30, noise_seed=v)
+        for v in (1, None)
+    )
+    noise = (noisy.kspace - clean.kspace).permute(0, 2, 1, 3)
+    twice = noisy.time_s[1:] == noisy.time_s[:-1]
+    assert twice.mean() > 0.3
+    same = (noise[1:] - noise[:-1]).abs().amax((2, 3)).numpy()
+    assert same[twice].max() < 1e-6 < 1e-4 < same[~twice].min()
+
+
+def test_the_record_says_how_far_the_heart_goes_through_the_slice(seq):
+    held, breathing = (cine(seq, pm.Physiology(b, HEART), frames=40) for b in (None, BREATH))
+    assert held.record["through_slice_mm"] == 0 and held.record["history_error"] == 0.015
+    full = painter()([(1.0, 0.0)])[0].record["lv_centre_mm"][2]
+    assert breathing.record["through_slice_mm"] == pytest.approx(-full)
+    assert breathing.record["history_error"] == history_error(-full, True)
+    assert history_error(4.0, False) == 0.049 and history_error(10.0, True) > 0.15
+
+
+def test_the_errors_of_the_scanner_are_in_a_cine(seq):
+    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(eddy=((0.02, 1.0),)))
+    given = {"frames": 2, "matrix": (N, N), "noise_seed": None}
+    physiology = pm.Physiology(BREATH, HEART, levels=3)
+    plain, got = (acquire_cine(seq, painter(), s, physiology, **given) for s in (SCANNER, bent))
+    maps = got.maps[got.truth[1]]
+    own = play_running(seq, [maps], bent, matrix=(N, N)).signal[0]
+    assert relative(got.true_kspace()[1], own[:, rows_of(seq, N, FOV)[0].tolist()]) < 1e-5
+    assert relative(got.kspace, plain.kspace) > 0.02

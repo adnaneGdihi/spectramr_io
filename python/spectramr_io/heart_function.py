@@ -30,9 +30,10 @@ class HeartFunction:
     infarct in place. None keeps the healthy contraction, and an infarct lowers the ejection fraction.
     ``cavity`` and ``wall`` scale the drawn radius and length of the cavity and the thickness of the
     wall. ``wall_motion`` is what an infarct leaves its territory: a name of :data:`WALL_MOTION`, a
-    number from -0.5 (bulges) to 1 (normal), or ``"graded"`` by its depth. A chronic scar has
+    number from -0.5 (bulges) to 1 (normal), or ``"graded"`` by its depth; it holds at every height of the
+    infarct, and beyond it the motion returns to normal. A chronic scar has
     ``scar_thickness`` of the wall's thickness. ``border_deg`` is the angle over which the motion returns
-    to normal beside the infarct."""
+    to normal beside the infarct, and above and below it over the same length."""
 
     ejection_fraction: float | tuple[float, float] | None = None
     cavity: float = 1.0
@@ -63,31 +64,52 @@ class HeartFunction:
         )  # fmt: skip
 
 
-def _cosine(d: Any, flat: float, taper: float) -> Any:
+def _cosine(d: Any, flat: float, taper: float) -> tuple[Any, Any]:
+    """1 up to ``flat``, then a cosine to 0 over ``taper``, and its derivative."""
     import torch
 
-    fall = 0.5 * (1 + torch.cos(math.pi * ((d - flat) / taper).clamp(0, 1)))
-    return torch.where(d <= flat, 1.0, fall)
+    at = math.pi * ((d - flat) / taper).clamp(0, 1)
+    fall, slope = 0.5 * (1 + torch.cos(at)), -0.5 * math.pi / taper * torch.sin(at)
+    return torch.where(d <= flat, 1.0, fall), torch.where(d <= flat, 0.0, slope)
+
+
+def _walls(heart: Mapping, when: str, angle: Any, dz: Any) -> tuple[Any, Any, Any, Any]:
+    """:func:`wall_radii`, and the derivative of each by the angle."""
+    import torch
+
+    mid, half, border = heart["window"]
+    off = angle - mid
+    off = off - 2 * math.pi * torch.round(off / (2 * math.pi))
+    dz = torch.as_tensor(dz, dtype=angle.dtype, device=angle.device)
+    around, slope = _cosine(off.abs(), half, border)
+    high = _cosine(dz.abs(), *heart["reach_mm"])[0]
+    w, slope = around * high, slope * high * torch.sign(off)
+
+    def shape(when: str, region: int) -> tuple[Any, Any]:
+        """Radius of the cavity and section of the wall at ``dz``."""
+        part = heart[when]
+        ends = [(1 - (dz / end) ** 2).clamp_min(0) for end in part["half_lengths_mm"]]
+        e, a = part["inner_mm"][region], part["section_mm2"][region]
+        inner = e * torch.sqrt(ends[0])
+        return inner, ((e * e + a) * ends[1] - inner**2).clamp_min(0)
+
+    # The region goes its share of the way from its shape at rest to that of the healthy motion.
+    (i0, a0), was = shape(when, 0), shape("rest", 1)
+    i1, a1 = (
+        (r + heart["wall_motion"] * (f - r)).clamp_min(0)
+        for r, f in zip(was, shape(when, 1), strict=True)
+    )
+    inner, d_inner = i0 + w * (i1 - i0), slope * (i1 - i0)
+    outer = torch.sqrt(inner**2 + a0 + w * (a1 - a0))
+    d_outer = (inner * d_inner + 0.5 * slope * (a1 - a0)) / outer.clamp_min(1e-6)
+    return inner, outer, d_inner, d_outer
 
 
 def wall_radii(heart: Mapping, when: str, angle: Any, dz: Any) -> tuple[Any, Any]:
     """The inner and the outer radius in mm of the wall at ``angle`` (rad, from the patient's left
     towards inferior), ``dz`` mm from the centre of the ventricle, of the record ``heart`` at ``when``:
     ``"rest"`` (end-diastole) or ``"now"``. A radius is 0 beyond the ventricle's end."""
-    import torch
-
-    part = heart[when]
-    mid, half, border = heart["window"]
-    off = angle - mid
-    off = (off - 2 * math.pi * torch.round(off / (2 * math.pi))).abs()
-    dz = torch.as_tensor(dz, dtype=angle.dtype, device=angle.device)
-    w = _cosine(off, half, border) * _cosine(dz.abs(), *heart["reach_mm"])
-    (e0, e1), (a0, a1) = part["inner_mm"], part["section_mm2"]
-    inner = e0 + e1 * w
-    short, long = part["half_lengths_mm"]
-    ends = [(1 - (dz / end) ** 2).clamp_min(0) for end in (short, long)]
-    outer = torch.sqrt((inner**2 + a0 + a1 * w) * ends[1])
-    return inner * torch.sqrt(ends[0]), outer
+    return _walls(heart, when, angle, dz)[:2]
 
 
 def stroke_share(maps: Any) -> float:
@@ -102,8 +124,8 @@ def ventricle_truth(maps: Any) -> dict[str, Any]:
     """The left ventricle of the rendered ``maps`` of a heart with a :class:`HeartFunction`, on their
     grid and device: bool ``cavity`` and ``wall``, and, 0 outside the wall, ``thickening`` (the wall's
     thickness on the ray of each cell over that at end-diastole, less 1) and ``circumferential`` (the
-    cell's distance to the centre over what it was at end-diastole, less 1; tissue keeps its share of
-    the wall and its angle). Papillary muscles lie in the cavity, as in clinical contours. The numbers
+    length of the arc around the ventricle through the cell over what it was at end-diastole, less 1;
+    tissue keeps its share of the wall and its angle, so an arc that leaves the circle is longer). Papillary muscles lie in the cavity, as in clinical contours. The numbers
     beside them are those of the record: ``ejection_fraction``, ``stroke_share`` (:func:`stroke_share`), ``volume_ml``, ``area_mm2`` and
     ``contraction``."""
     import torch
@@ -119,19 +141,25 @@ def ventricle_truth(maps: Any) -> dict[str, Any]:
     y = cell_positions(h, maps.fov_mm[0], maps.oversample, maps.pd)[:, None] - cy
     angle, r = torch.atan2(*torch.broadcast_tensors(y, x)), torch.sqrt(x * x + y * y)
     dz = record["slice_z_mm"] - cz
-    inner, outer = wall_radii(heart, "now", angle, dz)
-    was_in, was_out = wall_radii(heart, "rest", angle, dz)
+    inner, outer, *turn = _walls(heart, "now", angle, dz)
+    was_in, was_out, *was_turn = _walls(heart, "rest", angle, dz)
     cavity = r <= inner
     wall = (r <= outer) & ~cavity
     thick, was = outer - inner, was_out - was_in
-    there = was_in + (r - inner) * was / thick.clamp_min(1e-6)
+    share = (r - inner) / thick.clamp_min(1e-6)
+
+    def arc(radius: Any, slopes: list[Any]) -> Any:
+        """Length per rad of the line of tissue that has the ``share`` of the wall inside it."""
+        return torch.hypot(radius, slopes[0] + share * (slopes[1] - slopes[0]))
+
+    length, rest = arc(r, turn), arc(was_in + share * was, was_turn)
     zero = torch.zeros_like(r)
     now = heart["now"]
     return {
         "cavity": cavity,
         "wall": wall,
         "thickening": torch.where(wall, thick / was.clamp_min(1e-6) - 1, zero),
-        "circumferential": torch.where(wall, r / there.clamp_min(1e-6) - 1, zero),
+        "circumferential": torch.where(wall, length / rest.clamp_min(1e-6) - 1, zero),
         "ejection_fraction": heart["ejection_fraction"],
         "stroke_share": heart["stroke_share"],
         "volume_ml": now["volume_ml"],

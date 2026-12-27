@@ -6,7 +6,13 @@ import math
 import pytest
 import torch
 from _patient import label
-from spectramr_io.heart_function import WALL_MOTION, HeartFunction, stroke_share, ventricle_truth
+from spectramr_io.heart_function import (
+    WALL_MOTION,
+    HeartFunction,
+    stroke_share,
+    ventricle_truth,
+    wall_radii,
+)
 from spectramr_io.lesion_carry import cell_positions, rest_points
 from spectramr_io.patient_motion import blood_outflow
 from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
@@ -161,24 +167,72 @@ def test_depth_grades_the_motion_and_a_scar_is_thin():
     assert float((lesion & truth["cavity"]).sum()) * cell < math.pi * 4.5**2 * 1.03
 
 
-def test_the_strain_is_smooth_and_that_of_points_followed_back_to_rest():
-    maps = ends(infarct("akinetic"))
-    now = ventricle_truth(maps[1])
-    wall = now["wall"]
-    for name in ("thickening", "circumferential"):
-        value = now[name]
-        step = (value[1:] - value[:-1])[wall[1:] & wall[:-1]].abs()
-        assert 0 < float(step.max()) < 0.05, "no jump from a cell to the next"
-        assert not value[~wall].any()
-    n = maps[1].pd.shape[0]
-    x = cell_positions(n, 360.0, 2, maps[1].pd)
-    here = torch.zeros_like(maps[1].pd)
-    was = rest_points(maps[0].record, maps[1].record, x[None], x[:, None], here)
-    centre = maps[0].record["lv_centre_mm"]
-    r0 = torch.hypot(was[0] - centre[0], was[1] - centre[1])
-    r1 = torch.hypot(x[None] - centre[0], x[:, None] - centre[1])
-    strain = (r1 / r0 - 1)[wall]
-    torch.testing.assert_close(now["circumferential"][wall], strain, atol=1e-3, rtol=0)
+def test_the_strain_is_that_of_short_lines_of_tissue_followed_back_to_rest():
+    """Two points beside each cell, on its share of the wall: their distance now over that at rest."""
+    for motion in ("normal", "akinetic", "dyskinetic"):
+        maps = ends(infarct(motion))
+        now, heart = ventricle_truth(maps[1]), maps[1].record["heart"]
+        for name in ("thickening", "circumferential"):
+            assert not now[name][~now["wall"]].any()
+        cell = now["wall"].nonzero()[::97]
+        at = angles(maps[1])[cell[:, 0], cell[:, 1]].double()
+        cx, cy, cz = maps[1].record["lv_centre_mm"]
+        dz = maps[1].record["slice_z_mm"] - cz
+        x = cell_positions(maps[1].pd.shape[0], 360.0, 2, maps[1].pd).double()
+        r = torch.hypot(x[cell[:, 1]] - cx, x[cell[:, 0]] - cy)
+        inner, outer = wall_radii(heart, "now", at, dz)
+        share, points = (r - inner) / (outer - inner), []
+        for step in (-1e-4, 1e-4):
+            inner, outer = wall_radii(heart, "now", at + step, dz)
+            radius = inner + share * (outer - inner)
+            points.append((cx + radius * torch.cos(at + step), cy + radius * torch.sin(at + step)))
+        z = torch.zeros_like(at)
+        was = [rest_points(maps[0].record, maps[1].record, u, v, z) for u, v in points]
+        long, before = (torch.hypot(a[0] - b[0], a[1] - b[1]) for a, b in (points, was))
+        got = now["circumferential"][cell[:, 0], cell[:, 1]].double()
+        torch.testing.assert_close(got, long / before - 1, atol=2e-3, rtol=0)
+        # On the border the wall runs outwards, and its lines are longer than those of a circle.
+        assert (float(got.max()) > 0.4) == (motion != "normal")
+
+
+@pytest.mark.parametrize("motion", ["akinetic", "dyskinetic"])
+def test_an_infarct_moves_alike_at_every_height_and_not_beyond_itself(motion):
+    kw = {**FINE, "matrix": 256, "slices": 9, "slice_mm": 6.0}
+    spec = infarct(motion, severity=1.0)
+    rest, now = (render_volume(spec, phase=p, **kw) for p in ENDS)
+    mid = rest[0].record["heart"]["window"][0]
+    high = rest[0].record["heart"]["reach_mm"][0]
+    seen = 0
+    for a, b in zip(rest, now, strict=True):
+        if abs(a.record["slice_z_mm"] - a.record["lv_centre_mm"][2]) > high:
+            continue
+        (was, wide), (thick, small) = thickness(a, mid), thickness(b, mid)
+        seen += 1
+        if motion == "akinetic":
+            assert small == pytest.approx(wide, rel=0.02) and thick == pytest.approx(was, rel=0.05)
+        else:
+            assert small > 1.05 * wide and thick < 0.97 * was
+    assert seen >= 7
+
+
+def test_a_small_infarct_costs_little_and_leaves_the_wall_beside_it():
+    share = {}
+    for severity in (0.01, 1.0):
+        spec = infarct("akinetic", "chronic", severity=severity)
+        stack = render_volume(spec, **{**FINE, "matrix": 256, "slices": 15, "slice_mm": 6.0})
+        heart = stack[0].record["heart"]
+        share[severity] = heart["ejection_fraction"]
+        mid, (high, border) = heart["window"][0], heart["reach_mm"]
+        for maps in stack:
+            dz = abs(maps.record["slice_z_mm"] - maps.record["lv_centre_mm"][2])
+            held = bool((torch.as_tensor(label(maps, "infarct"))).any())
+            # A scar's own wall is thin; on the thicker one of the border it goes on a little.
+            assert held <= (dz <= high + 0.5 * border), "the label ends where the region does"
+            if high + border < dz < 40:
+                assert thickness(maps, mid)[0] == pytest.approx(
+                    thickness(maps, mid + math.pi)[0], rel=0.05
+                )
+    assert share[0.01] > 0.54 and share[1.0] < 0.46
 
 
 def test_a_range_is_drawn_from_the_seed_and_changes_nothing_else():

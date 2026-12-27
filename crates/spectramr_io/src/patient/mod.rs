@@ -24,6 +24,7 @@ pub mod tissue;
 mod tumour;
 pub mod values;
 pub mod ventricle;
+mod wall;
 
 use crate::core::error::{Error, Result};
 pub use diseases::Disease;

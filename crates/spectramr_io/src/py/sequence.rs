@@ -244,15 +244,24 @@ fn sequence_sample_noise(
 /// The played `seq` without a state graph: `(periods, readouts)`, one period per RF pulse with its
 /// flip angle, phase and length, and per readout its period, receiver phase, dwell, the sample
 /// times from that pulse's centre and the gradient moment from it (cycles/m). `m1` is `int q dt`
-/// (cycles s / m) over the period, and for a readout up to its middle sample.
+/// (cycles s / m) over the period, and for a readout up to its middle sample. `spoiled` periods leave
+/// nothing transverse. The gradients come `gradient_delay_s` late.
 #[pyfunction]
+#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3]))]
 fn sequence_periods<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
     field_t: f64,
+    gradient_delay_s: [f64; 3],
 ) -> PyResult<(Dicts<'py>, Dicts<'py>)> {
     let seq = &seq.get().seq;
-    let p = py.detach(|| program(seq, field_t)).map_err(err)?;
+    let late = Gradients {
+        delay_s: gradient_delay_s,
+        ..Gradients::default()
+    };
+    let p = py
+        .detach(|| program_with(seq, field_t, &late))
+        .map_err(err)?;
     let periods = p
         .periods
         .iter()
@@ -261,6 +270,7 @@ fn sequence_periods<'py>(
             d.set_item("flip_deg", v.flip_deg)?;
             d.set_item("phase_rad", v.phase_rad)?;
             d.set_item("dt_s", v.dt_s)?;
+            d.set_item("spoiled", v.spoiled)?;
             d.set_item("q", v.q)?;
             d.set_item("m1", v.m1)?;
             Ok(d)
