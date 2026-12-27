@@ -58,7 +58,7 @@ def stack(maps: Any, op: str) -> tuple[TissueMaps, Callable]:
     slab(layers)  # refuses layers that differ in shape, device, spacing or labels
     step = layers[0].slice_mm / len(layers) if thick else layers[0].slice_mm
     tensors = {n: torch.stack([getattr(m, n) for m in layers]) for n in MAP_NAMES}
-    volume = replace(layers[0], slice_mm=step, **tensors)
+    volume = replace(layers[0], slice_mm=step, b0_hz=None, **tensors)
 
     def restore(out: TissueMaps, record_of: Callable) -> Any:
         new = tuple(

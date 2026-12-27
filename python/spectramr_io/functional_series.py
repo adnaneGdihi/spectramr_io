@@ -21,7 +21,6 @@ from spectramr_io.functional_basis import frames, play_basis, taylor_bound
 from spectramr_io.functional_components import activity, response_record, steady_signal, voxel_truth
 from spectramr_io.functional_layout import (
     PHYSIO_WEIGHT,
-    carried_field,
     checked,
     disturbed,
     heights,
@@ -41,6 +40,7 @@ from spectramr_io.functional_tissue import (
     chosen_t2_prime,
     published_record,
 )
+from spectramr_io.patient_field import carry_b0
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 __all__ = ["FIELDS", "FunctionalProtocol", "FunctionalSeries", "functional_series"]
@@ -248,8 +248,10 @@ def functional_series(
             "t2_prime_ms": prime[s],
         }
         this = of_slice(scanner, s, slices, slice_maps)
-        if field == "head" and poses.any():
-            slice_maps, this = carried_field(slice_maps, this)
+        # A number stays with the scanner.
+        if field == "head" and poses.any() and isinstance(this.b0_hz, torch.Tensor):
+            own = 0.0 if slice_maps.b0_hz is None else slice_maps.b0_hz
+            slice_maps, this = carry_b0(slice_maps, this.b0_hz + own), replace(this, b0_hz=0.0)
         out = None
         distinct, of_pose = np.unique(poses, axis=0, return_inverse=True)
         if method == "shared":

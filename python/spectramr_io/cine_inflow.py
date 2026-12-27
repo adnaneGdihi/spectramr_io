@@ -146,7 +146,12 @@ class Inflow:
         """The maps of ``phases``, each rendered once."""
         new = [p for p in dict.fromkeys(phases) if p not in self._maps]
         if new:
-            self._maps |= dict(zip(new, self._render(new), strict=True))
+            maps = self._render(new)
+            if any(m.b0_hz is not None for m in maps):
+                raise ValueError(
+                    "inflow: the blood that moves does not take a field of the tissue (b0_hz)"
+                )
+            self._maps |= dict(zip(new, maps, strict=True))
         return [self._maps[p] for p in phases]
 
     def _follow(self) -> None:

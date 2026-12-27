@@ -10,11 +10,10 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.scanner_errors import fat_suppressed
 from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = [
-    "PHYSIO_WEIGHT", "carried_field", "checked", "disturbed", "heights", "of_slice", "physio_weight",
+    "PHYSIO_WEIGHT", "checked", "disturbed", "heights", "of_slice", "physio_weight",
     "sample_places",
 ]  # fmt: skip
 
@@ -68,21 +67,6 @@ def of_slice(scanner: Any, s: int, slices: int, maps: Any) -> Any:
             raise ValueError(f"b0_spread_hz must be (3, slices, h, w), got {tuple(spread.shape)}")
         changes["b0_spread_hz"] = spread[:, s].contiguous()
     return replace(scanner, **changes) if changes else scanner
-
-
-def carried_field(maps: Any, scanner: Any) -> tuple[Any, Any]:
-    """``(maps, scanner)`` of one slice with the map ``scanner.b0_hz`` given to the cells as a chemical
-    shift, so that it goes where they go. A number stays with the scanner. Fat is suppressed here, by
-    its own shift, as in a head at rest: the plays would take the field for a part of it."""
-    import torch
-
-    if not isinstance(scanner.b0_hz, torch.Tensor):
-        return maps, scanner
-    if scanner.errors is not None:
-        maps = fat_suppressed(maps, scanner.errors.fat_suppression)
-        scanner = replace(scanner, errors=replace(scanner.errors, fat_suppression=0.0))
-    shift = scanner.b0_hz.double() / (42.577 * float(maps.field_t))  # as the plays turn ppm into Hz
-    return replace(maps, ppm=(maps.ppm + shift).to(maps.ppm)), replace(scanner, b0_hz=0.0)
 
 
 def heights(maps: Sequence[Any]) -> list[float]:
