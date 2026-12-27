@@ -7,6 +7,7 @@ use super::dicom_pixels::{Frame, Sample, decode};
 use super::dicom_plan::Plan;
 use super::scoped_par;
 use super::select::gather;
+use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
@@ -30,26 +31,31 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
         }
     };
     let one = |h: &Header, s: &Slice, samples: &Samples, dst: &mut [T]| -> Res<()> {
-        put(h, s, samples.frame(h, s.frame)?, dst);
-        Ok(())
+        samples.with(h, s.frame, |f| put(h, s, f, dst))
     };
     if plan.files.len() == 1 {
         if plan.picked.is_empty() {
             return Ok(());
         }
-        if let Some(at) = h0.pixel_at.filter(|_| plan.picked.len() < h0.frames) {
+        if let Some(at) = h0
+            .pixel_at
+            .filter(|_| h0.tiles == 0 && plan.picked.len() < h0.frames)
+        {
             let src = h0.src.open()?;
             return scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
                 with_frame(&src, h0, at, s.frame, |f| put(h0, s, f, dst))
             });
         }
-        let samples = pixel_samples(h0)?.for_header(h0);
+        let samples = match &plan.samples {
+            Some(s) => s.clone(),
+            None => Arc::new(pixel_samples(h0)?),
+        };
         return scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
             one(h0, s, &samples, dst)
         });
     }
     scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
         let h = &plan.files[s.file];
-        one(h, s, &pixel_samples(h)?.for_header(h), dst)
+        one(h, s, &pixel_samples(h)?, dst)
     })
 }

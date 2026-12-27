@@ -1,6 +1,7 @@
 //! Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 
 use super::core::ismrmrd::Ismrmrd;
+use super::core::ismrmrd_flags::{exclusion, is_kept, is_reversed_or_compressed};
 use super::core::ismrmrd_header::header_fields;
 use super::core::reader::Reader;
 use super::read::{Record, dict, read_src_out, record, selector, to_py};
@@ -69,6 +70,14 @@ fn ismrmrd_slices(
         .map_err(|e| to_py(Ismrmrd::FORMAT, e))
 }
 
+/// `(imaging, reversed_or_compressed)` of an acquisition's flag word, by the reader's rules with
+/// nothing included.
+#[pyfunction]
+fn ismrmrd_flags(flags: u64) -> PyResult<(bool, bool)> {
+    let excluded = exclusion(&[]).map_err(|e| to_py(Ismrmrd::FORMAT, e))?;
+    Ok((is_kept(flags, excluded), is_reversed_or_compressed(flags)))
+}
+
 /// The ISMRMRD XML header text as a dict: the reader's scalars of `<encoding>` number `encoding`
 /// plus vendor, receiver channels, slice geometry, echo train, sequence name, averages and
 /// bandwidth. An element absent from the header is `None`; malformed XML or a value that is not
@@ -87,6 +96,7 @@ fn ismrmrd_header<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(ismrmrd_flags, m)?)?;
     m.add_function(wrap_pyfunction!(ismrmrd_header, m)?)?;
     m.add_function(wrap_pyfunction!(ismrmrd_slices, m)?)?;
     m.add_function(wrap_pyfunction!(read_ismrmrd, m)?)?;

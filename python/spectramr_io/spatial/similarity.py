@@ -15,6 +15,16 @@ __all__ = ["BINS", "METRICS", "mean_squares", "mutual_information"]
 BINS = 32
 
 
+def cubic_weights(f: Any) -> Any:
+    """The weights ``(..., 4)`` of the uniform cubic B-spline on its four nearest knots, at the
+    fraction ``f`` ``(..., 1)`` past the second."""
+    import torch
+
+    g = 1 - f
+    middle = (4 - 6 * f * f + 3 * f**3, 4 - 6 * g * g + 3 * g**3)
+    return torch.cat((g**3, *middle, f**3), -1) / 6
+
+
 def _spline(x: Any, *, slope: bool = False) -> tuple[Any, ...]:
     """The four bins that ``x`` in [0, 1] falls on, its cubic B-spline weight on each, and the
     derivative of the weights with ``x`` on request: ``(..., 4)`` each."""
@@ -24,11 +34,10 @@ def _spline(x: Any, *, slope: bool = False) -> tuple[Any, ...]:
     low = at.floor().clamp(max=BINS - 3)
     f = (at - low)[..., None]
     bins = low.long()[..., None] + torch.arange(-1, 3, device=x.device)
-    g = 1 - f
-    middle = (4 - 6 * f * f + 3 * f**3, 4 - 6 * g * g + 3 * g**3)
-    weights = torch.cat((g**3, *middle, f**3), -1) / 6
+    weights = cubic_weights(f)
     if not slope:
         return bins, weights
+    g = 1 - f
     turn = (3 * f * f / 2 - 2 * f, 2 * g - 3 * g * g / 2)
     return bins, weights, torch.cat((-g * g / 2, *turn, f * f / 2), -1) * (BINS - 3)
 

@@ -66,7 +66,8 @@ __device__ void ft_descend(const M& model, const FtLm& job, const double* lo, co
         }
         for (int j = 0; j < p; j++) step[j] = -g[j];
         ft_sub(b, d, step, p);
-        double trial[FT_LM] = {th[0], th[1], th[2], th[3]};
+        double trial[FT_LM];
+        for (int j = 0; j < FT_LM; j++) trial[j] = th[j];
         for (int j = 0; j < p; j++) trial[j] = min(max(trial[j] + step[j], lo[j]), hi[j]);
         double small = 0.0, size = 0.0, predicted = 0.0;
         for (int j = 0; j < p; j++) {
@@ -230,3 +231,6 @@ FT_LM_KERNEL(ft_lm_ivim, (FtIvim{consts[0], consts[1], consts[2], consts + 3, e}
 FT_LM_KERNEL(ft_lm_tofts, (FtTofts<true>{consts[0], consts + 1, e}))
 FT_LM_KERNEL(ft_lm_tofts2, (FtTofts<false>{consts[0], consts + 1, e}))
 FT_LM_KERNEL(ft_lm_gamma, (FtGamma{consts + 1, e, (unsigned)consts[0]}))
+FT_LM_KERNEL(ft_lm_buxton, (FtBuxton{consts, e}))
+FT_LM_KERNEL(ft_lm_wassr, (FtLorentz<1>{consts, e}))
+FT_LM_KERNEL(ft_lm_cest, (FtLorentz<3>{consts, e}))

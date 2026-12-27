@@ -17,11 +17,11 @@ pub type Ornt = [(usize, bool); 3];
 
 pub const RAS: Ornt = [(0, false), (1, false), (2, false)];
 
-type M3 = [[f64; 3]; 3];
+pub(super) type M3 = [[f64; 3]; 3];
 
 const RANK_TOL: f64 = 1e-7;
 
-fn mul(a: &M3, b: &M3) -> M3 {
+pub(super) fn mul(a: &M3, b: &M3) -> M3 {
     let mut o = [[0.0; 3]; 3];
     for (i, row) in o.iter_mut().enumerate() {
         for (j, v) in row.iter_mut().enumerate() {

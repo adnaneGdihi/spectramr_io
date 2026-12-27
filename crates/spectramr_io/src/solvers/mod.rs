@@ -20,7 +20,7 @@
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
 //! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
-//! [`fit`], [`dynamic`], [`qmri`], [`sparsity`]) owns one directory here and
+//! [`fit`], [`dynamic`], [`qmri`], [`sparsity`], [`contrast`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -53,6 +53,7 @@
 //! iterate. An item with all-zero data or maps is [`methods::run`]'s to report.
 pub mod algo;
 pub mod check;
+pub mod contrast;
 mod cpu_loops;
 pub mod denoised;
 pub mod dynamic;
@@ -90,6 +91,7 @@ pub trait Backend:
     + noncart::Ops
     + nonlinear::Ops
     + signal::Ops
+    + contrast::Ops
     + field::Ops
     + field::Regions
     + fit::Ops
@@ -112,6 +114,7 @@ impl<S> Backend for S where
         + noncart::Ops
         + nonlinear::Ops
         + signal::Ops
+        + contrast::Ops
         + field::Ops
         + field::Regions
         + fit::Ops

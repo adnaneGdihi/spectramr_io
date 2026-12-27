@@ -1,0 +1,8 @@
+path,loc,backend,role,ids,summary
+python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
+python/spectramr_io/cleanup/bspline.py,32,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
+python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
+python/spectramr_io/cleanup/diffusion.py,99,py,owner,R-CLEANUP-005,Per-volume registration and b-vector rotation
+python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift unringing of two k-space shares
+python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
+python/spectramr_io/cleanup/susceptibility.py,240,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
