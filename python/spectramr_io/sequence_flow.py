@@ -24,6 +24,7 @@ import math
 
 import numpy as np
 
+from spectramr_io._kept import Kept, frozen
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_blocks import RASTER, Geometry, Writer, up
 from spectramr_io.sequence_library import _family, _gradient_echo
@@ -31,10 +32,18 @@ from spectramr_io.sequence_library import _family, _gradient_echo
 __all__: list[str] = []
 
 _AXES = "xyz"
+#: Of the lobe times that one search tries, some ten.
+_TRIALS = Kept(64)
 
 
 def _trial(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
-    """``M1`` (cycles s / m) at the central echo with the lobes' time left empty."""
+    """``M1`` (cycles s / m) at the central echo with the lobes' time left empty, one for all
+    encodings."""
+    key = frozen(list(vars(g).values())), lobe_us, frozen(sorted(timing.items()))
+    return _TRIALS.of(None, key, lambda: _played(g, lobe_us, timing))
+
+
+def _played(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
     from spectramr_io.flow_moments import echo_moments
 
     w = Writer(Geometry(**{**g.__dict__, "matrix": (2, g.matrix[1])}))
@@ -73,8 +82,10 @@ def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timi
     while True:
         try:
             areas = plan(us)
-        except ValueError:  # the lobes this long do not fit into te_ms
-            high = us
+        except ValueError as err:
+            if "te_ms" not in str(err):  # such as a tr_ms too short, whatever the lobes
+                raise
+            high = us  # the lobes this long do not fit into te_ms
         else:
             if areas is not None:
                 break

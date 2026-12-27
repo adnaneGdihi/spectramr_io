@@ -16,9 +16,9 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.flow_moments import readout_times
+from spectramr_io.sequence_read import read_periods
 
 __all__ = ["Edges", "beyond_columns", "edges", "split"]
 
@@ -56,18 +56,21 @@ def edges(seq: Any, field_t: float) -> Edges:
 
 
 def _edges(seq: Any, field_t: float) -> Edges:
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
-    rows = []
-    for readout, times in zip(readouts, readout_times(seq, periods, readouts), strict=True):
-        n, steps = len(times), np.diff(np.asarray(readout["q"]), axis=0)
-        mean = steps.mean(axis=0) if n > 1 else np.zeros(3)
-        size = np.linalg.norm(mean)
-        flat = size > 0 and np.abs(steps - mean).max() < 1e-3 * size
-        low, high = (-(n // 2 + 0.5) / n, (n - n // 2 - 0.5) / n) if flat else (-np.inf, np.inf)
-        if mean[np.abs(mean).argmax()] < 0:  # read backwards: pixel ``n // 2`` still is the middle
-            low, high = -high, -low
-        rows.append([*mean, times[n // 2], low, high])
-    out = np.array(rows).reshape(-1, 6)
+    readouts, times = read_periods(seq, field_t)[2], readout_times(seq, field_t)
+    out, sizes = np.zeros((len(times), 6)), np.array([len(t) for t in times], dtype=np.int64)
+    for n in np.unique(sizes):
+        same = np.flatnonzero(sizes == n)
+        steps = np.diff(np.stack([readouts[i]["q"] for i in same]), axis=1)
+        mean = steps.mean(axis=1) if n > 1 else np.zeros((len(same), 3))
+        size = np.linalg.norm(mean, axis=1)
+        off = np.abs(steps - mean[:, None]).max(axis=(1, 2), initial=0.0)
+        flat = (size > 0) & (off < 1e-3 * size)
+        low, high = (np.where(flat, v / n, np.inf) for v in (n // 2 + 0.5, n - n // 2 - 0.5))
+        # Read backwards, pixel ``n // 2`` still is the middle.
+        back = np.take_along_axis(mean, np.abs(mean).argmax(1)[:, None], 1)[:, 0] < 0
+        middle = [times[i][n // 2] for i in same]
+        ends = np.where(back, high, low), np.where(back, low, high)
+        out[same] = np.column_stack([mean, middle, -ends[0], ends[1]])
     return Edges(out[:, :3], out[:, 3], out[:, 4], out[:, 5])
 
 

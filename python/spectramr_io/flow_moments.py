@@ -9,8 +9,8 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
 from spectramr_io._kept import Kept
+from spectramr_io.sequence_read import read_periods
 
 __all__ = ["echo_moments", "readout_gains", "readout_times", "since_centre"]
 
@@ -27,8 +27,13 @@ def echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[dict]]:
 
 
 def _echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
-    roles = _native.sequence_pulse_roles(seq.native)
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
+    roles, periods, readouts = read_periods(seq, field_t)
+    if not any(refocusing for _, refocusing in roles):  # every pulse starts anew
+        if not readouts:
+            return np.zeros((0, 3)), roles
+        middle = [(r["t_s"][len(r["t_s"]) // 2], r["q"][len(r["t_s"]) // 2]) for r in readouts]
+        t, at = (np.stack(v) for v in zip(*middle, strict=True))
+        return t[:, None] * at - np.array([r["m1"] for r in readouts]), roles
     of_period: list[list[int]] = [[] for _ in periods]
     for i, r in enumerate(readouts):
         of_period[r["period"]].append(i)
@@ -71,11 +76,10 @@ def readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
     return _GAINS.of(seq.native, float(field_t), lambda: _readout_gains(seq, float(field_t)))
 
 
-def readout_times(seq: Any, periods: list, readouts: list) -> list[np.ndarray]:
-    """For each of the ``readouts`` of ``sequence_periods`` the times of its samples in s since the
-    excitation."""
+def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:
+    """For each readout of ``seq`` the times of its samples in s since the excitation."""
     start, time = [], 0.0
-    roles = _native.sequence_pulse_roles(seq.native)
+    roles, periods, readouts = read_periods(seq, field_t)
     for (_, refocusing), period in zip(roles, periods, strict=True):
         time = time if refocusing else 0.0
         start.append(time)
@@ -86,8 +90,7 @@ def readout_times(seq: Any, periods: list, readouts: list) -> list[np.ndarray]:
 def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
     import torch
 
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
-    times = readout_times(seq, periods, readouts)
+    readouts, times = read_periods(seq, field_t)[2], readout_times(seq, field_t)
     out: list = [None] * len(readouts)
     sizes = np.array([len(t) for t in times])
     for size in np.unique(sizes):
@@ -111,15 +114,12 @@ def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
 
 def _largest_net(seq: Any, field_t: float) -> float:
     """The largest net gradient moment (cycles/m) of a repetition, the last left out."""
-    roles = _native.sequence_pulse_roles(seq.native)
-    periods, _ = _native.sequence_periods(seq.native, field_t)
-    nets: list[np.ndarray] = []
-    for (excitation, _), period in zip(roles, periods, strict=True):
-        if excitation:
-            nets.append(np.zeros(3))
-        if nets:
-            nets[-1] += np.asarray(period["q"])
-    return float(np.max([np.linalg.norm(n) for n in nets[1:-1]], initial=0.0))
+    roles, periods, _ = read_periods(seq, field_t)
+    repetition = np.cumsum([excitation for excitation, _ in roles], dtype=np.int64) - 1
+    nets = np.zeros((repetition.max(initial=-1) + 1, 3))
+    of = repetition >= 0
+    np.add.at(nets, repetition[of], np.array([p["q"] for p in periods]).reshape(-1, 3)[of])
+    return float(np.linalg.norm(nets[1:-1], axis=1).max(initial=0.0))
 
 
 def _turns(gains: np.ndarray, vmax_m_s: Any) -> np.ndarray:

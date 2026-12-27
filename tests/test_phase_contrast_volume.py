@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import gpu, scanner_at_rest, scanner_closed
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
@@ -234,3 +234,22 @@ def test_cpu_and_cuda_agree():
         layers, flow = patient(device=device, heartbeat=Heartbeat(900.0))
         out.append(acquire_volume_phase_contrast(layers, SCANNER, flow=flow, **SCAN).kspace.cpu())
     assert float((out[0] - out[1]).norm() / out[0].norm()) < 2e-6
+
+
+def test_the_encodings_share_the_tissue_at_rest(monkeypatch):
+    layers, flow = patient(heartbeat=Heartbeat(900.0))
+    rng = np.random.default_rng(2)
+    kw = SCAN | {"flow": flow, "axes": ("x", "z"), "sampling": rng.random((3, 3, NZ, N)) < 0.5}
+    sizes, at_rest = [], scanner_closed.at_rest
+
+    def counted(reads, *args, **given):
+        sizes.append(len(reads))
+        return at_rest(reads, *args, **given)
+
+    monkeypatch.setattr(scanner_closed, "at_rest", counted)
+    together = acquire_volume_phase_contrast(layers, SCANNER, **kw)
+    assert sizes == [3]
+    monkeypatch.setattr(scanner_at_rest, "_alike", lambda a, b: False)
+    alone = acquire_volume_phase_contrast(layers, SCANNER, **kw)
+    assert sizes == [3, 1, 1, 1]
+    assert float((together.kspace - alone.kspace).norm() / alone.kspace.norm()) < 1e-7

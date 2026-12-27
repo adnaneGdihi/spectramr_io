@@ -622,8 +622,8 @@ in double precision, up to 5 m/s, a `venc_cm_s` of 5, an echo time of 20 ms and 
 samples, the signal of the blood is within 7e-7. What the motion changes is a part of that signal and is
 within 2e-6 of itself, the limit of single precision: the sum over all cells and lines gives 1.4e-6.
 
-96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.7 s and 0.7 GiB on a P100 (the first scan 3
-to 4 s, which writes and reads the four sequences).
+96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.3 s and 0.4 GiB on a P100 (the first scan
+2.6 s, which writes and reads the four sequences).
 
 ## Gas (`patient_susceptibility`)
 

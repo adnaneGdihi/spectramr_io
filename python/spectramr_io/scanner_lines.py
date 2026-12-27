@@ -254,7 +254,7 @@ def played_kspace(
     ideal_spoiling: bool,
 ) -> tuple[Any, int, float]:
     """``((coil, line, nx) k-space, transforms, relative error of the expansion)``; the arguments are
-    those of ``scanner_closed._kspace``."""
+    those of ``scanner_at_rest.at_rest``."""
     import numpy as np
     import torch
 
