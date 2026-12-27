@@ -79,6 +79,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- `spectramr_io.fmri`: `smooth` (by FWHM, inside a mask), F contrasts, a mixed-effects group model
+  (`fit_group`) and a sign-flip test with family-wise p values of voxels and clusters
+  (`sign_flip_test`). CPU and CUDA. See `docs/fmri.md`.
+- `spatial.mask_tools.components`: same labels, faster (18 times on sparse masks, about 2 on solid ones).
 
 ## [0.1.0]
 

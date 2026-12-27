@@ -51,26 +51,32 @@ def components(mask: Any) -> Any:
     import torch
 
     n = mask.numel()
-    out = torch.arange(n, device=mask.device).view(mask.shape)
-    out = torch.where(mask, out, n)
-    while True:
-        low = out
-        for axis in range(mask.ndim):
-            for by in (1, -1):
-                low = torch.minimum(low, _shifted(out, axis, by, n))
-        low = torch.where(mask, low, n).flatten()
-        # Hook each piece's root to the lowest label seen from it, then follow the links down.
-        root = torch.arange(n + 1, device=mask.device)
-        root.scatter_reduce_(0, out.flatten(), low, "amin")
+    voxel = mask.flatten().nonzero()[:, 0]  # rising, so the lowest place is the lowest index
+    place = torch.empty(n, dtype=torch.long, device=mask.device)
+    place[voxel] = torch.arange(len(voxel), device=mask.device)
+    place = place.view(mask.shape)
+    pairs = []
+    for axis, size in enumerate(mask.shape):
+        low, high = mask.narrow(axis, 0, size - 1), mask.narrow(axis, 1, size - 1)
+        both = low & high
+        ends = (place.narrow(axis, at, size - 1)[both] for at in (0, 1))
+        pairs.append(torch.stack(tuple(ends)))
+    a, b = torch.cat(pairs, 1)
+    root = torch.arange(len(voxel), device=mask.device)
+    while len(a):
+        # Hook the higher root of each pair to the lower, then follow the links down.
+        root.scatter_reduce_(0, torch.maximum(a, b), torch.minimum(a, b), "amin")
         while True:
             down = root[root]
             if torch.equal(down, root):
                 break
             root = down
-        new = root[low].view(mask.shape)
-        if torch.equal(new, out):
-            return out
-        out = new
+        a, b = root[a], root[b]
+        apart = a != b
+        a, b = a[apart], b[apart]
+    out = torch.full((n,), n, device=mask.device)
+    out[voxel] = voxel[root]
+    return out.view(mask.shape)
 
 
 def _largest(mask: Any) -> Any:

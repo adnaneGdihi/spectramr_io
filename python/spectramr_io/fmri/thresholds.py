@@ -1,4 +1,4 @@
-"""Tail probabilities of Student's t and thresholds that account for the number of voxels."""
+"""Tail probabilities of Student's t and Fisher's F, and thresholds that account for the number of voxels."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Threshold", "bonferroni_threshold", "fdr_threshold", "t_to_p", "t_to_z"]
+__all__ = ["Threshold", "bonferroni_threshold", "f_to_p", "fdr_threshold", "t_to_p", "t_to_z"]
 
 _STEPS = 200  # terms of the continued fraction; it converges like sqrt(dof)
 _TINY = 1e-300
@@ -53,6 +53,16 @@ def t_to_p(t: Any, dof: int) -> Any:
         raise ValueError(f"dof must be at least 1, got {dof}")
     t2 = t.double().square()
     return _beta(dof / 2, 0.5, dof / (dof + t2), t2 / (dof + t2)).clamp(0, 1)
+
+
+def f_to_p(f: Any, dof: tuple[int, int]) -> Any:
+    """The upper tail of ``f`` with ``dof`` (numerator, denominator) degrees of freedom, float64."""
+    over, under = dof
+    if not min(dof) >= 1:
+        raise ValueError(f"both degrees of freedom must be at least 1, got {dof}")
+    scaled = over * f.double().clamp(min=0)
+    total = under + scaled
+    return _beta(under / 2, over / 2, under / total, scaled / total).clamp(0, 1)
 
 
 def p_to_z(p: Any, t: Any) -> Any:
