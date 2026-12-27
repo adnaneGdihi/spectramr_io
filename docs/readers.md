@@ -60,7 +60,8 @@ the paths in a dataset index do not change. spectramr_io makes no copies: the ca
 - `staged_stats()` counts opens since the process started: `served` from a copy, `source` from the
   file itself. A cached HDF5 handle is not opened again, so these are opens, not reads.
 - The entries survive `fork`. `staged_clear()` drops them all.
-- `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use.
+- `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use;
+  a DICOM folder gives its files (`read.dicom_files`).
 
 ## Deflated `.npz` members (`read_npy`, streamed)
 
