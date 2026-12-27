@@ -31,6 +31,7 @@ from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, _turns, echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat, _shares
+from spectramr_io.volume_flow import VolumeFlow
 
 __all__ = [
     "VelocityField", "flowing_field", "moment_nodes", "readout_frames", "sample_weights", "with_changes",
@@ -49,7 +50,9 @@ class VelocityField:
     """``velocity_cm_s`` float32 ``(3, h, w)`` or ``(T, 3, h, w)``, cm/s along x, y and z on the
     object grid; ``T`` frames spread evenly over a beat. With ``heartbeat`` each readout takes the
     frame its excitation falls in; else ``frame``, or with ``frame=None`` the mean over the beat.
-    ``inflow`` adds the time-of-flight enhancement of the through-plane speed to a gradient echo."""
+    ``inflow`` adds the time-of-flight enhancement of the through-plane speed to a gradient echo.
+    ``along``, a ``volume_flow.VolumeFlow`` of one layer, gives for its cells the way their blood has
+    come in the slice instead, and so the pulses it has seen."""
 
     velocity_cm_s: Any
     heartbeat: Heartbeat | None = None
@@ -57,6 +60,7 @@ class VelocityField:
     velocity_phase: bool = True
     inflow: bool = True
     record: dict = field(default_factory=dict)
+    along: VolumeFlow | None = None
 
     def __post_init__(self) -> None:
         import torch
@@ -73,6 +77,10 @@ class VelocityField:
             raise ValueError(f"frame must be in [0, {v.shape[0]}), got {self.frame}")
         if self.frame is not None and self.heartbeat is not None:
             raise ValueError("give frame or heartbeat, not both")
+        if self.along is not None:
+            here = ((1, *v.shape[2:]), v.shape[0], v.device)
+            if (self.along.shape, self.along.frames, self.along.cells.device) != here:
+                raise ValueError(f"along must be a VolumeFlow of (shape, frames, device) {here}")
 
     @property
     def frames(self) -> int:
@@ -166,6 +174,37 @@ def _inflow(seq: Any, maps: Any, v_z: Any, moving: Any, b1: Any, pulses: list, e
     return out
 
 
+def _inflow_along(
+    along: VolumeFlow | None, frame: int | None, ratio: Any, seq: Any, maps: Any, b1: Any,
+    pulses: list, events: list,
+) -> Any:  # fmt: skip
+    """``ratio`` with the enhancement of the cells of ``along`` by the way of their blood; a spin echo
+    and a prepared scan have none, as in ``_inflow``."""
+    import torch
+
+    if along is None or len(pulses) < 2:
+        return ratio
+    if any(p["refocusing"] for p in pulses) or not all(p["excitation"] for p in pulses):
+        return ratio
+    from spectramr_io.blood_flow import _balanced
+
+    if _balanced(seq, maps.field_t, float(maps.slice_mm)):
+        raise ValueError(
+            "velocity field: the inflow along a path in the slice is that of a spoiled gradient echo; "
+            "a balanced sequence needs inflow=False or vessels drawn as discs"
+        )
+    scale = b1 if isinstance(b1, torch.Tensor) else torch.full_like(maps.pd, float(b1))
+    out, cells = ratio.clone(), along.cells
+    out.view(-1)[cells] = along.enhancement(
+        frame, tr_s=float(events[0].tr_s),
+        flip_rad=torch.deg2rad(
+            events[0].flip_excitation_deg * scale.expand_as(maps.pd).flatten()[cells].double()
+        ),
+        t1_s=maps.t1_ms.flatten()[cells].double() * 1e-3,
+    )  # fmt: skip
+    return out
+
+
 def flowing_field(
     run: Callable[..., Any], seq: Any, maps: Any, scanner: Any, noise_seed: int | None, name: str
 ) -> Any:
@@ -208,6 +247,7 @@ def _factors(
         ratio = torch.ones_like(maps.pd, dtype=torch.float64)
         if flow.inflow:
             ratio = _inflow(seq, maps, now[2].abs(), moving, b1, pulses, events)
+            ratio = _inflow_along(flow.along, frame, ratio, seq, maps, b1, pulses, events)
         speed = now.double() * 1e-2
         vmax = speed.abs().amax(dim=(1, 2)).cpu().numpy()
         for some, lost in split(of, every, chosen, where, speed.flatten(1) * flow.velocity_phase):
