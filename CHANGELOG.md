@@ -150,6 +150,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (`fit_group`) and a sign-flip test with family-wise p values of voxels and clusters
   (`sign_flip_test`). CPU and CUDA. See `docs/fmri.md`.
 - `spatial.mask_tools.components`: same labels, faster (18 times on sparse masks, about 2 on solid ones).
+- A paired NIfTI or DICOM target keeps the affine of its own file. It was served with the input's when
+  the two differed, so a pair on two grids passed as one and was registered from a wrong position.
 
 ## [0.1.0]
 
