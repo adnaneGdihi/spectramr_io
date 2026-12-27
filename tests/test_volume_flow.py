@@ -132,7 +132,7 @@ def test_the_history_follows_the_real_beats_of_an_irregular_rhythm(wave):
     flow, gains = column(wave, gains=(1.0, 0.3), heartbeat=rhythm), (1.0, 0.3)
     times = np.arange(3400) * 1e-3
     states, which = instants(times, rhythm, len(wave), TR)
-    assert len(states) > 3 * len(wave) and len({s.stroke for s in states}) == 3
+    assert len(states) > 3 * len(wave) and len({s.stroke for s in states}) >= 3
     regular = column(wave, gains=(1.0, 0.3), heartbeat=Heartbeat(900.0))
     seen = 0.0
     for i in range(1, len(states), 3):

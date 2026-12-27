@@ -24,13 +24,13 @@ import numpy as np
 
 from spectramr_io.scanner_factor import skeleton
 
-__all__ = ["TOLERANCE", "Lines", "Motion", "by_line", "lines_of", "phasor", "summed"]
+__all__ = ["TOLERANCE", "AtRest", "Lines", "Motion", "by_line", "lines_of", "phasor", "summed"]
 
 #: Error the fit may leave in any cell, over its signal at rest, and to which its rows are chosen: at
 #: first and if that is not enough.
 TOLERANCE, _CHOSEN = 3e-7, (3e-8, 1e-8)
 #: Points the rows are chosen on, and others the fit is measured on.
-_MADE, _UNSEEN = 448, 192
+_MADE, _UNSEEN = 512, 192
 #: First moments closer than this, cycles s/m, turn no blood noticeably.
 _SAME = 1e-10
 #: Voxels across a tile.
@@ -94,6 +94,18 @@ class Motion:
     def of(self, vessel: Any) -> Any:
         """The speeds of cells of the ``vessel`` ``(n,)``."""
         return self.speed[vessel] if self.each is None else self.each
+
+
+@dataclass(frozen=True, eq=False)
+class AtRest:
+    """What a cell at rest has in the samples but for the phase of its place. ``along(samples, cells, exact)``
+    ``(sample, n)`` is that of the cells themselves, complex64, or complex128 if ``exact``, and
+    ``of(values)`` ``(sample, m)`` complex128 that of cells with the ``values`` ``(k, m)`` instead of the
+    ``(k, n)`` of :attr:`values`, first the off-resonance."""
+
+    along: Callable[..., Any]
+    values: Any
+    of: Callable[[Any], Any]
 
 
 def _faded(moment: Any, sigma: Any) -> Any:
@@ -161,18 +173,14 @@ def _tiles(where_m: Any, most_k: tuple[Any, Any], most: int) -> _Tiles:
 
 
 def _samples(
-    off: Any,
-    unit: Any,
-    vessel: Any,
-    states: Sequence[Motion],
-    speeds: Any,
-    widest: Any,
+    off: Any, unit: Any, vessel: Any, values: Any, states: Sequence[Motion], speeds: Any, widest: Any,
     reach: Any,
-) -> tuple[Any, ...]:
-    """``(off (2, points), velocity (3, points), sigma (points,), cells (points,))`` that stand for the
-    cells in the fits: any place in a tile, velocity and spread in the ranges of the cells and states,
-    as few cells or none may lie between others, first the ends of all ranges; and cells all along the
-    vessels."""
+) -> tuple[Any, ...]:  # fmt: skip
+    """``(off (2, points), velocity (3, points), sigma (points,), values (k, _MADE), cells (_UNSEEN,))`` that
+    stand for the cells in the fits: any place in a tile, velocity, spread and ``values`` in the ranges of
+    the cells and states, as few cells or none may lie between others, first the ends of all ranges. The
+    error is measured on ``cells``: for each of ``values`` those nearest to steps from its least to its most, as
+    a few cells may be far from all others."""
     import torch
 
     speeds = torch.cat([speeds, torch.stack([s.speed for s in states])])
@@ -181,17 +189,39 @@ def _samples(
     sigma = off.new_zeros((1, off.shape[1])) if widest is None else widest[None]
     for s in states:
         sigma = sigma if s.sigma is None else torch.maximum(sigma, s.sigma[None])
-    values = torch.cat([off.repeat(1, 2), torch.cat(most, 1), sigma.repeat(1, 2)])
-    low, high = values.amin(1), values.amax(1)
+    ranges = torch.cat([off.repeat(1, 2), torch.cat(most, 1), sigma.repeat(1, 2)])
+    low, high = ranges.amin(1), ranges.amax(1)
     low[-1] = 0.0
-    ends, count = np.array(list(product((0.0, 1.0), repeat=len(values)))), _MADE + _UNSEEN
-    drawn = np.random.default_rng(0).random((count - len(ends), len(values)))
+    least, largest = values.amin(1), values.amax(1)
+    corners = np.array(list(product((0.0, 1.0), repeat=len(ranges))))
+    more = np.random.default_rng(1)
+    # Every corner with the least and with the most off-resonance.
+    of_values = more.integers(0, 2, (2 * len(corners), len(values))).astype(np.float64)
+    of_values[:, 0] = np.repeat([0.0, 1.0], len(corners))
+    corners = np.concatenate([corners, corners])
+    drawn = np.random.default_rng(0).random((_MADE + _UNSEEN - len(corners), len(ranges)))
     # Closer together towards the ends, where a fit is worst.
-    share = np.concatenate([ends, 0.5 - 0.5 * np.cos(np.pi * drawn)]).T
-    taken = low[:, None] + (high - low)[:, None] * torch.as_tensor(share, device=off.device)
-    turn = np.random.default_rng(1).permutation(count)
-    cells = torch.as_tensor(turn, device=off.device) * off.shape[1] // count
-    return taken[:2], taken[2:5], taken[5], cells
+    bend = lambda v: 0.5 - 0.5 * np.cos(np.pi * v)  # noqa: E731
+    on = lambda v: torch.as_tensor(v.T, device=off.device)  # noqa: E731
+    share = on(np.concatenate([corners, bend(drawn)]))
+    taken = low[:, None] + (high - low)[:, None] * share
+    drawn = bend(more.random((_MADE - len(corners), len(values))))
+    share = on(np.concatenate([of_values, drawn]))
+    made = least[:, None] + (largest - least)[:, None] * share
+    return taken[:2], taken[2:5], taken[5], made, _by_value(values, least, largest)
+
+
+def _by_value(values: Any, least: Any, largest: Any) -> Any:
+    """The ``(_UNSEEN,)`` cells of :func:`_samples` that the error is measured on."""
+    import torch
+
+    k = len(values)
+    each = -(-_UNSEEN // k)
+    steps = torch.linspace(0.0, 1.0, each, dtype=values.dtype, device=values.device)
+    rising, order = values.sort(dim=1)
+    at = torch.searchsorted(rising, least[:, None] + (largest - least)[:, None] * steps)
+    found = order.gather(1, at.clamp_max(values.shape[1] - 1))
+    return found.T.flatten()[:_UNSEEN]
 
 
 def _groups(pieces: list, most: int) -> Iterator[list]:
@@ -207,16 +237,14 @@ def _groups(pieces: list, most: int) -> Iterator[list]:
 
 def summed(
     lines: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any,
-    along: Callable[..., Any], states: Sequence[Motion], speeds: Any, widest: Any = None,
+    at_rest: AtRest, states: Sequence[Motion], speeds: Any, widest: Any = None,
     reach: Any = None,
 ) -> Iterator[Any]:  # fmt: skip
     """For each of ``states`` the k-space ``(line, coil, sample)`` of the cells in its lines.
 
     ``kx`` ``(sample,)`` cycles/m and ``gained`` ``(sample,)`` cycles s/m, the first moment along x since
     the middle sample, are those of every line. ``where_m`` is ``(3, n)``, ``unit`` ``(3, n)`` the
-    velocity over the speed of the ``vessel`` ``(n,)``, ``weights`` ``(coil, n)``, and
-    ``along(samples, cells, exact)`` ``(sample, n)`` what else a cell at rest has in the samples: all but
-    the phase of its place, in complex128 if ``exact``. The fits hold for the ``speeds`` ``(some, vessel)``
+    velocity over the speed of the ``vessel`` ``(n,)``, ``weights`` ``(coil, n)``. The fits hold for the ``speeds`` ``(some, vessel)``
     and the largest spread ``widest`` ``(n,)`` too, and for the least and the most
     speeds ``reach`` ``(2, n)`` of cells that have their own: with those of a whole beat a state has the same sum alone and among others."""
     import torch
@@ -226,12 +254,14 @@ def summed(
     unit, vessel = unit[:, order], vessel[order]
     weights, moment = weights[:, order].T[:, :, None], gained + lines.mx
 
-    off, v, sigma, cells = _samples(tiles.off, unit, vessel, states, speeds, widest, reach)
+    off, v, sigma, made, cells = _samples(
+        tiles.off, unit, vessel, at_rest.values, states, speeds, widest, reach
+    )
     exact = lambda t: torch.polar(torch.ones_like(t), -2.0 * math.pi * t)  # noqa: E731
     of_y = exact(lines.y[:, :1] * off[1] + lines.y[:, 1:] * v[1]) * _faded(lines.y[:, 1], sigma)
     of_x = exact(kx[:, None] * off[0] + moment[:, None] * v[0]) * _faded(moment, sigma)
     every = torch.arange(len(kx), device=kx.device)
-    rest = along(every, order[cells], True)
+    rest = torch.cat([at_rest.of(made), at_rest.along(every, cells, True)], 1)
     of_x *= rest / rest.abs().square().mean(0).sqrt().clamp_min(1e-300)
     host = torch.cat([of_y, of_x]).cpu()
     fits = [_fit(rows) for rows in host.split([len(lines.y), len(kx)])]
@@ -240,7 +270,7 @@ def summed(
     to_x = fit_x.T * phasor(tiles.middle[0][:, None] * kx)[:, None]
     to_y = (fit_y[:, None] * phasor(lines.y[:, :1] * tiles.middle[1])[..., None]).flatten(1)
 
-    still, coils, nz = along(at_x, order, False), weights.shape[1], len(lines.z)
+    still, coils, nz = at_rest.along(at_x, order, False), weights.shape[1], len(lines.z)
     for state in states:
         v = unit * (state.speed[vessel] if state.each is None else state.each[order])
         sigma = None if state.sigma is None else state.sigma[order]

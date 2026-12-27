@@ -11,16 +11,17 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from spectramr_io import flow_sum
-from spectramr_io.flow_sum import Motion, by_line, lines_of, summed
+from spectramr_io.flow_sum import AtRest, Motion, by_line, lines_of, summed
 
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
     not torch.cuda.is_available(), reason="needs CUDA"))]  # fmt: skip
 
 
 def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=((0.5, -0.2, 0.1),),
-         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, own=None, b0_hz=30.0, seed=0):  # fmt: skip
+         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, own=None, b0_hz=30.0, few_hz=None, seed=0):  # fmt: skip
     """The arguments of ``summed`` for ``n`` cells in three vessels: a readout along x at ``te`` s, phase
     encodings whose moments grow with ``k``, and an encoding lobe of half a cycle at ``venc`` m/s.
+    ``few_hz`` is the off-resonance of 5 of the cells, which cells evenly spaced by number would miss.
     With ``own`` m/s every cell has a speed of its own in every state."""
     r, (nz, ny, nx) = np.random.default_rng(seed), matrix
     ky, kz = (v.ravel() for v in np.meshgrid(
@@ -35,12 +36,19 @@ def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=(
     unit *= r.uniform(0, 1, n) / np.linalg.norm(unit, axis=0)
     weights = (r.normal(size=(2, n)) + 1j * r.normal(size=(2, n))).astype(np.complex64)
     turns, size = r.uniform(-b0_hz, b0_hz, n), r.uniform(0.2, 1.0, n)
+    if few_hz is not None:
+        between = np.setdiff1d(np.arange(n), np.arange(640) * n // 640)
+        turns[r.choice(between, 5, replace=False)] = few_hz
     rest = on(size * np.exp(-2j * np.pi * (te + t)[:, None] * turns))
 
     def along(samples, cells, exact):
         rows = rest[samples][:, cells]
         return rows if exact else rows.to(torch.complex64)
 
+    def of(values):
+        return torch.exp(-2j * np.pi * on(te + t)[:, None] * values[0])
+
+    at_rest = AtRest(along, on(turns)[None], of)
     states = []
     for i, speed in enumerate(np.asarray(speeds)):
         spread = None if sigma is None else on(sigma * (i + 1) / len(speeds) * r.uniform(0, 1, n))
@@ -50,16 +58,16 @@ def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=(
         states.append(Motion(on(speed), held, some, spread, each))
     lines = lines_of(ky, kz, m1, device)
     geometry = on(np.column_stack([ky, kz])), on(m1), on(where)
-    args = on(kx), on(gained), on(where), on(unit), on(vessel), on(weights), along, states
+    args = on(kx), on(gained), on(where), on(unit), on(vessel), on(weights), at_rest, states
     return lines, args, geometry
 
 
 def direct(args, geometry, state):
     """``(line, coil, sample)`` complex128 of the lines of ``state``."""
-    kx, gained, where, unit, vessel, weights, along, _ = args
+    kx, gained, where, unit, vessel, weights, at_rest, _ = args
     (k, m1, _), out = geometry, []
     v, held = unit * state.of(vessel), state.held.double()
-    rest = along(torch.arange(len(kx), device=kx.device), slice(None), True)
+    rest = at_rest.along(torch.arange(len(kx), device=kx.device), slice(None), True)
     for j in range(len(k)) if state.lines is None else state.lines.tolist():
         moment = m1[j][None].repeat(len(kx), 1)
         moment[:, 0] += gained
@@ -99,6 +107,21 @@ CASES = {
     "turbulent": {"speeds": REVERSING, "sigma": 0.5},
     "walls that move": {"speeds": REVERSING, "own": 1.5},
     "walls and turbulence, venc 20 cm/s": {"speeds": BEATS, "own": 1.0, "sigma": 0.4, "venc": 0.2},
+    "a few cells off resonance": {
+        "n": 2902,
+        "few_hz": 3000.0,
+        "seed": 1,
+        "dwell": 4e-5,
+        "te": 11e-3,
+    },
+    "a few cells far off resonance": {
+        "n": 2902,
+        "few_hz": 1500.0,
+        "seed": 2,
+        "dwell": 1e-4,
+        "te": 11e-3,
+        "matrix": (4, 48, 128),
+    },
     "at rest and turbulent": {"speeds": ((0.0, 0.0, 0.0),), "sigma": 1.0, "venc": 0.5},
 }
 
@@ -118,13 +141,13 @@ def test_the_tiles_agree_with_the_sum_in_double_precision(device, name):
 @pytest.mark.parametrize("base", [1.0, 0.0])
 def test_line_by_line_agrees_with_the_sum_in_double_precision(device, name, base):
     _, args, geometry = scan(device, **CASES[name])
-    kx, gained, where, unit, vessel, weights, along, states = args
+    kx, gained, where, unit, vessel, weights, at_rest, states = args
     k, m1, _ = geometry
     every = torch.arange(len(kx), device=kx.device)
 
     def seen(lines):
         turns = kx[:, None] * where[0] + (k[lines] @ where[1:])[:, None]
-        return along(every, slice(None), False) * flow_sum.phasor(turns)
+        return at_rest.along(every, slice(None), False) * flow_sum.phasor(turns)
 
     more = torch.zeros(len(k), len(kx), 3, dtype=torch.float64, device=kx.device)
     more[..., 0] = gained

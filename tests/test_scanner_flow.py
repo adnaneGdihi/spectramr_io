@@ -11,7 +11,7 @@ from _flow_reference import direct_sum, readouts, seen_sum
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import gpu, scanner_flow
 from spectramr_io import patient_motion as pm
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
@@ -190,6 +190,42 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     if leaves is True:
         folded = (direct_sum(k, m1, where, v, 1.0) * fade).ravel()
         assert np.linalg.norm(want - folded) > 0.1 * np.linalg.norm(want)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("which", ["b0", "t2", "t2_prime", "spread", "all"])
+def test_a_few_cells_unlike_the_others_are_in_the_fit(monkeypatch, device, which):
+    """The sum in tiles against that line by line, which has no fit."""
+    layers = stack(device)
+    flow = vv.vessel_flow(
+        layers, frames=1, heartbeat=None, speeds={"aorta": vf.Vessel(60.0, 60.0, (0, 0, -1))}
+    )
+    flow, shape = replace(flow, frame=0), (len(layers), *layers[0].pd.shape)
+    some = flow.cells[torch.arange(7, len(flow.cells), max(1, len(flow.cells) // 5), device=device)]
+
+    def few(usual, other, name):
+        out = torch.full((int(np.prod(shape)),), usual, device=device)
+        if which in (name, "all"):
+            out[some] = other
+        return out.view(shape)
+
+    if which in ("t2", "all"):
+        t2 = torch.stack([m.t2_ms for m in layers]).flatten()
+        t2[some] = 3.0
+        layers = [replace(m, t2_ms=v) for m, v in zip(layers, t2.view(shape), strict=True)]
+    spread = few(0.0, 60.0, "spread").expand(3, *shape).contiguous()
+    scanner = replace(SCANNER, b0_hz=few(0.0, 2000.0, "b0"), b0_spread_hz=spread)
+    kw = {
+        "matrix": (NZ, N, N), "slab_mm": SLAB, "noise_seed": None, "ideal_spoiling": True,
+        "t2_prime_ms": few(1e3, 4.0, "t2_prime"),
+    }  # fmt: skip
+    seq = gradient_echo(dwell_us=60.0, te_ms=8.0)
+    still = scan_volume(seq, layers, scanner, **kw).signal
+    got = scan_volume(seq, layers, scanner, flow=flow, **kw).signal
+    monkeypatch.setattr(scanner_flow, "lines_of", lambda *_: None)
+    want = scan_volume(seq, layers, scanner, flow=flow, **kw).signal
+    print(which, relative(got - still, want - still))
+    assert relative(got - still, want - still) < 3e-5
 
 
 def test_a_slab_of_one_layer_is_the_slice_with_a_velocity_field():

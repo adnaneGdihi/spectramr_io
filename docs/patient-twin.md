@@ -617,7 +617,9 @@ At the wall, a voxel weighs its velocities by their signal, so it differs from t
 
 The closed form takes the moving cells in tiles of 12 voxels and fits all lines and samples to the few
 that span them (`flow_sum`). How many follows from the tile, the moments and the speeds of the scan; a fit
-that leaves more than 3e-7 on cells it was not made on is replaced by every line or sample. Against sums
+that leaves more than 3e-7 on cells it was not made on is replaced by every line or sample. It holds for the
+whole range of off-resonance, T2, T2' and field spread of the blood, and those cells are taken evenly in the value of
+each, so that a few cells far from the others count too. Against sums
 in double precision, up to 5 m/s, a `venc_cm_s` of 5, an echo time of 20 ms and 256 x 256 lines and
 samples, the signal of the blood is within 7e-7. What the motion changes is a part of that signal and is
 within 2e-6 of itself, the limit of single precision: the sum over all cells and lines gives 1.4e-6.

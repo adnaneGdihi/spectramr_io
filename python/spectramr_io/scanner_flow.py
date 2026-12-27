@@ -30,7 +30,7 @@ import numpy as np
 from spectramr_io import scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
-from spectramr_io.flow_sum import Lines, Motion, by_line, lines_of, summed
+from spectramr_io.flow_sum import AtRest, Lines, Motion, by_line, lines_of, summed
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.sequence_read import read_roles
 from spectramr_io.turbulence import spread_loss
@@ -205,9 +205,28 @@ def closed_changes(
     else:
         beat = on(np.hstack([f.waves_cm_s * (1e-2 * f.velocity_phase) for f in flows]).T)
         gained = since_centre(k[:1], on(a["t"]))[0, :, 0]
-        first_line = every[:1] * 0
+        first_line, tau = every[:1] * 0, on(a["dephasing"])
+        values = [cells.b0_hz + cells.ppm_hz, 1.0 / cells.t2_s]
+        values += [] if cells.t2_prime_s is None else [1.0 / cells.t2_prime_s]
+        values = torch.cat([torch.stack(values), *([] if spread is None else [width.double()])])
+
+        def of(values: Any) -> Any:
+            hz, rate, *others = values
+            some = replace(
+                cells.take(every[:1] * 0), b0_hz=hz, ppm_hz=0 * hz, t2_s=1.0 / rate,
+                where=hz.new_zeros((3, len(hz))), amplitude=torch.ones_like(hz),
+                t2_prime_s=None if cells.t2_prime_s is None else 1.0 / others[0],
+            )  # fmt: skip
+            rows = factor.at(first_line, every, some, exact=True)[0, :, 0]
+            return (
+                rows
+                if spread is None
+                else rows * torch.sinc(values[-3:, None] * tau[:, None]).prod(0)
+            )
+
+        at_rest = AtRest(lambda *of_cells: seen(first_line, *of_cells)[0], values, of)
         _by_tile(rows, k[0, :, 0], gained, cells.where, unit, vessel, weights,
-                 lambda *of_cells: seen(first_line, *of_cells)[0], states, totals, beat, widest, reach, base)  # fmt: skip
+                 at_rest, states, totals, beat, widest, reach, base)  # fmt: skip
     fov = first.fov_mm
     cell_m = on([fov[1] / w * 1e-3, fov[0] / h * 1e-3])
     amount = returned(k, cell_m, layer_mm * 1e-3, weight / (os * os * math.sqrt(ny * nx)))
@@ -226,7 +245,7 @@ def closed_changes(
 
 
 def _by_tile(
-    rows: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any, along: Any,
+    rows: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any, at_rest: AtRest,
     states: list[Motion], totals: list, speeds: Any, widest: Any = None,
     reach: Any = None, base: float = 1.0,
 ) -> None:  # fmt: skip
@@ -245,7 +264,7 @@ def _by_tile(
     still = Motion(torch.zeros_like(states[0].speed), torch.full_like(states[0].held, base))
     every = [still, *(s for s, _ in moving)]
     sums = summed(
-        rows, kx, gained, where_m, unit, vessel, weights, along, every, speeds, widest, reach
+        rows, kx, gained, where_m, unit, vessel, weights, at_rest, every, speeds, widest, reach
     )
     rest = next(sums)
     for (state, total), moved in zip(moving, sums, strict=True):
