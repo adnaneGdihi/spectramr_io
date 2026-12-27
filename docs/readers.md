@@ -60,7 +60,8 @@ the paths in a dataset index do not change. spectramr_io makes no copies: the ca
 - `staged_stats()` counts opens since the process started: `served` from a copy, `source` from the
   file itself. A cached HDF5 handle is not opened again, so these are opens, not reads.
 - The entries survive `fork`. `staged_clear()` drops them all.
-- `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use.
+- `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use;
+  a DICOM folder gives its files (`read.dicom_files`).
 
 ## Deflated `.npz` members (`read_npy`, streamed)
 
@@ -262,6 +263,15 @@ the name: `echo_time`, `repetition_time`, `inversion_time` (ms), `flip_angle`, `
 - `b_vector`: the diffusion direction in LPS patient axes, as DICOM stores it;
 - `b_vector_image`: its cosines with increasing (row, column, slice) of the returned array. This is
   not an FSL `bvec`, whose axis order and sign convention differ.
+
+Each record also holds what it takes to write a result back beside the scan, from the headers alone:
+
+- `affine`: RAS, of the volume's (x, y, z) array, as a `dicom_series` item carries it (not the LPS
+  affine of `load`). `None` when the slices have no position, or form no even stack; the other volumes
+  of the folder are listed as usual.
+- `acquisition`: the values present, ready for `write_dicom(acquisition=...)`. Where slices differ in
+  inversion time it is that of the first slice.
+- `file`: the path of the volume's first slice, for `write_dicom(source=...)`; `None` for a buffer.
 
 b-values and directions come from the public elements and from the private ones Siemens documents,
 (0019,xx0C) and (0019,xx0E). GE's and Philips' private forms are not read: such volumes are told apart

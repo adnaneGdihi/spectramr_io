@@ -2,8 +2,8 @@
 
 A repeated echo-planar (or, slowly, gradient-echo) scan of a simulated brain that activates, with the
 true activation beside the k-space series. The result is SIMULATED data and supports no statement
-about a real scanner or brain. **Every size below is an ASSUMPTION**: none is a measurement, and no
-source was read for it.
+about a real scanner or brain. **Every default below is an ASSUMPTION**; measured sizes are options, under
+[Published sizes](#published-sizes).
 
 ```python
 from spectramr_io import patient_twin as pt
@@ -31,7 +31,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 
 | Part | Default (ASSUMPTION) |
 |---|---|
-| R2' of tissue (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cortical grey 4, deep grey 7, cerebellum 4, white 3, CSF 0.2, others 3 |
+| R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
 | Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread between patients and regions |
 | Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
@@ -46,6 +46,81 @@ scanner's `b0_hz` (`patient_susceptibility.volume_b0`), dropout its `b0_spread_h
 `t2_prime_map` is also the `t2_prime_ms` of any `scanner_twin.play`. Tissue has no R2' unless it is
 given one, so plays without it are unchanged.
 
+## Published sizes
+
+`functional_values` tabulates what was measured from 0.5 to 7 T, each row with its field, voxel, echo time and
+DOI (`published_table()`). `value(quantity, field_t)` says `measured`, `interpolated` (linear in the field,
+relaxation as a rate) or `extrapolated`; below 0.5 T and above 7 T nothing was measured and it raises.
+
+| | 0.55 T | 1.5 T | 3 T | 7 T | Source |
+|---|---|---|---|---|---|
+| Fall of R2* in a task, 1/s | 0.26 | 0.51 | 0.98 | 2.55 | 10.1002/mrm.28657; 10.1016/j.neuroimage.2009.05.015 |
+| T2* grey / white / deep grey, ms | 86 / 72 / 71 (extrapolated) | 89 / 72 / 59 | 60 / 55 / 46 | 33 / 29 / 23 | 10.1148/radiol.2019190452; 10.1016/j.mri.2007.02.014 |
+| Physiological noise over signal, grey | 0.0113 (extrapolated) | 0.0113 (extrapolated) | 0.0113 | 0.0111 | 10.1002/mrm.1240; 10.1016/j.neuroimage.2005.01.007 |
+
+The T2* is the default. The others are options whose defaults stay as they were:
+
+| Option | Default | Measured |
+|---|---|---|
+| `FunctionalSpec(amplitude_per_s="published")` | 0.27 `field_t` 1/s: 0.15, 0.4, 0.8, 1.9 | 0.26, 0.51, 0.98, 2.55 at 0.55, 1.5, 3, 7 T (activated voxels; 0.5 at 3 T over a wider region, ISMRM 2007 report 3324) |
+| `amplitude_spread=(PATIENT_SPREAD, region)` | none | 0.2 between patients, from a published +- that does not say what it is |
+| `Nuisance.published(field_t, run_s, seed)` | `Nuisance.typical` | below |
+
+`Nuisance.published` holds `PhysiologicalNoise`, a frequency drift of 0.36 Hz per minute at 3 T
+(10.1016/j.neuroimage.2021.118430) and a field change of 0.01 ppm over a breath (1.3 Hz at 3 T; 1.45 to 4 Hz at
+7 T, 10.1002/mrm.10145). The random walk of `HeadMotion` already gives the mean framewise displacement of adults
+who lie still, 0.114 mm (10.2463/mrms.mp.2020-0081). The gain drift (1 %) and the jerks stay ASSUMPTIONS.
+
+### T2* of tissue
+
+`r2_prime="published"`, the default, sets R2' of cortex, white matter and deep grey matter to 1/T2* less 1/T2 of the
+tissue in the maps, at least 0. `r2_prime="assumed"` is the way back to the default before it: R2' of 4, 3 and 7 1/s
+at 3 T, linear in the field, with the same bits. `False` leaves R2' out. Below 0.5 T nothing was measured: the default is
+refused there by name.
+
+T2* in ms, "effective" with the simulated air field (shim of order 2) in a voxel of 3 x 3 x 3 mm: the fit of 24 echoes
+from 5 to 44 ms in voxels of at least 99 % one tissue, median (quartiles) over four patients and three heights:
+
+| | Tissue, assumed | Effective, assumed | Effective, published | Measured, corrected / not corrected for dephasing through the slice |
+|---|---|---|---|---|
+| Cortex 1.5 T | 81 | 80 (79-81) | 89 (88-89) | 89 / 85 |
+| Cortex 3 T | 78 | 75 (73-76) | 59 (58-59) | 60 / 47 |
+| Cortex 7 T | 31 | 29 (28-30) | 31 (30-32) | 33 / 27 |
+| White matter 1.5 T | 64 | 64 (62-65) | 71 (68-71) | 72 / 71 |
+| White matter 3 T | 63 | 63 (61-63) | 54 (53-54) | 55 / 44 |
+| White matter 7 T | 29 | 28 (27-28) | 28 (27-28) | 29 / 24 |
+| Deep grey 1.5 T | 71 | 71 (70-73) | 58 | 59 / - |
+| Deep grey 3 T | 62 | 62 (61-63) | 45 | 46 / - |
+| Deep grey 7 T | 25 | 25 | 23 | 23 / - |
+
+The measured values rest on one source, 10.1016/j.mri.2007.02.014 (six people, 2.1 x 2.1 x 8 mm, cortex also at 3 mm; read
+in the table of its conference report, ISMRM 2006 number 926), which prints no spread. A second one confirms the
+direction at 3 T: 42 to 52 ms in cortex and 45 to 48 ms in white matter, not corrected
+(10.1002/(sici)1522-2586(199904)9:4<531::aid-jmri4>3.0.co;2-l, abstract).
+
+The change in a 3 T scan at TE 35 ms (64 x 64, 224 mm, one 5 mm slice, `snr0` 12), before and after: signal of cortex
+0.492 and 0.440, white matter 0.393 and 0.360, deep grey 0.445 and 0.372; image SNR 46 and 41, 36 and 33, 38 and 31;
+temporal SNR with physiological noise 41 and 38, 34 and 31, 35 and 29. The percent change of an activation is unchanged.
+
+Only `functional_series` gives tissue an R2'. Every other gradient echo or echo-planar play decays with the T2 of the
+maps and the field it is given, unless its caller passes `t2_prime_map` as `t2_prime_ms`: the tissue table has no R2'
+or T2*. So one patient has a shorter T2* in a functional series than in a gradient echo of another path.
+
+The simulated air field takes only 1 to 3 ms off T2* at 3 T, where the measurement lost 11 to 13 ms. The shim of order 2 is
+fitted to each patient without error and the head has no sinuses or ear canals of real shape, so the twin's field is
+smoother than a real one.
+
+### Physiological noise
+
+The noise (`functional_noise`) is a fluctuation in proportion to the signal, `lambda` of it, so the
+temporal SNR saturates: `tSNR = SNR0 / sqrt(1 + (lambda SNR0)^2)` (10.1002/mrm.1240), at 88 in cortex however good
+the images. White matter has 0.79 and CSF 1.42 times the `lambda` of grey matter (10.1016/j.neuroimage.2010.11.020).
+A test compares image and temporal SNR of a series with the relation. ASSUMPTIONS: the shares of slow, respiratory
+and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles having 3 % or 43 %), the spectra
+(1/f from 0.005 to 0.1 Hz; lines about the patient's breathing and heart rate and twice the latter), the cardiac
+part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
+Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
+
 ## Time series without a simulation per volume
 
 `K(t, s) = K0(s) + sum_q sum_{m=1}^{M} (c_q(t) s)^m / m! K_q(s)`: `K0` is the play of the slice,
@@ -59,13 +134,24 @@ On a Tesla V100, 4 slices of 64 x 64 with 4 coils: about 0.3 s for a run of 100 
 still head; with `Nuisance.typical` (60 distinct poses in 100 volumes) 27 s, 0.27 s per volume.
 Motion costs one set of plays per pose: round poses coarser (`step_mm`, `step_deg`) to pay less.
 
+`method="shared"` plays the slice, its regions and up to 16 poses at once (`functional_play`). The states
+of a slice do not depend on its proton density, so its weighted copies share them, the fit and the
+transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
+within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
+off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
+Without a B0 field it is faster for a head that moves: on a Tesla P100, 4 slices of 64 x 64, 4 coils and 110
+volumes with `Nuisance.typical` (69 poses) take 3.3 s and 0.9 GB, against 33 s and 0.3 GB with `"tissues"`.
+With the air field of a patient (`volume_b0`) it can be slower: every pose sees another field, and the joint
+fit of the poses grows. On a CPU one slice of 64 x 64 with a field of -71 to 396 Hz and 6 poses took 29 s,
+against 3.1 s with `"tissues"`. Take `"tissues"` there.
+
 ## Result (`FunctionalSeries`)
 
 `kspace` `(volume, slice, coil, ny, nx)` centred; `magnitude()` its root-sum-of-squares images;
 `activation`, `amplitude_per_s`, `region_fraction` on the image grid at the pose of the first volume;
 `courses` `(volume, slice, region)` fall of R2* at each slice's echo; `design`
 `(volume, slice, condition or network)`; `slice_times_s`; `motion` `(volume, 3)`; `b0_shift_hz`
-`(volume, slice)`; `record`.
+`(volume, slice)`; `noise_ratio` `(slice, ny, nx)`; `record`, with the source of every published size.
 
 ## Limits
 

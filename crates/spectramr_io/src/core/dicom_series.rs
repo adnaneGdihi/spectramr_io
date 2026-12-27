@@ -55,6 +55,12 @@ fn listing(dir: &Path) -> Res<(Vec<PathBuf>, u64, bool)> {
     ))
 }
 
+/// The files a read of the series folder `dir` opens, in name order: every regular file but a
+/// `DICOMDIR`. A node-local copy of the folder needs all of them.
+pub fn files(dir: &Path) -> Res<Vec<PathBuf>> {
+    Ok(listing(dir)?.0)
+}
+
 /// The file name without digits and dots, equal across the slices of one export (`IM0001`, UIDs).
 fn name_stem(f: &Path) -> String {
     let name = f.file_name().unwrap_or_default().to_string_lossy();
@@ -75,17 +81,17 @@ fn is_slice_name(f: &Path, slices: &HashSet<String>) -> bool {
     !hidden && (dicom || slices.contains(&name_stem(f)))
 }
 
-fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
+fn parse_all(files: &[PathBuf]) -> Res<Vec<Header>> {
     // Skipping a lost end slice would return a series one slice short with a consistent affine.
     // `Err` holds the length of a file without `DICM`.
     let read = scoped_par::try_map(files, |f| {
         let src = Source::file(f);
         let h = src.open()?;
-        let (head, have) = h.head()?;
-        if is_part10(&head) {
-            header_in(&h, &head, have, false).map(Ok)
+        let head = h.head()?;
+        if is_part10(&head.bytes) {
+            header_in(&h, &head, false).map(Ok)
         } else {
-            Ok(Err(have))
+            Ok(Err(head.len))
         }
     })?;
     let named = files.iter().zip(&read);
@@ -101,26 +107,31 @@ fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
             ));
         }
     }
-    let hs: Vec<Header> = read.into_iter().flatten().collect();
+    Ok(read.into_iter().flatten().collect())
+}
+
+/// Headers of every DICOM file in `dir`, in file-name order; other files are skipped and each
+/// file is opened once. A folder without one raises. Ordering is geometry's job.
+pub fn series_headers(dir: &Path) -> Res<Arc<Vec<Header>>> {
+    let hs = any_headers(dir)?;
     if hs.is_empty() {
         return bad(format!("{} holds no DICOM file", dir.display()));
     }
     Ok(hs)
 }
 
-/// Headers of every DICOM file in `dir`, in file-name order; other files are skipped and each
-/// file is opened once. Ordering is geometry's job.
-pub fn series_headers(dir: &Path) -> Res<Arc<Vec<Header>>> {
+/// [`series_headers`], empty for a folder that holds no DICOM file.
+pub fn any_headers(dir: &Path) -> Res<Arc<Vec<Header>>> {
     let (files, stamp, racy) = listing(dir)?;
     if racy {
-        return Ok(Arc::new(parse_all(dir, &files)?));
+        return Ok(Arc::new(parse_all(&files)?));
     }
     let cost = files
         .iter()
         .map(|f| std::mem::size_of::<Header>() + 2 * f.as_os_str().len() + 512)
         .sum();
     read_cache::memo(MemoKey::DicomSeries(dir.to_path_buf(), stamp), cost, || {
-        parse_all(dir, &files)
+        parse_all(&files)
     })
 }
 

@@ -18,19 +18,40 @@ __device__ bool pt_holds(const double* k, double px, double py, double pz) {
         double edge = 1.0 - k[7] * fold;
         return u * u + v * v + z * z <= edge * edge;
     }
+    if (k[0] == 4.0) {
+        const double pi = 3.14159265358979323846;
+        double square = k[4];
+        if (k[5] != 0.0 || k[7] != 0.0) {
+            double off = atan2(dy, dx) - k[8];
+            off = fabs(off - 2.0 * pi * round(off / (2.0 * pi)));
+            double w = off <= k[9] ? 1.0
+                       : off >= k[9] + k[10] ? 0.0
+                                             : 0.5 * (1.0 + cos(pi * (off - k[9]) / k[10]));
+            square += w * (k[5] + w * k[7]);
+        }
+        return dx * dx + dy * dy <= square * (1.0 - z * z);
+    }
     double u = (dx * k[7] + dy * k[8]) / k[4];
     double v = (dy * k[7] - dx * k[8]) / k[5];
     return (u * u + v * v + z * z <= 1.0) == (k[0] == 0.0);
 }
 
-extern "C" __global__ void pt_render(const double* rows, unsigned nrow, double cx, double cy,
-                                     double cz, double radius, double amp, double width,
-                                     const float* table, unsigned ny, unsigned nx, double sy,
-                                     double sx, double oy, double ox, double zmm, float* maps,
+// `nscene` scenes of `nrow` rows each on one grid with one table; a head is the warp and the height
+// of a scene. Maps are (scene, 6, ny, nx), labels (scene, ny, nx).
+extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const double* heads,
+                                     unsigned nscene, const float* table, unsigned ny, unsigned nx,
+                                     double sy, double sx, double oy, double ox, float* maps,
                                      unsigned char* labels) {
     unsigned long long n = (unsigned long long)ny * nx;
-    unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n) return;
+    unsigned long long at_cell = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (at_cell >= n * nscene) return;
+    unsigned long long scene = at_cell / n, i = at_cell % n;
+    const double* head = heads + scene * 7;
+    const double cx = head[0], cy = head[1], cz = head[2], radius = head[3], amp = head[4],
+                 width = head[5], zmm = head[6];
+    rows += scene * nrow * PT_ROW;
+    maps += scene * 6 * n;
+    labels += scene * n;
     double p[3] = {ox + ((double)(i % nx) + 0.5) * sx, oy + ((double)(i / nx) + 0.5) * sy, zmm};
     double q[3] = {p[0], p[1], p[2]};
     if (amp != 0.0) {

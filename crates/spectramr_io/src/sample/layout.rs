@@ -9,7 +9,7 @@
 //!
 //! All conversions are pure index moves: bitwise against the Python owners (goldens).
 
-use super::super::core::dtype::{as_bytes, cast};
+use super::super::core::dtype::{Sample, as_bytes, cast};
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::super::core::shape::permuted_shape;
@@ -85,7 +85,7 @@ pub fn perm(from: TensorLayout, to: TensorLayout, pe: PeAxis) -> [usize; 4] {
 }
 
 /// `src` (4-D, in `from`) written in `to`; returns the output shape.
-pub fn convert_threads<T: Copy + Send + Sync>(
+pub fn convert_threads<T: Sample + Send + Sync>(
     src: &[T],
     shape: &[usize],
     from: TensorLayout,
