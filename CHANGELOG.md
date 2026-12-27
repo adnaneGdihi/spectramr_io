@@ -74,6 +74,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `fit_error` of its parts. A play whose amplitudes do not fit on the CUDA device is refused with its
   states, cells and GiB. `docs/scanner-twin.md` gives the error of the default `min_amplitude` for an
   object that turns, and the cost of a smaller one.
+- `PulseqSequence.gradients`: the gradients of a `.seq` file as samples in T/m, for the stimulation
+  estimates; `sequence_safety.sequence_rf_exposure`: B1+rms of all its pulses. See `docs/sequence-safety.md`.
 
 ## [0.1.0]
 

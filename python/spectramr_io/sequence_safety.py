@@ -11,9 +11,12 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-__all__ = ["SafeAxis", "iec_pns", "rf_exposure", "safe_pns"]
+if TYPE_CHECKING:
+    from spectramr_io.pulseq import PulseqSequence
+
+__all__ = ["SafeAxis", "iec_pns", "rf_exposure", "safe_pns", "sequence_rf_exposure"]
 
 #: IEC 60601-2-33 default for whole-body gradients, dB/dt = rheobase (1 + chronaxie / duration), as
 #: quoted by secondary literature (not checked against the standard's text).
@@ -156,3 +159,19 @@ def rf_exposure(rf_hz: Any, dt_s: float, *, period_s: float) -> dict[str, Any]:
         raise ValueError("period_s is shorter than the RF samples")
     energy = (rf_hz.abs().double() * _UT_PER_HZ).square().sum() * dt_s
     return {"energy_ut2_s": energy, "b1rms_ut": (energy / period_s).sqrt()}
+
+
+def sequence_rf_exposure(
+    sequence: PulseqSequence, *, period_s: float | None = None
+) -> dict[str, float]:
+    """:func:`rf_exposure` of every RF pulse of ``sequence`` as designed, over ``period_s`` (by
+    default the sequence's duration), and the number of ``pulses``. Its warnings apply."""
+    from spectramr_io import _native
+
+    period = sequence.duration_s if period_s is None else period_s
+    pulses = _native.sequence_pulses(sequence.native)
+    if not (math.isfinite(period) and period >= sum(float(p["dt_s"].sum()) for p in pulses) > 0):
+        raise ValueError(f"the sequence plays no RF, or more than {period} s of it")
+    hz2_s = sum(float(((p["re"] ** 2 + p["im"] ** 2) * p["dt_s"]).sum()) for p in pulses)
+    energy = hz2_s * _UT_PER_HZ**2
+    return {"energy_ut2_s": energy, "b1rms_ut": math.sqrt(energy / period), "pulses": len(pulses)}

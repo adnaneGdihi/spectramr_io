@@ -12,9 +12,21 @@
 | `safe_pns(grad_t_m, dt_s, hardware)` | SAFE model, percent of limit per axis and their root sum of squares | a `SafeAxis` for x, y and z: three time constants, their weights, the stimulation limit, the gradient scale |
 | `iec_pns(grad_t_m, dt_s, reach_m=, mode=)` | the hyperbolic dB/dt limit of IEC 60601-2-33, percent | `reach_m`, the coil's largest field change per gradient at the patient (T per T/m) |
 | `rf_exposure(rf_hz, dt_s, period_s=)` | integral of \|B1+\|^2 and B1+rms | the period to average over |
+| `sequence_rf_exposure(sequence, period_s=)` | the same for every pulse of a `.seq` file | the period, by default the sequence's duration |
 
 `grad_t_m` is `(n, 3)` in T/m on a uniform raster and starts at 0. No vendor's parameters are
 shipped and there are no defaults for them.
+
+For a sequence file:
+
+```python
+seq = read_pulseq("scan.seq")
+grad = torch.from_numpy(seq.gradients(dt_s=1e-5)).to("cuda")   # (n, 3), T/m
+result = safe_pns(grad, 1e-5, hardware)
+exposure = sequence_rf_exposure(seq)
+```
+
+`gradients(start_s=, duration_s=)` takes a window; begin it where the gradients are 0.
 
 ## Sources
 
@@ -34,5 +46,5 @@ shipped and there are no defaults for them.
   the standard's treatment of trains and of exposure limits other than whole-body stimulation
   (cardiac, E-field, specific coils) is not implemented.
 * RF: B1+rms is not SAR. SAR needs the electric field in the body.
-* Waveforms are taken as arrays. There is no function yet that extracts the gradients of a `.seq`
-  file for these estimates.
+* A `.seq` file describes the gradients as designed, on the logical axes x, y and z. An oblique scan
+  turns them on the scanner, and the stimulation of the turned axes is another one.
