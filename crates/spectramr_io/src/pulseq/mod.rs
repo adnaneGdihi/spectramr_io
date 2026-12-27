@@ -29,7 +29,7 @@ pub(crate) mod tests;
 pub use distort::Gradients;
 pub use events::{Adc, Block, Grad, Offset, Rf, RfUse};
 pub use md5::md5_hex;
-pub use moments::moments;
+pub use moments::{lags, moments};
 pub use parse::{Sequence, Signature, read};
 pub use program::{Period, Program, Readout, Segment, program, program_with};
 pub use protocol::{Axis, SpinEchoProtocol};

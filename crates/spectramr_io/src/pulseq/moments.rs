@@ -96,6 +96,48 @@ impl Curve {
     }
 }
 
+/// Per pulse centre of `s`, and once more as long after the last as that is after the one before: the time in
+/// seconds since the first, and the lag of every time constant of `tau_s` on x, y and z (Hz/m), `int G' exp(-(t - t') /
+/// tau) dt'` of the gradients as they come `delay_s` late.
+pub fn lags(
+    s: &Sequence,
+    delay_s: [f64; 3],
+    tau_s: &[f64],
+) -> Result<(Vec<f64>, Vec<Vec<[f64; 3]>>)> {
+    let errors = Gradients {
+        delay_s,
+        eddy: tau_s.iter().map(|&t| (0.5, t)).collect(),
+    };
+    errors.check()?;
+    let e = events(s)?;
+    let mut at: Vec<i64> = e
+        .pulses
+        .iter()
+        .map(|p| e.start[p.block] + p.center)
+        .collect();
+    if let [.., before, last] = at[..] {
+        at.push(2 * last - before);
+    }
+    let mut out = vec![vec![[0.0; 3]; tau_s.len()]; at.len()];
+    for a in 0..3 {
+        let curve = Curve::new(
+            &axis_pieces(&e, 0..s.blocks.len(), 0, a),
+            delay_s[a],
+            &errors.eddy,
+        );
+        for (&t, row) in at.iter().zip(&mut out) {
+            let Some(i) = curve.start.partition_point(|&p| p <= t).checked_sub(1) else {
+                continue;
+            };
+            let lag = &curve.lag[i * tau_s.len()..];
+            for ((o, &l), &tau) in row.iter_mut().zip(lag).zip(tau_s) {
+                o[a] = lagged(l, curve.piece[i][2], tau, sec(t - curve.start[i]));
+            }
+        }
+    }
+    Ok((at.iter().map(|&t| sec(t - at[0])).collect(), out))
+}
+
 /// The lag `u` seconds into a piece of `slope` that began with `lag`.
 fn lagged(lag: f64, slope: f64, tau: f64, u: f64) -> f64 {
     let d = if u > 60.0 * tau {

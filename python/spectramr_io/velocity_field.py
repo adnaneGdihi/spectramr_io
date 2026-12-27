@@ -12,7 +12,7 @@ many, and every frame of a cine.
 
 Blood that has left the field of view along the readout gives no signal (``flow_edge``).
 
-Not modelled: the motion of the vessel walls, acceleration, turbulence, and what earlier repetitions
+Not modelled: the motion of the vessel walls, acceleration, and what earlier repetitions
 leave on moving transverse magnetisation. Blood is not carried from one cell to the next between
 excitations.
 """
@@ -30,17 +30,21 @@ import numpy as np
 from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, _turns, echo_moments, readout_gains
-from spectramr_io.patient_motion import Heartbeat, _shares
-from spectramr_io.volume_flow import VolumeFlow
+from spectramr_io.flow_pose import carried, poses_of
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.turbulence import spread_loss
+from spectramr_io.volume_flow import Instant, VolumeFlow, instants
 
 __all__ = [
-    "VelocityField", "flowing_field", "moment_nodes", "readout_frames", "sample_weights", "with_changes",
+    "VelocityField", "flowing_field", "moment_nodes", "sample_weights", "with_changes",
 ]  # fmt: skip
 
 #: Most nodes along one axis, and most plays of the moving cells that one velocity state may take.
 _MOST, _PLAYS = 256, 1024
 #: Coil maps of so many factors go through the engine in one play.
 _SETS = 32
+#: Standard deviations of a spread velocity that count as its band.
+_TAIL = 6.0
 #: Bound of the interpolation error of the phase factor.
 _TOL = 1e-6
 
@@ -86,8 +90,10 @@ class VelocityField:
     def frames(self) -> int:
         return int(self.velocity_cm_s.shape[0])
 
-    def at(self, frame: int | None) -> Any:
+    def at(self, frame: int | Instant | None) -> Any:
         """``(3, h, w)`` cm/s of ``frame``; None: the mean over the beat."""
+        if isinstance(frame, Instant):
+            return self.velocity_cm_s[frame.frame] * frame.pace
         return self.velocity_cm_s.mean(0) if frame is None else self.velocity_cm_s[frame]
 
 
@@ -175,7 +181,7 @@ def _inflow(seq: Any, maps: Any, v_z: Any, moving: Any, b1: Any, pulses: list, e
 
 
 def _inflow_along(
-    along: VolumeFlow | None, frame: int | None, ratio: Any, seq: Any, maps: Any, b1: Any,
+    along: VolumeFlow | None, frame: int | Instant | None, ratio: Any, seq: Any, maps: Any, b1: Any,
     pulses: list, events: list,
 ) -> Any:  # fmt: skip
     """``ratio`` with the enhancement of the cells of ``along`` by the way of their blood; a spin echo
@@ -212,15 +218,16 @@ def flowing_field(
     return flowing_frames(run, seq, maps, scanner, [maps.flow], [noise_seed])[0]
 
 
-def readout_frames(events: Sequence[Any], heartbeat: Heartbeat, frames: int) -> np.ndarray:
-    """The frame of the beat that the excitation of each readout falls in."""
-    times = np.asarray([e.t_excitation_s for e in events])
-    share = _shares(times, heartbeat, events[0].tr_s)
-    return np.floor(np.asarray(share) * frames).astype(int) % frames
-
-
 def _factors(
-    flow: VelocityField, seq: Any, maps: Any, b1: Any, moving: Any, moments: Any, pulses: Any
+    flow: VelocityField,
+    seq: Any,
+    maps: Any,
+    b1: Any,
+    moving: Any,
+    moments: Any,
+    pulses: Any,
+    poses: Any = None,
+    errors: Any = None,
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
     """For each frame of ``flow`` that some readout falls in: those readouts or their samples
     (``sample_weights``), the factors ``(P, h, w)`` complex64 on the coil maps, and the weight
@@ -229,14 +236,18 @@ def _factors(
 
     from spectramr_io.vessel_flow import _positions
 
-    events, gains = seq.timeline(), readout_gains(seq, maps.field_t)
+    events, gains = seq.timeline(), readout_gains(seq, maps.field_t, errors)
+    if poses is not None:
+        moments, gains = poses.turned(moments, gains, np.arange(len(events)))
     if not flow.velocity_phase:
         moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     if flow.heartbeat is None:
         frames = [(flow.frame, np.arange(len(events)))]
     else:
-        index = readout_frames(events, flow.heartbeat, flow.frames)
-        frames = [(int(f), np.flatnonzero(index == f)) for f in np.unique(index)]
+        times = np.asarray([e.t_excitation_s for e in events])
+        found, index = instants(times, flow.heartbeat, flow.frames, events[0].tr_s)
+        frames = [(f, np.flatnonzero(index == i)) for i, f in enumerate(found)]
+    still = flow.along is None or flow.along.spread is None
     of, every = edges(seq, maps.field_t), np.arange(len(events))
     y, x = _positions(maps)
     where = torch.stack([x.flatten(), y.flatten(), torch.zeros_like(x).flatten()]) * 1e-3
@@ -247,15 +258,28 @@ def _factors(
             ratio = _inflow(seq, maps, now[2].abs(), moving, b1, pulses, events)
             ratio = _inflow_along(flow.along, frame, ratio, seq, maps, b1, pulses, events)
         speed = now.double() * 1e-2
-        vmax = speed.abs().amax(dim=(1, 2)).cpu().numpy()
-        for some, lost in split(of, every, chosen, where, speed.flatten(1) * flow.velocity_phase):
+        vmax, wide = speed.abs().amax(dim=(1, 2)).cpu().numpy(), None
+        if not still:
+            wide = torch.zeros_like(ratio)
+            wide.view(-1)[flow.along.cells] = flow.along.spread_cm_s(frame) * 1e-2
+            vmax = vmax + _TAIL * float(wide.max())
+        place = where, speed.flatten(1) * flow.velocity_phase
+        if poses is None:
+            apart = split(of, every, chosen, *place)
+        else:
+            apart = split(of, every, chosen, *poses.placed(*place), poses.of[chosen])
+        for some, lost in apart:
             here = torch.where(lost.view_as(ratio), 0.0, ratio)
             taken, nodes, weights = sample_weights(moments, gains, some, vmax)
             turns = [
                 torch.tensordot(torch.as_tensor(n, device=speed.device), speed, dims=1)
                 for n in nodes
             ]
-            cells = [torch.polar(here, -2 * math.pi * t).to(torch.complex64) for t in turns]
+            left = [here if still else here * spread_loss(wide, n) for n in nodes]
+            cells = [
+                torch.polar(a, -2 * math.pi * t).to(torch.complex64)
+                for a, t in zip(left, turns, strict=True)
+            ]
             yield taken, torch.stack(cells), weights
 
 
@@ -276,10 +300,8 @@ def flowing_frames(
     errors = scanner.errors
     if errors is not None:
         bend = errors.gradient_nonlinearity
-        if errors.motion is not None or (bend is not None and not bend.linear()):
-            raise ValueError(
-                "play: a VelocityField with motion or gradient nonlinearity is not modelled"
-            )
+        if bend is not None and not bend.linear():
+            raise ValueError("play: a VelocityField with gradient nonlinearity is not modelled")
     v = flow.velocity_cm_s
     if any(f.velocity_cm_s is not v for f in flows):
         raise ValueError("flowing_frames: the flows must share one velocity_cm_s")
@@ -290,11 +312,14 @@ def flowing_frames(
     exact, threads = replace(scanner, digitiser=None), keywords.get("threads")
     still = run(seq, replace(maps, flow=None), exact, noise_seed=None)
     moving = (v != 0).any(dim=0).any(dim=0)
+    if flow.along is not None and flow.along.spread is not None:
+        moving.view(-1)[flow.along.cells] = True
     parts: list[list] = [[] for _ in flows]
     if bool(moving.any()):
-        moments, pulses = echo_moments(seq, maps.field_t)
+        moments, pulses = echo_moments(seq, maps.field_t, errors)
+        poses = poses_of(scanner, seq, maps.field_t)
         parts = [
-            list(_factors(f, seq, maps, scanner.b1_scale, moving, moments, pulses))
+            list(_factors(f, seq, maps, scanner.b1_scale, moving, moments, pulses, poses, errors))
             if f.velocity_phase or f.inflow else []
             for f in flows
         ]  # fmt: skip
@@ -304,23 +329,48 @@ def flowing_frames(
     else:
         coils = None
     blood = replace(maps, pd=torch.where(moving, maps.pd, torch.zeros_like(maps.pd)), flow=None)
-    return with_changes(run, seq, blood, still, exact, coils, parts, noise_seeds, scanner, threads)
+    given = [(blood, parts, 1.0)]
+    return with_changes(run, seq, given, still, exact, coils, noise_seeds, scanner, threads)
 
 
 def with_changes(
-    run: Callable[..., Any], seq: Any, blood: Any, still: Any, exact: Any, coils: Any,
-    parts: Sequence[Sequence[tuple]], noise_seeds: Sequence[int | None], scanner: Any,
+    run: Callable[..., Any], seq: Any, moving: Sequence[tuple[Any, Sequence[Sequence[tuple]], float]],
+    still: Any, exact: Any, coils: Any, noise_seeds: Sequence[int | None], scanner: Any,
     threads: int | None,
 ) -> list[Any]:  # fmt: skip
     """``still``, the noise-free play of an object at rest, with the change of its moving cells and
-    its own noise for each of ``parts``: ``(readouts or samples, factors on the coil maps, weight of each
-    factor in each of them)``, as ``sample_weights`` gives them, per state of the flow. ``blood`` is the moving cells alone."""
+    its own noise for each flow. ``moving`` is ``(blood, parts, base)``: moving cells alone, of which the
+    object at rest holds ``base``, and for each flow and state of it ``(readouts or samples, factors on the
+    coil maps, weight of each factor in each of them)``, as ``sample_weights`` gives them."""
     import torch
 
     from spectramr_io import dispatch
     from spectramr_io.scanner_twin import _convert, _sample_noise, _seed
 
     level = torch.from_numpy(_sample_noise(still).astype(np.float32)).to(still.signal.device)
+    changes = [
+        _changes(run, seq, blood, still, exact, coils, parts, base) for blood, parts, base in moving
+    ]
+    out = []
+    for *change, seed in zip(*changes, noise_seeds, strict=True):
+        signal = still.signal.clone()
+        if seed is not None:
+            signal = dispatch.op(
+                "scanner_twin:noise", signal, level, seed=_seed("noise_seed", seed), threads=threads
+            )
+        for one in change:
+            signal = signal if one is None else signal + one
+        out.append(_convert(replace(still, signal=signal), scanner))
+    return out
+
+
+def _changes(
+    run: Callable[..., Any], seq: Any, blood: Any, still: Any, exact: Any, coils: Any,
+    parts: Sequence[Sequence[tuple]], share: float,
+) -> Iterator[Any]:  # fmt: skip
+    """For each of ``parts`` what the cells of ``blood`` add to ``still``, None where nothing moves."""
+    import torch
+
     factors = [c for part in parts for _, cells, _ in part for c in cells]
     if factors:
         sets = _played(run, seq, blood, exact, coils, [torch.ones_like(factors[0]), *factors])
@@ -333,27 +383,18 @@ def with_changes(
             w = torch.repeat_interleave(w, samples) if len(w) == len(samples) else w
             return w.to(base.real.dtype)[None]
 
-    out = []
-    for part, seed in zip(parts, noise_seeds, strict=True):
-        signal = still.signal.clone()
-        if seed is not None:
-            signal = dispatch.op(
-                "scanner_twin:noise", signal, level, seed=_seed("noise_seed", seed), threads=threads
-            )
-        if part:
-            change = torch.zeros_like(signal)
-            for chosen, cells, weights in part:
-                size = len(chosen) if chosen.dtype == bool else len(still.samples)
-                for _, column in zip(cells, weights.T, strict=True):
-                    factor = np.zeros(size)
-                    factor[chosen] = column
-                    change += each(factor) * next(sets)
-                inside = np.zeros(size)
-                inside[chosen] = 1.0
-                change -= each(inside) * base
-            signal = signal + change
-        out.append(_convert(replace(still, signal=signal), scanner))
-    return out
+    for part in parts:
+        change = torch.zeros_like(still.signal) if part else None
+        for chosen, cells, weights in part:
+            size = len(chosen) if chosen.dtype == bool else len(still.samples)
+            for _, column in zip(cells, weights.T, strict=True):
+                factor = np.zeros(size)
+                factor[chosen] = column
+                change += each(factor) * next(sets)
+            inside = np.zeros(size)
+            inside[chosen] = share
+            change -= each(inside) * base
+        yield change
 
 
 def _played(
@@ -363,6 +404,10 @@ def _played(
     import torch
 
     for i in range(0, len(factors), _SETS):
-        stack = torch.cat([coils * f for f in factors[i : i + _SETS]])
-        given = replace(scanner, coil_maps=stack, coil_seed=None, n_coils=len(stack))
+        some = factors[i : i + _SETS]
+        if scanner.errors is not None and "motion" in scanner.errors.beyond_scan():
+            given = carried(scanner, coils, torch.stack(some))
+        else:
+            stack = torch.cat([coils * f for f in some])
+            given = replace(scanner, coil_maps=stack, coil_seed=None, n_coils=len(stack))
         yield from run(seq, maps, given, noise_seed=None).signal.split(len(coils))

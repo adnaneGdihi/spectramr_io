@@ -78,3 +78,35 @@ fn a_moment_is_the_integral_of_the_lagging_waveform() {
         }
     }
 }
+
+#[test]
+fn the_lag_at_a_pulse_is_the_integral_of_the_slopes_before_it() {
+    let seq = read(write_spin_echo(&protocol(4, 500.0)).unwrap().as_bytes()).unwrap();
+    let (delay_s, tau) = ([2e-6, 0.0, 0.0], [1e-3, 0.3]);
+    let (t, got) = lags(&seq, delay_s, &tau).unwrap();
+    let e = events(&seq).unwrap();
+    let first = e.start[e.pulses[0].block] + e.pulses[0].center;
+    assert_eq!(t.len(), e.pulses.len() + 1);
+    assert!((t[t.len() - 1] - 2.0 * t[t.len() - 2] + t[t.len() - 3]).abs() < 1e-12);
+    let mut most = 0.0f64;
+    for a in 0..3 {
+        let pieces = axis_pieces(&e, 0..seq.blocks.len(), 0, a);
+        for (&t, row) in t.iter().zip(&got) {
+            let now = t + sec(first);
+            for (&tau, row) in tau.iter().zip(row) {
+                let mut want = 0.0;
+                for &(t0, t1, g0, g1) in &pieces {
+                    let (t0, t1) = (sec(t0) + delay_s[a], sec(t1) + delay_s[a]);
+                    let end = t1.min(now);
+                    if end > t0 {
+                        let decay = |t: f64| (-(now - t) / tau).exp();
+                        want += (g1 - g0) / (t1 - t0) * tau * (decay(end) - decay(t0));
+                    }
+                }
+                assert!((row[a] - want).abs() < 1.0, "{} against {want}", row[a]);
+                most = most.max(want.abs());
+            }
+        }
+    }
+    assert!(most > 1e4, "{most}");
+}

@@ -16,9 +16,9 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.flow_moments import readout_times
+from spectramr_io.sequence_read import read_periods
 
 __all__ = ["Edges", "beyond_columns", "edges", "split"]
 
@@ -38,14 +38,14 @@ class Edges:
     low: np.ndarray
     high: np.ndarray
 
-    def lost(self, j: int, where_m: Any, v_m_s: Any) -> Any:
-        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` has
-        carried out of the field of view by readout ``j``."""
+    def lost(self, j: int, where_m: Any, v_m_s: Any, times: Any = 1.0) -> Any:
+        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` ``times`` as fast,
+        a number or ``(..., n)``, has carried out of the field of view by readout ``j``."""
         import torch
 
         step = torch.as_tensor(self.step[j], device=v_m_s.device)
         at = step @ where_m.double()
-        then = at + step @ v_m_s.double() * float(self.t_s[j])
+        then = at + step @ v_m_s.double() * times * float(self.t_s[j])
         low, high = float(self.low[j]), float(self.high[j])
         return (at >= low) & (at <= high) & ((then < low) | (then > high))
 
@@ -56,33 +56,43 @@ def edges(seq: Any, field_t: float) -> Edges:
 
 
 def _edges(seq: Any, field_t: float) -> Edges:
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
-    rows = []
-    for readout, times in zip(readouts, readout_times(seq, periods, readouts), strict=True):
-        n, steps = len(times), np.diff(np.asarray(readout["q"]), axis=0)
-        mean = steps.mean(axis=0) if n > 1 else np.zeros(3)
-        size = np.linalg.norm(mean)
-        flat = size > 0 and np.abs(steps - mean).max() < 1e-3 * size
-        low, high = (-(n // 2 + 0.5) / n, (n - n // 2 - 0.5) / n) if flat else (-np.inf, np.inf)
-        if mean[np.abs(mean).argmax()] < 0:  # read backwards: pixel ``n // 2`` still is the middle
-            low, high = -high, -low
-        rows.append([*mean, times[n // 2], low, high])
-    out = np.array(rows).reshape(-1, 6)
+    readouts, times = read_periods(seq, field_t)[2], readout_times(seq, field_t)
+    out, sizes = np.zeros((len(times), 6)), np.array([len(t) for t in times], dtype=np.int64)
+    for n in np.unique(sizes):
+        same = np.flatnonzero(sizes == n)
+        steps = np.diff(np.stack([readouts[i]["q"] for i in same]), axis=1)
+        mean = steps.mean(axis=1) if n > 1 else np.zeros((len(same), 3))
+        size = np.linalg.norm(mean, axis=1)
+        off = np.abs(steps - mean[:, None]).max(axis=(1, 2), initial=0.0)
+        flat = (size > 0) & (off < 1e-3 * size)
+        low, high = (np.where(flat, v / n, np.inf) for v in (n // 2 + 0.5, n - n // 2 - 0.5))
+        # Read backwards, pixel ``n // 2`` still is the middle.
+        back = np.take_along_axis(mean, np.abs(mean).argmax(1)[:, None], 1)[:, 0] < 0
+        middle = [times[i][n // 2] for i in same]
+        ends = np.where(back, high, low), np.where(back, low, high)
+        out[same] = np.column_stack([mean, middle, -ends[0], ends[1]])
     return Edges(out[:, :3], out[:, 3], out[:, 4], out[:, 5])
 
 
 def split(
-    of: Edges, readouts: np.ndarray, chosen: np.ndarray, where_m: Any, v_m_s: Any
+    of: Edges, readouts: np.ndarray, chosen: np.ndarray, where_m: Any, v_m_s: Any, pose: Any = None
 ) -> Iterator[tuple[np.ndarray, Any]]:
     """``chosen`` in groups that lose the same cells, each with those cells, bool ``(n,)``.
-    ``readouts[chosen]`` are their numbers in the sequence."""
+    ``readouts[chosen]`` are their numbers in the sequence. With a ``pose`` for each of them ``where_m`` and
+    ``v_m_s`` are ``(P, 3, n)``."""
     import torch
 
     number = readouts[chosen]
     rows = np.column_stack([of.step, of.t_s, of.low])[number]
+    if pose is not None:
+        rows = np.column_stack([rows, pose])
     kinds, back = np.unique(rows.round(9), axis=0, return_inverse=True)
-    first = [int(number[np.flatnonzero(back.ravel() == i)[0]]) for i in range(len(kinds))]
-    masks = torch.stack([of.lost(j, where_m, v_m_s) for j in first])
+    first = [int(np.flatnonzero(back.ravel() == i)[0]) for i in range(len(kinds))]
+    if pose is None:
+        masks = torch.stack([of.lost(int(number[j]), where_m, v_m_s) for j in first])
+    else:
+        at = [(int(number[j]), int(pose[j])) for j in first]
+        masks = torch.stack([of.lost(j, where_m[p], v_m_s[p]) for j, p in at])
     if not bool(masks.any()):
         yield chosen, masks[0]
         return
