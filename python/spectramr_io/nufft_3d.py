@@ -14,6 +14,8 @@ import copy
 import math
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["Lattice3d", "Points3d", "points_of"]
 
 #: Taps per axis and the shape of the window on a grid twice as fine: the relative error is about 1e-5.
@@ -158,8 +160,9 @@ class Lattice3d:
     def forward(self, x: Any) -> Any:
         """``(C, L, h, w)`` complex64 to ``(C, lines * nx)``."""
         ez, ey, ex = self._sums
-        planes = (ey @ (x @ ex.T)).movedim(1, 2)  # (C, y, L, nx)
-        out = (ez @ planes).movedim(1, 2)  # (C, z, y, nx)
+        with exact_products(x):
+            planes = (ey @ (x @ ex.T)).movedim(1, 2)  # (C, y, L, nx)
+            out = (ez @ planes).movedim(1, 2)  # (C, z, y, nx)
         return out[:, self._pick[0], self._pick[1]].flatten(1)
 
 

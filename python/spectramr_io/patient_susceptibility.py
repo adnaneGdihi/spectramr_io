@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.patient_twin import PatientSpec
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_fields import positions
@@ -156,7 +157,8 @@ def _patient_field(
     solid = _signals(stack[count // 2])
     basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
     fit = torch.linalg.lstsq(basis, shift[count // 2][solid].double()[:, None]).solution[:, 0]
-    trend = torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
+    with exact_products(shift):
+        trend = torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
 
     def at(offset_mm: float) -> Any:
         plane = count // 2 + float(offset_mm) / step
@@ -213,11 +215,12 @@ def volume_b0(
     # A slab of one or two slices leaves the terms in z dependent.
     normal = torch.linalg.pinv(basis @ basis.T, rtol=1e-10, hermitian=True)
     fit = (normal @ (basis @ layers[solid].double())).float()
-    out = [
-        _on_object_grid(layer, matrix, fov_mm, oversample)
-        - torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v))
-        for layer, v in zip(layers, z, strict=True)
-    ]
+    with exact_products(shift):
+        out = [
+            _on_object_grid(layer, matrix, fov_mm, oversample)
+            - torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v))
+            for layer, v in zip(layers, z, strict=True)
+        ]
     return torch.stack(out)
 
 

@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import scanner_errors
+from spectramr_io.dispatch import exact_products
 from spectramr_io.flow_sum import phasor
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_read import read_periods
@@ -156,4 +157,5 @@ def line_changes(
                 square = moment.square().sum(-1)[..., None]
                 left = left * torch.exp(-2.0 * math.pi**2 * square * sigma[:, None].square())
             change = still * (phasor(moment @ v) * left.float() - base)
-            total[lines] = coils @ change.mT
+            with exact_products(coils):
+                total[lines] = coils @ change.mT
