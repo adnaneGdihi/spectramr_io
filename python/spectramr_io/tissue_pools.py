@@ -22,6 +22,7 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io.pool_spread import Spread, check_spread, spread_rows, varied
 from spectramr_io.pool_values import BOUND, FIELDS_T, SOLUTES, TABLES, Solute
+from spectramr_io.tissue_maps import fat_cells
 
 __all__ = [
     "FIELDS_T",
@@ -38,7 +39,6 @@ __all__ = [
 DEFAULT_SOLUTES = ("amide", "guanidinium", "noe")
 #: Degenerated cartilage lies below 100 ms, joint fluid above 300 ms at any field.
 _FLUID_T2_MS = 200.0
-_FAT_PPM = -1.0
 LINESHAPES = ("super_lorentzian", "gaussian", "lorentzian")
 
 
@@ -146,7 +146,7 @@ def _by_species(maps: Any) -> Any:
     names, labels = tuple(maps.label_names), maps.labels
     for of, name, there in (
         ("cartilage_damage", "fluid", maps.t2_ms > _FLUID_T2_MS),
-        ("fatty_liver", "fat", maps.ppm < _FAT_PPM),
+        ("fatty_liver", "fat", fat_cells(maps)),
     ):
         if of in names:
             if name not in names:

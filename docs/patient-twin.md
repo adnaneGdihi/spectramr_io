@@ -908,6 +908,23 @@ and `scan_volume`; None changes nothing. Checked against plays of the same objec
 offsets (3e-4 of the signal maximum: gradient, spin, fast spin and planar echo) and closed-form scans
 (1e-3). A balanced steady state is approximate: within 0.04 percent of the maximum at a spread of 60 Hz
 and 1 percent at 200 Hz (TR 8 ms).
+When the patient moves, this field goes along: `patient_field.carry_b0` ([what moves with the
+patient](scanner-twin.md#what-moves-with-the-patient)). `parts=True` returns the part of the tissue and that of the shim, which stays. When the patient breathes, the
+gas moves in the body, and each phase has a field of its own; the scanner was shimmed once, which `shim_phase` says:
+
+```python
+rest = patient_b0(spec, **grid)
+
+def render(phase):
+    moved = patient_b0(spec, **grid, phase=phase, shim_phase=(0.0, 0.0))
+    return carry_b0(render_patient(spec, **grid, phase=phase), moved - rest)
+```
+
+for `play_moving`, `scan_moving_volume` and `acquire_cine`, with `rest` in `scanner.b0_hz`. A cine with
+`inflow=True` refuses such maps, as its moving blood does not take their field. From breath out to breath in the field of the tissue then changes by 5 to 7 Hz in the median cell of a
+heart slice and 48 to 56 Hz in one of twenty, against under 1 Hz and 1 to 9 Hz in the abdomen (simulated, three patients
+each, 3 T).
+
 Limits: the field is computed on 5 mm cells and interpolated, so the gradient at a gas boundary is smoothed
 and the loss there is a lower bound; the slice is taken as a box. Tissue has no T2' of its own unless it is
 [given one](#t2-of-the-tissue-tissue_dephasing).

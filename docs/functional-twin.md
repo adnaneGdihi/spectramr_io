@@ -82,6 +82,10 @@ default); a number stays with the scanner. A shift in the plane then moves the i
 test asserts by the shift theorem. `field="scanner"`, the default before, let the head move through a field that stood
 still: a shift of 0.1 mm changed the voxels by 3.6 to 5.3 % (RMS, one patient) where the shift itself makes 0.5 to 0.6 %.
 A still head, and a scanner without a map, keep their bits.
+The shim in the map moves along too, though it belongs to the scanner. In three simulated brains (3 T, EPI, TE 32 ms) that changes
+little: the noise of motion of the median voxel is 0.39, 0.57 and 0.48 % for `published("adults")`, against 0.40, 0.58 and
+0.49 % with the shim held still, and 1.78, 2.06 and 1.79 against 1.73, 2.00 and 1.72 % for `published("children")`. For the exact
+split give the tissue its part with [`carry_b0`](scanner-twin.md#what-moves-with-the-patient) and use `field="scanner"`.
 Fat suppression picks fat by its chemical shift alone, for a still and a moving head; what a selective pulse misses
 where the field is off is not modelled in either.
 
@@ -307,11 +311,16 @@ Open gaps, against two scans only:
   the known nuisances were removed (10.1016/j.mri.2009.02.004, after 10.1016/j.mri.2006.04.018), 0.67 to 0.89 % if
   scaled to TE 32 ms. The scans, 0.45 to 0.5 %, are quieter than that group. The default stays.
 - Neighbouring volumes are more alike than in the scans, by the slow part and motion. No published value of this
-  correlation was found. The scans used parallel imaging of factor 2, which adds thermal noise that is not alike;
-  the simulations did not.
-- The breathing peak is too strong. Parallel imaging of factor 2 also halves the shift of the image by the field of
-  a breath. Whether either is the reason was not shown.
+  correlation was found.
+- The scans used parallel imaging of factor 2, the table did not. Read with half the lines, from 8 or 16 coils, and unfolded
+  with the known sensitivities, three simulated heads (`"adults"`) have 0.15 to 0.17 of the variance at the breathing peak,
+  as the scans do, against 0.20 to 0.23 with 4 coils and all lines. The two gaps above stay: a temporal SNR of 65 to 71, a
+  correlation of 0.29 to 0.33 and 109 to 124 in the averages.
 - The scanned heads moved mostly along the slice axis, the simulated ones alike along every axis, which is an ASSUMPTION.
+
+What fits is the temporal SNR of a voxel, the share of the slowest changes and, with parallel imaging, the breathing peak. What
+does not is how alike the noise is in neighbouring voxels and volumes. The cause is open. The slow part, which makes most of
+it, is inside its published range, and two people are no ground to move a default.
 
 A task at 7 T was compared for one subject only, whose sequence and region size differ from the simulation: no
 conclusion rests on it.
