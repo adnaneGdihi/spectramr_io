@@ -99,18 +99,27 @@ def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
     return out
 
 
+_NETS = Kept(32)
+
+
 def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
     """Whether every repetition but the last has no net gradient moment."""
+    largest = _NETS.of(seq.native, float(field_t), lambda: _largest_net(seq, float(field_t)))
+    # A spoiler turns at least once across a slice.
+    return bool(largest * voxel_mm * 1e-3 < 0.5)
+
+
+def _largest_net(seq: Any, field_t: float) -> float:
+    """The largest net gradient moment (cycles/m) of a repetition, the last left out."""
     roles = _native.sequence_pulse_roles(seq.native)
-    periods, _ = _native.sequence_periods(seq.native, float(field_t))
+    periods, _ = _native.sequence_periods(seq.native, field_t)
     nets: list[np.ndarray] = []
     for (excitation, _), period in zip(roles, periods, strict=True):
         if excitation:
             nets.append(np.zeros(3))
         if nets:
             nets[-1] += np.asarray(period["q"])
-    # A spoiler turns at least once across a slice.
-    return all(np.linalg.norm(n) * voxel_mm * 1e-3 < 0.5 for n in nets[1:-1])
+    return float(np.max([np.linalg.norm(n) for n in nets[1:-1]], initial=0.0))
 
 
 def _turns(gains: np.ndarray, vmax_m_s: Any) -> np.ndarray:
