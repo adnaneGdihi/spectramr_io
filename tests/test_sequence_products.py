@@ -109,6 +109,37 @@ def test_lines_of_both_directions_and_of_echo_trains(monkeypatch, family, kw):
     assert slow.abs().max() > 0 and worst(fast, slow) < BOUND
 
 
+@pytest.mark.parametrize("case", ["plain", "off_resonance", "motion", "concomitant", "profile"])
+def test_cells_of_one_tissue_are_followed_once_with_the_same_bits(monkeypatch, case):
+    seq, maps = sequence(), patient()
+    y = torch.linspace(-1, 1, maps.pd.shape[0], device="cuda")[:, None]
+    # In "off_resonance" the B1 map has a value per row: tissues times rows of cells to follow.
+    scanner, kw = CASES[case](seq, (40 * y * y).expand_as(maps.pd).contiguous())
+    found, entry = [], sequence_entries._alike
+    with monkeypatch.context() as m:
+        m.setattr(sequence_entries, "_alike", lambda *a: found.append(entry(*a)) or found[-1])
+        once = play(seq, maps, scanner, **SCAN, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(sequence_entries, "_alike", lambda *a: None)
+        each = play(seq, maps, scanner, **SCAN, **kw)
+    assert torch.equal(once.signal, each.signal) and each.signal.any()
+    if case in ("motion", "concomitant"):
+        assert not found
+    else:
+        (rep, of), n = found[0], int((maps.pd > 0).sum())
+        assert len(rep) < n / 2 and len(of) == n and len(rep) == int(of.max()) + 1
+
+
+def test_cells_that_all_differ_are_followed_one_by_one():
+    maps = patient()
+    t1 = maps.t1_ms + torch.arange(maps.t1_ms.numel(), device="cuda").view(maps.t1_ms.shape)
+    at = torch.nonzero(maps.pd.flatten() > 0).flatten()
+    b1 = torch.ones_like(t1)
+    of = [t1, maps.t2_ms, maps.pd, maps.adc, maps.ppm, b1, b1]
+    assert sequence_entries._alike(of, at) is None
+    assert sequence_entries._alike(of, at[:0]) is None
+
+
 def test_an_empty_object_gives_no_signal():
     maps = patient()
     out = play(sequence(), replace(maps, pd=torch.zeros_like(maps.pd)), SCANNER, **SCAN)

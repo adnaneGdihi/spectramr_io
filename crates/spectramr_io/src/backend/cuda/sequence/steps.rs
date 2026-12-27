@@ -6,9 +6,9 @@ use crate::kernels::sequence::{Graph, Route};
 /// `ROUTE_ADD` and `ROUTE_STORE` of `step.cu`.
 const ADD: i32 = 4;
 const STORE: i32 = 8;
-/// Rows a chunk holds before it may end: four states of three routes. A shorter chunk loads the
+/// Rows a chunk holds before it may end: two states of three routes. A shorter chunk loads the
 /// cell's factors more often, a longer one makes fewer threads.
-const CHUNK: usize = 12;
+const CHUNK: usize = 6;
 /// The slot `F_-K` of `K = 0`, which is `F_K` of the same state and written with it.
 const CENTRE: usize = 1;
 

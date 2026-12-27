@@ -55,16 +55,18 @@ __device__ __forceinline__ void sq_turned(float2 fa, float2 fb, float2 fz, const
 }
 
 // What a readout sees of one state just after the period's pulse: slot `from` (0 or 1), rotated,
-// times `share`. With `add` it is summed to what the layers before have left in `seen`: (cell,), 0
+// times `share`. `of` names the
+// column of `amp` and `coef` that cell i of `occupied` evolves as, none its own. With `add` it is summed to what the layers before have left in `seen`: (cell,), 0
 // where nothing is, or without `at` one value per occupied cell.
 extern "C" __global__ void sq_see(const float2* amp, float2* seen, const float4* coef,
-                                  const int* at, u32 occupied, u32 state, u32 from,
-                                  double phase, float share, u32 add) {
+                                  const int* at, const int* of, u32 occupied, u32 evolved,
+                                  u32 state, u32 from, double phase, float share, u32 add) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= occupied) return;
-    const float2* a = amp + 3 * (size_t)state * occupied + i;
+    u32 k = of ? (u32)of[i] : i;
+    const float2* a = amp + 3 * (size_t)state * evolved + k;
     float2 v[3];
-    sq_turned(a[0], a[occupied], a[2 * (size_t)occupied], sq_pulse(phase), coef[i], v);
+    sq_turned(a[0], a[evolved], a[2 * (size_t)evolved], sq_pulse(phase), coef[k], v);
     float2* to = seen + (at ? (u32)at[i] : i);
     float2 sum = add ? *to : make_float2(0.0f, 0.0f);
     *to = make_float2(sum.x + share * v[from].x, sum.y + share * v[from].y);
