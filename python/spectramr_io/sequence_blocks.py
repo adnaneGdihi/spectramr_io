@@ -168,12 +168,14 @@ class Writer:
         ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
         return ramp, area * 1e6 / (us - ramp) if ramp > 0 and 2 * ramp <= us else math.inf
 
-    def spoiler(self, turns: float) -> None:
-        """``turns`` times ``spoil`` on z in 3 ms, or in the shortest time a thinner slice needs."""
-        us, area = 3000, turns * self.spoil
-        while abs(self._trapezoid(us, area)[1]) > self.grad:
+    def spoiler(
+        self, turns: float, us: int = 3000, y: float = 0.0, z: float = 0.0, most: float = 0.0
+    ) -> None:
+        """``turns`` times ``spoil`` on z in ``us``, or in the shortest time a thinner slice needs,
+        with the moments ``y, z`` of a rewinder that has up to ``most`` on z."""
+        while abs(self._trapezoid(us, turns * self.spoil + most)[1]) > self.grad:
             us += RASTER
-        self.move(us, "the spoiler", z=area)
+        self.move(us, "the spoiler", y=y, z=turns * self.spoil + z)
 
     def wait(self, us: int, what: str) -> None:
         if us < 0:

@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
+  ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
+- A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being
+  refused.
 - `scan_volume` and `play_volume` take `flow=`: inflow and velocity phase of blood in a spoiled 3-D
   gradient echo. Fast spin echo volumes refuse flow. Scans without flow are the same to the bit.
 - Vessels as tubes through a stack of layers: `vessel_volume.vessel_flow`, `paint_vessels` and

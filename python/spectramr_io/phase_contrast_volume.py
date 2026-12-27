@@ -1,0 +1,143 @@
+"""Phase contrast of a slab with velocity encoding along any axes over the heart phases ("4-D flow"),
+and its truth. SIMULATED.
+
+:func:`acquire_volume_phase_contrast` scans a stack of layers whose blood moves
+(``vessel_volume.vessel_flow``) once per encoding and heart phase with the ``phase_contrast`` family
+and its partition encoding. The result is a ``phase_contrast.PhaseContrast`` with a partition axis,
+which ``phase_contrast.reconstruct_velocity`` turns into velocity.
+
+Every heart phase is a whole scan at one phase of the beat (an ideally gated cine): a scan of lines
+gathered over many beats has the same lines, so a pattern in ``sampling`` stands for its speed. The
+slab is excited every TR through the beat, and the history of the blood follows the beat.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import Any
+
+import numpy as np
+
+from spectramr_io.phase_contrast import PhaseContrast, encoding_files, pooled_truth
+from spectramr_io.volume_flow import VolumeFlow
+
+__all__ = ["acquire_volume_phase_contrast"]
+
+
+def _sampling(sampling: Any, shape: tuple[int, int, int, int]) -> np.ndarray:
+    """``(phase, encoding, nz, ny)`` bool of a pattern over ky-kz for all, each phase or each scan."""
+    if sampling is None:
+        return np.ones(shape, dtype=bool)
+    given = np.asarray(sampling.cpu() if hasattr(sampling, "cpu") else sampling)
+    known = {2: given[None, None], 3: given[:, None], 4: given} if given.ndim in (2, 3, 4) else {}
+    full = known.get(given.ndim)
+    fits = full is not None and all(
+        n in (1, m) for n, m in zip(full.shape[:2], shape, strict=False)
+    )
+    if given.dtype != bool or not fits or full.shape[2:] != shape[2:]:
+        raise ValueError(
+            f"sampling must be bool (nz, ny), (phase, nz, ny) or (phase, encoding, nz, ny) of {shape},"
+            f" got {given.dtype} {given.shape}"
+        )
+    full = np.broadcast_to(full, shape)
+    if not full.any(axis=(2, 3)).all():
+        raise ValueError("sampling reads no line of a scan")
+    return full
+
+
+def acquire_volume_phase_contrast(
+    layers: Sequence[Any], scanner: Any, *, flow: VolumeFlow, matrix: tuple[int, int, int],
+    slab_mm: float, venc_cm_s: float, tr_ms: float, te_ms: float, flip_deg: float,
+    noise_seed: int | None, axes: tuple[str, ...] = ("x", "y", "z"),
+    reference: str = "compensated", sampling: Any = None, method: str = "closed",
+    ideal_spoiling: bool = True, min_amplitude: float = 1e-4, threads: int | None = None,
+    **sequence: Any,
+) -> PhaseContrast:  # fmt: skip
+    """Scan ``layers`` with ``flow`` for an image of ``matrix`` ``(nz, ny, nx)`` over ``slab_mm``.
+
+    The options are those of ``acquire_phase_contrast``. With a ``heartbeat`` on ``flow`` and no
+    ``frame`` every frame is a heart phase; else one phase is scanned. ``sampling`` picks the lines,
+    bool ``(nz, ny)``, with a phase or a phase and an encoding axis in front; a line has the samples
+    and the noise it has in the full scan. ``method`` is ``closed`` (``scan_volume``; with
+    ``ideal_spoiling``, as a short TR needs) or ``played`` (``play_volume``, minutes to hours, which reads
+    ``min_amplitude``). ``sequence`` holds further options of the ``phase_contrast`` family."""
+    import torch
+    from torch.nn import functional as F
+
+    from spectramr_io.scanner_closed import noisy, scan_flows
+    from spectramr_io.scanner_twin import _convert
+    from spectramr_io.scanner_volume import _coils, play_flows
+
+    if not isinstance(flow, VolumeFlow):
+        raise TypeError(f"acquire_volume_phase_contrast: flow must be a VolumeFlow, got {flow!r}")
+    if method not in ("closed", "played"):
+        raise ValueError(f"unknown method {method!r}; known: ['closed', 'played']")
+    if "partitions" in sequence:
+        raise ValueError("acquire_volume_phase_contrast sets partitions itself, from matrix")
+    layers, axes = list(getattr(layers, "layers", ()) or layers), tuple(axes)
+    nz, ny, nx = matrix = tuple(int(n) for n in matrix)
+    first = layers[0]
+    if first.pd.shape != (ny * first.oversample, nx * first.oversample):
+        raise ValueError(f"matrix {matrix} does not fit maps of {tuple(first.pd.shape)} cells")
+    files, moments, venc = encoding_files(
+        axes, reference, sequence, field_t=first.field_t, centre=nz // 2 * ny + ny // 2,
+        matrix=(ny, nx), fov_mm=first.fov_mm, slice_mm=float(slab_mm), partitions=nz, tr_ms=tr_ms,
+        te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s,
+    )  # fmt: skip
+    gated = flow.heartbeat is not None and flow.frame is None
+    flows = [replace(flow, frame=f) for f in range(flow.frames)] if gated else [flow]
+    read = _sampling(sampling, (len(flows), len(files), nz, ny))
+    coils = _coils(scanner, first, (len(layers), *first.pd.shape), (ny, nx), threads)
+    exact = replace(scanner, coil_maps=coils, coil_seed=None, digitiser=None)
+    scan = {"matrix": matrix, "slab_mm": slab_mm, "threads": threads}
+    if method == "closed":
+        run, scan["ideal_spoiling"] = scan_flows, ideal_spoiling
+    else:
+        run, scan["min_amplitude"] = play_flows, min_amplitude
+    kspace = torch.zeros(
+        (len(flows), len(files), len(coils), nz, ny, nx),
+        dtype=torch.complex64,
+        device=first.pd.device,
+    )
+    levels = np.zeros((len(flows), len(files), nz, ny))
+    kept = torch.as_tensor(read.copy(), device=kspace.device)
+    for e, seq in enumerate(files):
+        lines = np.flatnonzero(read[:, e].any(axis=0))
+        taken = None if len(lines) == nz * ny else lines
+        shots = run(seq, layers, exact, flows, [None] * len(flows), lines=taken, **scan)
+        at = torch.as_tensor(lines, device=kspace.device)
+        for p, shot in enumerate(shots):
+            level = float(shot.noise_std[0])
+            full = kspace.new_zeros((len(coils), nz * ny, nx))
+            full[:, at] = shot.signal.unflatten(1, (-1, nx))
+            full = full.flatten(1)
+            if noise_seed is not None:
+                full = noisy(full, level, (noise_seed + p * len(files) + e) % 2**64, threads)
+            whole = replace(
+                shot, signal=full, samples=[nx] * (nz * ny), noise_std=np.full(nz * ny, level)
+            )
+            full = _convert(whole, scanner).signal.unflatten(1, (nz, ny, nx))
+            kspace[p, e] = full * kept[p, e, :, :, None]
+            levels[p, e] = level
+    velocity = torch.stack([f.on_grid(f.frame) for f in flows])
+    pd = torch.stack([m.pd for m in layers])
+    lumen = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
+    lumen |= (velocity != 0).any(dim=0).any(dim=0)
+    size = (len(layers) // nz, first.oversample, first.oversample)
+    velocity, share, pd = pooled_truth(pd, lumen, velocity, axes, lambda t: F.avg_pool3d(t, size))
+    record = {
+        "simulated": "SIMULATED", "venc_cm_s": venc[0], "venc_reference": reference,
+        "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
+        "noise_seed": noise_seed, "first_moments_cycles_s_per_m": [m.tolist() for m in moments],
+        "phases": "ideal_gating" if gated else "single",
+        "rr_ms": None if flow.heartbeat is None else flow.heartbeat.rr_ms,
+        "velocity_field": flow.record, "slab_mm": float(slab_mm), "method": method,
+        "ideal_spoiling": ideal_spoiling if method == "closed" else None,
+        "sampled_share": float(read.mean()),
+    }  # fmt: skip
+    return PhaseContrast(
+        kspace=kspace, velocity_cm_s=velocity, vessel_mask=share >= 0.5, blood_fraction=share,
+        magnitude=pd, coil_maps=coils, venc_cm_s=float(venc[0]), encodings=("reference", *axes),
+        axes=axes, record=record, noise_std=levels, sampling=kept,
+    )  # fmt: skip

@@ -233,8 +233,8 @@ round the outside of a bend, secondary flow.
 
 ## Phase contrast
 
-The `phase_contrast` sequence family is a spoiled gradient echo of one slice with a pair of lobes of
-opposite area after the excitation. It changes a first moment and no other. `venc_state="encoded"`
+The `phase_contrast` sequence family is a spoiled gradient echo of one slice, or with `partitions` of a
+slab, with a pair of lobes of opposite area after the excitation. It changes a first moment and no other. `venc_state="encoded"`
 and `"reference"` differ by `-1 / (2 venc)` on `venc_axis`, so the phase difference is
 `pi v / venc` and velocities beyond `venc` wrap. `venc_reference="compensated"` (default) also nulls
 the moments of all three axes at the central echo; `"opposite"` adds `+-1 / (4 venc)`. The lobes are
@@ -265,6 +265,41 @@ With a `heartbeat` each frame is one heart phase of an ideally gated cine (no va
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
 their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
 removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`.
+
+### A slab over the beat ("4-D flow", `phase_contrast_volume`)
+
+```python
+from spectramr_io.patient_volume import render_volume
+from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
+from spectramr_io.vessel_volume import vessel_flow
+
+spec = pt.PatientSpec("abdomen", "healthy", 1)
+layers = render_volume(spec, matrix=64, fov_mm=360.0, slices=16, slice_mm=3.0, field_t=3.0)
+flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
+data = acquire_volume_phase_contrast(
+    layers, ScannerCondition(3.0, 4, coil_seed=0), flow=flow, matrix=(16, 64, 64), slab_mm=48.0,
+    venc_cm_s=150.0, tr_ms=6.5, te_ms=3.5, flip_deg=12.0, noise_seed=1, dwell_us=8.0, pulse_ms=1.0,
+)
+velocity = reconstruct_velocity(data)   # (phase, axis, z, y, x) cm/s; truth: data.velocity_cm_s
+```
+
+The options and the result are those of a slice, with a partition axis: `kspace` `(phase, encoding,
+coil, nz, ny, nx)`, the truth `velocity_cm_s` `(phase, axis, nz, ny, nx)`, `noise_std` `(phase, encoding,
+nz, ny)`. `sampling`, bool `(nz, ny)` with a phase or a phase and an encoding axis in front, picks the
+lines; a line has the samples and the noise of the full scan, the others are 0, and `data.sampling` holds
+the pattern. `method="closed"` (default) is `scan_volume` with `ideal_spoiling`, `"played"` the sequence
+engine: far slower, and exact about what a short TR leaves of the last echo.
+
+Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
+and the history of the blood follows the beat. Not modelled: a scan whose heart rate varies, breathing.
+
+Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the decoded velocity is within
+0.1 cm/s (rms per axis) of the truth inside the lumen when only the blood gives signal. The ringing of the
+tissue around adds up to 1 cm/s for a vessel through the slab and 3.5 cm/s for one that crosses the scalp.
+At the wall, a voxel weighs its velocities by their signal, so it differs from the mean that is the truth.
+
+96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.6 s and 0.6 GiB on a P100 (the first scan 3
+to 4 s, which writes and reads the four sequences).
 
 ## Gas (`patient_susceptibility`)
 
