@@ -7,7 +7,7 @@ from functools import partial
 
 import numpy as np
 import pytest
-from _flow_reference import direct_sum, readouts
+from _flow_reference import direct_sum, readouts, seen_sum
 
 torch = pytest.importorskip("torch")
 
@@ -116,19 +116,27 @@ def test_the_closed_form_changes_what_the_engine_changes(device, case):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("method", ["closed", "played"])
-def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(method, device):
+@pytest.mark.parametrize("leaves", [False, True])
+def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
+    leaves, method, device
+):
     """Against gradients integrated from the text of the file: blood in the plane is displaced along
-    the readout by its velocity times the echo time."""
+    the readout by its velocity times the echo time, and is lost where that is out of the image."""
+    ends, speed = (
+        ([[-20, -30, -20], [140, 20, 20]], 120.0)
+        if leaves
+        else ([[-60, -30, -20], [60, 20, 20]], 60.0)
+    )
     layers = render_volume(
         pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=16, fov_mm=200.0, slices=4,
         slice_mm=6.0, field_t=3.0, device=device,
     )  # fmt: skip
-    layers = vv.paint_vessels(layers, {"p": vv.Path([[-60, -30, -20], [60, 20, 20]], 14.0)})
+    layers = vv.paint_vessels(layers, {"p": vv.Path(ends, 14.0)})
     flow = vv.vessel_flow(
         layers,
         frames=1,
         profile="plug",
-        speeds={"p": vf.Vessel(60.0, 60.0, (0, 0, 1))},
+        speeds={"p": vf.Vessel(speed, speed, (0, 0, 1))},
         inflow=False,
     )
     blood = (flow.on_grid(0) != 0).any(0)
@@ -152,12 +160,16 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     v = flow.velocity(0).cpu().numpy() * 1e-2
     # T2 decays over the samples as at rest; a cell is a box along z and a point in the plane.
     fade = np.exp(-t / 0.02) * np.sinc(k[..., 2] * 6e-3)
-    own = lambda m: (direct_sum(k, m, where, v, 1.0) * fade).ravel()  # noqa: E731
+    edge = (-106.25e-3, 93.75e-3)  # pixel 8 of 16 is the middle
+    own = lambda m: (seen_sum(k, m, t, where, v, edge) * fade).ravel()  # noqa: E731
     want, middle = own(m1), own(np.repeat(m1[:, 8:9], 16, 1))
     scale = np.vdot(want, got) / np.vdot(want, want)
     assert abs(np.angle(scale)) < 1e-3
     assert np.linalg.norm(got - scale * want) < 1e-3 * np.linalg.norm(got)
     assert np.linalg.norm(want - middle) > 0.1 * np.linalg.norm(want), "the test can see it"
+    if leaves:
+        folded = (direct_sum(k, m1, where, v, 1.0) * fade).ravel()
+        assert np.linalg.norm(want - folded) > 0.1 * np.linalg.norm(want)
 
 
 def test_a_slab_of_one_layer_is_the_slice_with_a_velocity_field():
@@ -235,18 +247,6 @@ def test_a_flow_of_other_layers_is_refused():
         vv.vessel_flow(layers[::-1])
 
 
-def test_what_is_not_modelled_is_refused_by_name():
-    layers, seq = stack(), gradient_echo(dummies=2)
-    flow = blood(layers)
-    count = excitations(seq)
-    moved = Motion(np.full((count, 3), 1.0), np.zeros((count, 3)))
-    train = parsed_sequence(
-        "fast_spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, partitions=NZ,
-        tr_ms=2000.0, te_ms=40.0, echo_train=8, echo_spacing_ms=10.0, dummies=1,
-    )  # fmt: skip
-    echo = parsed_sequence(
-        "spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, tr_ms=2000.0, te_ms=40.0,
-        dummies=1, dwell_us=20.0,
 def test_a_flow_of_other_vessels_or_another_slab_is_refused():
     speeds = {"p": vf.Vessel(40.0, 40.0, (0, 0, 1))}
     path = [[0, -20, -60], [0, -20, 60]]
@@ -268,6 +268,18 @@ def test_a_flow_of_other_vessels_or_another_slab_is_refused():
         image(other, thin, SCANNER, **KW)
 
 
+def test_what_is_not_modelled_is_refused_by_name():
+    layers, seq = stack(), gradient_echo(dummies=2)
+    flow = blood(layers)
+    count = excitations(seq)
+    moved = Motion(np.full((count, 3), 1.0), np.zeros((count, 3)))
+    train = parsed_sequence(
+        "fast_spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, partitions=NZ,
+        tr_ms=2000.0, te_ms=40.0, echo_train=8, echo_spacing_ms=10.0, dummies=1,
+    )  # fmt: skip
+    echo = parsed_sequence(
+        "spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, tr_ms=2000.0, te_ms=40.0,
+        dummies=1, dwell_us=20.0,
     )  # fmt: skip
     errors = lambda **kw: replace(SCANNER, errors=ScannerErrors(**kw))  # noqa: E731
     bent = GradientNonlinearity(x={"x3-3xy2": 2.0})

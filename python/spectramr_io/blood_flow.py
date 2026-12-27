@@ -24,7 +24,7 @@ magnetisation, the excitation of spins by the slice profile's edges, acceleratio
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -37,7 +37,8 @@ from spectramr_io.tissue_maps import Slab, slab
 
 __all__ = [
     "PROFILES", "BloodFlow", "add_flow", "blood_flow_factors", "blood_only", "echo_moments",
-    "flowing", "inflow_ratio", "readout_gains", "since_centre",
+    "flowing", "inflow_ratio", "readout_gains", "readout_times",
+    "since_centre",
 ]  # fmt: skip
 
 
@@ -189,17 +190,23 @@ def readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
     return _GAINS.of(seq.native, float(field_t), lambda: _readout_gains(seq, float(field_t)))
 
 
-def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
-    import torch
-
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
+def readout_times(seq: Any, periods: list, readouts: list) -> list[np.ndarray]:
+    """For each of the ``readouts`` of ``sequence_periods`` the times of its samples in s since the
+    excitation."""
     start, time = [], 0.0
     roles = _native.sequence_pulse_roles(seq.native)
     for (_, refocusing), period in zip(roles, periods, strict=True):
         time = time if refocusing else 0.0
         start.append(time)
         time += period["dt_s"]
-    times = [np.asarray(r["t_s"]) + start[r["period"]] for r in readouts]
+    return [np.asarray(r["t_s"]) + start[r["period"]] for r in readouts]
+
+
+def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
+    import torch
+
+    periods, readouts = _native.sequence_periods(seq.native, field_t)
+    times = readout_times(seq, periods, readouts)
     out: list = [None] * len(readouts)
     sizes = np.array([len(t) for t in times])
     for size in np.unique(sizes):
@@ -226,12 +233,13 @@ def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
 
 
 def blood_flow_factors(
-    seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0, samples: bool = False
+    seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0, samples: bool = False, above: Any = None
 ) -> np.ndarray:
     """``(readout,)`` complex128: the signal of the flowing blood of ``maps`` at the middle of each
     readout of ``seq`` over that of the same blood at rest; with ``samples`` that at every sample, one
-    readout after the other, unless it is the same in all samples of a readout. ``b1`` scales the flip angle. All blood takes the
-    mean T1, T2 and B1 over its cells."""
+    readout after the other, unless it is the same in all samples of a readout. ``above`` ``(readout,)``
+    counts only the blood faster than so many m/s. ``b1`` scales the flip angle. All blood takes the mean
+    T1, T2 and B1 over its cells."""
     import torch
 
     layers = maps.layers if isinstance(maps, Slab) else (maps,)
@@ -272,15 +280,21 @@ def blood_flow_factors(
         each = [len(g) for g in gain]
         phase = np.repeat(phase, each) + np.concatenate(gain)
         systole = None if systole is None else np.repeat(systole, each)
+        above = None if above is None else np.repeat(above, each)
     out = np.ones(len(phase), np.complex128)
     states = [None] if systole is None else [False, True]
     for state in states:
         chosen = slice(None) if state is None else systole == state
         v = flow.velocity(state) * 1e-2 * PROFILES[flow.profile]
         ratio = inflow_ratio(v, **given) if inflow else np.ones_like(v)
-        value, where = np.unique(phase[chosen], return_inverse=True)  # lines share a readout
-        turns = np.outer(value, v)
-        out[chosen] = (np.exp(-2j * math.pi * turns) * ratio).mean(axis=1)[where]
+        # Lines share a readout.
+        rows = phase[chosen] if above is None else np.stack([phase[chosen], above[chosen]], 1)
+        value, where = np.unique(rows, axis=0, return_inverse=True)
+        value = value.reshape(len(value), -1)
+        of_speed = np.exp(-2j * math.pi * np.outer(value[:, 0], v)) * ratio
+        if above is not None:
+            of_speed = of_speed * (v > value[:, 1:])
+        out[chosen] = of_speed.mean(axis=1)[where.ravel()]
     return out
 
 
@@ -305,6 +319,28 @@ def add_flow(total: Any, blood: Any, factors: np.ndarray, samples: list[int] | N
     return total + torch.repeat_interleave(change, each)[None] * blood
 
 
+def _leaving(seq: Any, maps: Any) -> Iterator[tuple[Any, np.ndarray]]:
+    """The cells of blood, bool ``(h, w)``, some of which leaves the field of view along the readout
+    (``flow_edge``), and the speed in m/s above which it does, per readout."""
+    import torch
+
+    from spectramr_io.flow_edge import beyond_columns, edges
+    from spectramr_io.vessel_flow import _positions
+
+    flow = maps.flow
+    if not flow.velocity_phase:
+        return
+    index = torch.nonzero((maps.labels == maps.label_names.index("blood")).flatten())[:, 0]
+    y, x = (v.flatten()[index].cpu().numpy() * 1e-3 for v in _positions(maps))
+    direction = np.asarray(flow.direction, np.float64) / math.hypot(*flow.direction)
+    fastest = max(flow.systolic_cm_s, flow.diastolic_cm_s) * 1e-2 * PROFILES[flow.profile].max()
+    of = edges(seq, maps.field_t)
+    for some, above in beyond_columns(of, np.stack([x, y, 0.0 * x]), direction, fastest):
+        cells = torch.zeros(maps.pd.numel(), dtype=torch.bool, device=maps.pd.device)
+        cells[index[torch.as_tensor(some, device=index.device)]] = True
+        yield cells.view(maps.pd.shape), above
+
+
 def flowing(
     run: Callable[..., Any], seq: Any, maps: Any, scanner: Any, noise_seed: int | None, name: str
 ) -> Any:
@@ -327,5 +363,11 @@ def flowing(
         got = add_flow(
             getattr(total, name), getattr(blood, name), factors, getattr(total, "samples", None)
         )
+        for cells, above in _leaving(seq, maps):
+            blood = run(seq, replace(blood_only(maps), pd=maps.pd * cells), exact, noise_seed=None)
+            lost = blood_flow_factors(
+                seq, maps, maps.flow, b1=scanner.b1_scale, samples=True, above=above
+            )
+            got = add_flow(got, getattr(blood, name), 1.0 - lost, getattr(total, "samples", None))
         total = replace(total, **{name: got})
     return _convert(total, scanner)

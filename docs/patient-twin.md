@@ -188,6 +188,12 @@ along x in a slice, are displaced by 2.8 mm at a TE of 3.5 ms and 4 mm at 5 ms (
 as discs of 5 mm, so most of that blood is imaged beside its disc, and nothing takes its place: a voxel of
 the disc does not decode to its true velocity. `vessel_volume` draws them as tubes along x.
 
+Blood that is out of the field of view along the readout when it is read gives no signal, as behind the
+receiver filter of a scanner; along a phase encoding it folds to the other side. No blood enters from
+outside the maps, so a vessel that comes in along the readout is dark over its first `v_x TE`: keep such
+an inlet out of a comparison, or take a larger field of view. The edge is that of readouts with a constant
+gradient; ramp-sampled and spiral readouts have none, nor a `BloodFlow` with radial readouts.
+
 `vessel_flow.vessel_velocity(maps, frames=16, profile="laminar")` fills the vessels and chambers of a
 `heart` or `abdomen`. A brain has none: `add_cerebral_vessels(maps)` paints four (two middle cerebral
 arteries, an anterior cerebral artery, the superior sagittal sinus) with the blood values of the heart;
@@ -224,6 +230,7 @@ of the table above, all **assumptions**. Two kinds of tube flow:
 * the vessels painted along a path of points in mm, in any direction: `paint_vessels(layers, {name:
   Path(points_mm, radius_mm)})`, with a `Vessel` for a new name in `speeds`. A brain needs
   `add_cerebral_paths(layers)`, which paints the four vessels of `add_cerebral_vessels` as tubes in space.
+  Those that meet no cell of the layers are left out and named in `record["vessel_paths_left_out"]`.
 
 Blood stays at its place `u` in a section of scale `rho` and moves with `w(t) g(u) / rho^2` along the path
 and `rho' / rho` of that away from the axis, a field without divergence with one volume flow in every
@@ -233,7 +240,7 @@ flow, so `peak_cm_s` is refused.
 
 A path may leave the slab through a face or the field of view through a side; every streamline enters at
 its own place, so a tilted vessel is equally bright across its lumen at one height. Blood of a path that
-begins inside the slab is in the steady state. The flow belongs to its layers (`record["stack"]`), and a
+begins inside the slab is in the steady state. The flow belongs to its layers and their painted vessels (`record["stack"]`), and a
 scan of others refuses it.
 
 Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
@@ -249,6 +256,10 @@ round the outside of a bend, secondary flow.
 | the cerebral vessels, 1.7 and 1.1 mm cells, 3 mm layers (2.2 to 5 cells per diameter) | within 4 % |
 | the middle cerebral arteries below their bend, 3.1 mm cells, 6 mm layers (1.2 cells; refused) | 22 % too low |
 | rms divergence x radius / speed: tilted, curved, stenosis of 0.3 | below 0.02, 0.08, 0.12 |
+
+At 2 to 3 cells per diameter the flow through a section is right within 8 %, but the peak speed on the
+grid is not that of the axis: the median is 0.82 to 1.02 of it, and 0.55 at worst for a vessel in the
+plane.
 
 ## Phase contrast
 

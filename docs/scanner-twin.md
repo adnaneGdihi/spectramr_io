@@ -341,7 +341,8 @@ of a beat, and share the object at rest. The scan is that of the object at rest 
 moving cells, each times `e exp(-2 pi i v . M1) - 1`: `M1` the first moment of the played gradients about
 the excitation at **every sample** of the readout, phase and partition encoding included, and `e` the
 inflow enhancement. `M1` grows along the readout as `k_x` times the time since the excitation, which
-displaces blood along the readout by `v_x TE` from its place at the excitation. `play_volume` needs more
+displaces blood along the readout by `v_x TE` from its place at the excitation. What is out of the field
+of view along the readout by then gives no signal, and none comes in there from outside. `play_volume` needs more
 plays for it, at most 1024 of the moving cells; use it for small matrices.
 
 **Inflow.** Blood enters the slab at equilibrium, each streamline at its own place, and stays on it. With `D_n` the way of the
@@ -359,7 +360,8 @@ centre, so in laminar flow the enhancement of cells at the wall is up to 70 % of
 Not modelled: acceleration,
 transverse magnetisation that moves on. Refused by name: spin echo and **fast spin echo**, whose refocusing
 pulses act on blood that moved on, preparation pulses, balanced sequences, `motion`, `slice_profile`,
-nonlinear gradients, and `flow` in `scan_moving_volume`.
+nonlinear gradients, a sequence whose slab (`FOV` in its definitions) is not the stack, and `flow` in
+`scan_moving_volume`.
 
 | Check | Difference |
 |---|---|

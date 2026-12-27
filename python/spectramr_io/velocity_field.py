@@ -10,6 +10,8 @@ maps of the moving cells are weighted at a few values of ``M1`` and the samples 
 interpolation in ``M1``, to 1e-6. The weights act as more coils: one play of the moving cells serves
 many, and every frame of a cine.
 
+Blood that has left the field of view along the readout gives no signal (``flow_edge``).
+
 Not modelled: the motion of the vessel walls, acceleration, turbulence, and what earlier repetitions
 leave on moving transverse magnetisation. Blood is not carried from one cell to the next between
 excitations.
@@ -26,6 +28,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.blood_flow import _turns, echo_moments, inflow_ratio, readout_gains
+from spectramr_io.flow_edge import edges, split
 from spectramr_io.patient_motion import Heartbeat, _shares
 
 __all__ = [
@@ -187,6 +190,8 @@ def _factors(
     ``(readout or sample, P)`` of each factor."""
     import torch
 
+    from spectramr_io.vessel_flow import _positions
+
     events, gains = seq.timeline(), readout_gains(seq, maps.field_t)
     if not flow.velocity_phase:
         moments, gains = np.zeros_like(moments), [0 * g for g in gains]
@@ -195,6 +200,9 @@ def _factors(
     else:
         index = readout_frames(events, flow.heartbeat, flow.frames)
         frames = [(int(f), np.flatnonzero(index == f)) for f in np.unique(index)]
+    of, every = edges(seq, maps.field_t), np.arange(len(events))
+    y, x = _positions(maps)
+    where = torch.stack([x.flatten(), y.flatten(), torch.zeros_like(x).flatten()]) * 1e-3
     for frame, chosen in frames:
         now = flow.at(frame)
         ratio = torch.ones_like(maps.pd, dtype=torch.float64)
@@ -202,12 +210,15 @@ def _factors(
             ratio = _inflow(seq, maps, now[2].abs(), moving, b1, pulses, events)
         speed = now.double() * 1e-2
         vmax = speed.abs().amax(dim=(1, 2)).cpu().numpy()
-        taken, nodes, weights = sample_weights(moments, gains, chosen, vmax)
-        turns = [
-            torch.tensordot(torch.as_tensor(n, device=speed.device), speed, dims=1) for n in nodes
-        ]
-        cells = [torch.polar(ratio, -2 * math.pi * t).to(torch.complex64) for t in turns]
-        yield taken, torch.stack(cells), weights
+        for some, lost in split(of, every, chosen, where, speed.flatten(1) * flow.velocity_phase):
+            here = torch.where(lost.view_as(ratio), 0.0, ratio)
+            taken, nodes, weights = sample_weights(moments, gains, some, vmax)
+            turns = [
+                torch.tensordot(torch.as_tensor(n, device=speed.device), speed, dims=1)
+                for n in nodes
+            ]
+            cells = [torch.polar(here, -2 * math.pi * t).to(torch.complex64) for t in turns]
+            yield taken, torch.stack(cells), weights
 
 
 def flowing_frames(

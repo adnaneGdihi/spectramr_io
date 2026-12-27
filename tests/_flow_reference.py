@@ -59,6 +59,18 @@ def direct_sum(
     return (np.exp(-2j * math.pi * (k @ where_m + m1 @ v_m_s)) * amount).sum(-1)
 
 
+def seen_sum(
+    k: np.ndarray, m1: np.ndarray, t_s: np.ndarray, where_m: np.ndarray, v_m_s: np.ndarray, half_m: tuple
+) -> np.ndarray:
+    """:func:`direct_sum` without the points that are beyond ``half_m`` ``(low, high)`` along x at the
+    middle of each readout, at the times ``t_s``: what a receiver filter leaves of them."""
+    rows = []
+    for one, moment, times in zip(k, m1, t_s, strict=True):
+        x = where_m[0] + v_m_s[0] * times[len(times) // 2]
+        rows.append(direct_sum(one, moment, where_m, v_m_s, (x >= half_m[0]) & (x <= half_m[1])))
+    return np.array(rows)
+
+
 def way_on_a_circle(
     point: np.ndarray, centre: tuple, radius: float, low: float, step: float
 ) -> float:

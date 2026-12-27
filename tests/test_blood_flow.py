@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from _flow_reference import direct_sum, readouts
+from _flow_reference import readouts, seen_sum
 
 torch = pytest.importorskip("torch")
 
@@ -153,9 +153,10 @@ def test_a_velocity_loses_signal_as_a_laminar_profile_does():
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("way", ["play", "field", "scan"])
 @pytest.mark.parametrize("family", ["gradient_echo", "spin_echo", "echo_planar"])
-def test_blood_is_displaced_along_the_readout(family, way, device):
+@pytest.mark.parametrize("leaves", [False, True])
+def test_blood_is_displaced_along_the_readout(leaves, family, way, device):
     """Oblique flow in the plane against a direct sum over its cells with the first moment of every
-    sample, both integrated from the text of the file."""
+    sample, both integrated from the text of the file, without what is out of the image by then."""
     if way == "scan" and family != "spin_echo":
         pytest.skip("scan serves a spin echo")
     options = {
@@ -170,8 +171,10 @@ def test_blood_is_displaced_along_the_readout(family, way, device):
     many = {} if family == "echo_planar" else {"dummies": 300 if family == "gradient_echo" else 20}
     seq = read_pulseq(write_sequence(family, **geometry, **options, **many).encode())
     maps, (speed, along) = patient(device), (60.0, np.array([0.8, 0.6, 0.0]))
+    if leaves and family == "gradient_echo":
+        speed = 120.0
     keep = torch.zeros(maps.pd.shape, dtype=torch.bool, device=maps.pd.device)
-    keep[20:24, 30:36] = True
+    keep[20:24, slice(-6, None) if leaves else slice(30, 36)] = True
     blood = maps.label_names.index("blood")
     full = lambda value: torch.full_like(maps.pd, value)  # noqa: E731
     maps = replace(
@@ -195,12 +198,15 @@ def test_blood_is_displaced_along_the_readout(family, way, device):
     at = lambda i: -(N // 2 + 0.5) * FOV / N + (i + 0.5) * cell  # noqa: E731
     where = np.stack([at(col), at(row), 0.0 * row]) * 1e-3
 
+    edge = np.array([-(N // 2 + 0.5), N // 2 - 0.5]) * FOV / N * 1e-3
+
     def summed(moment):
         # Every cell has every speed of the profile, 16 of them at a time.
         mixed = 0.0
         for some in np.array_split(speeds, max(1, len(speeds) // 16)):
             place = np.repeat(where, len(some), 1)
-            mixed += direct_sum(k, moment, place, along[:, None] * np.tile(some, len(row)), 1.0)
+            v = along[:, None] * np.tile(some, len(row))
+            mixed += seen_sum(k, moment, t, place, v, edge)
         return (mixed * np.exp(-t / (t2 * 1e-3))).ravel()
 
     want, middle = summed(m1), summed(np.repeat(m1[:, N // 2 : N // 2 + 1], N, 1))
