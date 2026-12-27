@@ -1,34 +1,35 @@
 """Cine of a slice of a patient that breathes and whose heart beats, with the truth of every readout.
 
-A cine reads each line of k-space many times, but the patient passes through few states. So the sequence of
-ONE frame is played once in every state the scan meets, together (``scanner_states``), and the k-space of the
-scan is gathered from those: a longer scan costs no more plays. As in ``patient_motion`` each line is that of
-a patient who has always been in the state of its excitation. SIMULATED data.
+A cine reads each line of k-space many times, but the patient passes through few states. So every line is
+computed once in each state the scan meets (``scanner_running``), and the k-space of the scan is
+gathered from those: a longer scan costs no more. The scan has run for long: its lines are in the steady state,
+unless it is asked to start up. As in ``patient_motion`` each line is that of a patient who has always
+been in the state of its excitation; :func:`history_error` says what that costs. SIMULATED data.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
-from spectramr_io.heart_rhythm import (
-    Heartbeat,
-    HeartState,
-    contraction,
-    heart_state,
-    real_times,
-    true_waves,
-)
+from spectramr_io.cine_order import ORDERS, measured_phase, retrospective_plan, rows_of
+from spectramr_io.heart_rhythm import Heartbeat, HeartState, contraction, heart_state
 from spectramr_io.patient_motion import Physiology, breathing_state
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["MODES", "Cine", "acquire_cine", "measured_phase"]
+__all__ = [
+    "MODES", "Cine", "acquire_cine", "history_error", "measured_phase", "retrospective_plan",
+]  # fmt: skip
 
-#: How the lines of a cine are ordered in time.
-MODES = ("real_time", "prospective", "retrospective")
+MODES = tuple(ORDERS)
+#: Mean error of an image, of a balanced sequence and of a spoiled one, because each line is that of a patient
+#: who was always in its state, at so many mm of motion through a slice of 8 mm over a breath of 4.5 s: against
+#: particles that keep their magnetisation, heart rate 71/min.
+_THROUGH = (0.0, 4.0, 8.0)
+_HISTORY = {True: (0.015, 0.056, 0.125), False: (0.002, 0.049, 0.113)}
 
 
 @dataclass(frozen=True)
@@ -68,106 +69,23 @@ class Cine:
         return self.still[torch.from_numpy(self.truth).to(self.still.device)]
 
 
-def _rows(seq: PulseqSequence, ny: int, fov_y_mm: float) -> tuple[np.ndarray, float, int]:
-    """The readout that reads each row of one frame, the repetition time and the samples of a line."""
-    events = seq.timeline()
-    row = [round(float(e.k[len(e.k) // 2][1]) * fov_y_mm * 1e-3) + ny // 2 for e in events]
-    if sorted(row) != list(range(ny)):
-        raise ValueError(f"a cine needs a sequence that reads each of the {ny} lines once")
-    times = [e.t_excitation_s for e in events]
-    if len(set(times)) != len(times):
-        raise ValueError("a cine needs an excitation for each line; an echo train has fewer")
-    if len({len(e.k) for e in events}) != 1:
-        raise ValueError("a cine needs readouts of one length")
-    return np.argsort(row), float(events[0].tr_s), len(events[0].k)
+def history_error(through_mm: float, balanced: bool) -> float:
+    """About how far, relative, an image of a cine is off that of a patient whose tissue remembers where it
+    was, for a motion of ``through_mm`` through the slice; past 8 mm by the last slope. An estimate from one
+    phantom (docs/patient-twin.md), not a bound."""
+    known = _HISTORY[balanced]
+    if through_mm > _THROUGH[-1]:
+        slope = (known[-1] - known[-2]) / (_THROUGH[-1] - _THROUGH[-2])
+        return known[-1] + slope * (through_mm - _THROUGH[-1])
+    return float(np.interp(through_mm, _THROUGH, known))
 
 
-def _real_time(ny: int, frames: int, tr_s: float, acceleration: int) -> tuple[np.ndarray, ...]:
-    """``(frame, row, time)`` of every readout: frame after frame, each a comb of every
-    ``acceleration``-th line that moves by one from frame to frame."""
-    at = [(f, r) for f in range(frames) for r in range(f % acceleration, ny, acceleration)]
-    frame, row = np.asarray(at).T
-    return frame, row, np.arange(len(at)) * tr_s
-
-
-def _segments(ny: int, views: int) -> list[np.ndarray]:
-    """Lines read in one beat: every ``n``-th of k-space, so that each segment spans it."""
-    count = -(-ny // views)
-    return [np.arange(i, ny, count) for i in range(count)]
-
-
-def _waves(h: Heartbeat, until_s: float) -> np.ndarray:
-    """The R waves that the scanner sees."""
-    waves = true_waves(h, until_s) if h.triggers_s is None else np.asarray(h.triggers_s)
-    return waves[waves >= 0]
-
-
-def _prospective(
-    ny: int, frames: int, tr_s: float, views: int, h: Heartbeat
-) -> tuple[np.ndarray, ...]:
-    """After each wave, and the delay ``gate_ms``, one segment of every frame in turn."""
-    if h.gate_ms is None:
-        raise ValueError("a prospective cine needs a heartbeat with gate_ms, 0 for none")
-    segments = _segments(ny, views)
-    span = frames * views * tr_s + h.gate_ms * 1e-3
-    if span > h.rr_ms * 1e-3:
-        raise ValueError(
-            f"{frames} frames of {views} lines take {1e3 * span:.0f} ms of a beat of {h.rr_ms} ms"
-        )
-    shots = frames * views
-    # Waits are part of this scan in a regular rhythm too, so its waves are listed.
-    if h.regular and h.triggers_s is None:
-        waves = true_waves(h, 2.0 * (len(segments) + 1) * (span + h.rr_ms * 1e-3))
-        h = replace(h, triggers_s=tuple(waves.tolist()))
-    slots = np.arange(len(segments) * shots) * tr_s
-    times = real_times(slots, replace(h, shots_per_beat=shots), tr_s).reshape(-1, frames, views)
-    at = [
-        (f, row, times[s, f, v])
-        for s, rows in enumerate(segments) for f in range(frames) for v, row in enumerate(rows)
-    ]  # fmt: skip
-    frame, row, time = (np.asarray(v) for v in zip(*at, strict=True))
-    return frame, row, time
-
-
-def measured_phase(times_s: Any, waves_s: Any) -> tuple[np.ndarray, np.ndarray]:
-    """What a retrospective reconstruction makes of the times: the number of the detected wave before
-    each, and the share of the time to the next one. -1 and NaN before the first and after the last."""
-    times, waves = np.asarray(times_s, np.float64), np.asarray(waves_s, np.float64)
-    if len(waves) < 2:
-        raise ValueError("retrospective gating needs two R waves")
-    i = np.searchsorted(waves, times, side="right") - 1
-    inside = (i >= 0) & (i < len(waves) - 1)
-    j = np.where(inside, i, 0)
-    share = np.where(inside, (times - waves[j]) / (waves[j + 1] - waves[j]), np.nan)
-    return np.where(inside, i, -1), share
-
-
-def _retrospective(
-    ny: int, frames: int, tr_s: float, views: int, h: Heartbeat
-) -> tuple[np.ndarray, ...]:
-    """The scan runs on: between two detected waves one segment is read over and over, and the next one
-    after. Each line of a frame is the readout nearest to it in measured phase."""
-    segments = _segments(ny, views)
-    length = 2.0 * (len(segments) + 2) * h.rr_ms * 1e-3
-    waves = _waves(h, length)
-    if len(waves) < len(segments) + 1:
-        raise ValueError(
-            f"{len(waves)} R waves for the {len(segments)} segments of a retrospective cine; give more"
-        )
-    times = np.arange(int(np.ceil(waves[len(segments)] / tr_s)) + 1) * tr_s
-    wave, share = measured_phase(times, waves[: len(segments) + 1])
-    out = []
-    for s, rows in enumerate(segments):
-        mine = np.flatnonzero(wave == s)
-        for v, row in enumerate(rows):
-            read = mine[v :: len(rows)]
-            if not len(read):
-                raise ValueError(f"beat {s} is too short for {len(rows)} lines; use fewer views")
-            for f in range(frames):
-                off = np.abs(share[read] - (f + 0.5) / frames)
-                out.append((f, row, times[read[np.minimum(off, 1 - off).argmin()]]))
-    frame, row, time = (np.asarray(v) for v in zip(*out, strict=True))
-    return frame, row, time
+def _height(maps: Any) -> float:
+    """Where the moving organ of ``maps`` is along z, mm."""
+    for name in ("lv_centre_mm", "liver_centre_mm"):
+        if name in maps.record:
+            return float(maps.record[name][2])
+    return 0.0
 
 
 def acquire_cine(
@@ -182,11 +100,11 @@ def acquire_cine(
     mode: str = "real_time",
     acceleration: int = 1,
     views: int = 8,
-    method: str = "tissues",
+    start_up: bool = False,
     batch: int = 64,
     threads: int | None = None,
 ) -> Cine:
-    """A cine of ``frames`` with the Cartesian ``seq`` of one frame, its dummies ahead of the scan.
+    """A cine of ``frames`` with the Cartesian ``seq`` of one frame.
 
     ``render`` takes a list of ``(breath, contraction)`` and returns their maps, such as
     ``patient_twin.render_phases``. ``mode``:
@@ -197,12 +115,16 @@ def acquire_cine(
     * ``retrospective``: ``views`` lines over and over until the next R wave the scanner sees, sorted
       afterwards by their share of the measured interval.
 
+    Every line is in the steady state of the sequence, whose dummies then do not matter. With ``start_up`` a
+    real-time cine begins right after them, and its first lines are as far from it as their time says.
+
     The heart's ``beats_ms``, ``triggers_s`` and the breathing go by real time. The states are rounded to
-    ``physiology.levels``. ``method`` is that of ``play_states``, which gets ``batch`` states at a time."""
+    ``physiology.levels``; ``batch`` of them are rendered and played at a time. ``record`` has
+    ``through_slice_mm``, the way of the organ through the slice, and ``history_error`` for it."""
     import torch
 
     from spectramr_io.scanner_closed import noisy
-    from spectramr_io.scanner_states import play_states
+    from spectramr_io.scanner_running import play_running
 
     if mode not in MODES:
         raise ValueError(f"cine mode {mode!r} is not one of {MODES}")
@@ -219,21 +141,26 @@ def acquire_cine(
     heart = physiology.heartbeat
     if heart is None and mode != "real_time":
         raise ValueError(f"a {mode} cine needs a heartbeat")
-    if mode == "real_time" and heart is not None and heart.gate_ms is not None:
-        raise ValueError("a real_time cine has no gate; leave gate_ms out")
+    if mode != "prospective" and heart is not None and heart.gate_ms is not None:
+        raise ValueError(f"a {mode} cine has no gate; leave gate_ms out")
+    if heart is not None and heart.shots_per_beat != 1:
+        raise ValueError(
+            "a cine sets the shots of a beat by views and frames; leave shots_per_beat out"
+        )
+    if start_up and mode != "real_time":
+        raise ValueError(f"start_up is for real_time; a {mode} cine waits for the steady state")
     ny, nx = int(matrix[0]), int(matrix[1])
-    order = {"real_time": _real_time, "prospective": _prospective, "retrospective": _retrospective}
     probe = render([(0.0, 0.0)])[0]
     if getattr(probe, "flow", None) is not None:
         raise ValueError(
             "acquire_cine: flowing blood is not in it; use patient_motion.play_moving for one frame, or "
             "phase_contrast.acquire_phase_contrast for the velocity over the heart phases"
         )
-    readout, tr_s, samples = _rows(seq, ny, float(probe.fov_mm[0]))
+    readout, tr_s, samples = rows_of(seq, ny, float(probe.fov_mm[0]))
     if samples != nx:
         raise ValueError(f"the sequence reads {samples} samples a line, the matrix has {nx}")
     given = (acceleration,) if mode == "real_time" else (views, heart)
-    frame, row, time = order[mode](ny, frames, tr_s, *given)
+    frame, row, time = ORDERS[mode](ny, frames, tr_s, *given)
 
     clock = None if heart is None else Heartbeat(
         heart.rr_ms, heart.start, beats_ms=heart.beats_ms, before=heart.before,
@@ -261,19 +188,28 @@ def acquire_cine(
         true = physiology.rounded(np.stack([np.zeros(frames), contraction(share)], 1))
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
-    maps, parts, std = [], [], 0.0
+    maps, parts, std, first, flat = [], [], 0.0, None, True
     for i in range(0, len(states), batch):
         some = render([(float(b), float(c)) for b, c in states[i : i + batch]])
-        played = play_states(seq, some, scanner, matrix=(ny, nx), method=method, threads=threads)
-        std = float(played.noise_std[0])
+        played = play_running(seq, some, scanner, matrix=(ny, nx), threads=threads)
+        std, flat = played.noise_std, played.balanced
         maps += list(some)
-        parts.append(played.signal.unflatten(-1, (ny, nx)))
+        parts.append(played.signal)
     on = lambda v: torch.from_numpy(np.asarray(v)).to(parts[0].device)  # noqa: E731
     still = torch.cat(parts)[:, :, on(readout)]
     lines = still[on(of[: len(time)]), :, on(row)]  # (readout, coil, nx)
+    if start_up:
+        start = (of[: len(time)], readout[row])
+        first = play_running(
+            seq, maps, scanner, matrix=(ny, nx), start=start, threads=threads
+        ).first
+        lines[: len(first)] = first
     if noise_seed is not None:
-        flat = noisy(lines.permute(1, 0, 2).flatten(1).contiguous(), std, noise_seed, threads)
-        lines = flat.unflatten(1, (-1, nx)).permute(1, 0, 2)
+        # A readout that several frames take has one noise.
+        _, one, back = np.unique(time, return_index=True, return_inverse=True)
+        apart = lines[on(one)].permute(1, 0, 2).flatten(1).contiguous()
+        apart = noisy(apart, std, noise_seed, threads).unflatten(1, (-1, nx)).permute(1, 0, 2)
+        lines = apart[on(back.reshape(-1))]
     kspace = lines.new_zeros((frames, *still.shape[1:]))
     kspace[on(frame), :, on(row)] = lines
 
@@ -282,8 +218,12 @@ def acquire_cine(
         out[frame, row] = values
         return out
 
+    met = [_height(maps[i]) for i in np.unique(of[: len(time)])]
+    through = max(met) - min(met)
     record = {
-        "mode": mode, "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,
+        "mode": mode, "settling_lines": 0 if first is None else len(first),
+        "through_slice_mm": through, "history_error": history_error(through, flat),
+        "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,
         "acceleration": acceleration, "views": None if mode == "real_time" else views,
         "scan_s": float(time.max() + tr_s),
         "beats": len(np.unique(heart_then.beat)) if heart is not None else 0,

@@ -150,16 +150,18 @@ end-systole), `contraction` (what the renderer draws), `beat` and `stroke`. `Hea
 regularly, as before to the bit. `Heartbeat(900.0, beats_ms=(...), before=n)` has the RR intervals listed;
 the first `n` of them precede the scan, and before the list every beat was regular.
 
-* **Systole** ends 0.35 of the regular interval after the R wave and shortens by 1.7 ms for each beat/min
-  that the rate of the interval before it is higher (1.6 in men, 1.8 in women in real-time MRI [Meyer 2017]). A
-  change of the interval from 600 to 1200 ms lengthens systole by 85 ms; diastole takes the other 515.
-  That a single beat follows the interval before it with the slope found between people is an assumption.
+* **Systole** ends 0.35 of the regular interval after the R wave, whatever that interval is: `rr_ms` is the
+  patient's RESTING rate, and patients of other rates scale. Around it single beats follow a slope: 1.7 ms shorter for each
+  beat/min that the rate of the interval before is higher (1.6 in men, 1.8 in women, one fit over all beats of
+  volunteers at rest in real-time MRI [Meyer 2017]). A change of the interval from 600 to 1200 ms lengthens systole
+  by 85 ms; diastole takes the other 515. That one person's beats follow the slope of the pooled fit is an assumption.
 * **Filling** takes 0.25 of the regular interval in every beat (assumption). A beat that comes earlier starts
   from a ventricle that is not full.
 * **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
-  interval before the beat and `RR2` the one before that: the slopes of the peak ejection velocity in atrial
-  fibrillation with normal ventricles [Ko 2005]. That volume follows velocity, that the logarithm is natural (not
-  stated) and that the two add are assumptions. `strengths` multiplies it beat by beat.
+  interval before the beat and `RR2` the one before that. In atrial fibrillation with normal ventricles these are the slopes of
+  the peak ejection velocity, over that velocity at an interval of 1 s [Ko 2005]. That volume follows velocity, that the same
+  share holds around another resting interval, that the logarithm is natural (not stated) and that the two add
+  are assumptions. `strengths` multiplies it beat by beat.
 
 `stroke` is a ratio of AREAS of one slice, through the middle of the ventricle: the area its cavity loses from
 the start of the beat to end-systole over what a regular beat takes from it. It is not a ratio of volumes: the
@@ -168,20 +170,20 @@ the change in the drawn slice of a healthy heart, before the phases are rounded 
 in a beat scale with it. A beat may contract up to 1.5 times as much as a regular one (area ratio 1.34); a
 list of beats that asks for more is refused. The rhythms below, with their defaults, stay
 under it: none of 800 drawn scans each (10 min, mean RR 550 to 1300 ms) went beyond 1.12 (variable),
-1.26 (fibrillation) and 1.44 (the beat after an ectopic pause).
+1.26 (fibrillation) and 1.48 (the beat after an ectopic pause).
 
 `rhythm_draws.draw_beats(heartbeat, rhythm, seed, duration_s)` draws the list:
 
 | `rhythm` | What varies | Values |
 |---|---|---|
 | `variable` | successive intervals of a stationary normal process | SDNN 50 ms, RMSSD 42 ms, norms of healthy adults at rest (mean RR 926 ms) [Nunan 2010] |
-| `ectopic` | besides, a beat comes early at the rate `rate`; the pause after it makes up for it | stroke 0.44 of what its filling gives, one patient with bigeminy (others 0.3 to nearly 1) [Contijoch 2016]; rate 0.15, interval 0.6 of the regular one and a full pause are assumptions |
-| `atrial_fibrillation` | every interval by itself, 0.69 to 1.47 of the mean, coefficient of variation 0.20 | the range is that of 16 patients, whose coefficient was 0.20 to 0.24 [van den Berg 1994]; independence is an assumption |
+| `ectopic` | besides, a beat comes early at the rate `rate`; the pause after it makes up for it | the early beat ejects `stroke` 0.44 of a regular one, its short filling included (one patient with frequent early beats, 23.5 of 52.9 ml); the beat after the pause ejects 0.84 to 1.32 of it, `after_low` to `after_high`, the range between patients [Contijoch 2016]. Assumptions: any value of that range alike, beat by beat; rate 0.15; interval `coupling` 0.6 of the regular one, 0.58 or more; a full pause |
+| `atrial_fibrillation` | every interval by itself, 0.69 to 1.47 of the mean, coefficient of variation 0.20 | the range is that of 16 patients, all on propranolol, whose coefficient was 0.24, and 0.20 after methylatropine [van den Berg 1994]; independence is an assumption |
 
 With `gate_ms` each group of `shots_per_beat` follows the first detected R wave that comes when the scanner
 is free again, so a short beat can be passed over. `real_times` gives the clock: the waits count for the
 rhythm and the breathing. (A regular gated heart keeps its old clock, which leaves out the waits.)
-`triggers_s` lists the waves the scanner sees; `draw_triggers(heartbeat, seed, duration_s, missed=, false=)`
+`triggers_s` lists the waves the scanner sees, none before the start of the scan at 0 (refused); `draw_triggers(heartbeat, seed, duration_s, missed=, false=)`
 drops some and takes an end-systole, where the T wave ends, for others. At 7 T a vectorcardiogram missed 113
 and added 76 of 4634 waves [Hamilton-Craig 2021]. `heart_state(...).beat` and `.cycle` say what each readout really saw.
 
@@ -207,14 +209,20 @@ Without `heart` every render is identical to the bit to what it was. With it:
   contraction of 1. Left out, the ventricle contracts as it always did, an ejection fraction of 0.639 (published
   for healthy adults: 0.64 +- 0.08 in men, 0.66 +- 0.07 in women [Kawel-Boehm 2020]). `cavity` and `wall` scale the
   radius of the cavity and the thickness of the wall at rest: a wide cavity with a low fraction is a dilated heart.
-  Which values go with which disease is the user's to say; none is claimed here.
+  Which values go with which disease is the user's to say; none is claimed here. At a fraction of 0.75 and more the
+  cavity left at end-systole is small (24 ml, and a radius of 12 mm in the middle slice, against 34 ml and
+  14 mm at 0.639; seed 3); from 0.82 the healthy ventricle cannot reach it and it is refused.
 * `wall_motion` is how the wall of an infarct thickens, as a share of healthy muscle: `normal` 1, `hypokinetic`
   0.5, `akinetic` 0, `dyskinetic` -0.25 (it bulges and thins), a number
   from -0.5 to 1, or `graded`: the share falls with the depth of the infarct
   through the wall, to 0 for a transmural one. The names are the usual ones; the numbers are assumptions. Measured
   thickening was 4.0 +- 2.6 mm where less than half the wall had enhanced, 1.0 +- 1.0 mm where more had, and 4.3 +- 1.7 mm
   in healthy segments [Muehling 2007], so `graded` is of the right order at both ends and too low in the middle. Over
-  `border_deg` (25, assumption) beside the infarct the motion goes smoothly over to that of healthy muscle.
+  `border_deg` (25, assumption) beside the infarct the motion goes smoothly over to that of healthy muscle, and over the same
+  length of wall above and below it. The share holds at every height of the infarct. The moving region is the drawn lesion: of
+  a chronic infarct the scar, of an acute one the oedema too, whose muscle is stunned. The smallest lesion is
+  not small: at severity 0.01 a scar is 44 degrees wide and 29 mm high, and set to `akinetic` it lowers the
+  ejection fraction from 0.639 to 0.55 (0.42 at severity 1; seed 3). Two infarcts in one heart are refused.
   With a given `ejection_fraction` the healthy wall works harder to reach it; what it cannot reach is refused.
 * `scar_thickness` (0.6, assumption) is the wall left by a chronic infarct, of its thickness at rest.
 
@@ -235,12 +243,15 @@ with the ejected volume, at a fixed area of the vessel and a fixed time of eject
 **What is conserved.** The ventricle is an ellipsoid whose radii depend on the angle. With the option it also
 shortens, so that a healthy wall keeps its volume exactly at every contraction (without it the drawn volume grows by 2.2 percent at
 end-systole). With an infarct, or its thin scar, the parts of the ventricle
-move differently and the wall is not kept exactly: at severity 0.8 it loses 1 to 2.1 percent at end-systole, counted on a stack. Blood fills what the wall leaves:
+move differently and the wall is not kept exactly: at severity 0.8 it loses 1 to 3.4 percent at end-systole, most when the
+region is dyskinetic (3.7 at severity 1). Blood fills what the wall leaves:
 its volume changes with the beat, as it does through the valves, which are not drawn. Nothing else of the body gives way.
 
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
-volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
-against the same angle at rest. They are engineering strains, `length / length at rest - 1`. `area_mm2` is of the slice,
+volumes) and of the wall, and per per cell of the wall the change of its thickness and the circumferential strain, both
+against the same angle at rest. They are engineering strains, `length / length at rest - 1`. The circumferential one is that of
+the line of tissue around the ventricle, `sqrt(r^2 + (dr/dtheta)^2)` over the same at rest: on the border of a region that does not
+move that line runs inwards too, and is stretched where the radius alone would call it shortened. `area_mm2` is of the slice,
 `volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. The right ventricle has no such truth.
 
 `lesion_carry` follows the same motion, so a lesion drawn at rest moves with an infarcted wall.
@@ -258,7 +269,7 @@ got.kspace, got.sampling, got.time_s, got.beat, got.true_kspace(), got.maps[got.
 ```
 
 `seq` is the sequence of ONE frame that reads each line after its own excitation (`balanced_ssfp`,
-`gradient_echo`). Its dummies are taken as played before the scan. `mode`:
+`gradient_echo`). `mode`:
 
 * `real_time`: frame after frame without a gate. With `acceleration` R a frame reads every R-th line and
   the next frame the lines beside them.
@@ -273,11 +284,44 @@ believed. The truth of a frame is the state in the middle of its readouts (`real
 beat (gated); `ventricle_truth(got.maps[got.truth[f]])` gives its areas and strains when the patient has a
 `HeartFunction`.
 
-Every distinct state of the scan, rounded to `Physiology.levels`, is rendered and played once, `batch` of them together
-(`scanner_states.play_states`), and the lines are gathered from those: a longer scan costs no more plays. As in `play_moving`,
-a line is that of a patient who has always been in its state; the steady state does not remember the wall that was elsewhere a
-moment ago. On a P100 with 8 coils and 6 levels, 200 frames of 128 x 128 take 0.7 s and 1000 take 0.8 s (4 and 0.8 ms a frame, at
-most 2.5 GiB); one still scan by cells takes 3.8 s. Flowing blood, radial and spiral readouts and echo trains are refused or not in it.
+**The steady state.** Every line has the magnetisation of a sequence that has run for long: the exact fixed point of one repetition
+for each tissue, off-resonance, B1 and place in the slice profile, not the end of many dummies
+(`scanner_running.play_running`). The dummies of `seq` then do not matter. Against a Bloch recursion of our own the image differs by 0.002
+(balanced), 0.004 (RF-spoiled) and less than 0.0001 (ideally spoiled). After 20 dummies a balanced sequence of TR 3.4 ms is still 0.33 off.
+With `start_up=True` a real-time cine begins right after the dummies of `seq`, as a real scan does; `record["settling_lines"]`
+says how many lines are not steady yet. Diffusion between the pulses is left out, and refused where it would take more than 1 percent.
+Eddy currents, concomitant and nonlinear gradient fields and errors of the scanner's own `Motion` are refused in a cine.
+
+**What a line does not remember.** Each line is that of a patient who has always been in its state: the magnetisation does not know
+that the wall, or the slice of tissue, was elsewhere a moment ago. Against particles that keep their magnetisation
+(one phantom, slice 8 mm, a breath of 4.5 s, RR 850 ms), mean error of a frame, and the largest:
+
+| Motion | balanced, TR 3.4 ms | spoiled gradient echo, TR 8 ms |
+|---|---|---|
+| beat alone | 1.5 % (2.3 %) | 0.2 % (0.3 %) |
+| and 4 mm of breathing through the slice | 5.6 % (9.5 %) | 4.9 % (8.4 %) |
+| and 8 mm | 12.5 % (19.6 %) | 11.3 % (17.8 %) |
+
+`record["through_slice_mm"]` is the largest way of the heart through the slice in the scan, and `record["history_error"]` the mean error
+the table gives for it (`cine.history_error`): an estimate, not a bound. In a breath-hold it is that of the beat alone.
+Blood that flows into the slice, brighter in a real cine, is not modelled either.
+
+**Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.
+`cine_order.retrospective_plan(lines, frames, tr_s, views, heartbeat)` gives the frame, line, time and readout of every sample line.
+
+Every distinct state of the scan, rounded to `Physiology.levels`, is rendered and computed once, `batch` of them together, and the
+lines are gathered from those: a longer scan costs little more. On a P100 with 8 coils and 6 levels:
+
+| Frames | 128 x 128 | 192 x 192 |
+|---|---|---|
+| 50 | 0.09 s, 1.9 ms | 0.23 s, 4.6 ms |
+| 200 | 0.10 s, 0.5 ms | 0.26 s, 1.3 ms |
+| 200, starting up | 1.62 s, 8.1 ms | 3.23 s, 16 ms |
+| 1000 | 0.16 s, 0.16 ms | 0.35 s, 0.35 ms |
+
+(time of the whole cine, and per frame; at most 2.5 and 6.0 GiB). One still scan of 128 x 128 played pulse by pulse takes 0.62 s. Flowing blood, radial and
+spiral readouts and echo trains are refused or not in it. So are `gate_ms` in a cine that is not prospective, and `shots_per_beat`,
+whose place `views` takes.
 
 ## Flowing blood (`blood_flow`)
 
@@ -804,11 +848,11 @@ itself a secondary table.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
-* [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20.
+* [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).
 * [Nunan 2010] Nunan et al., Pacing Clin. Electrophysiol., 2010, doi: 10.1111/j.1540-8159.2010.02841.x,
   as table 6 of Shaffer and Ginsberg, Front. Public Health 5:258, 2017, doi: 10.3389/fpubh.2017.00258.
 * [Contijoch 2016] Contijoch et al., Circ. Arrhythm. Electrophysiol., 2016,
-  doi: 10.1161/CIRCEP.115.003520.
+  doi: 10.1161/CIRCEP.115.003520 (table 1).
 * [van den Berg 1994] van den Berg et al., Clin. Sci., 1994, doi: 10.1042/cs0860531 (abstract read).
 * [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * [Kawel-Boehm 2020] Kawel-Boehm et al., J. Cardiovasc. Magn. Reson. 22:87, 2020, doi: 10.1186/s12968-020-00683-3.

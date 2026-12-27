@@ -1,0 +1,150 @@
+"""A scan that runs on, against a Bloch recursion of its own and the engine that plays every pulse."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+import torch
+from _bloch_lines import lines, materials, shots
+from _error_problems import relative
+from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
+from spectramr_io.pulseq import read_pulseq
+from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_running import play_running
+from spectramr_io.scanner_states import play_states
+from spectramr_io.scanner_steady import balanced, coherences, repetition
+from spectramr_io.scanner_twin import ScannerCondition, play
+from spectramr_io.sequence_library import write_sequence
+from test_scanner_closed import devices
+
+N, FOV = 32, 360.0
+SCANNER = ScannerCondition(1.5, 2, coil_seed=3, snr0=50.0)
+SSFP = ("balanced_ssfp", {"tr_ms": 3.4, "dwell_us": 4.0, "pulse_ms": 0.6, "flip_deg": 50.0})
+GRE = ("gradient_echo", {"tr_ms": 8.0, "te_ms": 3.0, "flip_deg": 12.0})
+
+
+def sequence(kind, given, ideal=False, **more):
+    text = write_sequence(
+        kind, matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, **{"dummies": 20, **given, **more}
+    )
+    return read_pulseq(text.encode(), ideal_spoiling=ideal)
+
+
+def heart(device="cpu", **kw):
+    spec = PatientSpec("heart", "healthy", 3)
+    return render_patient(spec, matrix=N, fov_mm=FOV, field_t=1.5, device=device, **kw)
+
+
+def run(seq, maps, scanner=SCANNER, **kw):
+    return play_running(seq, [maps], scanner, matrix=(N, N), **kw)
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize(
+    ("kind", "ideal", "off", "steady", "start"),
+    [(SSFP, False, False, 0.003, 1e-4), (SSFP, False, True, 0.003, 1e-4),
+     (GRE, True, False, 1e-4, 1e-4), (GRE, False, True, 0.01, 0.01)],
+)  # fmt: skip
+def test_every_frame_is_that_of_its_time_and_the_late_ones_are_steady(
+    device, kind, ideal, off, steady, start
+):
+    seq, maps = sequence(*kind, ideal), heart()
+    grid = torch.zeros(maps.pd.shape)
+    grid[:, N:], grid[:N] = 60.0, grid[:N] - 35.0
+    scanner = replace(SCANNER, b0_hz=grid if off else 0.0)
+    kinds, which = materials(maps, scanner.b0_hz)
+    tr, te = kind[1]["tr_ms"] * 1e-3, float(seq.timeline()[0].te_s)
+    count = int(16 / tr) // 2 * 2
+    seen = shots(kind[0], *kinds, kind[1]["flip_deg"], tr, te, count, ideal=ideal)
+    late = seen[:, -300:].mean(1, keepdim=True).expand(-1, N)
+
+    here = replace(scanner, b0_hz=grid.to(device) if off else 0.0)
+    line = np.arange(3 * N) % N
+    got = run(seq, heart(device), here, start=(0 * line, line))
+    want = lines(maps, scanner, (N, N), seq, kinds, which, late)
+    assert relative(got.signal[0].cpu(), want) < steady
+    assert got.balanced == (kind is SSFP)
+    for frame in (0, 2):
+        at = slice(20 + frame * N, 20 + (frame + 1) * N)
+        want = lines(maps, scanner, (N, N), seq, kinds, which, seen[:, at])
+        own = got.first[frame * N : (frame + 1) * N].permute(1, 0, 2).cpu()
+        assert relative(own, want) < start, frame
+    # The start is what the engine plays pulse by pulse.
+    played = play(seq, maps, scanner, matrix=(N, N), noise_seed=None, method="tissues").signal
+    own = got.first[:N].permute(1, 0, 2).cpu()
+    assert relative(own, played.unflatten(1, (N, N))) < max(start, 1e-3)
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize("kind", [SSFP, GRE])
+def test_errors_of_the_scanner_are_those_of_a_long_play(device, kind):
+    """Slice profile, B1, a late gradient and a spread of the field, once the engine has run long enough:
+    short T1 makes that few pulses."""
+    seq = sequence(*kind, dummies=60)
+    maps = heart(device)
+    maps = replace(maps, t1_ms=maps.t1_ms * 0 + 40.0, t2_ms=maps.t2_ms * 0 + 15.0)
+    b1 = torch.ones_like(maps.pd)
+    b1[:, N:] = 0.8
+    errors = ScannerErrors(slice_profile="bloch", gradient_delay_us=(2.0, 0.0, 0.0), slice_bins=9)
+    spread = torch.zeros((3, *maps.pd.shape), device=maps.pd.device)
+    spread[0, :N] = 8.0
+    for scanner in (
+        replace(SCANNER, errors=errors, b1_scale=b1), replace(SCANNER, b0_spread_hz=spread)
+    ):  # fmt: skip
+        want = play(seq, maps, scanner, matrix=(N, N), noise_seed=None)
+        got = run(seq, maps, scanner)
+        assert relative(got.signal[0].cpu(), want.signal.unflatten(1, (N, N)).cpu()) < 5e-3
+        assert got.noise_std == pytest.approx(float(want.noise_std[0]))
+
+
+def test_states_played_together_are_those_played_alone_and_dummies_do_not_matter():
+    maps = render_phases(
+        PatientSpec("heart", "healthy", 3), [(0.0, 0.0), (0.5, 0.4), (0.0, 1.0)],
+        matrix=N, fov_mm=FOV, field_t=1.5,
+    )  # fmt: skip
+    seq = sequence(*SSFP)
+    together = play_running(seq, maps, SCANNER, matrix=(N, N)).signal
+    for one, own in zip(maps, together, strict=True):
+        assert relative(run(seq, one).signal[0], own) < 1e-6
+    assert relative(run(sequence(*SSFP, dummies=0), maps[0]).signal[0], together[0]) < 1e-6
+    # And they are far from what a scan of 20 dummies gives, the reason for all this.
+    early = play_states(seq, maps, SCANNER, matrix=(N, N)).signal.unflatten(2, (N, N))
+    assert relative(early, together) > 0.3
+
+
+def test_the_fixed_point_repeats_itself():
+    """One more repetition of the matrix of rotation and relaxation leaves it where it is."""
+    t1, t2 = (torch.tensor(v, dtype=torch.float64) for v in ([1.0, 1.5, 0.3], [0.045, 0.24, 0.08]))
+    flip, turns, tr = torch.tensor(0.9, dtype=torch.float64), torch.tensor([0.5, 0.31, 0.02]), 0.004
+    m = balanced(t1, t2, flip, turns.double(), tr)
+    # Mz from the pulse: x' = x c + z s with x', and z = the relaxed one.
+    before = m * torch.exp(-tr / t2 - 2j * np.pi * turns.double())
+    z = (m.real - before.real * torch.cos(flip)) / torch.sin(flip)
+    after = z * torch.cos(flip) - before.real * torch.sin(flip)
+    torch.testing.assert_close(1 + (after - 1) * torch.exp(-tr / t1), z)
+    torch.testing.assert_close(before.imag, m.imag)
+
+
+def test_without_a_step_of_phase_the_coherences_sum_to_the_closed_form():
+    rep = repetition(sequence(*SSFP), 1.5, (0.0, 0.0, 0.0))
+    t1, t2 = torch.tensor([1.0], dtype=torch.float64), torch.tensor([0.06], dtype=torch.float64)
+    orders, amps = coherences(rep, t1, t2, torch.tensor([0.8], dtype=torch.float64))
+    turns = 0.137
+    total = (amps[:, 0] * torch.exp(-2j * np.pi * orders * turns)).sum()
+    want = balanced(t1, t2, torch.tensor(0.8), torch.tensor(turns), rep.tr_s)[0]
+    assert abs(total - want) < 1e-4 * abs(want)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"concomitant": True}, "concomitant"),
+        ({"errors": ScannerErrors(eddy=((0.01, 5.0),))}, "eddy"),
+        ({"errors": ScannerErrors(motion=Motion(np.ones((N + 20, 3)), np.zeros((N + 20, 3))))},
+         "motion"),
+        ({"field_t": 3.0}, "field_t"),
+    ],
+)  # fmt: skip
+def test_what_it_does_not_have_is_refused(change, message):
+    with pytest.raises(ValueError, match=message):
+        run(sequence(*GRE), heart(), replace(SCANNER, **change))
