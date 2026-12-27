@@ -54,15 +54,43 @@ _EXTENT_MM = 400.0
 _CELLS = 4
 
 _MPF = "between 11 people, macromolecular proton fraction {} %: Yarnykh 2021, doi:10.1109/TMI.2021.3088258"
+_DEEP = (
+    "Hou et al. 2024, doi:10.1038/s41598-024-67445-4: deviations between 17 people of 0.41, 0.58, 0.50 and "
+    "0.83 in 6.00, 5.53, 5.79 and 6.02 %, their mean; that of repeats is not taken off"
+)
 _AMIDE = "between-subject CV of an amide contrast at 3 T, {}, less its repeat CV; that it is all of the ratio is assumed: Cronin et al. 2024, doi:10.1038/s41598-024-75777-4"
 _NOE = _AMIDE.replace("an amide", "an Overhauser")
 _REPEATS = "not known: regions and people together spread by 0.11 (ratio) and 0.18 (rate) in white matter, no more than repeated scans do, in Dortch et al. 2011, doi:10.1002/mrm.22928"
 
 _Row = tuple[float, str, str]
 _GREY = ("cortical_grey", "deep_grey")
-_LESIONS = ("ms_lesion", "ms_enhancing", "stroke", "tumour_rim", "tumour_core", "oedema")
-_TISSUES = (*_GREY, "white_matter", "cerebellum_brainstem", *_LESIONS)
-_SOLUTES = ("amide", "guanidinium", "amine", "noe")
+_LESIONS = (
+    "ms_lesion", "ms_enhancing", "stroke", "tumour_rim", "tumour_core", "oedema", "cartilage_damage",
+    "infarct", "infarct_oedema", "liver_lesion", "fatty_liver", "prostate_cancer",
+)  # fmt: skip
+
+
+def _of(sd: float, percent: float, who: str) -> _Row:
+    """The spread of ``f / (1 - f)`` from the mean and deviation in percent of the bound fraction ``f``."""
+    return sd / percent / (1 - percent / 100), "derived", f"{who}, fraction {percent} ({sd}) %"
+
+
+#: Outside the brain: of the bound ratio, repeats of a scan included where the paper does not separate them.
+_ORGANS = {
+    "cartilage": _of(0.89, 12.46, "between 20 people: doi:10.1016/j.joca.2014.06.004"),
+    "meniscus": _of(2.3, 11.45, "between 20 people: doi:10.3390/s22197459"),
+    "muscle": _of(1.0, 8.0, "between 10 people: doi:10.1002/mrm.22562"),
+    "liver": _of(0.26, 5.94, "between 10 people without fibrosis: doi:10.1002/nbm.3437"),
+    "renal_cortex": _of(0.9, 6.4, "between 10 pigs: doi:10.1097/RLI.0000000000000843"),
+    "renal_medulla": _of(1.1, 4.7, "between 10 pigs: doi:10.1097/RLI.0000000000000843"),
+    "myocardium": (0.65 / 4.30, "derived", "between 10 people, ratio 4.30 (0.65) %: doi:10.1002/mrm.28577"),
+    **dict.fromkeys(
+        ("spleen", "blood", "lung", "bowel", "prostate_peripheral", "prostate_transition"),
+        (0.1, "assumption", "not known"),
+    ),
+}  # fmt: skip
+_TISSUES = (*_GREY, "white_matter", "cerebellum_brainstem", *_LESIONS, *_ORGANS)
+_SOLUTES = ("amide", "guanidinium", "amine", "hydroxyl", "phosphocreatine", "noe")
 #: What varies; T2 and the positions of the lines do not.
 QUANTITIES = tuple(f"{p}_{q}" for p in ("bound", *_SOLUTES) for q in ("ratio", "rate"))
 
@@ -73,6 +101,8 @@ def _between(label: str) -> dict[str, _Row]:
         out = dict.fromkeys(QUANTITIES, (0.1, guess, "not known"))
         return out | {"bound_ratio": (0.2, guess, "not known; lesions differ more than tissue")}
     out = dict.fromkeys(QUANTITIES, (0.1, guess, "not known"))
+    if label in _ORGANS:
+        return out | {"bound_ratio": _ORGANS[label]}
     out["bound_rate"] = (0.1, guess, _REPEATS)
     # Relative spread of the ratio f / (1 - f) from that of the fraction f: over (1 - f).
     white = (0.34 / 12.34 / (1 - 0.1234), "derived", _MPF.format("12.34 (0.34)"))
@@ -84,7 +114,7 @@ def _between(label: str) -> dict[str, _Row]:
         amide, noe = (15.2, 6.2), (4.2, 1.6)
         out["bound_ratio"] = {
             "cortical_grey": grey,
-            "deep_grey": (grey[0], guess, "as cortical grey"),
+            "deep_grey": (0.58 / 5.84 / (1 - 0.0584), "derived", _DEEP),
         }.get(label, (white[0], guess, "as white matter"))
     for name, (all_of_it, repeat), ref in (("amide", amide, _AMIDE), ("noe", noe, _NOE)):
         value = math.sqrt(all_of_it**2 - repeat**2) / 100
