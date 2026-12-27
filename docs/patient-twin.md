@@ -312,7 +312,20 @@ within these cases and None beyond, and `record["order_case"]` says which. Of th
 
 Two cases are refused by name, because a jump disturbs the magnetisation of the pulses that follow: a balanced sequence below 0.5 T with
 concomitant fields and B0 across the bore, and eddy currents of a balanced sequence (0.19 off where the effect itself is 0.08 to 0.14).
-`scanner_twin.play` and `patient_motion.play_moving` play them pulse by pulse. `start_up` refuses all three errors, and a cine the
+**`acquire_cine(..., method="stepped")`** has both: it plays the pulses of a balanced sequence in the order of the scan, one rotation of
+every cell each (`running_order`), waits of a gate and lines that no frame takes included. The first lines, as many as an image has, were
+played over and over before the scan. Each state of the patient is still taken as having always been there. `still` is a scan of whole
+frames, line after line. In the cases of the table, 48 and 96 lines, concomitant fields at 64 mT with B0 across, nonlinear gradients and
+eddy currents of 0.3 to 100 ms, alone and together, k-space is 0.0006 to 0.0027 off the scan played pulse by pulse, which is itself
+0.0009 to 0.0012 off without any of these errors. RF-spoiled sequences are refused there; the usual method has them.
+
+| 200 real-time frames of every 4th line, 36 states, 8 coils, V100 | 128 x 128 | 192 x 192 | 256 x 256 |
+|---|---|---|---|
+| `steady`, no errors | 0.09 s, 0.75 GiB | 0.18 s, 1.7 GiB | 0.36 s, 3.3 GiB |
+| `stepped`, concomitant fields | 3.0 s, 1.2 GiB | 6.8 s, 2.3 GiB | 16 s, 4.4 GiB |
+| `stepped`, concomitant fields and eddy currents | 4.0 s, 1.2 GiB | 13 s, 2.4 GiB | 36 s, 4.5 GiB |
+
+`start_up` refuses all three errors, and a cine the
 scanner's own `Motion`.
 
 **What a line does not remember.** Each line is that of a patient who has always been in its state: the magnetisation does not know

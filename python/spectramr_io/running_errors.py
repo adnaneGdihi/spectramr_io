@@ -12,13 +12,13 @@ from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_steady import balanced, coherences
 
-__all__ = ["bent_steady"]
+__all__ = ["bent_steady", "turned"]
 
 #: Cells of a product at once.
 _CELLS = 1 << 15
 
 
-def _turned(turns: Any, size: Any = None) -> Any:
+def turned(turns: Any, size: Any = None) -> Any:
     """``size exp(-2 pi i turns)`` complex64."""
     import torch
 
@@ -81,7 +81,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
             else:
                 weight = amps[at[order], b][of]
                 line = to_line + order * turns
-            left = weight.to(torch.complex64) * _turned(line)
+            left = weight.to(torch.complex64) * turned(line)
             if term is not None:
                 phase = torch.polar(term.lines.float(), term.phase.float())
                 left = left * phase[:, None]
@@ -91,7 +91,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
             fine = size * share[:, None]
             if s.spread is not None:
                 fine = fine * s.blurred(order, s.t)
-            right = _turned(sample, fine)
+            right = turned(sample, fine)
             if term is not None:
                 right = right * term.samples[:, None]
             parts = [(None, None)]
@@ -99,7 +99,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
                 places = torch.sort(s.y).values
                 spots, lag = nodes(places, float(late.abs().max()))
                 lag = lag[:, torch.searchsorted(places, y)]
-                parts = [(lag[i].float(), _turned(late * spots[i])) for i in range(len(spots))]
+                parts = [(lag[i].float(), turned(late * spots[i])) for i in range(len(spots))]
             for i, mine in enumerate(s.members):
                 for some in mine.split(_CELLS):
                     held = coils[:, s.place[some]] * s.pd[some].float()

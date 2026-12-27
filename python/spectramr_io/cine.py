@@ -15,16 +15,18 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.cine_order import ORDERS, measured_phase, retrospective_plan, rows_of
+from spectramr_io.cine_order import ORDERS, measured_phase, played, retrospective_plan, rows_of
 from spectramr_io.heart_rhythm import Heartbeat, HeartState, contraction, heart_state
 from spectramr_io.patient_motion import Physiology, breathing_state
 from spectramr_io.pulseq import PulseqSequence
 
 __all__ = [
-    "MODES", "Cine", "acquire_cine", "history_error", "measured_phase", "retrospective_plan",
+    "METHODS", "MODES", "Cine", "acquire_cine", "history_error", "measured_phase", "retrospective_plan",
 ]  # fmt: skip
 
 MODES = tuple(ORDERS)
+#: How the lines are played: each repeated for ever, or all in their order.
+METHODS = ("steady", "stepped")
 #: Mean error of an image, of a balanced sequence and of a spoiled one, because each line is that of a patient
 #: who was always in its state, at so many mm of motion through a slice of 8 mm over a breath of 4.5 s: against
 #: particles that keep their magnetisation, heart rate 71/min.
@@ -138,6 +140,7 @@ def acquire_cine(
     acceleration: int = 1,
     views: int = 8,
     start_up: bool = False,
+    method: str = "steady",
     batch: int = 64,
     threads: int | None = None,
 ) -> Cine:
@@ -155,11 +158,17 @@ def acquire_cine(
     Every line is in the steady state of the sequence, whose dummies then do not matter. With ``start_up`` a
     real-time cine begins right after them, and its first lines are as far from it as their time says.
 
+    ``method`` ``steady`` takes each line as repeated for ever. ``stepped`` plays the lines of a balanced
+    sequence pulse by pulse in the order of the scan, one rotation of every cell each: slower, and right where a
+    line remembers those before it, which are eddy currents and, below 0.5 T with B0 across the bore,
+    concomitant fields. ``still`` is then a scan of whole frames, line after line, of each state.
+
     The heart's ``beats_ms``, ``triggers_s`` and the breathing go by real time. The states are rounded to
     ``physiology.levels``; ``batch`` of them are rendered and played at a time. ``record`` has
     ``through_slice_mm``, the way of the organ through the slice, and ``history_error`` for it."""
     import torch
 
+    from spectramr_io.running_order import play_cine
     from spectramr_io.scanner_closed import noisy
     from spectramr_io.scanner_running import play_running
 
@@ -184,6 +193,10 @@ def acquire_cine(
         raise ValueError(
             "a cine sets the shots of a beat by views and frames; leave shots_per_beat out"
         )
+    if method not in METHODS:
+        raise ValueError(f"cine method {method!r} is not one of {METHODS}")
+    if start_up and method == "stepped":
+        raise ValueError("start_up: the stepped method begins in the steady state; leave it out")
     if start_up and mode != "real_time":
         raise ValueError(f"start_up is for real_time; a {mode} cine waits for the steady state")
     ny, nx = int(matrix[0]), int(matrix[1])
@@ -225,16 +238,30 @@ def acquire_cine(
         true = physiology.rounded(np.stack([np.zeros(frames), contraction(share)], 1))
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
-    maps, parts, std, first, flat = [], [], 0.0, None, True
+    maps, parts, ordered, std, first, flat = [], [], [], 0.0, None, True
+    if method == "stepped":
+        again = (ny, views, heart) if mode == "retrospective" else None
+        rows, pulse = played(mode, readout[row], time, tr_s, again)
+        rows = rows if again is None else readout[rows]
     for i in range(0, len(states), batch):
         some = render([(float(b), float(c)) for b, c in states[i : i + batch]])
-        played = play_running(seq, some, scanner, matrix=(ny, nx), threads=threads)
-        std, flat = played.noise_std, played.balanced
         maps += list(some)
-        parts.append(played.signal)
+        if method == "steady":
+            steady = play_running(seq, some, scanner, matrix=(ny, nx), threads=threads)
+            std, flat = steady.noise_std, steady.balanced
+            parts.append(steady.signal)
+            continue
+        mine = np.flatnonzero((of[: len(time)] >= i) & (of[: len(time)] < i + batch))
+        whole, got, std = play_cine(
+            seq, some, scanner, (ny, nx), rows, pulse[mine], of[mine] - i, threads
+        )
+        parts.append(whole)
+        ordered.append((mine, got))
     on = lambda v: torch.from_numpy(np.asarray(v)).to(parts[0].device)  # noqa: E731
     still = torch.cat(parts)[:, :, on(readout)]
     lines = still[on(of[: len(time)]), :, on(row)]  # (readout, coil, nx)
+    for mine, got in ordered:
+        lines[on(mine)] = got
     if start_up:
         start = (of[: len(time)], readout[row])
         first = play_running(
@@ -257,11 +284,12 @@ def acquire_cine(
 
     met = [_height(maps[i]) for i in np.unique(of[: len(time)])]
     through = max(met) - min(met)
-    off, case = _order_error(
-        scanner, flat, ny, tr_s, acceleration, None if mode == "real_time" else views
-    )
+    off, case = 0.0, "the lines are played in their order"
+    if method == "steady":
+        by = None if mode == "real_time" else views
+        off, case = _order_error(scanner, flat, ny, tr_s, acceleration, by)
     record = {
-        "mode": mode, "settling_lines": 0 if first is None else len(first),
+        "mode": mode, "method": method, "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),
         "order_error": off, "order_case": case,
         "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,

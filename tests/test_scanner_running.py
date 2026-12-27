@@ -237,13 +237,13 @@ def test_without_a_step_of_phase_the_coherences_sum_to_the_closed_form():
         ({"errors": ScannerErrors(motion=Motion(np.ones((N + 20, 3)), np.zeros((N + 20, 3))))},
          "motion"),
         ({"field_t": 3.0}, "field_t"),
-        ({"errors": ScannerErrors(eddy=((0.01, 1.0),))}, "play_moving"),
+        ({"errors": ScannerErrors(eddy=((0.01, 1.0),))}, "stepped"),
     ],
 )  # fmt: skip
 def test_what_it_does_not_have_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
         run(
-            sequence(*(SSFP if message == "play_moving" else GRE)),
+            sequence(*(SSFP if message == "stepped" else GRE)),
             heart(),
             replace(SCANNER, **change),
         )

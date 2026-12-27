@@ -17,7 +17,7 @@ import numpy as np
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.scanner_factor import concomitant_hz
 
-__all__ = ["Waveform"]
+__all__ = ["Waveform", "lagged"]
 
 #: Raster of the gradients, s; a change of slope below ``_ALIKE`` of the peak is none, and gradients that
 #: differ between lines by less than ``_SAME`` of it are one.
@@ -75,33 +75,38 @@ class Waveform:
         row = np.arange(lines)[:, None]
         return t, self.whole[row, low] * (1 - share) + self.whole[row, low + 1] * share
 
-    def eddy(self, terms: Sequence[tuple[float, float]], at_s: Any = None) -> np.ndarray:
-        """``(line, sample, 3)``: the moment, cycles/m, that the eddy currents ``(amplitude, tau s)`` add from
-        the pulse to the samples, or to the times ``at_s``, once periodic."""
+    def eddy_from_rest(self, terms: Sequence[tuple[float, float]], at_s: Any) -> tuple[Any, Any]:
+        """``(line, time, 3)``: the moment, cycles/m, that the eddy currents ``(amplitude, tau s)`` add from the
+        pulse to the times ``at_s`` if there were none before, and ``(line, term, 3)``: what each leaves at the
+        end of the repetition, Hz/m over its amplitude."""
         if np.ptp(self.whole[..., ::2], axis=0).max() > _SAME * self.peak:
             raise ValueError(
                 "steady state: eddy currents need lines whose gradients along x and z are the same"
             )
-        at_s = self.reads_s if at_s is None else np.asarray(at_s)
+        at_s = np.asarray(at_s)
         t, g = self.nodes(at_s)
         dt = np.diff(t, axis=1)[..., None]
         slope = np.diff(g, axis=1) / np.maximum(dt, 1e-15) * (dt > 1e-12)
-        out = np.zeros_like(g)
+        out, left = np.zeros_like(g), []
         for amplitude, tau in terms:
-            decay, held = np.exp(-dt / tau), slope * tau
-            # From rest, then what a periodic one starts from: e(T) = e0 exp(-T / tau) + own.
-            own = np.zeros_like(g[:, 0])
-            for i in range(dt.shape[1]):
-                own = own * decay[:, i] + held[:, i] * (1 - decay[:, i])
-            lag = own / -math.expm1(-float(self.raster[-1]) / tau)
+            decay, held, lag = np.exp(-dt / tau), slope * tau, np.zeros_like(g[:, 0])
             for i in range(dt.shape[1]):
                 part = held[:, i] * dt[:, i] + (lag - held[:, i]) * tau * (1 - decay[:, i])
                 out[:, i + 1] -= amplitude * part
                 lag = lag * decay[:, i] + held[:, i] * (1 - decay[:, i])
+            left.append(lag)
         out = np.cumsum(out, 1)
         # The times are among the nodes of every line.
         where = np.stack([np.searchsorted(row, at_s - 1e-12) for row in t])
-        return np.take_along_axis(out, where[..., None], 1)
+        return np.take_along_axis(out, where[..., None], 1), np.stack(left, 1)
+
+    def eddy(self, terms: Sequence[tuple[float, float]], at_s: Any = None) -> np.ndarray:
+        """``(line, sample, 3)``: the same moment up to the samples, or to ``at_s``, once periodic."""
+        at_s = self.reads_s if at_s is None else np.asarray(at_s)
+        out, left = self.eddy_from_rest(terms, at_s)
+        for i, (_, tau) in enumerate(terms):
+            left[:, i] /= -math.expm1(-float(self.raster[-1]) / tau)
+        return out + np.einsum("lix,ti->ltx", left, lagged(terms, at_s))
 
     def concomitant(self, where: Any, larmor_hz: float, axis: int) -> tuple[Any, Any, Any]:
         """Turns of the cells at ``where`` ``(3, n)`` m: of a whole repetition ``(line or 1, n)``, up to the
@@ -148,6 +153,13 @@ class Waveform:
             turns = dt * concomitant_hz(two, where[:, cells], larmor_hz, axis).mean(1)
             along[:, cells] = torch.cat([turns.new_zeros((1, turns.shape[1])), turns.cumsum(0)])[at]
         return _one(whole), _one(ahead), along - along[len(at) // 2]
+
+
+def lagged(terms: Sequence[tuple[float, float]], at_s: Any) -> np.ndarray:
+    """``(time, term)``: the moment at ``at_s`` of what was left at the pulse, over what was left."""
+    at_s = np.asarray(at_s)[:, None]
+    amplitude, tau = np.asarray(terms, np.float64).T
+    return amplitude * tau * np.expm1(-at_s / tau)
 
 
 def _one(turns: Any) -> Any:

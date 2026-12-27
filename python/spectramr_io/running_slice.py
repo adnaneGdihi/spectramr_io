@@ -40,7 +40,7 @@ class SliceStates:
 
     def __init__(
         self, seq: Any, states: Sequence[Any], scanner: Any, matrix: tuple[int, int],
-        threads: int | None,
+        threads: int | None, ordered: bool = False,
     ) -> None:  # fmt: skip
         import torch
 
@@ -56,6 +56,8 @@ class SliceStates:
             or (bend is not None and not bend.linear())
         )  # fmt: skip
         self.rep = rep = _served(seq, first, scanner, errors)
+        if not ordered:
+            _forgets(rep, scanner, errors)
         self.device, self.shape = first.pd.device, tuple(first.pd.shape)
         on = lambda v: torch.as_tensor(np.asarray(v), dtype=torch.float64, device=self.device)  # noqa: E731
         self.on, (ny, nx) = on, matrix
@@ -189,28 +191,38 @@ def _served(seq: Any, maps: Any, scanner: Any, errors: Any) -> Repetition:
         or np.ptp(rep.k[..., 1], 1).max() > 1e-3
     ):
         raise ValueError("steady state: each readout must be a line along x")
+    return rep
+
+
+def _forgets(rep: Repetition, scanner: Any, errors: Any) -> None:
+    """Refuse a scan whose lines remember more of the lines before than a line repeated for ever does."""
     if any(a for a, _ in errors.eddy) and rep.step == 0 and not rep.spoiled:
         raise ValueError(
             "steady state: without RF spoiling the magnetisation remembers the eddy currents of the lines "
-            "before, which are others after every jump; scanner_twin.play plays them pulse by pulse in one "
-            "state of the patient, patient_motion.play_moving in a moving one"
+            "before, which are others after every jump; acquire_cine(method='stepped') plays the lines in their "
+            "order, scanner_twin.play one state of the patient"
         )
     low = scanner.concomitant and scanner.b0_axis != "z" and scanner.field_t < _LOW_FIELD_T
     if low and rep.step == 0 and not rep.spoiled:
         raise ValueError(
             f"steady state: a balanced sequence at {scanner.field_t:g} T with B0 across the bore remembers the "
-            "concomitant phase of the lines before, which differs from line to line; a method that plays the "
-            "lines in their order is planned, scanner_twin.play does it for one state of the patient"
+            "concomitant phase of the lines before, which differs from line to line; "
+            "acquire_cine(method='stepped') plays the lines in their order, scanner_twin.play one state of "
+            "the patient"
         )
-    return rep
 
 
-def nodes(times: Any, hz: float) -> tuple[Any, Any]:
-    """``(times (K,), weights (K, sample))`` that interpolate what turns at up to ``hz`` over ``times``."""
+def nodes(times: Any, hz: float, close: float | None = None) -> tuple[Any, Any]:
+    """``(times (K,), weights (K, sample))`` that interpolate what turns at up to ``hz`` over ``times``, by as few
+    as leave an error of ``close``, or by enough for any."""
     import torch
 
     low, high = times[0], times[-1]
-    n = math.ceil(8 + 2.5 * math.pi * hz * float(high - low))
+    turn = math.pi * hz * float(high - low)
+    n = math.ceil(8 + 2.5 * turn)
+    if close is not None:
+        # The remainder of the interpolation at Chebyshev nodes.
+        n = next((k for k in range(2, n) if 2 * (turn / 2) ** k / math.factorial(k) < close), n)
     at = torch.cos((torch.arange(n, dtype=times.dtype, device=times.device) + 0.5) * math.pi / n)
     off = (2 * times - low - high) / (high - low).clamp_min(1e-12)
     # Lagrange polynomials on Chebyshev nodes, by their series.
