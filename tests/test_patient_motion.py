@@ -46,7 +46,8 @@ def test_the_traces_are_the_stated_functions_of_time():
     assert breath.min() == pytest.approx(0, abs=2e-3) and breath.max() == pytest.approx(1, abs=2e-3)
     assert breath[:200] == pytest.approx(breath[200:400], abs=2e-3), "one period is 4 s"
     assert pm.contraction([0.0, 0.175, 0.35]) == pytest.approx([0, 0.5, 1])
-    assert np.all(pm.contraction([0.6, 0.8, 1.0]) == 0)
+    # Early filling ends at 0.56 of the beat, the ventricle waits, and the atrium fills the rest.
+    assert pm.contraction([0.56, 0.7, 0.86, 1.0]) == pytest.approx([0.259] * 3 + [0], abs=1e-3)
     assert beat == pytest.approx(pm.contraction(t), abs=6e-4)
 
 

@@ -22,6 +22,7 @@ pub mod masks;
 pub mod nex;
 pub mod noisefit;
 pub mod nufft;
+pub mod parcels;
 pub mod patient;
 pub mod power_iter;
 pub mod reorient;
@@ -75,6 +76,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &patient::growth::MODULE,
     &saturation::MODULE,
     &saturation::TEAM,
+    &parcels::MODULE,
 ];
 
 /// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.

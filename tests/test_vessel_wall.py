@@ -29,7 +29,8 @@ from spectramr_io.turbulence import Turbulence
 from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension
-from spectramr_io.volume_flow import instants, mz_after
+from spectramr_io.volume_flow import instants
+from spoiled_history import rested
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 N, NZ, FOV, SLAB = 32, 4, 320.0, 24.0
@@ -167,7 +168,7 @@ def walked(flow, cell, now, clock, given):
     m, e1 = np.ones(40), math.exp(-tr / t1)
     for here in inside[::-1]:
         m = 1 - (1 - np.where(here, m * math.cos(flip), m)) * e1
-    return m.mean() / mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
+    return m.mean() / rested(flip_rad=flip, tr_s=tr, t1_s=t1)
 
 
 #: The waveform holds in the layer above the middle of eight, half a layer off the middle of the slab.

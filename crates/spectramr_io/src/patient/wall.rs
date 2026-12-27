@@ -79,6 +79,15 @@ impl Ventricle {
         [i0 * i0 + on * a0, 2.0 * i0 * di + on * da, di * di]
     }
 
+    /// Radius of the outer surface at the `angle`, rad, `dz` mm above the centre.
+    pub fn outer(&self, angle: f64, dz: f64) -> f64 {
+        let [q0, q1, q2] = self.square(dz, true);
+        let [mid, half, border] = self.angles();
+        let off = (angle - mid + PI).rem_euclid(2.0 * PI) - PI;
+        let w = window(off.abs(), half, border);
+        (q0 + w * (q1 + w * q2)).max(0.0).sqrt()
+    }
+
     fn angles(&self) -> [f64; 3] {
         self.region.map_or([0.0, 0.0, 1.0], |m| m.window)
     }

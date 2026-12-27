@@ -76,7 +76,7 @@ def draw_beats(
     if not (math.isfinite(duration_s) and duration_s > 0):
         raise ValueError(f"duration_s must be positive, got {duration_s}")
     if rhythm == "regular":
-        return replace(heartbeat, beats_ms=(), strengths=(), before=0)
+        return replace(heartbeat, beats_ms=(), strengths=(), kicks=(), before=0)
     given, rr, before = {**RHYTHMS[rhythm], **options}, float(heartbeat.rr_ms), 3
     if any(not (math.isfinite(v) and v >= 0) for v in given.values()):
         raise ValueError(f"rhythm {rhythm!r}: options must not be negative, got {given}")
@@ -87,7 +87,7 @@ def draw_beats(
         torch.Generator().manual_seed(_native.derive_seed(int(seed), name, []))
         for name in ("heart_rhythm", "heart_ectopy", "heart_pause")
     )
-    strengths = np.ones(n)
+    strengths, kicks = np.ones(n), np.ones(n, bool)
     if rhythm == "atrial_fibrillation":
         low, high = given["shortest"], given["longest"]
         if not low < 1 < high:
@@ -96,6 +96,8 @@ def draw_beats(
         power = (1 - low) / (high - 1)
         u = torch.rand(n, generator=first, dtype=torch.float64).numpy()
         beats = rr * (low + (high - low) * (1 - (1 - u) ** power))
+        # No atrium contracts: what it fills is missing in every stroke.
+        kicks[:], strengths[:] = False, 1 - heartbeat.filling.atrial_share
     else:
         u = torch.special.ndtri(torch.rand(n, generator=first, dtype=torch.float64)).numpy()
         beats = rr + _variable(u, n, given)
@@ -114,6 +116,7 @@ def draw_beats(
                 if early[i]:  # beat i + 1 comes early, and the pause after it makes up for it
                     whole = beats[i] + beats[i + 1]
                     beats[i] = given["coupling"] * rr
+                    kicks[i] = False  # it comes before the atrium contracts
                     beats[i + 1] = whole - beats[i]
                     # The strokes are what the beats eject: what their filling does is in them.
                     one, pause, last = beats[i] / rr, beats[i + 1] / rr, beats[i - 1] / rr
@@ -125,7 +128,8 @@ def draw_beats(
     beats = np.maximum(beats, SHORTEST_MS)
     return replace(
         heartbeat, beats_ms=tuple(beats.tolist()), before=before,
-        strengths=() if rhythm != "ectopic" else tuple(strengths.tolist()),
+        strengths=() if rhythm == "variable" else tuple(strengths.tolist()),
+        kicks=() if rhythm == "variable" else tuple(kicks.tolist()),
     )  # fmt: skip
 
 

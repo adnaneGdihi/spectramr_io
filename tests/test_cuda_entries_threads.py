@@ -48,6 +48,7 @@ CASES = {
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
     "saturation:prepare": ((X,), {"spec": None}),
+    "scanner_twin:parcels": ((X,), {"flat": [], "scan": (), "shape": ()}),
     "scanner_twin:noise": ((X, torch.zeros(4)), {"seed": 0}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),

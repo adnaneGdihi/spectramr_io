@@ -123,7 +123,19 @@ def test_the_images_of_a_fit_follow_the_field():
     """Two for every turn between the cells: 100 Hz over 40 ms are four turns."""
     b0 = torch.tensor([[0.0, 100.0], [900.0, 50.0]])
     seen = dataclasses.make_dataclass("Field", ["b0"])(b0)
-    cells = dataclasses.make_dataclass("Few", ["index", "pd"])(torch.tensor([0, 1, 3]), b0[0])
+    cells = dataclasses.make_dataclass("Few", ["index", "pd", "ppm_hz"])(
+        torch.tensor([0, 1, 3]), b0[0], torch.tensor([0.0, 440.0, 0.0])
+    )
     times = np.array([[0.01, 0.02], [0.04, 0.05]])
     assert direct.images_of(seen, cells, times) == pytest.approx(13.0)
     assert direct.worth(cells, 13.0) and not direct.worth(cells, 0.001)
+
+
+def test_a_field_carried_by_the_cells_counts_for_the_fit():
+    seen = dataclasses.make_dataclass("Field", ["b0"])(torch.zeros((1, 100)))
+    own = torch.linspace(-50.0, 50.0, 100)
+    cells = dataclasses.make_dataclass("Few", ["index", "pd", "ppm_hz"])(
+        torch.arange(100), own, own
+    )
+    times = np.array([[0.01, 0.02], [0.04, 0.05]])
+    assert direct.images_of(seen, cells, times) == pytest.approx(13.0)

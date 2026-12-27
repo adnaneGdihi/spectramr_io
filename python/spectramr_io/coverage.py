@@ -13,6 +13,7 @@ from typing import Any
 
 from spectramr_io import (
     area_entries,
+    balanced_history,
     coil_entries,
     coil_ops,
     coil_reduce_ops,
@@ -152,6 +153,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "scanner_twin:play": {
         "cpu": sequence_entries.play_cpu,
         "cuda": sequence_entries.play_cuda,
+    },
+    # Blood that moves through the slice of a cine (``spectramr_io.cine_inflow``): kernels/parcels.
+    balanced_history.FOLLOW: {
+        "cpu": balanced_history.follow_cpu,
+        "cuda": balanced_history.follow_cuda,
     },
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
     # Magnetisation transfer and CEST (``spectramr_io.saturation_scan``): kernels/saturation.

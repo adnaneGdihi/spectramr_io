@@ -82,10 +82,14 @@ def test_the_truth_lies_on_what_is_drawn(spec, device):
 
 @pytest.mark.parametrize("device", devices())
 def test_a_healthy_heart_with_the_option_is_the_heart_without_it(device):
-    """In the plane of its centre; towards its ends the ventricle now shortens."""
+    """The left ventricle in the plane of its centre; towards its ends it now shortens, and the right one ejects
+    what the left one does (``test_right_ventricle``)."""
     plain = PatientSpec("heart", "healthy", 4)
     for one, two in zip(ends(plain, device=device), ends(healthy(), device=device), strict=True):
-        assert float((one.labels != two.labels).float().mean()) < 1e-5
+        truth = ventricle_truth(two)
+        within = truth["cavity"] | truth["wall"]
+        assert float((one.labels != two.labels)[within].float().mean()) < 1e-4
+        assert torch.equal(one.labels == 0, two.labels == 0)
         assert one.record["lv_radii_mm"] == pytest.approx(two.record["lv_radii_mm"], abs=1e-9)
 
 

@@ -1,0 +1,100 @@
+//! The right ventricle of a heart whose left one has a function. Nothing leaks between the two, so
+//! both eject the same volume in every beat: its ellipse is as wide as the volume the left one has
+//! left it asks for. Its cavity is the part of the ellipsoid outside the wall of the left ventricle.
+
+use super::heart::LENGTH;
+use super::ventricle::Beating;
+use super::wall::Ventricle;
+use std::f64::consts::PI;
+
+/// Its centre from that of the left ventricle, and its radii in the plane of the slice, mm.
+pub const HUB: [f64; 2] = [-28.0, -4.0];
+pub const RADII: [f64; 2] = [34.0, 33.0];
+/// Ejection fraction in health, the middle of 0.57 +- 0.08 in men and 0.60 +- 0.07 in women
+/// (Kawel-Boehm 2020, table 10); a drawn size of 0.9 to 1.1 goes with 0.685 to 0.485.
+const EJECTS: f64 = 0.585;
+/// The largest, the upper reference limit in women: beyond it the ventricle is wider at rest.
+const AT_MOST: f64 = 0.74;
+/// Share of its blood that stays in the strongest beats of a rhythm.
+pub const STAYS: f64 = 0.02;
+/// Heights over half the ventricle and rays around the left one.
+const HEIGHTS: usize = 16;
+const RAYS: usize = 72;
+
+pub struct Right {
+    rest_ml: f64,
+    pub rest_mm: [f64; 3],
+}
+
+impl Right {
+    /// `size` is the drawn one, 1 on average.
+    pub fn new(left: &Beating, size: f64) -> Self {
+        let health = left.usual / (EJECTS + 1.0 - size);
+        let rest_ml = health.max(left.stroke() / AT_MOST);
+        let rest_mm = widened(&left.at(0.0), LENGTH, rest_ml);
+        Right { rest_ml, rest_mm }
+    }
+
+    /// Volume in ml at the contraction `beat` of the left ventricle.
+    pub fn volume(&self, left: &Beating, beat: f64) -> f64 {
+        let ejected = left.at(0.0).volume(false) - left.at(beat).volume(false);
+        (self.rest_ml - ejected).max(STAYS * self.rest_ml)
+    }
+
+    /// Radii and half-length, mm; it shortens as much as the left one (an assumption).
+    pub fn at(&self, left: &Beating, beat: f64) -> [f64; 3] {
+        let (was, now) = (left.at(0.0), left.at(beat));
+        let long = LENGTH * now.healthy.half_lengths[0] / was.healthy.half_lengths[0];
+        widened(&now, long, self.volume(left, beat))
+    }
+}
+
+/// The ellipsoid with the half-length `long` whose part outside the ventricle `left` holds `want` ml.
+fn widened(left: &Ventricle, long: f64, want: f64) -> [f64; 3] {
+    let rays: Vec<[f64; 4]> = (0..HEIGHTS)
+        .flat_map(|i| {
+            let share = (i as f64 + 0.5) / HEIGHTS as f64;
+            (0..RAYS).map(move |k| (share, 2.0 * PI * (k as f64 + 0.5) / RAYS as f64))
+        })
+        .map(|(share, angle)| {
+            let (s, c) = angle.sin_cos();
+            [share, s, c, left.outer(angle, share * long)]
+        })
+        .collect();
+    let held = |k: f64| -> f64 {
+        let [a, b] = RADII.map(|r| k * r);
+        let sum: f64 = rays
+            .iter()
+            .map(|&[share, s, c, wall]| {
+                let p = (c / a).powi(2) + (s / b).powi(2);
+                let q = c * HUB[0] / (a * a) + s * HUB[1] / (b * b);
+                let left = 1.0 - share * share - (HUB[0] / a).powi(2) - (HUB[1] / b).powi(2);
+                let root = (q * q + p * left).max(0.0).sqrt();
+                let [near, far] = [q - root, q + root].map(|r| (r / p).max(wall));
+                far * far - near * near
+            })
+            .sum();
+        // Half of the squares over the angle, over both halves of the length, in ml.
+        sum * long / HEIGHTS as f64 * 2.0 * PI / RAYS as f64 * 1e-3
+    };
+    // The volume grows with the width: the false position, with the end that stays halved.
+    let (mut low, mut high) = (0.05, 1.5);
+    while held(high) < want {
+        high *= 1.5;
+    }
+    let (mut under, mut over) = (held(low) - want, held(high) - want);
+    let mut k = high;
+    for _ in 0..60 {
+        k = (low * over - high * under) / (over - under);
+        let off = held(k) - want;
+        if off.abs() < 1e-4 * want {
+            break;
+        }
+        if off < 0.0 {
+            (low, under, over) = (k, off, 0.5 * over);
+        } else {
+            (high, over, under) = (k, off, 0.5 * under);
+        }
+    }
+    [k * RADII[0], k * RADII[1], long]
+}

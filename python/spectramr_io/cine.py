@@ -10,12 +10,14 @@ been in the state of its excitation; :func:`history_error` says what that costs.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 
+from spectramr_io.cine_errors import history_error, order_error
 from spectramr_io.cine_order import ORDERS, measured_phase, played, retrospective_plan, rows_of
+from spectramr_io.heart_filling import ASSUMED
 from spectramr_io.heart_rhythm import Heartbeat, HeartState, contraction, heart_state
 from spectramr_io.patient_motion import Physiology, breathing_state
 from spectramr_io.pulseq import PulseqSequence
@@ -27,24 +29,8 @@ __all__ = [
 MODES = tuple(ORDERS)
 #: How the lines are played: each repeated for ever, or all in their order.
 METHODS = ("steady", "stepped")
-#: Mean error of an image, of a balanced sequence and of a spoiled one, because each line is that of a patient
-#: who was always in its state, at so many mm of motion through a slice of 8 mm over a breath of 4.5 s: against
-#: particles that keep their magnetisation, heart rate 71/min.
-_THROUGH = (0.0, 4.0, 8.0)
-_HISTORY = {True: (0.015, 0.056, 0.125), False: (0.002, 0.049, 0.113)}
-
-
-#: Relative error of k-space because each line is taken as repeated for ever, as measured (docs/patient-twin.md):
-#: balanced or not, B0 across the bore or not (None: either), at most so many lines, at least so many ms of TR,
-#: and the error with the lines in order, as a comb of up to 4 and in segments of 8 or more. It grows with the
-#: lines and with a shorter TR, so nothing is said beyond.
-_ORDER = (
-    (True, False, 48, 3.4, (0.0014, 0.0014, 0.0014)),
-    (True, True, 48, 3.4, (0.0016, 0.002, 0.0028)),
-    (True, True, 96, 5.0, (0.0025, 0.0035, 0.0061)),
-    (False, None, 48, 8.0, (0.006, 0.006, 0.006)),
-    (False, None, 96, 8.0, (0.0066, 0.0181, 0.0112)),
-)
+#: How the speed of blood that enters varies over a section.
+PROFILES = ("plug",)
 
 
 @dataclass(frozen=True)
@@ -84,49 +70,6 @@ class Cine:
         return self.still[torch.from_numpy(self.truth).to(self.still.device)]
 
 
-def history_error(through_mm: float, balanced: bool) -> float:
-    """About how far, relative, an image of a cine is off that of a patient whose tissue remembers where it
-    was, for a motion of ``through_mm`` through the slice; past 8 mm by the last slope. An estimate from one
-    phantom (docs/patient-twin.md), not a bound."""
-    known = _HISTORY[balanced]
-    if through_mm > _THROUGH[-1]:
-        slope = (known[-1] - known[-2]) / (_THROUGH[-1] - _THROUGH[-2])
-        return known[-1] + slope * (through_mm - _THROUGH[-1])
-    return float(np.interp(through_mm, _THROUGH, known))
-
-
-def _order_error(
-    scanner: Any,
-    balanced: bool,
-    lines: int,
-    tr_s: float,
-    step: int,
-    views: int | None,
-    offset_mm: float = 0.0,
-) -> tuple[float | None, str]:
-    """About how far k-space is off because a line remembers the one before, and the case it was measured in;
-    None outside of what was."""
-    errors = scanner.errors
-    bend = errors is not None and errors.gradient_nonlinearity is not None
-    eddy = errors is not None and any(a for a, _ in errors.eddy)
-    if not (scanner.concomitant or bend or eddy):
-        return 0.0, "no error of the scanner that a line remembers"
-    across = bool(scanner.concomitant and scanner.b0_axis != "z")
-    if scanner.concomitant and balanced and not across and offset_mm:
-        return None, "not measured off the isocentre with B0 along the bore"
-    order = min(step - 1, 1) if views is None else 2
-    if step <= 4 and (views is None or views >= 8):
-        for flat, side, most, least, found in _ORDER:
-            if (
-                flat == balanced
-                and side in (None, across)
-                and lines <= most
-                and tr_s * 1e3 >= least
-            ):
-                return found[order], f"measured at {most} lines, TR {least:g} ms"
-    return None, "not measured with so many lines, so short a TR or this order of the lines"
-
-
 def _height(maps: Any) -> float:
     """Where the moving organ of ``maps`` is along z, mm."""
     for name in ("lv_centre_mm", "liver_centre_mm"):
@@ -150,6 +93,8 @@ def acquire_cine(
     start_up: bool = False,
     method: str = "steady",
     offset_mm: float = 0.0,
+    inflow: bool = False,
+    inflow_profile: str = "plug",
     batch: int = 64,
     threads: int | None = None,
 ) -> Cine:
@@ -174,11 +119,18 @@ def acquire_cine(
 
     ``offset_mm`` is the place of the slice along z from the isocentre, as in ``scanner_twin.play``.
 
+    ``inflow``: blood that enters the slice of a heart with a ``HeartFunction`` is fresh, as the volume of its
+    ventricles moves it (``cine_inflow``), in ``kspace`` and ``still`` alike. ``states`` and ``still`` then hold one
+    row for each pulse in the middle of a frame, and ``record["inflow_gain"]`` the signal of the blood of the left
+    ventricle in each frame over that of blood at rest. ``inflow_profile``: how its speed varies over a section, today
+    ``plug`` alone, the same everywhere.
+
     The heart's ``beats_ms``, ``triggers_s`` and the breathing go by real time. The states are rounded to
     ``physiology.levels``; ``batch`` of them are rendered and played at a time. ``record`` has
     ``through_slice_mm``, the way of the organ through the slice, and ``history_error`` for it."""
     import torch
 
+    from spectramr_io.cine_inflow import Inflow
     from spectramr_io.running_order import play_cine
     from spectramr_io.scanner_closed import noisy
     from spectramr_io.scanner_running import play_running
@@ -208,6 +160,10 @@ def acquire_cine(
         raise ValueError(f"cine method {method!r} is not one of {METHODS}")
     if start_up and method == "stepped":
         raise ValueError("start_up: the stepped method begins in the steady state; leave it out")
+    if inflow_profile not in PROFILES:
+        raise ValueError(f"inflow_profile {inflow_profile!r} is not one of {PROFILES}")
+    if start_up and inflow:
+        raise ValueError("start_up: the inflow of blood is that of a scan that has run for long")
     if start_up and mode != "real_time":
         raise ValueError(f"start_up is for real_time; a {mode} cine waits for the steady state")
     ny, nx = int(matrix[0]), int(matrix[1])
@@ -225,7 +181,7 @@ def acquire_cine(
 
     clock = None if heart is None else Heartbeat(
         heart.rr_ms, heart.start, beats_ms=heart.beats_ms, before=heart.before,
-        strengths=heart.strengths,
+        strengths=heart.strengths, kicks=heart.kicks, filling=heart.filling,
     )  # fmt: skip
 
     def states_at(times: Any) -> tuple[Any, HeartState]:
@@ -238,6 +194,7 @@ def acquire_cine(
         return physiology.rounded(np.stack([breath, now.contraction], 1)), now
 
     at, heart_then = states_at(time)
+    share = None
     if mode == "real_time":
         frame_time = np.asarray([time[frame == f].mean() for f in range(frames)])
         true = states_at(frame_time)[0]
@@ -246,9 +203,19 @@ def acquire_cine(
         if mode == "prospective":
             share = (heart.gate_ms + share * frames * views * tr_s * 1e3) / heart.rr_ms
         frame_time = share * heart.rr_ms * 1e-3
-        true = physiology.rounded(np.stack([np.zeros(frames), contraction(share)], 1))
+        true = physiology.rounded(
+            np.stack([np.zeros(frames), contraction(share, heart.filling)], 1)
+        )
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
+    truth, enter = of[len(time) :], None
+    if inflow:
+        enter = Inflow(
+            seq, scanner, render, physiology, clock, matrix=(ny, nx), tr_s=tr_s, offset_mm=offset_mm,
+            times_s=time, frames_s=frame_time, share=share, states=states, of=of, threads=threads,
+            gate_s=heart.gate_ms * 1e-3 if mode == "prospective" else 0.0,
+        )  # fmt: skip
+        render = enter.render
     place = {"offset_mm": offset_mm, "threads": threads}
     maps, parts, ordered, std, first, flat = [], [], [], 0.0, None, True
     if method == "stepped":
@@ -264,16 +231,25 @@ def acquire_cine(
             parts.append(steady.signal)
             continue
         mine = np.flatnonzero((of[: len(time)] >= i) & (of[: len(time)] < i + batch))
+        blood = None if enter is None else enter.stepped(i, len(some), mine)
         whole, got, std = play_cine(
-            seq, some, scanner, (ny, nx), rows, pulse[mine], of[mine] - i, **place
+            seq, some, scanner, (ny, nx), rows, pulse[mine], of[mine] - i, blood=blood, **place
         )
         parts.append(whole)
         ordered.append((mine, got))
     on = lambda v: torch.from_numpy(np.asarray(v)).to(parts[0].device)  # noqa: E731
     still = torch.cat(parts)[:, :, on(readout)]
-    lines = still[on(of[: len(time)]), :, on(row)]  # (readout, coil, nx)
-    for mine, got in ordered:
-        lines[on(mine)] = got
+    if ordered:
+        lines = still.new_empty((len(time), still.shape[1], nx))  # (readout, coil, nx)
+        for mine, got in ordered:
+            lines[on(mine)] = got
+    else:
+        lines = still[on(of[: len(time)]), :, on(row)]
+        if enter is not None:
+            alone = lambda some, gains: play_running(  # noqa: E731
+                seq, some, scanner, matrix=(ny, nx), gains=gains, **place
+            ).signal[..., on(readout), :]
+            still, lines = enter.steady(still, lines, row, alone, batch)
     if start_up:
         start = (of[: len(time)], readout[row])
         first = play_running(seq, maps, scanner, matrix=(ny, nx), start=start, **place).first
@@ -297,13 +273,19 @@ def acquire_cine(
     off, case = 0.0, "the lines are played in their order"
     if method == "steady":
         by = None if mode == "real_time" else views
-        off, case = _order_error(scanner, flat, ny, tr_s, acceleration, by, offset_mm)
+        off, case = order_error(scanner, flat, ny, tr_s, acceleration, by, offset_mm)
+    many, gain = len(states), None
+    if enter is not None:
+        gain, truth, kept = enter.mean(), enter.truth, enter.rows[:, 0]
+        states, maps = states[kept], [maps[k] for k in kept]
     record = {
         "mode": mode, "method": method, "offset_mm": float(offset_mm),
+        "inflow": inflow_profile if inflow else None, "inflow_gain": gain,
+        "filling": None if heart is None else {**asdict(heart.filling), "assumed": ASSUMED},
         "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),
         "order_error": off, "order_case": case,
-        "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,
+        "tr_ms": tr_s * 1e3, "states": many, "levels": physiology.levels,
         "acceleration": acceleration, "views": None if mode == "real_time" else views,
         "scan_s": float(time.max() + tr_s),
         "beats": len(np.unique(heart_then.beat)) if heart is not None else 0,
@@ -314,6 +296,6 @@ def acquire_cine(
         cycle=table(heart_then.cycle % 1.0, np.nan),
         contraction=table(heart_then.contraction, np.nan),
         breath=table(breathing_state(time, physiology.breathing), np.nan),
-        frame_time_s=frame_time, truth=of[len(time) :], states=states, still=still, maps=maps,
+        frame_time_s=frame_time, truth=truth, states=states, still=still, maps=maps,
         record=record,
     )  # fmt: skip
