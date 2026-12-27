@@ -375,9 +375,9 @@ to 9.9, 0.32. `states`, `maps` and `still` then have one row for every state and
 forms of one speed (1e-4, balanced and spoiled) and a plain recursion of its own in double precision (2e-4); 512 parcels, the
 rounding of off-resonance and flip angle, and the few modes that carry the gain are 0.0031 off a much finer cine at most.
 
-Cost on a V100 for 200 frames, 36 states and 8 coils, without and with it: at 128, steady 0.16 and 0.42 s, stepped 2.7 and 3.1 s; at 192, 0.19 and 0.57 s, 6.0 and
-6.6 s. With maps of B0 and B1 the steady one takes 0.6 s at 128 and 1.3 s at 192, breathing up to 2.3 s, most of it to play the blood once for each of about 35 modes of its gain; memory at
-192 is 1.7 to 3.4 GiB instead of 1.3 to 1.4, and 1.3 GiB for 30 frames.
+Cost on a V100 for 200 frames, 36 states and 8 coils, without and with it: at 128, steady 0.17 and 0.45 s, stepped 2.8 and 3.2 s; at 192, 0.19 and 0.59 s, 5.8 and
+6.5 s. With maps of B0 and B1 the steady one takes 0.8 s at 128 and 1.3 s at 192, with breathing 1.3 and 2.2 s, most of it to play the blood once for each of about 35 modes of its gain;
+memory at 192 is 1.6 to 3.6 GiB instead of 1.2 to 1.5, and 1.3 GiB for 30 frames.
 
 What it leaves out: the speed is the same over each section (`inflow_profile="plug"`, the only one yet). With a parabolic
 profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
