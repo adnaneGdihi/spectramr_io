@@ -9,7 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   NIfTI can be mirrored; `reorient.canonical_tensor` makes them equal, and the plan
   table lists the Python step `CanonicalOrientation`, which applies it.
   They were (1, slice, row, column) beside an LPS affine of other axes, so results of runs on DICOM
-  folders change. `quantitative` maps from DICOM folders are the same to the bit.
+  folders change.
+- Changed: `quantitative` reads a DICOM folder as `dicom_series` does. Its maps and inputs from DICOM
+  folders are (1, x, y, z), as those from NIfTI files, and no longer (1, slice, row, column), so earlier
+  results through DICOM folders are not comparable. A folder of several volumes raises with their names,
+  and one without positions is refused.
 - `dicom_series` reads one slice at the cost of that slice, and one volume of a folder that holds
   several: `volume` and `target_volume` in the entry. Without a name such a folder raises with its names.
 - Manifests of DICOM folders: profiles `dicom_folders`, `dicom_session_folders` and

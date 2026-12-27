@@ -3,8 +3,8 @@
 //! and the declared maps (links `map:<name>`, in the option `target_maps`' order), each read by
 //! path through the plane's one reader of its format (RULING row 33):
 //!
-//! - a directory: the DICOM reader's own (1, slice, row, column) order (`universal_dicom::image`),
-//!   not the (1, x, y, z) of `dicom_series`, and no affine, so its published results stay;
+//! - a directory: the one DICOM volume it holds, as `dicom_series` reads it
+//!   (`universal_dicom::volume`), its affine dropped; a folder of several raises with their names;
 //! - NIfTI: `universal_nifti`'s whole-file read (`nifti_volume::volume`), its affine dropped;
 //! - `.npy` and `.pt` (one top-level tensor): `as_float`, then a 3-D array gains a leading axis
 //!   and a 2-D one a leading and a trailing axis; any other suffix the owner's `ValueError`.
@@ -17,7 +17,8 @@
 //! (`subject_id`, `file_id`), the maps, `target`.
 //!
 //! Equivalence: bitwise with the shared readers. Declared moves from the Python owner, none on the
-//! live arms (the NIST MRF maps are DICOM directories, measured equal in every precision mode):
+//! live arms but the first:
+//! a DICOM directory is (1, x, y, z), as the NIfTI files are, not (1, slice, row, column);
 //! a rescaled DICOM series under `header` is held float64, as `dicom_series` holds it; a scaled
 //! NIfTI is served in every mode, a 4-D one is `(C, X, Y, Z)` and a 5-D one is refused, as
 //! `universal_nifti` reads them. A complex NIfTI stays refused by name (no imaginary part is
@@ -40,6 +41,7 @@ use super::item::Item;
 use super::options::Options;
 use super::steps::{read_file, read_pt, stamp};
 use super::suffix::{is_nifti, suffix};
+use super::universal_image::Pick;
 use super::{nifti_volume, universal_dicom};
 use std::path::Path;
 
@@ -52,7 +54,12 @@ pub struct Quantitative {
 /// `_load_volume`: the volume at `path`, read by the plane's reader of its format.
 pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     if Path::new(path).is_dir() {
-        return universal_dicom::image(path, plan);
+        let whole = Pick {
+            path,
+            volume: None,
+            slice: None,
+        };
+        return Ok(universal_dicom::volume(&whole, plan)?.0);
     }
     if is_nifti(path) {
         let src = Opened::open(Path::new(path), &Selector::all())?;

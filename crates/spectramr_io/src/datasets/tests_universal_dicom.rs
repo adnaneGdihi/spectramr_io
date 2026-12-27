@@ -1,6 +1,5 @@
 //! The `dicom` route's `volume` against a scalar reference: a positioned series, whole and by slice,
-//! as `(1, X, Y, Z)` in the plan's float dtype with its RAS affine; the map directories' `image` in
-//! the reader's order; and the refusals (missing, corrupt, no place in space).
+//! as `(1, X, Y, Z)` in the plan's float dtype with its RAS affine; and the refusals (missing, corrupt, no place in space).
 
 use super::super::core::dicom_geometry::PLACE;
 use super::super::core::error::{Error, Result};
@@ -8,7 +7,7 @@ use super::super::core::geometry::Affine;
 use super::super::sample::Array;
 use super::super::sample::precision::{Mode, PrecisionPlan};
 use super::tests_files::scratch;
-use super::universal_dicom::{image, volume};
+use super::universal_dicom::volume;
 use super::universal_image::Pick;
 use dicom_core::value::PrimitiveValue;
 use dicom_core::{DataElement, VR};
@@ -112,23 +111,6 @@ fn a_series_is_x_y_z_with_a_ras_affine_that_places_each_voxel() {
     for (x, y) in (0..3).flat_map(|x| (0..2).map(move |y| (x, y))) {
         assert_eq!(one[x * 2 + y], sample(x, y, 2));
     }
-    std::fs::remove_dir_all(&d).unwrap();
-}
-
-#[test]
-fn the_map_directories_keep_the_readers_order() {
-    let d = scratch("udicom_maps");
-    for n in 1..=3 {
-        slice(&d, n, Some(2.0 * f64::from(n)));
-    }
-    let a = image(&d.to_string_lossy(), &plan(Mode::Double)).unwrap();
-    let want: Vec<f64> = (1..=3u16)
-        .flat_map(|n| (0..6).map(move |j| f64::from(100 * n + j)))
-        .collect();
-    assert_eq!(
-        (a.shape(), a.view::<f64>().unwrap()),
-        (&[1, 3, 2, 3][..], &want[..])
-    );
     std::fs::remove_dir_all(&d).unwrap();
 }
 

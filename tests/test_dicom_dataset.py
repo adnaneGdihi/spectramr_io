@@ -19,6 +19,7 @@ from _plain_items import Image, Subject, index, item
 native = sio._native
 SHAPE = (7, 9, 5)
 UNIVERSAL = [("layout", "universal")]
+MAPS = [("layout", "maps"), ("target_maps", ["T1"]), ("units", "physical")]
 
 
 def phantom(seed=0):
@@ -227,8 +228,7 @@ def test_the_files_to_stage_are_those_the_items_read(tmp_path):
 
 def test_the_map_folders_to_stage_are_listed_by_file_too(tmp_path):
     t1, t2 = (write(tmp_path / n, phantom(), ras()) for n in ("t1", "t2"))
-    options = [("layout", "maps"), ("target_maps", ["T1"]), ("units", "physical")]
-    d = index("volume", [(t2, None, (("map:T1", t1),), [])], options)
+    d = index("volume", [(t2, None, (("map:T1", t1),), [])], MAPS)
     want = [str(f) for s in (t1, t2) for f in sorted(s.iterdir())]
     assert native.staged_first_use(d, [0]) == want
 
@@ -249,3 +249,29 @@ def test_a_staged_folder_serves_its_copies(tmp_path):
         assert dict(native.staged_stats())["served"] >= 2 + SHAPE[2]
     finally:
         native.staged_clear()
+
+
+def test_the_maps_of_a_dicom_folder_are_those_of_dicom_series_and_of_a_nifti(tmp_path):
+    held = phantom(1), phantom(2)
+    dicom = [write(tmp_path / n, x, ras()) for n, x in zip(("pd", "t1"), held, strict=True)]
+    nifti = [tmp_path / f"{f.name}.nii" for f in dicom]
+    for f, x in zip(nifti, held, strict=True):
+        sio.save(str(f), x, affine=ras())
+    for pd, t1 in (dicom, nifti):
+        got = item("volume", pd, links=[("map:T1", t1)], options=MAPS)
+        for name, x in zip(("input", "T1"), held, strict=True):
+            np.testing.assert_array_equal(array(got[name]), x)
+            assert tuple(got[name].data.shape) == (1, *SHAPE) != (1, *SHAPE[::-1])
+    for f, name in zip(dicom, ("input", "T1"), strict=True):
+        got = item("volume", dicom[0], links=[("map:T1", dicom[1])], options=MAPS)[name]
+        series = item("dicom_series", f)["image"]
+        assert got.data.dtype == series.data.dtype
+        np.testing.assert_array_equal(array(got), array(series))
+
+
+def test_a_map_folder_of_several_volumes_raises_with_the_names(tmp_path):
+    folder, _ = two_parts(tmp_path)
+    one = write(tmp_path / "one", phantom(), ras())
+    for pd, t1 in ((folder, one), (one, folder)):
+        with pytest.raises(ValueError, match=r"holds 2 volumes and the record names none: s1, s2"):
+            item("volume", pd, links=[("map:T1", t1)], options=MAPS)

@@ -71,7 +71,7 @@ crates/spectramr_io/src/datasets/pde_item.rs,168,cpu,impl,R-DATA-014,"Shared by 
 crates/spectramr_io/src/datasets/planned.rs,182,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
 crates/spectramr_io/src/datasets/png_pair.rs,63,cpu,impl,R-DATA-011,PngPairedDataset: LR/HR PNG pair and optional lesion map
 crates/spectramr_io/src/datasets/preprocessed.rs,282,cpu,owner,R-DATA-011,PreprocessedMRIDataset item from the owner's record
-crates/spectramr_io/src/datasets/quantitative.rs,177,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
+crates/spectramr_io/src/datasets/quantitative.rs,184,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
 crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
@@ -113,9 +113,9 @@ crates/spectramr_io/src/datasets/tests_quantitative.rs,269,cpu,test-support,R-DA
 crates/spectramr_io/src/datasets/tests_sources.rs,169,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_steps.rs,43,cpu,test-support,R-DATA-005,Tests for R-DATA-005
 crates/spectramr_io/src/datasets/tests_synthetic.rs,227,cpu,test-support,R-DATA-014,Tests for R-DATA-014
-crates/spectramr_io/src/datasets/tests_universal_dicom.rs,152,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_universal_dicom.rs,134,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_unpaired.rs,179,cpu,test-support,R-DATA-012,Tests for R-DATA-012
-crates/spectramr_io/src/datasets/universal_dicom.rs,79,cpu,impl,R-DATA-010,"dicom_series: one DICOM volume or slice as (1, X, Y, Z) with its RAS affine"
+crates/spectramr_io/src/datasets/universal_dicom.rs,54,cpu,impl,R-DATA-010,"dicom_series: one DICOM volume or slice as (1, X, Y, Z) with its RAS affine"
 crates/spectramr_io/src/datasets/universal_image.rs,189,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
 crates/spectramr_io/src/manifest/scan/dicom.rs,224,cpu,owner,R-DATA-046,One record per volume of the DICOM folders of a tree

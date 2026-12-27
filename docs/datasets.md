@@ -63,7 +63,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | **ported** (`datasets/darcy.rs`; band Cholesky in `kernels/linalg/chol.rs` where the owner calls SuperLU): as row 29; the solve <= 2x the owner's one-ulp sensitivity |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
 | 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | **ported** (`datasets/preprocessed.rs`, family `preprocessed`), below: the index, filters and split are the owner's (the shell builds the owner); every task, artifact and output domain; `graph` through the owner's `image_to_graph` (a Python step, no Rust graph kernel); derived by `preprocessed_options` (shell and spec) |
-| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | **ported** (`datasets/quantitative.rs`, family `quantitative`): DICOM directories through the crate's DICOM reader (the owner's native route; slice order along the normal, as there), NIfTI as `get_fdata` then `float_dtype(stored)` (through float64), `.npy`/`.pt` `as_float`; `torch.cat` with float promotion; `units: normalized` on `kernels::norm::minmax`; derived by `quantitative_options` (shell and spec); refused by name: a scaled NIfTI held other than float32, `normalized` on a float16 map |
+| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | **ported** (`datasets/quantitative.rs`, family `quantitative`): DICOM directories as `dicom_series` reads them, (1, x, y, z), where the owner gave (1, slice, row, column), NIfTI as `get_fdata` then `float_dtype(stored)` (through float64), `.npy`/`.pt` `as_float`; `torch.cat` with float promotion; `units: normalized` on `kernels::norm::minmax`; derived by `quantitative_options` (shell and spec); refused by name: a scaled NIfTI held other than float32, `normalized` on a float16 map |
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
@@ -542,8 +542,9 @@ worker's `worker_init_fn`, and read `memo_evictions` in `reader_cache_stats()`. 
 registered file by file. [manifests.md](manifests.md#dicom-folders) builds the records.
 
 This replaces a layout of (1, slice, row, column) beside the reader's LPS affine, which described other
-axes than the array had. The `quantitative` family still reads its DICOM map folders in the reader's own
-(1, slice, row, column) order and serves no affine, so its published results stand. Tests:
+axes than the array had. The `quantitative` family reads its DICOM map folders the same way, (1, x, y, z)
+as its NIfTI files, and serves no affine; before, they were (1, slice, row, column). A map folder of
+several volumes raises with their names. Tests:
 `test_dicom_dataset.py`.
 
 Measured 2026-12-26 on a 256x256x176 int16 series, one thread, warm page cache, medians of 11 to 15 items,
