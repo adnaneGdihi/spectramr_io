@@ -20,7 +20,7 @@ from spectramr_io.net_volume import paint_nets, stack_grid
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.vessel_flow import Jet
-from spectramr_io.vessel_net import VesselNet, solve
+from spectramr_io.vessel_net import Grid, Lumen, VesselNet, _sources, lumen, solve
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 
@@ -174,6 +174,61 @@ def test_patients_differ_and_a_seed_repeats():
         assert drawn.min() > 0.4 and drawn.max() < 1.6
         moving = drawn.std(0) > 0
         assert moving.sum() >= 3 and np.abs(drawn.mean(0) - 1).max() < 0.12
+
+
+@pytest.mark.parametrize("dz", [0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+def test_every_net_has_its_ends_at_every_thickness_of_the_layers(dz):
+    """The centres of the last cells can lie a whole layer before a free end."""
+    ran = 0
+    for n, fov in ((96, 150.0), (128, 200.0)):
+        axes = stack("brain", n=n, fov=fov, slices=2, dz=dz)[0]
+        grid = replace(stack_grid([axes, axes]), shape=(round(40 / dz), n, n))
+        for shift in (0.0, dz / 2):
+            here = replace(grid, first_mm=(*grid.first_mm[:2], -20.0 + shift))
+            side = max(here.size_mm)
+            for seed in (None, 1, 2):
+                nets = {
+                    "circle": va.willis_net(axes.record["pial_semi_axes_mm"], seed),
+                    "aorta": va.aortic_net(1.0, seed), "carotid": va.carotid_net((0.0, 0.0, 0.0), seed),
+                }  # fmt: skip
+                if n > 96 and seed != 1:
+                    nets = {"circle": nets["circle"]}
+                thin = [k for k, d in nets["circle"].least_mm().items() if d < math.sqrt(3) * side]
+                if any(not k.startswith("communicating") for k in thin):
+                    del nets["circle"]
+                elif thin:
+                    nets["circle"] = va.willis_net(
+                        axes.record["pial_semi_axes_mm"], seed, left_out=tuple(thin)
+                    )
+                for name, net in nets.items():
+                    cells = lumen(net, here, "cpu")
+                    size = torch.tensor(here.size_mm, dtype=torch.float64)
+                    one = torch.ones(len(cells.depth_mm), dtype=torch.float64)
+                    piece = torch.zeros(len(one), dtype=torch.int64)
+                    source = _sources(net, cells, size, one, piece, name)[0]
+                    assert float(source.sum()) == pytest.approx(0.0, abs=1e-9)
+                    ran += 1
+    print("nets", ran)
+    assert ran >= 12
+
+
+def test_a_circle_of_willis_in_layers_of_08_mm():
+    layers = stack("brain", n=128, fov=200.0, slices=62, dz=0.8)
+    flow = vv.vessel_flow(va.add_circle_of_willis(layers), frames=1)
+    assert flow.record["nets"]["circle_of_willis"]["carries"]["basilar"] > 0
+
+
+def test_an_end_without_cells_is_named():
+    net = va.carotid_net((0.0, 0.0, 0.0))
+    grid = Grid((40, 64, 64), (-32.0, -32.0, -20.0), (1.0, 1.0, 1.0))
+    cells = lumen(net, grid, "cpu")
+    away = cells.along_mm < 55.0
+    cells = Lumen(
+        *(v[away] for v in (cells.at, cells.depth_mm, cells.radius_mm, cells.part, cells.along_mm))
+    )
+    one, size = torch.ones(int(away.sum()), dtype=torch.float64), torch.ones(3, dtype=torch.float64)
+    with pytest.raises(ValueError, match="no cell lies at the end of"):
+        _sources(net, cells, size, one, one.long(), "carotid")
 
 
 def test_a_vessel_finer_than_the_cells_is_left_out_or_refused():

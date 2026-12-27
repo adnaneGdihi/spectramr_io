@@ -229,7 +229,9 @@ Without `heart` every render is identical to the bit to what it was. With it:
 **What is ejected.** `heart_function.stroke_share(maps)`, also in the truth, is the volume a regular beat ejects over that
 of the same heart in health: 0.5 at half the ejection fraction, 1 when a ventricle 1.26 times as wide makes up for it. The speed that
 `blood_outflow` draws scales with it, and a speed the caller gives stays as given. So do the speeds that
-`vessel_velocity` and `vessel_flow` take from `VESSELS`. The velocity of `BloodFlow` and of a `VelocityField` you fill yourself is
+`vessel_velocity` and `vessel_flow` take from `VESSELS`, but for
+the vessels of the brain, which holds its own flow (ASSUMPTION for a moderately weak heart; at an ejection fraction of at most
+35 % it was 19 % less than in health, doi:10.1016/j.amjcard.2005.11.059); `record["speeds_autoregulated"]` names them. The velocity of `BloodFlow` and of a `VelocityField` you fill yourself is
 the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
 with the ejected volume, at a fixed area of the vessel and a fixed time of ejection, is an assumption.
 
@@ -407,9 +409,16 @@ between all pulses, also outside, so blood that comes back by either face keeps 
 saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
 pulses long, for four waveforms and two speeds: within 1 percent per layer.
 
-In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, scaled with the
-stroke of that beat in every vessel, and its blood the way it went over the real beats, before which every beat
-was regular. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
+In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, and its blood the way it went
+over the real beats, before which every beat was regular. The blood that passes a vessel in systole is the stroke of
+the beat times that of a regular one, in every vessel, that of the brain too: the speed in systole is scaled with the stroke over
+the ratio of the lengths of systole, in diastole with the stroke alone (`beat_ways.paces`). The paper behind the stroke (Ko 2005)
+measured the peak VELOCITY; as the volume follows its law here, the peak after a short interval, whose systole is
+shorter, is higher than the paper's by that ratio (1.07 instead of 0.85 of a regular beat after 560 ms at 850 ms).
+
+Two limits. In beats that are not gated, blood has one enhancement for each frame of the beat, that of the middle of the frame: with 8 frames 6 to 13 %
+rms per cell against the true time of each readout; more `frames` lower it. And flow that reverses in a steep vessel
+(60 degrees off z) is followed with 1.4 to 2.9 % rms per cell, its mean within 0.2 %. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
 beat to show and refuses such a rhythm.
 
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
@@ -500,7 +509,9 @@ Reynolds number of 400 on. `intensity` is its root mean square over six diameter
 
 It works in slabs and in slices of vessels along a path or of nets (the `jets` of a net, whose lumen is truly narrow). A slice
 through a drawn disc is at the throat and is refused. ASSUMPTIONS: the course of `sigma` between the
-measured values, one share for all narrowings, no change within an encoding. In a net the wake ends with its artery.
+measured values, one share for all narrowings, no change within an encoding. In a net the wake goes
+on into the vessels that the blood runs into, by the way along their axes from the throat, counted in diameters of
+the narrowed vessel; one that only joins the flow has it from the joint on.
 
 On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encodings and 8 phases, and 9 MiB.
 
@@ -514,14 +525,16 @@ On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encoding
 ### Walls that move with the beat (`vessel_wall`)
 
 `vessel_flow(layers, heartbeat=..., walls=Walls())` widens the arteries by a published strain of the diameter:
-6.2 % for the abdominal aorta, 7.3 % for the common carotid, 8.6 % for the arteries of the brain (the papers are named in
-the module). `Walls({"aorta": 0.04})` sets it by vessel or net. The drawn lumen is the diastolic one; it is
+6.2 % for the abdominal aorta, 7.3 % for the common carotid, 16.2 % for the arteries of the brain (the papers are named in
+the module; the last is the area change of 0.31 of the MEAN area at the end of the internal carotid, `strain_of(0.31)`). `Walls({"aorta": 0.04})` sets it by vessel or net. The drawn lumen is the diastolic one; it is
 widest at 0.3 of the beat.
 
 The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
 keeps the rest, so that the volume of blood is exact for any cell size. The profile is stretched over the wider
 lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
-aorta stores about 15 ml/s over 5 cm. Blood keeps its place between axis and wall, and its inflow history follows the moving wall.
+aorta stores about 15 ml/s over 5 cm. The waveform keeps its volume flow in the middle layer of a single vessel, and in a net
+where the blood enters the slab. Blood keeps its place between axis and wall, and its inflow history follows the moving wall and the blood
+that it stores.
 
 `record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. With walls the truth of a
 phase-contrast cine is that of each phase: `blood_fraction`, `vessel_mask` and `magnitude` get a phase axis in front, and
@@ -536,8 +549,8 @@ heart chambers without strain, tissue that gives way instead of moving aside.
 | --- | --- |
 | volume of blood in each phase, strains of 2 to 30 %, drawn, painted and net vessels | to 1e-9 |
 | fall of the volume flow along the vessel against the growth of the lumen | within 6 % of the largest |
-| inflow history against points carried along a widening tube, strain 20 % | within 0.4 % |
-| the same history in beats of 520 to 1300 ms with strokes of 0.5 to 1.2 | within 0.2 % |
+| inflow history against points carried along a widening tube that stores blood, strain 20 %, pulse and triphasic | 0.7 % rms, 3.3 % at most, mean within 0.2 % (without the stored blood 4.8 and 8.6 % rms) |
+| the same history in beats of 520 to 1300 ms with strokes of 0.5 to 1.2 | 0.7 % rms, 2.1 % at most |
 | the scan against that of a lumen drawn wider by 20 %, change of the image | 0.96 alike, 8 % smaller |
 | truth of each phase against the scan, strain 20 %: change of the image at low spatial frequencies | 0.998 alike, size 1.01 |
 | volume flow of the truth against that read from the phase of the scan | within 0.01 ml/s of 46 to 184 |

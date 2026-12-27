@@ -18,9 +18,11 @@ regular beat times the stroke (ASSUMPTION), so that a weak beat widens the arter
 The radial speed of the wall, below 1 cm/s, gives no velocity phase.
 
 **Strains** of the diameter (:data:`STRAIN`). Abdominal aorta: 6.2 % (doi:10.1016/j.ijcrp.2026.200685; 8.7 %
-below 30 years, 3.9 % above 50). Common carotid: 15.1 % of the area (doi:10.1002/jmri.20257). Internal
-carotid and basilar artery: 18 % of the area (doi:10.1161/JAHA.120.016883). ASSUMPTIONS: the other
-arteries of the brain have that of the internal carotid, veins and heart chambers have none, and the
+below 30 years, 3.9 % above 50). Common carotid: 15.1 % of the area (doi:10.1002/jmri.20257, as
+reported in doi:10.1007/s10237-026-02103-4). Brain: the area of the end of the internal carotid in the skull (C7)
+changes by 0.31 of its MEAN over the beat, that of the basilar artery there by 0.27 (doi:10.1161/JAHA.120.016883);
+:func:`strain_of` turns 0.31 into the strain from the least diameter. ASSUMPTIONS: the first two are shares of
+the least lumen, which their sources do not say; all arteries of the brain have the strain of the carotid at C7, veins and heart chambers have none, and the
 curve ``h``: a squared sine up to its top at 0.3 of the beat, then an exponential fall with a time
 constant of 0.35 of the beat.
 """
@@ -34,16 +36,12 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.beat_ways import BeatClock
 from spectramr_io.heart_rhythm import END_SYSTOLE, _beats
+from spectramr_io.wall_history import Drift
 
-__all__ = ["STRAIN", "Wall", "Walls", "distension", "filled", "with_walls"]
+__all__ = ["STRAIN", "Wall", "Walls", "distension", "filled", "strain_of", "with_walls"]
 
-_BRAIN = math.sqrt(1.18) - 1.0
-#: Strain of the diameter of each artery over a beat.
-STRAIN: dict[str, float] = {
-    "aorta": 0.062, "common_carotid": math.sqrt(1.151) - 1.0, "circle_of_willis": _BRAIN,
-    "middle_cerebral_left": _BRAIN, "middle_cerebral_right": _BRAIN, "anterior_cerebral": _BRAIN,
-}  # fmt: skip
 #: Share of the beat at which an artery is widest, and the time constant of its fall.
 _TOP, _FALL = 0.3, 0.35
 #: Most rings of cells an artery may take up.
@@ -64,6 +62,23 @@ def distension(cycle: Any) -> tuple[np.ndarray, np.ndarray]:
     return value, np.where(up, rise, -fall / _FALL / (1 - low))
 
 
+def strain_of(pulsatility: float) -> float:
+    """The strain of the diameter whose area changes by ``pulsatility`` times its MEAN over the beat, the
+    ``(max - min) / mean`` of phase-contrast studies."""
+    h = distension((np.arange(4000) + 0.5) / 4000)[0]
+    a, b = 1.0 - pulsatility * np.mean(h**2), 2.0 - 2.0 * pulsatility * np.mean(h)
+    # (1 + e)^2 - 1 = pulsatility mean((1 + e h)^2)
+    return float((-b + math.sqrt(b**2 + 4.0 * a * pulsatility)) / (2.0 * a))
+
+
+_BRAIN = strain_of(0.31)
+#: Strain of the diameter of each artery over a beat.
+STRAIN: dict[str, float] = {
+    "aorta": 0.062, "common_carotid": math.sqrt(1.151) - 1.0, "circle_of_willis": _BRAIN,
+    "middle_cerebral_left": _BRAIN, "middle_cerebral_right": _BRAIN, "anterior_cerebral": _BRAIN,
+}  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Walls:
     """Walls that move: ``strain`` replaces entries of :data:`STRAIN`, by the name of a vessel or net."""
@@ -79,13 +94,14 @@ class Walls:
 class Wall:
     """What moving walls change in the ``n`` cells of a ``VolumeFlow``.
 
-    ``area`` ``(vessel, frame)`` is that of a lumen over the drawn one in a regular beat and ``rate`` its slope in
+    ``strain`` ``(vessel,)`` is that of the diameter; ``area`` ``(vessel, frame)`` is that of a lumen over the drawn one in a regular beat and ``rate`` its slope in
     1/s; ``beats`` holds both ``(2, vessel, beat, frame)`` for the beats of an irregular ``heartbeat``.
     ``kind`` ``(n,)`` says what a cell is, ``gain`` is the profile of a lumen cell at diastole and ``stored``
     what 1/s of growth adds to the speed on its axis, cm/s. A cell of a ring fills while the growth of
     its vessel runs from ``before`` over ``room``. ``taken`` is the flow of the blood in the rings; its maps
     are those of the cells ``source``."""
 
+    strain: np.ndarray
     area: np.ndarray
     rate: np.ndarray
     plug: bool
@@ -161,7 +177,7 @@ class Wall:
         if frame is None:
             return self._speeds(vessel, waves_cm_s, None)
         if self.beats is not None:
-            return self._speeds(vessel, waves_cm_s * frame.stroke, frame)
+            return self._speeds(vessel, waves_cm_s * frame.pace, frame)
         return self._beat(vessel, waves_cm_s)[0][frame]
 
     def reach_cm_s(self, vessel: Any, waves_cm_s: np.ndarray) -> Any:
@@ -169,7 +185,8 @@ class Wall:
         return self._beat(vessel, waves_cm_s)[1]
 
     def history(self, flow: Any, frame: Any) -> Any:
-        """``flow`` with fixed walls whose blood has seen the same pulses as with these at ``frame``."""
+        """``flow`` with fixed walls whose blood has seen the same pulses as with these at ``frame``: its ways are
+        those of blood that keeps its share of the radius, and a ``wall_history.Drift`` says how it went them."""
         import torch
 
         gain = self.stretch(flow.vessel, frame) * self._curve(0, flow.vessel, frame)
@@ -177,11 +194,22 @@ class Wall:
             name: torch.where(gain > 1e-9, way / gain.clamp_min(1e-9), math.inf)
             for name in ("travel_mm", "onward_mm") if (way := getattr(flow, name)) is not None
         }  # fmt: skip
-        out = replace(flow, wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
-        if self.beats is not None:  # the beats before the list are regular, the others of their own
-            own = self.area[:, None] / self.beats[0]
-            object.__setattr__(out, "_narrow", own.reshape(len(own), -1))
+        if frame is None or flow.heartbeat is None:  # the mean over the beat, which stores nothing
+            return replace(flow, wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
+        out = replace(flow, wall=None, **ways)
+        sigma = torch.ones_like(gain) if self.plug else (2.0 * self.gain * gain).clamp(0.0, 2.0)
+        object.__setattr__(out, "_drift", Drift(self, sigma, self.stored))
         return out
+
+    def area_back(self, frame: Any, back_s: np.ndarray) -> np.ndarray:
+        """``(vessel, time)``: the area of each lumen ``back_s`` before ``frame``."""
+        frames, h = self.area.shape[1], self.heartbeat
+        if self.beats is None:
+            share, stroke = (frame + 0.5) / frames - back_s / (h.rr_ms * 1e-3), 1.0
+        else:
+            clock = BeatClock(h, frames, frame.beat, frame.frame, back_s[-1])
+            share, stroke = clock.beats(back_s)
+        return (1.0 + self.strain[:, None] * stroke * distension(share)[0]) ** 2
 
 
 def _areas(
@@ -311,7 +339,7 @@ def with_walls(
     join = lambda a, b: torch.cat([a, b.to(a.dtype)], -1)  # noqa: E731
     ones, rest = torch.ones_like(before), torch.full((2, m), math.inf, device=device).double()
     curves = {
-        "area": area, "rate": rate, "plug": plug, "heartbeat": heartbeat, "beats": beats
+        "strain": strain, "area": area, "rate": rate, "plug": plug, "heartbeat": heartbeat, "beats": beats
     }  # fmt: skip
     ways = {
         name: way[:, of] * gain[of] for name in ("travel_mm", "onward_mm")

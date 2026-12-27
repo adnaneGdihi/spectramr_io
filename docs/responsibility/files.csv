@@ -2234,6 +2234,7 @@ pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spect
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
+python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/cine.py,299,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
@@ -2317,7 +2318,7 @@ python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to 
 python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
 python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
-python/spectramr_io/net_volume.py,156,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
+python/spectramr_io/net_volume.py,202,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
@@ -2403,11 +2404,12 @@ python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/turbulence.py,167,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
 python/spectramr_io/vessel_anatomy.py,247,py,impl,R-TWIN-016,Circle of Willis, branching aorta and carotid bifurcation from published calibres
-python/spectramr_io/vessel_net.py,497,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_net.py,526,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,350,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_volume.py,422,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/vessel_wall.py,342,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
-python/spectramr_io/volume_flow.py,437,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
+python/spectramr_io/vessel_wall.py,370,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
+python/spectramr_io/volume_flow.py,439,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
+python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,117,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"

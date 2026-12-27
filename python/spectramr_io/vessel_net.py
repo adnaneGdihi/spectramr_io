@@ -96,6 +96,26 @@ class VesselNet:
             [n for n, p in self.parts.items() if free(n, p.points_mm[at])] for at in (0, -1)
         )
 
+    def joins(self) -> list[tuple[str, float, str, float]]:
+        """``(part, its place in mm, other part, its place)`` of every place where one part begins or ends in
+        another, both ways round."""
+        out = []
+        for name, path in self.parts.items():
+            for place, point in (
+                (0.0, path.points_mm[0]),
+                (path.dense(0.1)[0][-1], path.points_mm[-1]),
+            ):
+                for other, across in self.parts.items():
+                    along, at = across.dense(0.1)[:2]
+                    far = np.linalg.norm(at - point, axis=1)
+                    if other != name and far.min() < across.radius_mm:
+                        there = float(along[far.argmin()])
+                        out += [
+                            (name, float(place), other, there),
+                            (other, there, name, float(place)),
+                        ]
+        return out
+
     def _shares(self, what: str, names: list[str]) -> dict[str, float]:
         given = dict(getattr(self, what))
         if not given:
@@ -430,16 +450,25 @@ def _sources(
             d = np.diff(path.points_mm, axis=0)[piece]
             thick = float(np.abs(d / np.linalg.norm(d)) @ size.cpu().numpy())
             past = cells.along_mm if sign > 0 else length - cells.along_mm
-            at = (cells.part == i) & (past <= thick)
+            # The last centres may lie a whole step before the end, give or take a rounding.
+            at = (cells.part == i) & (past <= thick * (1 + 1e-6))
             weight = k * at
             ends.append((part, sign, shares[part]))
             weights.append(weight / weight.sum().clamp_min(1e-300))
             roots.append(torch.where(at, label, -1).amax())
     held: dict[int, list[float]] = {}
     of = torch.stack(roots).tolist()
+    if bare := [
+        f"{'start' if s > 0 else 'end'} of {p}"
+        for r, (p, s, _) in zip(of, ends, strict=True)
+        if r < 0
+    ]:
+        raise ValueError(
+            f"{name!r}: no cell lies at the {', '.join(bare)}; take thinner layers or a finer matrix"
+        )
     for root, (_, sign, share) in zip(of, ends, strict=True):
         held.setdefault(root, [0.0, 0.0])[0 if sign > 0 else 1] += share
-    if -1 in held or not all(a and b for a, b in held.values()):
+    if not all(a and b for a, b in held.values()):
         raise ValueError(f"{name!r} has a piece with no free start, or with no free end")
     # Each piece takes in what its ends let out.
     into = [

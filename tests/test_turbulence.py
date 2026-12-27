@@ -7,6 +7,7 @@ import itertools
 import math
 from dataclasses import replace
 from functools import partial
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from spectramr_io import gpu
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
+from spectramr_io.net_volume import paint_nets
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast import acquire_phase_contrast
@@ -188,7 +190,6 @@ def test_the_spread_lies_behind_the_throat_and_follows_the_beat(device):
 @pytest.mark.parametrize("device", DEVICES)
 def test_a_stenosis_of_a_net_and_of_a_path_have_the_same_wake(device):
     """A straight vessel as a net with a lumen that is truly narrow, and as a painted path."""
-    from spectramr_io.net_volume import paint_nets
 
     layers = stack(device, slices=8, dz=6.0)
     points, jet = [[60.0, -60.0, -200.0], [60.0, -60.0, 200.0]], vf.Jet("a", 0.4, None, 188.0, 20.0)
@@ -210,6 +211,55 @@ def test_a_stenosis_of_a_net_and_of_a_path_have_the_same_wake(device):
     assert at(two) == pytest.approx(at(one), rel=0.02)
     lumen = lambda maps: [int((m.labels == m.label_names.index("blood")).sum()) for m in maps]  # noqa: E731
     assert min(np.subtract(lumen(path), lumen(net))) >= 0 and lumen(net)[3] < lumen(path)[3]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("back", [False, True])
+def test_the_wake_goes_on_into_the_branches(back, device):
+    """A throat 20 mm before a fork: the spread is that of a straight tube at the same way, in both daughters; a
+    vessel that only joins the flow has none before the joint."""
+    layers = render_volume(
+        pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=96, fov_mm=220.0, slices=20,
+        slice_mm=3.0, field_t=3.0, device=device,
+    )  # fmt: skip
+    ends = (
+        [[0.0, 0.0, -45.0], [0.0, 0.0, 0.0]],
+        [[0.0, 0.0, 0.0], [22.0, 0.0, 45.0]],
+        [[0.0, 0.0, 0.0], [-22.0, 0.0, 45.0]],
+    )
+    if back:  # drawn against the blood: two vessels join and leave by the stem
+        ends = [p[::-1] for p in ends]
+    parts = {
+        n: Path(p, r)
+        for n, p, r in zip(("stem", "left", "right"), ends, (8.0, 6.5, 6.5), strict=True)
+    }
+    jets = (
+        (vf.Jet("left", 0.4, centre_mm=20.0, length_mm=16.0),)
+        if back
+        else (vf.Jet("stem", 0.4, centre_mm=25.0, length_mm=16.0),)
+    )
+    layers = paint_nets(layers, {"n": VesselNet(parts, jets=jets)})
+    speeds = {"n": vf.Vessel(100.0, 100.0, (0, 0, 1))}
+    flow = vv.vessel_flow(layers, frames=1, speeds=speeds, turbulence=Turbulence(0.3))
+    size = math.prod(flow.shape[1:])
+    z = ((flow.cells // size).cpu().numpy() - 10) * 3.0
+    x = vf._positions(layers[0])[1].flatten()[flow.cells % size].cpu().numpy()
+    spread = flow.spread_cm_s(0).cpu().numpy()
+    top = lambda at: float(spread[at].max()) if at.any() else 0.0  # noqa: E731
+    if back:
+        assert top((x < -8) & (z > 10)) == 0.0 and top((x > 8) & (z > 30)) == 0.0
+        assert top(z < -12) > 0.5 * top((x > 0) & (z > 0) & (z < 20)) > 0
+        return
+    wide = flow.spread.cpu().numpy() / float(flow.spread.max())
+    for side in (x > 0, x < 0):
+        for height in (12.0, 24.0):
+            here = side & (z == height)
+            way = 20.0 + math.hypot(height, height * 22 / 45)
+            want = shape_behind(torch.tensor([way / 16.0, 4.0], dtype=torch.float64))
+            print(height, wide[here].mean(), float(want[0] / want[1]))
+            assert wide[here].mean() == pytest.approx(float(want[0] / want[1]), abs=0.06)
+    near = [top(z == h) for h in (-6.0, -3.0, 0.0, 3.0, 6.0)]
+    assert max(b / a for a, b in pairwise(near)) < 1.35, "no jump at the fork"
 
 
 @pytest.mark.parametrize("device", DEVICES)

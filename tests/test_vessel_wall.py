@@ -15,6 +15,7 @@ from spectramr_io import gpu
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
+from spectramr_io.beat_ways import paces
 from spectramr_io.net_volume import paint_nets
 from spectramr_io.patient_motion import Heartbeat, heart_state
 from spectramr_io.patient_volume import render_volume
@@ -27,7 +28,7 @@ from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.turbulence import Turbulence
 from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
-from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension
+from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension, strain_of
 from spectramr_io.volume_flow import instants, mz_after
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -142,41 +143,69 @@ def test_a_layer_keeps_the_blood_that_does_not_leave_it(kind, profile, device):
     assert worst < 0.03 and sign
 
 
-def test_the_history_is_that_of_points_carried_along_a_widening_tube():
-    """A point keeps its share of the radius; its speed is the parabola of the moment. Walked back in time."""
-    _, flow, _ = made("drawn", strain=0.2)
-    tr, flip, t1, frame = 0.01, math.radians(20.0), 1.6, 3
-    n = len(flow.cells)
-    given = {
-        "tr_s": tr,
-        "flip_rad": torch.full((n,), flip).double(),
-        "t1_s": torch.full((n,), t1).double(),
-    }
-    got = flow.enhancement(frame, **given)
-    waves = flow.waves_cm_s[0]
-    assert next(iter(flow.record["vessels"])) == "aorta"
+def walked(flow, cell, now, clock, given):
+    """The mean enhancement of points of ``cell``, walked back from the time ``now`` in small steps: a point keeps its
+    share of the radius, moves with the parabola of the moment and loses what the wall takes up from the middle
+    layer on. ``clock(t)`` is ``(share of the beat, speed on the axis in cm/s, stroke)``."""
+    tr, flip, t1, step = given["tr_s"], float(given["flip_rad"][0]), float(given["t1_s"][0]), 5e-4
     own = ((flow.vessel == 0) & (flow.wall.kind == LUMEN)).nonzero()[:, 0]
-    area = flow.wall.area[0]
-    step, beat = 1e-4, 0.9
-    t = (frame + 0.5) / 8 * beat - (np.arange(200_000) + 0.5) * step
-    at = np.floor((t % beat) / beat * 8).astype(int)
-    way = np.concatenate([[0.0], np.cumsum(waves[at] / area[at]) * step * 10.0])  # mm on the axis
     layer = (flow.cells // math.prod(flow.shape[1:])).numpy()
-    carry = stiff_axis(flow, own, layer)
-    steady = mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
-    rows = []
-    for i in own[:: max(1, len(own) // 25)].tolist():
-        rho2 = (1 - float(flow.wall.gain[i])) / area[frame]
-        speed = (1 - rho2) * carry[layer[i]]
-        low = (7 - layer[i]) * 6.0  # the aorta runs down: from the upper face
-        ends = low + (np.arange(40) + 0.5) / 40 * 6.0
-        seen = np.floor(np.searchsorted(way * speed, ends) * step / tr)
-        rows.append(
-            (float(got[i]), mz_after(seen, flip_rad=flip, tr_s=tr, t1_s=t1).mean() / steady)
-        )
-    a, b = np.array(rows).T
-    print("largest difference", np.abs(a / b - 1).max(), "of enhancements up to", b.max())
-    assert b.max() > 1.5 and np.abs(a / b - 1).max() < 0.03
+    carry, strain = stiff_axis(flow, own, layer)[layer[cell]], float(flow.wall.strain[0])
+    area = lambda t: (1 + strain * clock(t)[2] * distension(clock(t)[0])[0]) ** 2  # noqa: E731
+    times = now - (np.arange(1200 * round(tr / step)) + 0.5) * step
+    wide, axis = area(times), clock(times)[1] * 10.0 * carry
+    grows = (area(times + 1e-6) - area(times - 1e-6)) / 2e-6
+    parabola = 1 - (1 - float(flow.wall.gain[cell])) / float(area(np.array([now]))[0])
+    low = (flow.shape[0] - 1 - layer[cell]) * 6.0  # the aorta runs down: from the upper face
+    at = low + (np.arange(40) + 0.5) / 40 * 6.0 - flow.shape[0] * 3.0 + 3.0 * MIDDLE
+    inside, every = [], round(tr / step)
+    faces = -flow.shape[0] * 3.0 + 3.0 * MIDDLE, flow.shape[0] * 3.0 + 3.0 * MIDDLE
+    for i in range(len(times)):
+        at = at - step * parabola * (axis[i] - 2 * grows[i] * at) / wide[i]
+        if i % every == every - 1:
+            inside.append((at >= faces[0]) & (at <= faces[1]))
+    m, e1 = np.ones(40), math.exp(-tr / t1)
+    for here in inside[::-1]:
+        m = 1 - (1 - np.where(here, m * math.cos(flip), m)) * e1
+    return m.mean() / mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
+
+
+#: The waveform holds in the layer above the middle of eight, half a layer off the middle of the slab.
+MIDDLE = 1.0
+
+
+def pulses_of(flow):
+    n = len(flow.cells)
+    full = lambda v: torch.full((n,), v, dtype=torch.float64)  # noqa: E731
+    return {"tr_s": 0.01, "flip_rad": full(math.radians(20.0)), "t1_s": full(1.6)}
+
+
+@pytest.mark.parametrize("shape", ["pulse", "triphasic"])
+def test_the_history_is_that_of_points_carried_along_a_widening_tube(shape):
+    layers = stack("cpu", 8, 6.0, 64)
+    speeds = {
+        "aorta": vf.Vessel(60.0, 15.0, (0, 0, -1), shape, 25.0 if shape == "triphasic" else 0.0)
+    }
+    kw = {"frames": 16, "speeds": speeds, "heartbeat": BEAT}
+    flow = vv.vessel_flow(layers, walls=Walls({"aorta": 0.2}), **kw)
+    waves, given = flow.waves_cm_s[0], pulses_of(flow)
+    assert next(iter(flow.record["vessels"])) == "aorta"
+    clock = lambda t: (t / 0.9 % 1, waves[np.floor(t / 0.9 % 1 * 16).astype(int)], 1.0)  # noqa: E731
+    own = ((flow.vessel == 0) & (flow.wall.kind == LUMEN)).nonzero()[:, 0]
+    worst, stored = [], []
+    for frame in (1, 5, 12):
+        got = flow.enhancement(frame, **given)
+        still = replace(flow, wall=replace(flow.wall, stored=0 * flow.wall.stored))
+        without = still.enhancement(frame, **given)
+        for i in own[:: max(1, len(own) // 14)].tolist():
+            want = walked(flow, i, (frame + 0.5) / 16 * 0.9, clock, given)
+            worst.append(float(got[i]) / want - 1)
+            stored.append(float(without[i]) / want - 1)
+    rms = [float(np.sqrt(np.mean(np.square(v)))) for v in (worst, stored)]
+    print(
+        f"{shape}: rms {rms[0]:.4f}, without what the wall stores {rms[1]:.4f}, worst {np.abs(worst).max():.4f}"
+    )
+    assert rms[0] < 0.01 and np.abs(worst).max() < 0.05 and rms[1] > 2 * rms[0]
 
 
 def stiff_axis(flow, own, layer):
@@ -389,6 +418,10 @@ BEATS = Heartbeat(
 )  # fmt: skip
 
 
+#: The same beats with more of them over when the scan starts.
+LATE = replace(BEATS, before=20)
+
+
 def irregular(flow, times):
     """The state of the walls at real ``times``: the Instants met and which one each has."""
     return instants(times, flow.heartbeat, flow.frames, 0.01)
@@ -406,9 +439,7 @@ def test_the_walls_follow_the_real_beats_of_an_irregular_rhythm():
     # The slope is that of the area in real time, and no beat begins with a jump.
     met = heart_state(times, BEATS, 0.01)
     want = (1 + 0.2 * np.asarray(met.stroke) * distension(met.cycle)[0]) ** 2
-    print(
-        "area", np.abs(area - want).max(), "strokes", sorted({round(s.stroke, 2) for s in states})
-    )
+    print("area", np.abs(area - want).max(), "paces", sorted({round(s.pace, 2) for s in states}))
     assert np.abs(area - want).max() < 0.012 and np.abs(np.diff(want)).max() < 0.01
     grown = np.cumsum(rate) * 1e-3
     assert np.abs(grown - grown[0] - (want - want[0])).max() < 0.012
@@ -427,37 +458,34 @@ def test_the_history_follows_walls_of_irregular_beats():
     """Points carried along the widening tube through the real beats, back in time."""
     layers = stack("cpu", 8, 6.0, 64)
     flow = vv.vessel_flow(
-        layers, frames=8, heartbeat=BEATS, walls=Walls({"aorta": 0.2}),
+        layers, frames=16, heartbeat=LATE, walls=Walls({"aorta": 0.2}),
         speeds={"aorta": vf.Vessel(60.0, 15.0, (0, 0, -1))},
     )  # fmt: skip
-    tr, flip, t1, n, step = 0.01, math.radians(20.0), 1.6, len(flow.cells), 1e-4
-    given = {
-        "tr_s": tr,
-        "flip_rad": torch.full((n,), flip).double(),
-        "t1_s": torch.full((n,), t1).double(),
-    }
+    given, seen = pulses_of(flow), []
+
+    def clock(t):
+        met = heart_state(t, LATE, 0.01)
+        share, stroke = np.asarray(met.cycle) % 1, np.asarray(met.stroke)
+        frame = np.floor(share * 16).astype(int)
+        return (
+            share,
+            flow.waves_cm_s[0][frame] * paces(LATE, 16)[met.beat + LATE.before, frame],
+            stroke,
+        )
+
     own = ((flow.vessel == 0) & (flow.wall.kind == LUMEN)).nonzero()[:, 0]
-    layer = (flow.cells // math.prod(flow.shape[1:])).numpy()
-    carry, steady = stiff_axis(flow, own, layer), mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
-    every, seen = np.arange(0.0, 9.0, step), 0.0
-    met = heart_state(every, BEATS, tr)
-    frame = np.floor(np.asarray(met.cycle) % 1 * 8).astype(int)
-    area = flow.wall.beats[0, 0, met.beat + BEATS.before, frame]
-    axis = flow.waves_cm_s[0][frame] * np.asarray(met.stroke) / area * 10.0 * step
-    for now in (4.1, 5.3, 6.9):
+    fine = np.arange(0.0, 3.0, 1e-4)
+    met = heart_state(fine, LATE, 0.01)
+    frames = np.floor(np.asarray(met.cycle) * 16)
+    for now in (0.4, 1.3, 2.1):
         inside = irregular(flow, np.array([now]))[0][0]
-        same = (np.floor(np.asarray(met.beat)) == inside.beat) & (frame == inside.frame)
-        i = int(np.flatnonzero(same).mean())  # the middle of the frame
+        same = frames == inside.beat * 16 + inside.frame
+        middle = float(fine[same].mean())
         got = flow.enhancement(inside, **given)
-        way = np.concatenate([[0.0], np.cumsum(axis[: i + 1][::-1])])
-        for j in own[:: max(1, len(own) // 12)].tolist():
-            speed = (1 - (1 - float(flow.wall.gain[j])) / area[i]) * carry[layer[j]]
-            ends = (7 - layer[j] + (np.arange(40) + 0.5) / 40) * 6.0
-            pulses = np.floor(np.searchsorted(way * speed, ends) * step / tr)
-            want = mz_after(pulses, flip_rad=flip, tr_s=tr, t1_s=t1).mean() / steady
-            seen = max(seen, abs(float(got[j]) / want - 1))
-    print("largest difference", seen)
-    assert seen < 0.03
+        for j in own[:: max(1, len(own) // 10)].tolist():
+            seen.append(float(got[j]) / walked(flow, j, middle, clock, given) - 1)
+    print("rms", np.sqrt(np.mean(np.square(seen))), "largest", np.abs(seen).max())
+    assert np.sqrt(np.mean(np.square(seen))) < 0.01 and np.abs(seen).max() < 0.03
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -493,6 +521,27 @@ def test_irregular_beats_in_the_closed_form_and_the_engine(device):
         f"closed against played {error:.1e}, listed against regular beats {same:.1e} of the change"
     )
     assert error < 1e-3 and same < 1e-3
+
+
+def test_a_strain_from_the_change_over_the_mean_area():
+    e = strain_of(0.31)
+    wide = (1 + e * distension(np.linspace(0, 1, 20001))[0]) ** 2
+    assert (wide.max() - wide.min()) / wide.mean() == pytest.approx(0.31, rel=1e-3)
+    assert STRAIN["circle_of_willis"] == e and 0.15 < e < 0.18
+
+
+def test_a_net_holds_the_waveform_where_the_blood_enters_the_slab():
+    """The net begins far below the slab: what its wall takes up before the slab is not missing in the slab."""
+    layers = stack("cpu", 8, 6.0, 64)
+    long = Path([[55.0, -60.0, -160.0], [55.0, -60.0, 60.0]], 14.0)
+    layers = paint_nets(layers, {"a": VesselNet({"a": long})})
+    speeds = {"a": vf.Vessel(60.0, 15.0, (0, 0, 1))}
+    kw = {"frames": 16, "speeds": speeds, "heartbeat": BEAT}
+    flow, still = (vv.vessel_flow(layers, walls=w, **kw) for w in (Walls({"a": 0.2}), None))
+    first = carried(flow, "a", 2)[0] / carried(still, "a", 2)[0]
+    print("flow of the layers over that with fixed walls, start of systole", first.round(3))
+    face = 1.5 * first[0] - 0.5 * first[1]  # half a layer before the middle of the first
+    assert face == pytest.approx(1.0, abs=0.02) and first[-1] < 0.9
 
 
 def test_walls_keep_their_heartbeat():

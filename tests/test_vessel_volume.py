@@ -343,6 +343,17 @@ def test_refusals():
             call()
 
 
+def test_the_brain_keeps_its_flow_with_a_weak_heart(monkeypatch):
+    monkeypatch.setattr("spectramr_io.heart_function.stroke_share", lambda maps: 0.5)
+    table, said = vf.speed_table(None, {"aorta": vf.VESSELS["aorta"]})
+    kept = {n for n, v in table.items() if v == vf.VESSELS[n]}
+    assert kept == vf.AUTOREGULATED | {"aorta"} and "circle_of_willis" in kept
+    assert table["common_carotid"].systolic_cm_s == 0.5 * vf.VESSELS["common_carotid"].systolic_cm_s
+    assert said == {
+        "stroke_share": 0.5, "speeds_given": ["aorta"], "speeds_autoregulated": sorted(vf.AUTOREGULATED),
+    }  # fmt: skip
+
+
 def test_drawn_speeds_follow_what_the_heart_ejects():
     from spectramr_io.heart_function import HeartFunction, stroke_share
 

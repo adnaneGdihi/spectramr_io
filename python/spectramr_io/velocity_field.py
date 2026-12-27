@@ -92,7 +92,7 @@ class VelocityField:
     def at(self, frame: int | Instant | None) -> Any:
         """``(3, h, w)`` cm/s of ``frame``; None: the mean over the beat."""
         if isinstance(frame, Instant):
-            return self.velocity_cm_s[frame.frame] * frame.stroke
+            return self.velocity_cm_s[frame.frame] * frame.pace
         return self.velocity_cm_s.mean(0) if frame is None else self.velocity_cm_s[frame]
 
 

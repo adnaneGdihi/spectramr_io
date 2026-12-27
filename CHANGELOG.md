@@ -11,7 +11,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `vessel_flow(walls=Walls())`: arteries that widen with every beat by published strains, with the blood they take up, a
   volume flow that falls along the vessel by it, and an inflow history that follows the wall. The truth of
   a volume cine then has a phase axis; `PhaseContrast.volume_flow_ml_s` is the flow through each partition.
-- Speeds that `vessel_flow` and `vessel_velocity` draw follow the stroke volume of a heart with a `HeartFunction`.
+- Speeds that `vessel_flow` and `vessel_velocity` draw follow the stroke volume of a heart with a `HeartFunction`,
+  but for the vessels of the brain, whose flow is held (`vessel_flow.AUTOREGULATED`).
 - `turbulence.Turbulence` for `vessel_flow` and `vessel_velocity`: the velocity spread behind a stenosis, the signal it
   costs in slices and volumes, its truth in `PhaseContrast.spread_cm_s`, and the pressure drop over every stenosis.
 - Vessels that branch and join: `vessel_net.VesselNet` (smooth lumen, conserved flow, loops, stenoses that narrow the
@@ -25,8 +26,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   that is too short for one is refused as such; the message named `venc_cm_s` and `te_ms`.
 - The encodings of a phase-contrast volume share the readout of the tissue at rest
   (`scanner_at_rest.Encodings`).
-- Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
-  stroke of its beat, and the inflow history runs over the beats before it.
+- Flowing blood follows the real beats of an irregular rhythm: what passes in a systole is the stroke of its
+  beat, and the inflow history runs over the beats before it.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the

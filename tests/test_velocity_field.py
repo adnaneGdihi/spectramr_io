@@ -154,10 +154,10 @@ def test_every_beat_of_an_irregular_rhythm_has_its_own_stroke():
     got = played(seq, replace(maps, flow=VelocityField(v, heartbeat=beat))).signal
     times = np.asarray([e.t_excitation_s for e in seq.timeline()])
     states, which = instants(times, beat, 2, seq.timeline()[0].tr_s)
-    assert len({s.stroke for s in states}) > 1
+    assert len({s.pace for s in states}) > 1
     of = np.repeat(which, got.shape[1] // len(which))
     for i, s in enumerate(states):
-        one = VelocityField(v[s.frame] * s.stroke)
+        one = VelocityField(v[s.frame] * s.pace)
         want = played(seq, replace(maps, flow=one)).signal[:, of == i]
         assert float((got[:, of == i] - want).abs().max()) < 1e-5 * float(got.abs().max())
 

@@ -68,6 +68,14 @@ VESSELS = {
 }
 
 
+#: Vessels whose flow a weak heart leaves as it is: the brain holds its own. ASSUMPTION for a moderately weak
+#: heart; in advanced failure, with an ejection fraction of at most 35 %, the flow to the brain was 19 % less than
+#: in health (Choi 2006, doi:10.1016/j.amjcard.2005.11.059). A single weak beat acts on them too.
+AUTOREGULATED = frozenset({
+    "middle_cerebral_left", "middle_cerebral_right", "anterior_cerebral", "sagittal_sinus", "circle_of_willis",
+})  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Jet:
     """A stenosis of ``vessel``: the flow passes a core of radius ``(1 - narrowing) R`` about the
@@ -121,7 +129,7 @@ def waveform(vessel: Vessel, share: float) -> float:
 def speed_table(maps: Any, speeds: Mapping[str, Vessel] | None) -> tuple[dict[str, Vessel], dict]:
     """The :class:`Vessel` of every name, and what a record says of it: :data:`VESSELS` times what the heart of
     ``maps`` ejects over the same heart in health (``heart_function.stroke_share``), but for the ``speeds`` that the
-    caller gives."""
+    caller gives and for the vessels of the brain (:data:`AUTOREGULATED`)."""
     from spectramr_io.heart_function import stroke_share
 
     given, share = dict(speeds or {}), stroke_share(maps)
@@ -132,9 +140,13 @@ def speed_table(maps: Any, speeds: Mapping[str, Vessel] | None) -> tuple[dict[st
             v, systolic_cm_s=share * v.systolic_cm_s, diastolic_cm_s=share * v.diastolic_cm_s,
             reversal_cm_s=share * v.reversal_cm_s,
         )
-        for name, v in VESSELS.items()
+        for name, v in VESSELS.items() if name not in AUTOREGULATED
     }  # fmt: skip
-    return slower | given, {"stroke_share": share, "speeds_given": sorted(given)}
+    said = {
+        "speeds_given": sorted(given),
+        "speeds_autoregulated": sorted(AUTOREGULATED - set(given)),
+    }
+    return VESSELS | slower | given, {"stroke_share": share, **said}
 
 
 def turning(table: Mapping[str, Vessel], names: Iterable[str]) -> dict:

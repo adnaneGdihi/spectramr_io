@@ -11,7 +11,7 @@ from typing import Any
 from spectramr_io.flow_trace import comes_back, way
 from spectramr_io.turbulence import Wake
 from spectramr_io.vessel_flow import _BLOOD_MAPS, _blood_values, _name, _positions, _regions
-from spectramr_io.vessel_net import Grid, VesselNet, check, lumen, solve
+from spectramr_io.vessel_net import Grid, NetFlow, VesselNet, check, lumen, solve
 from spectramr_io.vessel_path import Tube
 from spectramr_io.vessel_volume import _cell, _checked, _heights
 
@@ -109,6 +109,52 @@ def paint_nets(
     return tuple(out)
 
 
+def _at_entry(flow: NetFlow, slab: Any) -> Any:
+    """The mean of ``flow.stored`` over the blood that enters the cells ``slab``; 0 where none does. The waveform
+    then holds where the blood enters the slab, and not at the start of the net, far before it."""
+    total = held = 0.0
+    for side, sign in ((0, 1.0), (1, -1.0)):
+        on = flow.next[2, side]
+        border = slab & (on >= 0) & ~slab[on]
+        enters = (sign * flow.speed[2, side] * border).clamp_min(0.0)
+        total, held = total + enters.sum(), held + (enters * flow.stored).sum()
+    return held / total.clamp_min(1e-300)
+
+
+def behind_throat(
+    net: VesselNet, jet: Any, carries: Mapping[str, float], cells: Any, here: Any
+) -> tuple[Any, Any]:
+    """``(cells, mm)``: those of the cells ``here`` that the blood reaches from the throat of ``jet``, and of its own
+    vessel all, with the way along the axes from the throat; negative before it. ``carries`` tells which way the
+    blood of each part runs."""
+    import torch
+
+    joins, names = net.joins(), list(net.parts)
+    first = net.parts[jet.vessel]
+    centre = first.dense(0.1)[0][-1] / 2 if jet.centre_mm is None else jet.centre_mm
+    # Where on each part the blood of the throat arrives, and the least way to it.
+    met: dict[str, tuple[float, float]] = {jet.vessel: (centre, 0.0)}
+    todo = [jet.vessel]
+    while todo:
+        name = todo.pop()
+        place, gone = met[name]
+        for a, at_a, b, at_b in joins:
+            if a != name or (at_a - place) * carries[a] < 0 or b == jet.vessel:
+                continue
+            way = gone + abs(at_a - place)
+            if b not in met or way < met[b][1]:
+                met[b] = at_b, way
+                todo.append(b)
+    rows = []
+    for name, (place, gone) in met.items():
+        own = here[cells.part[here] == names.index(name)]
+        way = math.copysign(1.0, carries[name]) * (cells.along_mm[own] - place)
+        if name != jet.vessel:  # not against the blood of a part it only joins
+            own, way = own[way >= 0], way[way >= 0] + gone
+        rows.append((own, way))
+    return tuple(torch.cat(v) for v in zip(*rows, strict=True))
+
+
 def net_tube(
     net: VesselNet,
     layers: Sequence[Any],
@@ -126,6 +172,8 @@ def net_tube(
     flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
     z = flow.cells.at[:, 2]
     slab = (z >= 0) & (z < grid.shape[0])
+    if walls:
+        flow = replace(flow, stored=flow.stored - _at_entry(flow, slab))
     if (back := comes_back(flow, slab)) > _BACK:
         raise ValueError(
             f"vessel_flow: {back:.0%} of the blood of {name!r} that enters the slab had left it before; "
@@ -136,12 +184,10 @@ def net_tube(
     ways = [
         way(flow, here, slab, onward=o) if o in (False, onward) else None for o in (False, True)
     ]
-    carries, names, wakes = flow.carried(), list(net.parts), []
+    carries, wakes = flow.carried(), []
     for jet in net.jets:
         path, share = net.parts[jet.vessel], carries[jet.vessel]
-        own = here[flow.cells.part[here] == names.index(jet.vessel)]
-        centre = path.dense(0.1)[0][-1] / 2 if jet.centre_mm is None else jet.centre_mm
-        behind = math.copysign(1.0, share) * (flow.cells.along_mm[own] - centre)
+        own, behind = behind_throat(net, jet, carries, flow.cells, here)
         axis = abs(share) * (net.parts[net.reference].radius_mm / path.radius_mm) ** 2
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm

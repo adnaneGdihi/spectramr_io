@@ -12,6 +12,7 @@ torch = pytest.importorskip("torch")
 
 from spectramr_io import gpu
 from spectramr_io.blood_flow import inflow_ratio
+from spectramr_io.heart_rhythm import END_SYSTOLE
 from spectramr_io.patient_motion import Heartbeat, heart_state
 from spectramr_io.volume_flow import VolumeFlow, instants, mz_after
 
@@ -87,6 +88,23 @@ def test_the_history_is_that_of_spins_followed_one_by_one(device, beat):
     assert got[0] > 2.0 and (np.diff(got) < 1e-9).all(), "fresh where it enters, less on its way"
 
 
+def rhythm_waves(rhythm):
+    """The R waves of ``rhythm`` in seconds after the start of the scan."""
+    waves = np.concatenate([[0.0], np.cumsum(rhythm.beats_ms)]) * 1e-3
+    return waves - waves[rhythm.before] - rhythm.start * rhythm.beats_ms[rhythm.before] * 1e-3
+
+
+def systole_ratio(rhythm):
+    """The length of systole of every beat over that of a regular one, from the time when the state passes it."""
+    waves, rr = rhythm_waves(rhythm), np.array(rhythm.beats_ms) * 1e-3
+    out = []
+    for wave, last in zip(waves, rr, strict=False):
+        t = wave + np.arange(1e-6, last - 1e-6, 1e-5)
+        early = heart_state(t, rhythm, TR).cycle % 1 < END_SYSTOLE
+        out.append(early.sum() * 1e-5 / (END_SYSTOLE * rhythm.rr_ms * 1e-3))
+    return np.array(out)
+
+
 def followed(wave, frame, gain, beat_s, pulses=6000, fine=20, rhythm=None):
     """Spins on a line, walked back over ``pulses`` repetitions and excited where they were inside."""
     start = (np.arange(LAYERS * 40) + 0.5) / 40 * DZ
@@ -98,7 +116,11 @@ def followed(wave, frame, gain, beat_s, pulses=6000, fine=20, rhythm=None):
         first = -sum(rhythm.beats_ms[: rhythm.before]) * 1e-3
         state = heart_state(np.maximum(t, first + 1e-9), rhythm, TR)
         share = np.where(t >= first, state.cycle % 1, (t - first) / beat_s % 1)
-        stroke = np.where(t >= first, state.stroke, 1.0)
+        # In systole the volume is that of the stroke, however long systole lasts.
+        late = np.searchsorted(rhythm_waves(rhythm), t, side="right") - 1
+        faster = systole_ratio(rhythm)[np.clip(late, 0, len(rhythm.beats_ms) - 1)]
+        pace = np.where(state.cycle % 1 < END_SYSTOLE, state.stroke / faster, state.stroke)
+        stroke = np.where(t >= first, pace, 1.0)
     speed = 10.0 * gain * stroke * np.asarray(wave)[np.floor(share * len(wave)).astype(int)]
     back = np.concatenate([[0.0], np.cumsum(speed) * TR / fine])[::fine]
     mz, e1 = np.ones_like(start), math.exp(-TR / T1)
@@ -127,15 +149,16 @@ def test_blood_that_turns_round_has_the_history_of_spins_followed_back_and_forth
 
 @pytest.mark.parametrize("wave", [[60.0, 20.0, 5.0, 5.0, 5.0], [60.0, 20.0, -15.0, 5.0, 5.0]])
 def test_the_history_follows_the_real_beats_of_an_irregular_rhythm(wave):
+    wave = np.repeat(wave, 4)  # so that a frame ends with systole
     beats = (900.0, 500.0, 1300.0, 700.0, 900.0, 600.0)
     rhythm = Heartbeat(900.0, beats_ms=beats, before=2, strengths=(1.0, 0.4, 1.0, 1.0, 0.7, 1.0))
     flow, gains = column(wave, gains=(1.0, 0.3), heartbeat=rhythm), (1.0, 0.3)
     times = np.arange(3400) * 1e-3
     states, which = instants(times, rhythm, len(wave), TR)
-    assert len(states) > 3 * len(wave) and len({s.stroke for s in states}) >= 3
+    assert len(states) > 3 * len(wave) and len({s.pace for s in states}) >= 3
     regular = column(wave, gains=(1.0, 0.3), heartbeat=Heartbeat(900.0))
     seen = 0.0
-    for i in range(1, len(states), 3):
+    for i in range(4, len(states), 11):
         # The middle of the frame: its first and last excitation, to half a step.
         own = times[which == i]
         now = (own[0] + own[-1]) / 2
@@ -145,10 +168,38 @@ def test_the_history_follows_the_real_beats_of_an_irregular_rhythm(wave):
         plain = enhancement(regular, states[i].frame).reshape(2, LAYERS)
         seen = max(seen, np.abs(plain / want - 1).max())
         speed = flow.velocity(states[i])[2].numpy()
-        assert np.allclose(
-            speed, wave[states[i].frame] * states[i].stroke * np.repeat(gains, LAYERS)
-        )
+        assert np.allclose(speed, wave[states[i].frame] * states[i].pace * np.repeat(gains, LAYERS))
     assert seen > 0.15, "the test can see the rhythm"
+
+
+@pytest.mark.parametrize("frames", [5, 8, 20])
+def test_the_blood_of_a_systole_is_the_stroke(frames):
+    """Real beats of 820 to 1000 ms: the speed over the real time of each systole is the stroke times that of a
+    regular beat, however long the systole; in diastole it is scaled with the stroke alone."""
+    beats = (820.0, 700.0, 950.0, 560.0, 1000.0, 700.0, 900.0, 600.0, 850.0, 950.0)
+    rhythm = Heartbeat(850.0, beats_ms=beats)
+    wave = np.full(frames, 50.0)
+    flow = column(wave, heartbeat=rhythm)
+    t = np.arange(0.0, sum(beats) * 1e-3 - 1e-3, 1e-4)
+    states, which = instants(t, rhythm, frames, TR)
+    speed = np.array([flow.axis_cm_s(s)[0] for s in states])[which]
+    state = heart_state(t, rhythm, TR)
+    whole = np.ceil(END_SYSTOLE * frames - 1e-9) / frames  # the frames that hold systole
+    early = state.cycle % 1 < whole
+    ratios = systole_ratio(rhythm)
+    for beat, rr in enumerate(beats[:-1]):
+        own = state.beat == beat
+        stroke = state.stroke[own][0]
+        # The rest of the last of these frames is diastole at the stroke.
+        rest = (
+            (rr * 1e-3 - ratios[beat] * END_SYSTOLE * 0.85)
+            * (whole - END_SYSTOLE)
+            / (1 - END_SYSTOLE)
+        )
+        want = 50.0 * stroke * (END_SYSTOLE * 0.85 + rest)
+        assert speed[own & early].sum() * 1e-4 == pytest.approx(want, rel=4e-3)
+        assert np.allclose(speed[own & ~early], 50.0 * stroke)
+    assert ratios.min() < 0.8, "the test can see the length of systole"
 
 
 def test_equal_beats_are_a_regular_beat():
@@ -156,7 +207,7 @@ def test_equal_beats_are_a_regular_beat():
     many = column(wave, heartbeat=Heartbeat(900.0, beats_ms=(900.0,) * 6, before=1))
     states, _ = instants(np.arange(400) * 1e-2, many.heartbeat, len(wave), TR)
     for s in states[2:9]:
-        assert s.stroke == pytest.approx(1.0, abs=1e-12)
+        assert s.pace == pytest.approx(1.0, abs=1e-12)
         regular = enhancement(column(wave, heartbeat=Heartbeat(900.0)), s.frame)
         assert np.allclose(enhancement(many, s), regular, rtol=2e-3)
 
