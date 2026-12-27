@@ -265,7 +265,16 @@ begins inside the slab is in the steady state. The flow belongs to its layers an
 scan of others refuses it.
 
 Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
-liver. Refused: flow that reverses, tubes that meet, a path of which some blood leaves the slab and comes
+liver.
+
+Blood may turn round: `Vessel(systolic, diastolic, direction, "triphasic", reversal_cm_s)` runs back between
+end-systole and the share 0.6 of the beat, a negative diastolic speed all through diastole. Its history is then
+followed back and forth along its streamline: a pulse that finds it in the slab saturates it, and it recovers
+between all pulses, also outside, so blood that comes back by either face keeps what is left of its
+saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
+pulses long, for four waveforms and two speeds: within 1 percent per layer.
+
+Refused: a heartbeat of unequal beats (`beats_ms`; the history follows a regular beat), tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
 4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
 round the outside of a bend, secondary flow.

@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
+  `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
+  the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
+  keeps its bits. A `Vessel` with an unknown `shape` is refused; it was taken for a pulse.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

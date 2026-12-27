@@ -89,13 +89,17 @@ def test_a_flow_of_zero_is_the_scan_without_flow_to_the_bit(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("case", ["steady", "beat", "delay", "no_inflow", "plug"])
+@pytest.mark.parametrize("case", ["steady", "beat", "turns", "delay", "no_inflow", "plug"])
 def test_the_closed_form_changes_what_the_engine_changes(device, case):
     """Two sums over the moving cells: direct, and the sequence engine with weighted coils."""
     layers, seq, scanner = stack(device), gradient_echo(), SCANNER
     flow = blood(layers, profile="plug" if case == "plug" else "laminar")
     if case == "beat":
         flow = replace(flow, heartbeat=Heartbeat(1130.0, 0.2))
+    if case == "turns":
+        speeds = {"aorta": vf.Vessel(20.0, -15.0, (0, 0, -1))}
+        flow = vv.vessel_flow(layers, frames=4, speeds=speeds, heartbeat=Heartbeat(1130.0, 0.2))
+        assert flow.waves_cm_s.min() < -5.0
     if case == "no_inflow":
         flow = replace(flow, inflow=False)
     if case == "delay":
@@ -116,7 +120,7 @@ def test_the_closed_form_changes_what_the_engine_changes(device, case):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("method", ["closed", "played"])
-@pytest.mark.parametrize("leaves", [False, True])
+@pytest.mark.parametrize("leaves", [False, True, "turned"])
 def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     leaves, method, device
 ):
@@ -124,8 +128,8 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     the readout by its velocity times the echo time, and is lost where that is out of the image."""
     ends, speed = (
         ([[-20, -30, -20], [140, 20, 20]], 120.0)
-        if leaves
-        else ([[-60, -30, -20], [60, 20, 20]], 60.0)
+        if leaves is True
+        else ([[-60, -30, -20], [60, 20, 20]], -60.0 if leaves else 60.0)
     )
     layers = render_volume(
         pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=16, fov_mm=200.0, slices=4,
@@ -167,7 +171,7 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     assert abs(np.angle(scale)) < 1e-3
     assert np.linalg.norm(got - scale * want) < 1e-3 * np.linalg.norm(got)
     assert np.linalg.norm(want - middle) > 0.1 * np.linalg.norm(want), "the test can see it"
-    if leaves:
+    if leaves is True:
         folded = (direct_sum(k, m1, where, v, 1.0) * fade).ravel()
         assert np.linalg.norm(want - folded) > 0.1 * np.linalg.norm(want)
 

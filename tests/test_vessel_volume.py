@@ -205,6 +205,53 @@ def test_the_way_through_a_bend_is_that_of_streamlines_walked_back():
     assert checked > 40
 
 
+TURNS = {"p": vf.Vessel(100.0, 10.0, (0, 0, 1), "triphasic", 30.0)}
+
+
+@pytest.mark.parametrize("degrees", [0, 40, 70])
+def test_blood_that_turns_round_knows_its_way_to_both_faces(degrees):
+    a = math.radians(degrees)
+    way = np.array([math.sin(a), 0.0, math.cos(a)])
+    middle, reach = np.array([0.0, -10.0, -1.5]), 33 / way[2]
+    path = Path([middle - reach * way, middle + reach * way], 9.0)
+    layers = vv.paint_vessels(stack("brain"), {"p": path})
+    flow = vv.vessel_flow(layers, frames=20, profile="plug", speeds=TURNS)
+    assert flow.waves_cm_s.min() == pytest.approx(-30.0, rel=0.05)
+    assert flow.record["reversal_cm_s"] == {"p": 30.0}
+    height = (flow.cells // layers[0].pd.numel()).double() * DZ
+    want = torch.stack([NZ * DZ - height - DZ, NZ * DZ - height]) / way[2]
+    assert float((flow.onward_mm - want).abs().max()) < 1e-6
+    down = flow.on_grid(int(np.argmin(flow.waves_cm_s[0])))
+    assert float(down[2].max()) == 0.0 and float(down.norm(dim=0).max()) > 28.0
+
+
+def test_the_way_out_of_a_bend_is_that_of_streamlines_walked_on():
+    """The bend of the next test run the other way: what was behind the blood is ahead of it."""
+    a = np.linspace(math.pi * 1.02, 0.35 * math.pi, 90)
+    points = np.stack([38 * np.cos(a), 0 * a - 10, 38 * np.sin(a) - 27.5], 1)
+    layers = vv.paint_vessels(stack("brain"), {"p": Path(points[::-1], 8.0)})
+    flow = vv.vessel_flow(layers, frames=20, profile="plug", speeds=TURNS)
+    y, x = vf._positions(layers[0])
+    layer, row, col = np.unravel_index(flow.cells.numpy(), flow.shape)
+    centres = np.stack([x.numpy()[row, col], y.numpy()[row, col], (layer - NZ // 2) * DZ], 1)
+    got, low = flow.onward_mm.mean(0).numpy(), -(NZ // 2) * DZ - DZ / 2
+    some = range(0, len(got), 11)
+    want = [way_on_a_circle(centres[i], (0.0, -27.5), 38.0, low, 0.02) for i in some]
+    assert len(want) > 40 and np.abs(got[list(some)] - want).max() < 1.2
+    assert not flow.travel_mm.isfinite().any(), "it begins in the slab"
+
+
+def test_a_drawn_vessel_that_turns_round_mirrors_its_ways():
+    layers = stack("abdomen")
+    speeds = {"aorta": vf.Vessel(80.0, -15.0, (0, 0, -1))}
+    flow = vv.vessel_flow(layers, frames=4, speeds=speeds)
+    own = flow.vessel == list(flow.record["vessels"]).index("aorta")
+    (near, far), (ahead, all_) = flow.travel_mm[:, own], flow.onward_mm[:, own]
+    assert torch.allclose(far + ahead, near + all_)
+    layer = flow.cells[own] // layers[0].pd.numel()
+    assert float(near[layer == NZ - 1].max()) == 0.0 and float(ahead[layer == 0].max()) < 1e-9
+
+
 def test_blood_that_comes_back_into_the_slab_is_refused():
     a = np.linspace(-1.35, 1.35, 200)
     top = (NZ // 2 - 0.5) * DZ
@@ -212,7 +259,9 @@ def test_blood_that_comes_back_into_the_slab_is_refused():
         arch = np.stack([30 * np.sin(a), 0 * a - 10, 30 * np.cos(a) - 30 + top + over], 1)
         legs = [[[arch[0, 0] - 0.01, -10, -40]], arch, [[arch[-1, 0] + 0.01, -10, -40]]]
         layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack(legs), 6.0)})
-        with pytest.raises(ValueError, match="leaves the slab and comes back.*smooth a noisy centreline"):
+        with pytest.raises(
+            ValueError, match="leaves the slab and comes back.*smooth a noisy centreline"
+        ):
             vv.vessel_flow(layers, frames=1, speeds=TUBE)
     arch[:, 2] -= 11.0  # all of it stays in
     layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack([legs[0], arch]), 6.0)})
@@ -277,7 +326,8 @@ def test_refusals():
         (lambda: vv.vessel_flow(abdomen, speeds={"q": TUBE["p"]}), "unknown vessels"),
         (lambda: vv.vessel_flow(abdomen, jet=vf.Jet("liver_vein", 0.5)), "no 'liver_vein'"),
         (lambda: vv.vessel_flow(abdomen, jet=vf.Jet("aorta", 0.5, 300.0)), "peak_cm_s"),
-        (lambda: vv.vessel_flow(abdomen, speeds={"aorta": vf.Vessel(9, 9, (0, 0, 1), "pump")}), "reverses"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "pumps"), "unknown shape"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), reversal_cm_s=3.0), "'triphasic'"),
         (lambda: vv.vessel_flow(abdomen, speeds={"aorta": vf.Vessel(9, 9, (1, 0, 0))}), "along z"),
         (lambda: vv.paint_vessels(painted, {"p": tilted()}), "already"),
         (lambda: vv.paint_vessels(brain, {"p": tilted(), "q": tilted()}), "another vessel"),

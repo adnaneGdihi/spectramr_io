@@ -17,6 +17,14 @@ longitudinal magnetisation is that of a spoiled gradient echo after ``n`` excita
 A cell holds the mean over its own length of the path. ``w`` is that of the beat, so blood that
 crossed the slab in diastole saw more pulses than blood that crossed it in systole.
 
+**Flow that reverses.** Blood that turns round is followed back and forth along its streamline, and in
+and out of the slab: it is excited by the pulses that find it inside and recovers between all of them,
+
+.. math:: M = 1 - \sum_{j \ge 1} E_1^j (1 - \cos\alpha) \cos^{N_{j-1}}\!\alpha \; [\text{inside } j \text{ pulses ago}] ,
+
+with ``N_j`` the pulses it was inside for among the last ``j``. Blood that left keeps what it has left of
+its saturation, whichever face it comes back by. ``onward_mm`` then gives the way to the other face.
+
 Each streamline enters at its own place on the face. Assumed: pulses every TR, also between the heart phases of a gated scan; the whole slab excited
 alike; the flip angle and T1 of a cell hold on its whole way; transverse magnetisation gone before
 the next pulse; blood stays on its streamline (no mixing, no turbulence).
@@ -38,6 +46,8 @@ __all__ = ["VolumeFlow", "mz_after", "stack_identity"]
 _LEFT = 1e-9
 #: Pulses taken at once.
 _CHUNK = 64
+#: Places along a cell at which the history of a flow that reverses is followed.
+_PLACES = 8
 
 
 def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
@@ -65,10 +75,12 @@ class VolumeFlow:
     """``n`` moving cells of a stack of ``shape`` ``(layers, h, w)``: ``cells`` int64 ``(n,)`` their
     flat indices, ``unit`` float32 ``(3, n)`` their velocity along x, y and z over the speed on the
     axis of their ``vessel`` (int64 ``(n,)``), a row of ``waves_cm_s`` ``(vessel, frame)``, whose
-    frames are spread evenly over a beat. Speeds must not be negative; the direction is in ``unit``.
+    frames are spread evenly over a beat. A negative speed runs against ``unit``.
 
     ``travel_mm`` float64 ``(2, n)`` is what the axis moves while blood comes from the face of the
     slab to the near and to the far end of the cell; infinite: blood that never was outside.
+    ``onward_mm``, alike, is what it moves from the far and from the near end of the cell to where blood
+    leaves the slab, infinite where the vessel ends inside. A flow with a negative speed needs it.
 
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
     and with ``frame=None`` each readout takes the frame its excitation falls in. Without a
@@ -85,6 +97,7 @@ class VolumeFlow:
     velocity_phase: bool = True
     inflow: bool = True
     record: dict = field(default_factory=dict)
+    onward_mm: Any = None
 
     def __post_init__(self) -> None:
         import torch
@@ -96,12 +109,20 @@ class VolumeFlow:
             "cells": (torch.int64, (n,)), "unit": (torch.float32, (3, n)),
             "vessel": (torch.int64, (n,)), "travel_mm": (torch.float64, (2, n)),
         }  # fmt: skip
+        if self.onward_mm is not None:
+            want["onward_mm"] = want["travel_mm"]
         for name, (dtype, shape) in want.items():
             v = getattr(self, name)
             if v.dtype != dtype or tuple(v.shape) != shape or v.device != self.cells.device:
                 raise ValueError(f"VolumeFlow: {name} must be {dtype} {shape} on one device")
-        if not (np.isfinite(waves).all() and (waves >= 0).all()):
-            raise ValueError("VolumeFlow: a speed must be finite and not negative (no reversal)")
+        if not np.isfinite(waves).all():
+            raise ValueError("VolumeFlow: a speed must be finite")
+        if getattr(self.heartbeat, "beats_ms", ()):
+            raise ValueError(
+                "VolumeFlow: the history of blood follows a regular beat; beats_ms is not modelled"
+            )
+        if (waves < 0).any() and self.onward_mm is None:
+            raise ValueError("VolumeFlow: a flow that reverses (a negative speed) needs onward_mm")
         if self.frame is not None and not 0 <= self.frame < self.frames:
             raise ValueError(f"frame must be in [0, {self.frames}), got {self.frame}")
         if not n:
@@ -111,6 +132,9 @@ class VolumeFlow:
         good = inside & self.unit.isfinite().all(0) & (near >= 0) & (far > near)
         good &= (self.vessel >= 0) & (self.vessel < len(waves))
         good |= near.isinf() & far.isinf() & inside
+        if self.onward_mm is not None:
+            ahead, all_ = self.onward_mm
+            good &= ((ahead >= 0) & (all_ > ahead)) | (ahead.isinf() & all_.isinf())
         if not bool(good.all()) or len(torch.unique(self.cells)) != n:
             raise ValueError("VolumeFlow: a cell is outside the stack, listed twice or malformed")
 
@@ -134,7 +158,7 @@ class VolumeFlow:
 
     def moved_mm(self, frame: int | None, tr_s: float, pulses: int) -> np.ndarray:
         """``D_n`` ``(vessel, pulses + 1)``: how far each axis moved over the last ``n`` repetitions,
-        at ``frame``."""
+        at ``frame``; less where it reversed."""
         back = np.arange(pulses + 1) * float(tr_s)
         if self.heartbeat is None or frame is None:
             w = self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
@@ -146,18 +170,34 @@ class VolumeFlow:
         for w in self.waves_cm_s:
             total = np.concatenate([[0.0], np.cumsum(w) * beat / self.frames])
             at = lambda t: np.floor(t / beat) * total[-1] + np.interp(t % beat, edges, total)  # noqa: E731
-            out.append(10.0 * (at(now) - at(now - back)))
-        return np.maximum.accumulate(np.stack(out), axis=1)
+            way = 10.0 * (at(now) - at(now - back))
+            out.append(way if (w < 0).any() else np.maximum.accumulate(way))
+        return np.stack(out)
 
     def enhancement(self, frame: int | None, *, tr_s: float, flip_rad: Any, t1_s: Any) -> Any:
         """``(n,)`` float64: the magnetisation the pulse finds in each cell over that of blood at
         rest. ``flip_rad`` and ``t1_s`` are ``(n,)``."""
         import torch
 
+        turning = np.flatnonzero((self.waves_cm_s < 0).any(axis=1))
+        if len(turning):
+            own = torch.isin(self.vessel, torch.as_tensor(turning, device=self.vessel.device))
+            out = torch.ones_like(t1_s, dtype=torch.float64)
+            for some, seen in ((~own, self._one_way), (own, self._back_and_forth)):
+                if bool(some.any()):
+                    out[some] = seen(some, frame, tr_s, flip_rad[some], t1_s[some])
+            return out
+        return self._one_way(slice(None), frame, tr_s, flip_rad, t1_s)
+
+    def _one_way(self, some: Any, frame: int | None, tr_s: float, flip_rad: Any, t1_s: Any) -> Any:
+        """:meth:`enhancement` of the cells ``some`` of vessels whose flow does not reverse."""
+        import torch
+
+        vessel = self.vessel[some]
         e1 = torch.exp(-float(tr_s) / t1_s.double())
         a = torch.cos(flip_rad.double()) * e1
         steady = (1 - e1) / (1 - a)
-        near, far = self.travel_mm
+        near, far = self.travel_mm[:, some]
         fresh = far.isfinite()
         if not len(fresh):
             return a
@@ -166,7 +206,7 @@ class VolumeFlow:
         moved = self.moved_mm(frame, tr_s, count)
         over = np.flatnonzero((moved >= reach).all(0))
         count = min(count, int(over[0])) if len(over) else count
-        edges = torch.as_tensor(moved[:, : count + 1], device=a.device)[self.vessel].T
+        edges = torch.as_tensor(moved[:, : count + 1], device=a.device)[vessel].T
         excess = torch.zeros_like(a)
         for i in range(0, count, _CHUNK):
             at = edges[i : i + _CHUNK + 1]
@@ -175,3 +215,47 @@ class VolumeFlow:
             excess += (a ** n[:, None] * held).sum(0)
         share = torch.where(fresh, excess / torch.where(fresh, far - near, 1.0), 0.0)
         return 1.0 + (1.0 - steady) / steady * share
+
+    def _back_and_forth(
+        self, some: Any, frame: int | None, tr_s: float, flip_rad: Any, t1_s: Any
+    ) -> Any:
+        """:meth:`enhancement` of the cells ``some`` of vessels whose flow reverses."""
+        import torch
+
+        rate, c = float(tr_s) / t1_s.double(), torch.cos(flip_rad.double())
+        steady = -torch.expm1(-rate) / (1 - torch.exp(-rate) * c)
+        (near, far), (ahead, all_) = self.travel_mm[:, some], self.onward_mm[:, some]
+        length = torch.where(far.isfinite(), far - near, all_ - ahead)
+        # Blood of a vessel that begins and ends inside never was outside.
+        known = length.isfinite()
+        part = (torch.arange(_PLACES, device=c.device, dtype=torch.float64) + 0.5) / _PLACES
+        part = part[:, None] * torch.where(known, length, 0.0)
+        behind, before = near + part, all_ - part  # (place, n): the way to either face
+        slowest = max(float(rate.min()), 1e-9)
+        count = math.ceil(-math.log(_LEFT) / slowest)
+        moved = self.moved_mm(frame, tr_s, count)
+        # Beyond any pulse the way goes on by ``drift`` a beat and comes back by at most ``slack``.
+        drift = self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
+        slack = np.zeros_like(drift)
+        if self.heartbeat is not None and frame is not None:
+            beat = 10.0 * self.heartbeat.rr_ms * 1e-3
+            drift, slack = self.waves_cm_s.mean(1), beat * np.abs(self.waves_cm_s).mean(1)
+        vessel = self.vessel[some]
+        on = lambda v: torch.as_tensor(v, device=c.device)[vessel]  # noqa: E731
+        drift, slack = on(drift), on(slack)
+        lost, seen = torch.zeros_like(behind), torch.zeros_like(behind)
+        for i in range(1, count + 1, _CHUNK):
+            way = on(moved[:, i : i + _CHUNK]).T[:, None]  # (pulse, 1, n)
+            inside = (way <= behind) & (-way <= before)
+            earlier = seen + inside.cumsum(0) - inside.long()
+            j = torch.arange(i, i + len(way), device=c.device, dtype=torch.float64)[:, None, None]
+            lost += (torch.exp(-j * rate) * (1 - c) * c**earlier * inside).sum(0)
+            seen = seen + inside.sum(0)
+            last = way[-1]
+            gone = ((last - slack > behind) & (drift >= 0)) | (
+                (-last - slack > before) & (drift <= 0)
+            )
+            left = torch.exp(-j[-1] * rate) * c.abs() ** seen
+            if not bool(((left > _LEFT) & ~gone & known).any()):
+                break
+        return torch.where(known, (1 - lost).mean(0) / steady, 1.0)

@@ -10,31 +10,45 @@ direction and a waveform over the beat (``VelocityField.record`` states what was
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
-from spectramr_io.patient_motion import END_SYSTOLE, Heartbeat
+from spectramr_io.patient_motion import END_SYSTOLE, FILLED, Heartbeat
 from spectramr_io.velocity_field import VelocityField
 
 __all__ = ["VESSELS", "Jet", "Vessel", "add_cerebral_vessels", "vessel_velocity", "waveform"]
 
 #: Share of a beat that is systole.
 _SYSTOLE = END_SYSTOLE
+#: Shapes of the speed over a beat.
+SHAPES = ("pulse", "triphasic", "pump")
 
 
 @dataclass(frozen=True)
 class Vessel:
     """Peak speeds on the axis in systole and diastole (cm/s), the direction ``(x, y, z)`` and the
-    shape of the beat: ``pulse`` (a half sine over diastole's level in systole) or ``pump`` (out in
-    systole, back in diastole: a chamber)."""
+    shape of the beat: ``pulse`` (a half sine over diastole's level in systole), ``triphasic`` (a pulse
+    followed by a half sine down to ``-reversal_cm_s`` until the share ``FILLED`` of the beat: blood that
+    turns round, as below the renal arteries at rest) or ``pump`` (out in systole, back in diastole: a
+    chamber). A negative ``diastolic_cm_s`` of a pulse is blood that runs back all through diastole."""
 
     systolic_cm_s: float
     diastolic_cm_s: float
     direction: tuple[float, float, float]
     shape: str = "pulse"
+    reversal_cm_s: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.shape not in SHAPES:
+            raise ValueError(f"unknown shape {self.shape!r} of a Vessel; known: {list(SHAPES)}")
+        speeds = (self.systolic_cm_s, self.diastolic_cm_s, self.reversal_cm_s)
+        if not all(math.isfinite(v) for v in speeds) or self.reversal_cm_s < 0:
+            raise ValueError(f"a Vessel needs finite speeds and reversal_cm_s >= 0, got {speeds}")
+        if self.reversal_cm_s and self.shape != "triphasic":
+            raise ValueError(f"reversal_cm_s is of a 'triphasic' Vessel, not of {self.shape!r}")
 
 
 #: ASSUMPTIONS, by the name a region gets.
@@ -95,7 +109,16 @@ def waveform(vessel: Vessel, share: float) -> float:
         return vessel.diastolic_cm_s + (vessel.systolic_cm_s - vessel.diastolic_cm_s) * bump
     if vessel.shape == "pump":
         return -vessel.diastolic_cm_s * math.sin(math.pi * (share - _SYSTOLE) / (1 - _SYSTOLE))
+    if vessel.shape == "triphasic" and share < FILLED:
+        back = math.sin(math.pi * (share - _SYSTOLE) / (FILLED - _SYSTOLE))
+        return vessel.diastolic_cm_s - (vessel.diastolic_cm_s + vessel.reversal_cm_s) * back
     return vessel.diastolic_cm_s
+
+
+def turning(table: Mapping[str, Vessel], names: Iterable[str]) -> dict:
+    """``{"reversal_cm_s": ...}`` of the ``triphasic`` ones among ``names``, for a record."""
+    back = {n: table[n].reversal_cm_s for n in names if table[n].shape == "triphasic"}
+    return {"reversal_cm_s": back} if back else {}
 
 
 def _cell_mm(maps: Any) -> tuple[float, float]:
@@ -304,6 +327,7 @@ def vessel_velocity(
         for n in (*names, *paths)
     }
     record = {"status": "assumption", "profile": profile, "vessels": used}
+    record |= turning(table, used)
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
     if paths:

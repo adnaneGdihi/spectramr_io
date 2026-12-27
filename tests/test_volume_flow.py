@@ -23,15 +23,17 @@ LAYERS, DZ = 16, 3.0
 def column(waves, gains=(1.0,), device="cpu", **kw):
     """Straight streams along +z through ``LAYERS`` cells each, one per gain."""
     layer = torch.arange(LAYERS, dtype=torch.float64)
-    cells, unit, travel = [], [], []
+    cells, unit, travel, onward = [], [], [], []
     for i, g in enumerate(gains):
         cells.append(layer.long() * len(gains) + i)
         unit.append(torch.tensor([[0.0], [0.0], [g]]).expand(3, LAYERS))
         travel.append(torch.stack([layer * DZ, (layer + 1) * DZ]) / g)
+        onward.append(torch.stack([LAYERS - 1 - layer, LAYERS - layer]) * DZ / g)
     cells = torch.cat(cells).to(device)
     return VolumeFlow(
         (LAYERS, 1, len(gains)), cells, torch.cat(unit, 1).float().to(device),
-        torch.zeros_like(cells), waves, torch.cat(travel, 1).to(device), **kw,
+        torch.zeros_like(cells), waves, torch.cat(travel, 1).to(device),
+        onward_mm=torch.cat(onward, 1).to(device), **kw,
     )  # fmt: skip
 
 
@@ -85,6 +87,48 @@ def test_the_history_is_that_of_spins_followed_one_by_one(device, beat):
     assert got[0] > 2.0 and (np.diff(got) < 1e-9).all(), "fresh where it enters, less on its way"
 
 
+def followed(wave, frame, gain, beat_s, pulses=6000, fine=20):
+    """Spins on a line, walked back over ``pulses`` repetitions and excited where they were inside."""
+    start = (np.arange(LAYERS * 40) + 0.5) / 40 * DZ
+    now = (frame + 0.5) / len(wave) * beat_s
+    t = now - (np.arange(pulses * fine) + 0.5) * TR / fine
+    speed = 10.0 * gain * np.asarray(wave)[np.floor(t / beat_s % 1 * len(wave)).astype(int)]
+    back = np.concatenate([[0.0], np.cumsum(speed) * TR / fine])[::fine]
+    mz, e1 = np.ones_like(start), math.exp(-TR / T1)
+    for n in range(pulses, 0, -1):
+        inside = (start - back[n] >= 0) & (start - back[n] <= LAYERS * DZ)
+        mz = 1 + (np.where(inside, mz * math.cos(FLIP), mz) - 1) * e1
+    return mz.reshape(LAYERS, -1).mean(1) / steady()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(
+    "wave", [[60.0, 20.0, -15.0, 5.0, 5.0], [30.0, -30.0], [100.0, -15.0, -15.0], [-20.0, -40.0]],
+    ids=["turns round", "no net flow", "runs back in diastole", "always back"],
+)  # fmt: skip
+def test_blood_that_turns_round_has_the_history_of_spins_followed_back_and_forth(device, wave):
+    gains, worst = (1.0, 0.3), 0.0
+    flow = column(wave, gains=gains, device=device, heartbeat=Heartbeat(900.0))
+    for frame in range(len(wave)):
+        got = enhancement(flow, frame).reshape(2, LAYERS)
+        want = np.stack([followed(wave, frame, g, 0.9) for g in gains])
+        worst = max(worst, np.abs(got / want - 1).max())
+        one_way = np.stack([followed(np.abs(wave), frame, g, 0.9) for g in gains])
+        assert np.abs(one_way / want - 1).max() > 0.2, "the test can see the turn"
+    assert worst < 1e-2
+
+
+def test_a_reversal_leaves_the_other_vessels_alone():
+    flow = column([40.0, 10.0], heartbeat=Heartbeat(900.0))
+    two = replace(flow, waves_cm_s=[[40.0, 10.0], [40.0, -10.0]], vessel=(flow.cells >= 8).long())
+    assert np.array_equal(enhancement(two, 0)[:8], enhancement(flow, 0)[:8])
+    # A speed that never turns gives the same either way it is followed.
+    one = np.arange(LAYERS)
+    fill = [torch.full((LAYERS,), v, dtype=torch.float64) for v in (FLIP, T1)]
+    got = flow._back_and_forth(torch.as_tensor(one), 0, TR, *fill).numpy()
+    assert np.abs(got / enhancement(flow, 0) - 1).max() < 5e-3
+
+
 def test_a_slab_of_one_layer_has_the_inflow_of_the_slice():
     v = np.array([1.0, 7.0, 25.0, 300.0, 900.0])
     z = torch.zeros(1, dtype=torch.int64)
@@ -131,7 +175,8 @@ def test_velocity_and_grid():
 def test_refusals():
     flow = column([10.0, 30.0])
     for change, match in (
-        ({"waves_cm_s": [-1.0]}, "not negative"),
+        ({"waves_cm_s": [-1.0], "onward_mm": None}, "onward_mm"),
+        ({"waves_cm_s": [math.nan]}, "finite"),
         ({"frame": 2}, "frame must be"),
         ({"unit": flow.unit.double()}, "unit must be"),
         ({"cells": flow.cells * 0}, "listed twice"),

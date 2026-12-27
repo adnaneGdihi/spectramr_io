@@ -42,6 +42,7 @@ from spectramr_io.vessel_flow import (
     _positions,
     _regions,
     _wall_share,
+    turning,
     waveform,
 )  # fmt: skip
 from spectramr_io.vessel_path import (
@@ -143,7 +144,14 @@ def _cell(maps: Any) -> tuple[float, float, float]:
 
 
 def _through(
-    layers: list, blood: list, name: str, sign: float, profile: str, jet: Jet | None, z: np.ndarray
+    layers: list,
+    blood: list,
+    name: str,
+    sign: float,
+    profile: str,
+    jet: Jet | None,
+    z: np.ndarray,
+    onward: bool,
 ) -> Tube:
     """The vessel ``name`` that the anatomy draws through the layers, followed from the reference
     layer up and down as far as it is there."""
@@ -180,8 +188,9 @@ def _through(
     for i in order:
         before[i] = entry
         entry += dz / carried[held.index(i)]
-    fresh = order[0] == (0 if sign > 0 else len(layers) - 1)
-    cells, unit, travel = [], [], []
+    ends = (0, len(layers) - 1) if sign > 0 else (len(layers) - 1, 0)
+    fresh, leaves = order[0] == ends[0], order[-1] == ends[1]
+    cells, unit, travel, ahead = [], [], [], []
     for n, i in enumerate(held):
         index, gain = parts[i][0], gains[i]
         moving = gain > 0
@@ -196,7 +205,14 @@ def _through(
         travel.append(
             torch.stack([near, far]) if fresh else torch.full((2, len(gain)), math.inf).to(near)
         )
-    return Tube(torch.cat(cells), torch.cat(unit, 1), torch.cat(travel, 1))
+        rest = entry / gain.double()
+        ahead.append(torch.stack([rest - far, rest - near]).clamp_min(0.0))
+        if not leaves:
+            ahead[-1] = torch.full_like(ahead[-1], math.inf)
+    return Tube(
+        torch.cat(cells), torch.cat(unit, 1), torch.cat(travel, 1),
+        torch.cat(ahead, 1) if onward else None,
+    )  # fmt: skip
 
 
 def _axis(parts: dict, held: list[int], z: np.ndarray, y: Any, x: Any) -> tuple:
@@ -261,10 +277,10 @@ def vessel_flow(
             "vessel_flow: the flow through a slab sets the speed of a jet, not peak_cm_s"
         )
     found, waves = [], []
+    turns = any(waveform(table[n], (i + 0.5) / frames) < 0 for n in tubes for i in range(frames))
     for name, path in tubes.items():
         vessel, own = table[name], jet if jet is not None and jet.vessel == name else None
-        if vessel.shape != "pulse" or min(vessel.systolic_cm_s, vessel.diastolic_cm_s) < 0:
-            raise ValueError(f"vessel_flow: {name!r} reverses; a slab takes flow in one direction")
+        waves.append([waveform(vessel, (i + 0.5) / frames) for i in range(frames)])
         if path is not None:
             faces = (z[0] - _cell(ref)[2] / 2, z[-1] + _cell(ref)[2] / 2)
             if (across := cells_across(path, faces, _cell(ref))) < _CELLS:
@@ -272,19 +288,19 @@ def vessel_flow(
                     f"vessel_flow: {name!r} has {across:.1f} cells per diameter, at least {_CELLS:g} "
                     "are needed; take a finer matrix or thinner layers (several to a partition)"
                 )
-            found.append(along(path, y, x, z, _cell(ref), profile=profile, jet=own))
+            found.append(along(path, y, x, z, _cell(ref), profile=profile, jet=own, onward=turns))
         elif vessel.direction[0] or vessel.direction[1] or not vessel.direction[2]:
             raise ValueError(f"vessel_flow: {name!r} must run along z, or along a path")
         else:
             sign = math.copysign(1.0, vessel.direction[2])
-            found.append(_through(layers, blood, name, sign, profile, own, z))
-        waves.append([waveform(vessel, (i + 0.5) / frames) for i in range(frames)])
+            found.append(_through(layers, blood, name, sign, profile, own, z, turns))
     record = {
         "status": "assumption", "profile": profile,
         "vessels": {n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in tubes},
         "paths": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()},
         "at_rest": sorted(set(drawn) - set(tubes)), "stack": stack_identity(layers),
     }  # fmt: skip
+    record |= turning(table, tubes)
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.centre_mm, jet.length_mm]
     return VolumeFlow(
@@ -292,8 +308,16 @@ def vessel_flow(
         torch.cat([t.unit for t in found], 1),
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
         torch.cat([t.travel_mm for t in found], 1),
-        heartbeat=heartbeat, inflow=inflow, record=record,
+        heartbeat=heartbeat, inflow=inflow, record=record, onward_mm=_onward(found),
     )  # fmt: skip
+
+
+def _onward(tubes: Sequence[Tube]) -> Any:
+    """``VolumeFlow.onward_mm`` of ``tubes``, None where they were followed one way only."""
+    import torch
+
+    rows = [t.onward_mm for t in tubes]
+    return None if rows[0] is None else torch.cat(rows, 1)
 
 
 def slice_flow(
@@ -307,6 +331,10 @@ def slice_flow(
 
     (y, x), z, size = _positions(maps), _heights([maps]), _cell(maps)
     found, waves = [], []
+    turns = any(
+        waveform(table[n], (i + 0.5) / frames) < 0
+        for n in maps.record["vessel_paths"] for i in range(frames)
+    )  # fmt: skip
     for name, path in maps.record["vessel_paths"].items():
         if name in VESSELS and tuple(table[name].direction) != tuple(VESSELS[name].direction):
             raise ValueError(
@@ -320,13 +348,15 @@ def slice_flow(
         if own is not None and own.centre_mm is None:
             s = near_path(path, y, x, z, size)[1]
             own = replace(own, centre_mm=float((s.min() + s.max()) / 2))
-        found.append(along(path, y, x, z, size, profile=profile, jet=own, carry=False))
+        found.append(
+            along(path, y, x, z, size, profile=profile, jet=own, carry=False, onward=turns)
+        )
         waves.append([waveform(table[name], (i + 0.5) / frames) for i in range(frames)])
     return VolumeFlow(
         (1, *maps.pd.shape), torch.cat([t.cells for t in found]),
         torch.cat([t.unit for t in found], 1),
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
-        torch.cat([t.travel_mm for t in found], 1), heartbeat=heartbeat,
+        torch.cat([t.travel_mm for t in found], 1), heartbeat=heartbeat, onward_mm=_onward(found),
     )  # fmt: skip
 
 
