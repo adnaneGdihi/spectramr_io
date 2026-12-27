@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
+  negative responses (`relative_amplitudes`), draining veins (`Veins`), networks that correlate
+  (`Rest(between=...)`), and the truth of a series as `percent_change`, `correlation`, `vein_fraction`
+  and `vein_courses`. Off by default, without change.
 - Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
   has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
   the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.

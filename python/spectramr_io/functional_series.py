@@ -18,6 +18,7 @@ import numpy as np
 
 from spectramr_io import dispatch
 from spectramr_io.functional_basis import frames, play_basis, taylor_bound
+from spectramr_io.functional_components import activity, steady_signal, voxel_truth
 from spectramr_io.functional_layout import (
     PHYSIO_WEIGHT,
     checked,
@@ -31,9 +32,14 @@ from spectramr_io.functional_noise import draw_noise
 from spectramr_io.functional_nuisance import Nuisance, draw_nuisance, draw_poses
 from spectramr_io.functional_paradigm import Rest, hrf_kernel, region_courses, task_response
 from spectramr_io.functional_play import shared_basis
-from spectramr_io.functional_regions import FunctionalSpec, draw_regions, truth_maps
-from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, published_r2_prime, t2_prime_map
-from spectramr_io.functional_values import FIELDS_T
+from spectramr_io.functional_regions import FunctionalSpec, placed_regions, truth_maps
+from spectramr_io.functional_tissue import (
+    OTHER_3T,
+    R2_PRIME_3T,
+    check_r2_prime,
+    chosen_t2_prime,
+    published_record,
+)
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 __all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
@@ -108,7 +114,10 @@ class FunctionalSeries:
     ``motion`` ``(volume, 3)`` tx, ty (mm), rz (deg); ``b0_shift_hz`` ``(volume, slice)``, the
     uniform field added to the scanner's static ``b0_hz`` at the echo time; ``noise_ratio``
     ``(slice, ny, nx)``, the physiological noise over the signal at the echo time, None without
-    ``Nuisance.noise``."""
+    ``Nuisance.noise``. ``percent_change`` ``(slice, ny, nx)``: the change of a voxel's signal at the
+    echo time at sustained activity (rest: at one standard deviation), %, veins included, without the
+    field; ``vein_fraction`` ``(slice, ny, nx)`` and ``vein_courses`` ``(volume, slice, region)``, None
+    without ``FunctionalSpec.veins``; ``correlation`` ``(region, region)`` of a :class:`Rest`."""
 
     kspace: Any
     activation: Any
@@ -122,6 +131,10 @@ class FunctionalSeries:
     record: dict
     simulated: bool = True
     noise_ratio: Any = None
+    percent_change: Any = None
+    vein_fraction: Any = None
+    vein_courses: Any = None
+    correlation: Any = None
 
     def magnitude(self) -> Any:
         """Root-sum-of-squares images ``(volume, slice, ny, nx)`` of the fully sampled series."""
@@ -160,7 +173,7 @@ def functional_series(
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]
     nuisance = Nuisance() if nuisance is None else nuisance
     checked(maps, scanner, protocol, order)
-    _check_r2_prime(r2_prime, float(maps[0].field_t))
+    check_r2_prime(r2_prime, float(maps[0].field_t))
     device, slices = maps[0].pd.device, len(maps)
     thick = float(maps[0].slice_mm)
     seq = protocol.sequence(thick)
@@ -185,11 +198,13 @@ def functional_series(
     at_echo = starts + protocol.te_ms * 1e-3
     every = np.concatenate([when, at_echo[..., None]], -1)
 
-    masks = draw_regions(maps, spec)
+    masks, places = placed_regions(maps, spec)
     count = len(masks)
     conditions = spec.conditions(count)
     amplitude, sizes = spec.amplitudes(float(maps[0].field_t))
-    course = amplitude * region_courses(spec.paradigm, spec.hrf, conditions, every, spec.seed)
+    parts = activity(maps, spec, masks, amplitude, every)
+    cells, course = parts.cells, parts.falls
+    prime = [chosen_t2_prime(m, r2_prime) for m in maps]
     other = draw_nuisance(nuisance, every, volume_s * protocol.volumes)
     poses = draw_poses(nuisance.motion, protocol.volumes, nuisance.seed)
     drawn = None
@@ -202,9 +217,9 @@ def functional_series(
     kspace, worst = None, 0.0
     levels = np.empty((protocol.volumes, slices, len(since)), np.float32)
     for s, slice_maps in enumerate(maps):
-        here = [q for q in range(count) if bool(masks[q, s].any())]
-        weights = [masks[q, s].float() for q in here]
-        orders = [order] * len(here)
+        here = torch.nonzero(cells[:, s].flatten(1).any(1)).flatten().tolist()
+        weights = [cells[q, s].float() for q in here]
+        orders = [order + parts.more[q] for q in here]
         # Inside a region the grey weight of the physiology is 1, and it rides on the region.
         c = course[:, s, :-1][..., here] - (other["r2_per_s"][:, s, :-1, None] if physio else 0.0)
         if physio:
@@ -223,7 +238,7 @@ def functional_series(
         kw = {
             "matrix": protocol.matrix,
             "threads": threads,
-            "t2_prime_ms": _t2_prime(slice_maps, r2_prime),
+            "t2_prime_ms": prime[s],
         }
         this = of_slice(scanner, s, slices, slice_maps)
         out = None
@@ -258,49 +273,31 @@ def functional_series(
     grid = torch.zeros((*kspace.shape[:3], ny * nx), dtype=kspace.dtype, device=device)
     grid[..., torch.as_tensor(place, device=device)] = kspace
     truth = truth_maps(masks, amplitude, maps[0].oversample)
-    echo = -1
+    truth |= voxel_truth(
+        parts, steady_signal(maps, protocol, prime), protocol.te_ms, maps[0].oversample, spec
+    )
+    at_te = torch.as_tensor(course[..., -1, :], dtype=torch.float32, device=device)
     return FunctionalSeries(
         kspace=grid.reshape(*grid.shape[:3], ny, nx),
         **truth,
-        courses=torch.as_tensor(course[..., echo, :], dtype=torch.float32, device=device),
+        courses=at_te[..., :count],
+        vein_courses=None if parts.veins is None else at_te[..., count:],
         design=torch.as_tensor(
             _design(spec, conditions, at_echo), dtype=torch.float32, device=device
         ),
         slice_times_s=starts,
         motion=poses,
-        b0_shift_hz=other["b0_hz"][..., echo],
+        b0_shift_hz=other["b0_hz"][..., -1],
         noise_ratio=None if drawn is None else drawn.ratio_map(maps, protocol.te_ms * 1e-3),
         record={
             **_record(protocol, spec, nuisance, slices, order, worst, r2_prime, method),
             "amplitude": sizes,
+            "places": places,
+            "veins": parts.veins,
             "physiological_noise": None if drawn is None else drawn.record,
-            "r2_prime_published": _published(maps) if r2_prime == "published" else None,
+            "r2_prime_published": published_record(maps) if r2_prime == "published" else None,
         },
     )
-
-
-def _check_r2_prime(r2_prime: Any, field_t: float) -> None:
-    if r2_prime is not False and r2_prime not in ("published", "assumed"):
-        raise ValueError(f"r2_prime is 'published', 'assumed' or False, got {r2_prime!r}")
-    if r2_prime == "published" and not FIELDS_T[0] <= field_t <= FIELDS_T[1]:
-        raise ValueError(
-            f"r2_prime='published': no T2* was measured at {field_t} T, only from {FIELDS_T[0]} to "
-            f"{FIELDS_T[1]} T; 'assumed' takes R2' in proportion to the field"
-        )
-
-
-def _t2_prime(maps: Any, r2_prime: Any) -> Any:
-    if r2_prime is False:
-        return None
-    return t2_prime_map(maps, table=None if r2_prime == "assumed" else r2_prime)
-
-
-def _published(maps: Any) -> list[dict]:
-    """The R2' of each slice, 1/s at the field, with the T2* it follows from."""
-    return [
-        {n: {"r2_prime_per_s": rate, "t2_star": asdict(v)} for n, (rate, v) in found.items()}
-        for found in map(published_r2_prime, maps)
-    ]
 
 
 def _design(spec: Any, conditions: list[int], at_echo: np.ndarray) -> np.ndarray:

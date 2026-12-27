@@ -33,7 +33,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 |---|---|
 | R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
 | Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread between patients and regions |
-| Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion |
+| Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion; or [networks](#networks-along-the-cortex) |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
 | Breathing and cardiac R2* share (`functional_layout.PHYSIO_WEIGHT`) | grey 1, white 0.4, CSF 1.5 |
 | `Nuisance.typical` | gain drift 1 %, frequency drift 3 Hz, breathing 0.15 1/s and 1 Hz, cardiac 0.1 1/s and 0.2 Hz |
@@ -121,6 +121,39 @@ and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles
 part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
 Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
 
+## Networks along the cortex
+
+```python
+from spectramr_io.functional_networks import Veins
+from spectramr_io.functional_paradigm import Rest
+
+rest = FunctionalSpec(Rest(networks=2, between=-0.3), seed=1, networks=("default_mode", "motor"))
+task = FunctionalSpec(blocks(on_s=20, off_s=20, count=5), seed=1, networks=("motor",),
+                      relative_amplitudes=(1.0, -0.45), veins=Veins())
+```
+
+`networks` replaces the drawn discs by the nodes of `functional_networks.NETWORKS`: `default_mode` (4), `motor` (2)
+and `visual` (2), at published MNI places (arXiv 1603.01077, arXiv 2611.17211). A region holds the grey cells within
+`radius_mm` of its node **along the ribbon**, through grey matter alone and into the neighbouring slices, so it follows
+the folds and does not jump a sulcus. Regions do not overlap and leave lesions out. `record["places"]` names each
+region with its place, and `moved_mm`, how far it lies from the node: a node outside the slices goes to the nearest
+cortex in them, so take slices that hold the network. In the thin ribbon few voxels are more than half active;
+`region_fraction` and `percent_change` keep the rest.
+
+A `Rest` gives each network a fluctuation of its own, `between` correlates them (below 0: opposed), and `correlation` in
+the result is the true matrix. For a task, network `i` follows condition `i`. `relative_amplitudes` scales each region;
+below 0 the response is negative (`NEGATIVE_RATIO`, -0.45, read off a figure of a 3 T study, NeuroImage 94:263).
+
+`Veins` gives a tenth of the cells of a region, those beside CSF first, a larger and later response: the ratio of vessels
+to tissue of 10.1002/mrm.1910380220 (9.5 at 0.5 T, 9.7 at 1.5 T, 4.6 at 4 T; interpolated at 3 T, above 4 T the last one)
+and a delay of 1.3 s (10.1097/00001756-199806220-00010). `vein_fraction` and `vein_courses` are its truth.
+
+`percent_change` is exact for the cells of a voxel, veins included: the change of their summed signal at the echo time at
+sustained activity. It leaves out the field across the voxel and the blur of the image.
+
+ASSUMPTIONS: the transfer of MNI places by the semi-axes of the brain, 4 mm scatter of the nodes and 15 % of the reach
+between patients, a reach of 20 mm, the correlation of 0.7, the share of cells with a vein.
+
 ## Time series without a simulation per volume
 
 `K(t, s) = K0(s) + sum_q sum_{m=1}^{M} (c_q(t) s)^m / m! K_q(s)`: `K0` is the play of the slice,
@@ -139,6 +172,8 @@ of a slice do not depend on its proton density, so its weighted copies share the
 transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
 within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
 off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
+On a Tesla P100, 4 slices of 64 x 64, 4 coils and 110 volumes with `Nuisance.typical` (69 poses) take 3.3 s and 0.9 GB,
+against 33 s and 0.3 GB with `"tissues"`; a still head takes 0.2 s. The plays of the poses are 97 % of the time.
 
 ## Result (`FunctionalSeries`)
 

@@ -81,20 +81,38 @@ class HRF:
 @dataclass(frozen=True)
 class Rest:
     """Resting state: ``networks`` slow fluctuations in ``band_hz``, each shared by
-    ``regions_per_network`` regions whose courses correlate by ``correlation`` within a network.
+    ``regions_per_network`` regions (default 2) whose courses correlate by ``correlation`` within a
+    network. The fluctuations of two networks correlate by ``between``, below 0 for networks that
+    oppose each other, so their regions by ``correlation * between``. All ASSUMPTIONS.
     The amplitude of a region is the standard deviation of its change of R2*."""
 
     networks: int = 2
-    regions_per_network: int = 2
+    regions_per_network: int | None = None
     correlation: float = 0.7
     band_hz: tuple[float, float] = (0.01, 0.1)
+    between: float = 0.0
 
     def __post_init__(self) -> None:
         low, high = self.band_hz
-        if self.networks < 1 or self.regions_per_network < 1:
+        if self.networks < 1 or self.per_network < 1:
             raise ValueError(f"Rest: needs at least one network and region, got {self}")
         if not 0 <= self.correlation <= 1 or not 0 < low < high:
             raise ValueError(f"Rest: correlation in [0, 1] and 0 < low < high: {self}")
+        # Below this no such correlation matrix exists.
+        low, high = (-1.0 / (self.networks - 1), 1.0) if self.networks > 1 else (0.0, 0.0)
+        if not low <= self.between <= high:
+            raise ValueError(f"Rest: between must be in [{low:.3g}, {high:.3g}] here: {self}")
+
+    @property
+    def per_network(self) -> int:
+        return 2 if self.regions_per_network is None else self.regions_per_network
+
+    def correlations(self, conditions: list[int]) -> np.ndarray:
+        """``(region, region)``: how the courses of regions of the networks ``conditions`` correlate."""
+        of = np.asarray(conditions)
+        out = self.correlation * np.where(of[:, None] == of, 1.0, self.between)
+        np.fill_diagonal(out, 1.0)
+        return out
 
 
 def hrf_kernel(hrf: HRF, delays: tuple[float, float] | None = None) -> np.ndarray:
@@ -145,19 +163,26 @@ def _tones(generator: Any, band: tuple[float, float], times: np.ndarray) -> np.n
 
 
 def region_courses(
-    paradigm: Any, hrf: HRF, conditions: list[int], times_s: Any, seed: int
+    paradigm: Any, hrf: HRF, conditions: list[int], times_s: Any, seed: int, delay_s: float = 0.0
 ) -> np.ndarray:
     """``(*times_s.shape, region)``: the course of each region, in units of its amplitude.
     ``conditions[q]`` is the condition (task) or network (rest) that region ``q`` follows. The same
-    seed gives the same courses at any times."""
+    seed gives the same courses at any times; they come ``delay_s`` later."""
     import torch
 
-    times = np.asarray(times_s, dtype=np.float64)
+    times = np.asarray(times_s, dtype=np.float64) - delay_s
     g = torch.Generator().manual_seed(int(seed))
     out = np.zeros((*times.shape, len(conditions)))
     if isinstance(paradigm, Rest):
         shared = [_tones(g, paradigm.band_hz, times) for _ in range(paradigm.networks)]
         share = paradigm.correlation
+        if paradigm.between:
+            # The square root of the correlation matrix of the networks.
+            matrix = np.full((paradigm.networks,) * 2, paradigm.between)
+            np.fill_diagonal(matrix, 1.0)
+            size, axes = np.linalg.eigh(matrix)
+            mix = (axes * np.sqrt(size.clip(0.0))) @ axes.T
+            shared = list(np.tensordot(mix, np.stack(shared), 1))
         for q, network in enumerate(conditions):
             own = _tones(g, paradigm.band_hz, times)
             out[..., q] = math.sqrt(share) * shared[network] + math.sqrt(1 - share) * own
