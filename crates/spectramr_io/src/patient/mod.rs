@@ -23,6 +23,8 @@ mod stroke;
 pub mod tissue;
 mod tumour;
 pub mod values;
+pub mod ventricle;
+mod wall;
 
 use crate::core::error::{Error, Result};
 pub use diseases::Disease;
@@ -49,12 +51,14 @@ pub struct Spec {
     /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
     /// [`states::CV`] for all four.
     pub tissue_cv: Option<[f64; 4]>,
+    /// How a heart works; `None` is a healthy one whose infarct moves like the rest.
+    pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
     pub also: Vec<Disease>,
 }
 
 /// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
-/// end-diastole, 1 end-systole). The geometry deforms with both; the tissue values do not.
+/// end-diastole, 1 end-systole, more after a long pause). The geometry deforms with both; the tissue values do not.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Phase {
     pub breath: f64,
@@ -185,9 +189,12 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         ));
     }
     let Phase { breath, beat } = req.phase;
-    for (name, at, moves) in [("breath", breath, a.moves.0), ("beat", beat, a.moves.1)] {
-        if !(0.0..=1.0).contains(&at) {
-            return refuse(format!("{name} must be in [0, 1], got {at}"));
+    for (name, at, moves, most) in [
+        ("breath", breath, a.moves.0, 1.0),
+        ("beat", beat, a.moves.1, heart::STRONGEST),
+    ] {
+        if !(0.0..=most).contains(&at) {
+            return refuse(format!("{name} must be in [0, {most}], got {at}"));
         }
         if at != 0.0 && !moves {
             return refuse(format!(
@@ -228,13 +235,17 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         put(&mut record, "tissue_cv_status", Rec::S(status.into()));
     }
     let mut scene = Scene::default();
+    let hit = parts.iter().find(|p| p.row.name == "infarct");
+    ventricle::belongs(spec, a.name, hit.is_some())?;
+    let hit = hit.map(|p| heart::region(&p.spec, &mut p.draws()));
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
         &mut scene,
         &mut record,
         z,
         req.phase,
-    );
+        (spec, hit),
+    )?;
     let mut ctx = Ctx {
         spec,
         anat: &anat,

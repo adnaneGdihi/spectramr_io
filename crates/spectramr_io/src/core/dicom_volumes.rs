@@ -8,13 +8,16 @@
 //! left-handed (row, column, slice) frame, a reflection of the first, and no FSL sign convention
 //! is applied.
 
-use super::dicom::{Error, Header, pixel_samples, read_header, series_headers};
-use super::dicom_geometry::{Slice, dot, normal};
+use super::dicom::{Error, Header, bad, pixel_samples, read_header, series_headers};
+use super::dicom_geometry::{Slice, dot, normal, volume, xyz_affine};
 use super::dicom_plan::{Float, Plan, no_ellipsis, not_bare, plan_files};
+use super::dicom_series::any_headers;
 use super::dicom_source::Source;
 use super::dicom_split::{Group, split};
-use super::reader::{Attr, Attrs, shape_attr};
+use super::geometry::Affine;
+use super::reader::{Attr, Attrs, f64_array, shape_attr};
 use super::select::{Ax, Selector};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
@@ -27,7 +30,7 @@ fn int(v: Option<i64>) -> Attr {
     v.map_or(Attr::None, Attr::Int)
 }
 
-/// The record of volume `g`: what `list_dicom` gives and `attrs["volume"]` holds.
+/// The record of volume `g`: what `attrs["volume"]` holds and `list_dicom` adds to.
 fn describe(files: &[Header], g: &Group) -> Attrs {
     let s = &g.slices[0];
     let h = &files[s.file];
@@ -60,6 +63,89 @@ fn describe(files: &[Header], g: &Group) -> Attrs {
     ]
 }
 
+/// One volume: its own headers only, so that a series of many volumes is not copied per volume.
+pub struct Volume {
+    pub name: String,
+    /// How many volumes its file or folder holds.
+    pub held: usize,
+    pub files: Arc<Vec<Header>>,
+    slices: Vec<Slice>,
+    record: Attrs,
+}
+
+impl Volume {
+    fn of(files: &[Header], g: &Group, held: usize) -> Self {
+        let mut used: Vec<usize> = g.slices.iter().map(|s| s.file).collect();
+        used.sort_unstable();
+        used.dedup();
+        let place = |s: &Slice| Slice {
+            file: used.partition_point(|&f| f < s.file),
+            ..*s
+        };
+        Volume {
+            name: g.name.clone(),
+            held,
+            slices: g.slices.iter().map(place).collect(),
+            files: Arc::new(used.iter().map(|&f| files[f].clone()).collect()),
+            record: describe(files, g),
+        }
+    }
+
+    pub fn n_slices(&self) -> usize {
+        self.slices.len()
+    }
+
+    /// The RAS affine of its (x, y, z) array; none when its slices have no place or no uniform one.
+    fn place(&self) -> Option<Affine> {
+        let v = volume(&self.files, Some(self.slices.clone()), true).ok()?;
+        v.affine.map(|a| xyz_affine(&a))
+    }
+
+    /// The record, `affine` and `acquisition`, and the file of the first slice (none of a buffer).
+    fn listing(mut self) -> (Attrs, Option<PathBuf>) {
+        let affine = self
+            .place()
+            .map_or(Attr::None, |a| f64_array(&[4, 4], a.into_iter().flatten()));
+        let s = &self.slices[0];
+        let h = &self.files[s.file];
+        self.record.push(("affine".into(), affine));
+        self.record
+            .push(("acquisition".into(), Attr::Dict(h.acq(s.frame).writable())));
+        let file = match &h.src {
+            Source::Path(p) => Some(p.clone()),
+            Source::Bytes(_) => None,
+        };
+        (self.record, file)
+    }
+
+    /// MagneticFieldStrength of its first slice, in tesla.
+    pub fn field_strength(&self) -> Option<f64> {
+        let s = self.slices.first()?;
+        self.files[s.file].acq(s.frame).b0
+    }
+
+    /// Its read plan, always over (slice, row, column).
+    pub fn plan(
+        &self,
+        label: &Path,
+        index: &[Ax],
+        float: Option<Float>,
+        rescale: bool,
+    ) -> Res<Plan> {
+        let mut p = plan_files(
+            self.files.clone(),
+            Some(self.slices.clone()),
+            label,
+            true,
+            index,
+            float,
+            rescale,
+        )?;
+        p.volume = self.record.clone();
+        Ok(p)
+    }
+}
+
 fn headers(src: &Source) -> Res<(Arc<Vec<Header>>, Vec<Group>)> {
     let files = match src.series_dir() {
         Some(dir) => series_headers(dir)?,
@@ -69,10 +155,12 @@ fn headers(src: &Source) -> Res<(Arc<Vec<Header>>, Vec<Group>)> {
     Ok((files, groups))
 }
 
-/// The record of every volume of a file or folder, in the order of series and instance.
-pub fn list(src: &Source) -> Res<Vec<Attrs>> {
+/// The record and one file of every volume of a file or folder, in the order of series and
+/// instance. A volume whose slices form no stack is listed without an affine.
+pub fn list(src: &Source) -> Res<Vec<(Attrs, Option<PathBuf>)>> {
     let (files, groups) = headers(src)?;
-    Ok(groups.iter().map(|g| describe(&files, g)).collect())
+    let of = |g| Volume::of(&files, g, groups.len()).listing();
+    Ok(groups.iter().map(of).collect())
 }
 
 /// `volumes` in a message: at most a dozen names.
@@ -100,35 +188,40 @@ pub fn listed(e: Error, files: &[Header]) -> Error {
     }
 }
 
-/// The read of one volume: its own headers only, so that a series of many volumes is not copied.
-fn plan_of(
-    src: &Source,
-    files: &[Header],
-    g: &Group,
-    index: &[Ax],
-    float: Option<Float>,
-    rescale: bool,
-) -> Res<Plan> {
-    let mut used: Vec<usize> = g.slices.iter().map(|s| s.file).collect();
-    used.sort_unstable();
-    used.dedup();
-    let place = |s: &Slice| Slice {
-        file: used.partition_point(|&f| f < s.file),
-        ..*s
+fn named<'a>(src: &Source, groups: &'a [Group], name: &str) -> Res<&'a Group> {
+    groups.iter().find(|g| g.name == name).ok_or_else(|| {
+        Error::Key(format!(
+            "{} has no volume {name:?}; it holds {}",
+            src.label().display(),
+            names(groups)
+        ))
+    })
+}
+
+/// The volume of `src` called `name`, or its only one; several and no name raise with the names.
+pub fn one(src: &Source, name: Option<&str>) -> Res<Volume> {
+    let (files, groups) = headers(src)?;
+    let g = match (name, &groups[..]) {
+        (Some(n), _) => named(src, &groups, n)?,
+        (None, [g]) => g,
+        _ => {
+            return bad(format!(
+                "{} holds {} volumes and the record names none: {}",
+                src.label().display(),
+                groups.len(),
+                names(&groups)
+            ));
+        }
     };
-    let slices = g.slices.iter().map(place).collect();
-    let own = used.iter().map(|&f| files[f].clone()).collect();
-    let mut p = plan_files(
-        Arc::new(own),
-        Some(slices),
-        src.label(),
-        true,
-        index,
-        float,
-        rescale,
-    )?;
-    p.volume = describe(files, g);
-    Ok(p)
+    Ok(Volume::of(&files, g, groups.len()))
+}
+
+/// Every volume of the folder `dir`; none when it holds no DICOM file.
+pub fn all(dir: &Path) -> Res<Vec<Volume>> {
+    let files = any_headers(dir)?;
+    let groups = split(&files)?;
+    let of = |g| Volume::of(&files, g, groups.len());
+    Ok(groups.iter().map(of).collect())
 }
 
 /// The read plans of the volumes called `wanted`, in that order; `None` is all of them.
@@ -143,21 +236,15 @@ pub fn open(
     let index = &sel.items;
     no_ellipsis(index)?;
     let (files, groups) = headers(src)?;
-    let find = |n: &String| {
-        groups.iter().find(|g| g.name == *n).ok_or_else(|| {
-            Error::Key(format!(
-                "{} has no volume {n:?}; it holds {}",
-                src.label().display(),
-                names(&groups)
-            ))
-        })
-    };
     let picked: Vec<&Group> = match wanted {
-        Some(w) => w.iter().map(find).collect::<Res<_>>()?,
+        Some(w) => w
+            .iter()
+            .map(|n| named(src, &groups, n))
+            .collect::<Res<_>>()?,
         None => groups.iter().collect(),
     };
     let plan = |g: &Group| {
-        let p = plan_of(src, &files, g, index, float, rescale)?;
+        let p = Volume::of(&files, g, groups.len()).plan(src.label(), index, float, rescale)?;
         Ok((g.name.clone(), p))
     };
     let mut plans = picked.into_iter().map(plan).collect::<Res<Vec<_>>>()?;

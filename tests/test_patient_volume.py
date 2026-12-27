@@ -36,6 +36,18 @@ def test_the_centre_slice_is_the_2d_patient_bit_for_bit(anatomy, pathology):
     assert one.slice_mm == 4.0 and one.record["volume"]["z_mm"] == 0.0
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="no GPU")
+@pytest.mark.parametrize(("anatomy", "pathology"), PATIENTS)
+def test_the_slices_of_one_launch_are_those_of_a_launch_each(anatomy, pathology):
+    """A slice that misses a lesion has fewer rows than one that meets it."""
+    spec = pt.PatientSpec(anatomy, pathology, 3)
+    stack = volume(spec, 9, 4.0, device="cuda")
+    for i in (0, 4, 6, 8):
+        one = volume(spec, 1, 4.0, device="cuda", offset=i - 4)[0]
+        for name in FIELDS:
+            assert torch.equal(getattr(stack[i], name), getattr(one, name)), (i, name)
+
+
 @pytest.mark.parametrize(
     ("anatomy", "pathology", "seed", "slice_mm"),
     [

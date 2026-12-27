@@ -19,15 +19,15 @@ crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit t
 crates/spectramr_io/src/core/cifti.rs,107,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
 crates/spectramr_io/src/core/convert.rs,40,cpu,impl,R-CORE-008,Sequential byte swap and NIfTI scale wrappers over cast_kernel
-crates/spectramr_io/src/core/dicom.rs,297,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
-crates/spectramr_io/src/core/dicom_acq.rs,176,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
+crates/spectramr_io/src/core/dicom.rs,302,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
+crates/spectramr_io/src/core/dicom_acq.rs,193,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,72,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,63,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
 crates/spectramr_io/src/core/dicom_codec.rs,198,cpu,owner,R-CORE-111,"Compressed syntaxes, frame sizes and fragments per frame"
 crates/spectramr_io/src/core/dicom_codec_tests.rs,105,cpu,test-support,R-CORE-111,"Known streams, truncation and corruption of the DICOM decoders"
 crates/spectramr_io/src/core/dicom_elements.rs,120,cpu,owner,R-CORE-043,Named DICOM elements without pixels
 crates/spectramr_io/src/core/dicom_fill.rs,61,cpu,impl,R-CORE-040,Parallel decode of the picked DICOM slices into one buffer
-crates/spectramr_io/src/core/dicom_geometry.rs,182,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
+crates/spectramr_io/src/core/dicom_geometry.rs,201,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
 crates/spectramr_io/src/core/dicom_j2k.rs,83,cpu,impl,R-CORE-111,JPEG 2000 lossless frames over hayro-jpeg2000
 crates/spectramr_io/src/core/dicom_jpeg.rs,70,cpu,impl,R-CORE-111,"JPEG lossless frames over jpeg-decoder, with the checks it lacks"
 crates/spectramr_io/src/core/dicom_jpegls.rs,104,cpu,impl,R-CORE-111,JPEG-LS markers and coding parameters
@@ -35,24 +35,26 @@ crates/spectramr_io/src/core/dicom_jpegls_scan.rs,293,cpu,impl,R-CORE-111,JPEG-L
 crates/spectramr_io/src/core/dicom_label.rs,130,cpu,impl,R-CORE-112,"Image type, part, time position and acquisition number of a frame"
 crates/spectramr_io/src/core/dicom_mosaic.rs,114,cpu,owner,R-CORE-113,Siemens mosaic tiles and their positions
 crates/spectramr_io/src/core/dicom_names.rs,192,cpu,impl,R-CORE-112,Volume names from the factors that differ
+crates/spectramr_io/src/core/dicom_one.rs,56,cpu,owner,R-CORE-115,"One volume or one slice of a DICOM folder for a dataset, its headers kept in the reader cache"
+crates/spectramr_io/src/core/dicom_one_tests.rs,92,cpu,test-support,R-CORE-115,"Slice reads against the volume, and rewritten or added files"
 crates/spectramr_io/src/core/dicom_pixel_at.rs,181,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
 crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,105,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
 crates/spectramr_io/src/core/dicom_pixels.rs,144,cpu,owner,R-CORE-039,"Stored samples to output samples with mask, sign, rescale"
 crates/spectramr_io/src/core/dicom_plan.rs,300,cpu,owner,R-CORE-040,"DICOM read plan, indexing and parallel decode"
 crates/spectramr_io/src/core/dicom_quantise.rs,231,cpu,impl,R-CORE-114,Array values to 8- or 16-bit samples with a slope and its error
 crates/spectramr_io/src/core/dicom_rle.rs,73,cpu,impl,R-CORE-111,RLE frames (PS3.5 Annex G)
-crates/spectramr_io/src/core/dicom_series.rs,129,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
+crates/spectramr_io/src/core/dicom_series.rs,140,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,145,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
-crates/spectramr_io/src/core/dicom_source.rs,174,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
+crates/spectramr_io/src/core/dicom_source.rs,184,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
 crates/spectramr_io/src/core/dicom_split.rs,172,cpu,impl,R-CORE-112,Groups DICOM frames into volumes and time points
 crates/spectramr_io/src/core/dicom_split_tests.rs,109,cpu,test-support,R-CORE-112,Tests of grouping and names
 crates/spectramr_io/src/core/dicom_tags.rs,293,cpu,owner,R-CORE-041,Tag access and Enhanced MR per-frame planes
 crates/spectramr_io/src/core/dicom_tests.rs,341,cpu,test-support,R-CORE-037;R-CORE-040,DICOM reader unit tests and synthetic file writers
-crates/spectramr_io/src/core/dicom_volumes.rs,178,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
-crates/spectramr_io/src/core/dicom_write_tags.rs,242,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
+crates/spectramr_io/src/core/dicom_volumes.rs,265,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
+crates/spectramr_io/src/core/dicom_write_tags.rs,249,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
 crates/spectramr_io/src/core/dicom_writer.rs,220,cpu,owner,R-CORE-114,Writes a volume as a DICOM MR series
-crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
+crates/spectramr_io/src/core/dtype.rs,229,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
 crates/spectramr_io/src/core/error.rs,94,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
@@ -128,7 +130,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,258,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,259,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -218,7 +220,7 @@ crates/spectramr_io/src/core/read_cache_device.rs,160,cpu,impl,R-CORE-016,Device
 crates/spectramr_io/src/core/read_cache_device_items.rs,219,cpu,owner,R-CORE-016,Device item tier bookkeeping
 crates/spectramr_io/src/core/read_cache_device_tests.rs,115,cpu,test-support,R-CORE-016,Device tier tests
 crates/spectramr_io/src/core/read_cache_items.rs,214,cpu,owner,R-CORE-015,Item tier with Belady or LRU
-crates/spectramr_io/src/core/read_cache_memo.rs,128,cpu,owner,R-CORE-017,Memo slot for derived values
+crates/spectramr_io/src/core/read_cache_memo.rs,131,cpu,owner,R-CORE-017,Memo slot for derived values
 crates/spectramr_io/src/core/read_cache_memo_tests.rs,170,cpu,test-support,R-CORE-017,Memo slot tests
 crates/spectramr_io/src/core/read_cache_plan.rs,150,cpu,impl,R-CORE-015,Loader schedule and cursor
 crates/spectramr_io/src/core/read_cache_racy.rs,66,cpu,impl,R-CORE-014,Racy-timestamp fingerprint rule

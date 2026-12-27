@@ -7,19 +7,23 @@ the host sampler, a CUDA device the kernel; nothing is copied between them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import astuple, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io.heart_function import HeartFunction
 from spectramr_io.tissue_maps import TissueMaps, slab
 
 __all__ = [
     "Disease",
+    "HeartFunction",
     "PatientSpec",
     "TissueMaps",
     "disease_masks",
     "list_patients",
     "render_patient",
+    "render_phases",
     "tissue_table",
 ]
 
@@ -69,6 +73,9 @@ class PatientSpec:
     tissue_cv: float | tuple[float, float, float, float] | None = None
     #: Further diseases of the same patient, as :class:`Disease`.
     also: tuple[Disease, ...] = ()
+    #: How a heart works (ejection fraction, wall motion of an infarct); None is a healthy one whose
+    #: infarct moves like the rest.
+    heart: HeartFunction | None = None
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -146,6 +153,19 @@ def render_patient(
     )  # fmt: skip
 
 
+def render_phases(
+    spec: PatientSpec, phases: Sequence[tuple[float, float]], *, matrix: int | tuple[int, int],
+    fov_mm: float | tuple[float, float], field_t: float, slice_index: int = 0, oversample: int = 2,
+    device: Any = "cpu",
+) -> list[TissueMaps]:  # fmt: skip
+    """``render_patient`` at each of ``phases``, sampled together."""
+    return render_slices(
+        spec, matrix, fov_mm, field_t, oversample, device,
+        [{"slice_index": slice_index, "phase": p} for p in phases],
+        op="patient_twin.render_phases",
+    )  # fmt: skip
+
+
 def render_slice(
     spec: PatientSpec,
     matrix: int | tuple[int, int],
@@ -160,34 +180,74 @@ def render_slice(
     phase: tuple[float, float] = (0.0, 0.0),
 ) -> TissueMaps:
     """One slice: at ``slice_index``, or, as a slice of a volume, at ``z_mm``."""
+    return render_slices(
+        spec, matrix, fov_mm, field_t, oversample, device,
+        [{"slice_index": slice_index, "z_mm": z_mm, "phase": phase}], op=op,
+    )[0]  # fmt: skip
+
+
+def render_slices(
+    spec: PatientSpec,
+    matrix: int | tuple[int, int],
+    fov_mm: float | tuple[float, float],
+    field_t: float,
+    oversample: int,
+    device: Any,
+    slices: Sequence[Mapping[str, Any]],
+    *,
+    op: str,
+) -> list[TissueMaps]:
+    """The slices of one patient that ``slices`` list by ``slice_index`` or ``z_mm``, and ``phase``,
+    sampled in one launch."""
     dev = dispatch.device_of(device=device, op=op)
     ny, nx = _pair(matrix, int)
     fov = _pair(fov_mm, float)
-    built = _native.patient_build(
-        spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
-        spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t), slice_index,
-        oversample, z_mm, spec.knee_adc,
-        phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
-        also=_further(spec.also),
-    )  # fmt: skip
-    if (fat := built.get("fat_table")) is None:
-        return _sampled(built, fov, field_t, oversample, dev)
-    if z_mm is not None:
-        raise ValueError(f"{op}: a slice of a fatty liver is two pools already; it has no volume")
-    pools = slab(
-        [_sampled(b, fov, field_t, oversample, dev) for b in (built, {**built, "table": fat})]
-    )
+    if spec.heart is not None and not isinstance(spec.heart, HeartFunction):
+        raise TypeError(f"patient_twin: heart is a HeartFunction, got {spec.heart!r}")
+    built = []
+    for one in slices:
+        phase, z_mm = one.get("phase", (0.0, 0.0)), one.get("z_mm")
+        built.append(_native.patient_build(
+            spec.anatomy, spec.pathology, spec.seed, spec.stage, spec.severity, spec.hours,
+            spec.territory, spec.contrast_agent, (ny, nx), fov, float(field_t),
+            one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
+            phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
+            also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
+        ))  # fmt: skip
+        if z_mm is not None and "fat_table" in built[-1]:
+            raise ValueError(
+                f"{op}: a slice of a fatty liver is two pools already; it has no volume"
+            )
+    whole = _sampled(built, fov, field_t, oversample, dev)
+    if "fat_table" not in built[0]:
+        return whole
+    fat = [{**b, "table": b["fat_table"]} for b in built]
+    pools = [
+        slab(pair) for pair in zip(whole, _sampled(fat, fov, field_t, oversample, dev), strict=True)
+    ]
     # ``pools`` tells ``tissue_ops.stack`` that the layers are not z slices.
-    return replace(pools, record={**pools.record, "pools": "water_fat"})
+    return [replace(p, record={**p.record, "pools": "water_fat"}) for p in pools]
 
 
-def _sampled(built: dict, fov: tuple, field_t: float, oversample: int, dev: Any) -> TissueMaps:
+def _sampled(
+    built: list[dict], fov: tuple, field_t: float, oversample: int, dev: Any
+) -> list[TissueMaps]:
     import torch
 
-    cells = built["cells"]
-    maps = torch.empty((6, *cells), dtype=torch.float32, device=dev)
-    labels = torch.empty(cells, dtype=torch.uint8, device=dev)
+    cells = built[0]["cells"]
+    maps = torch.empty((len(built), 6, *cells), dtype=torch.float32, device=dev)
+    labels = torch.empty((len(built), *cells), dtype=torch.uint8, device=dev)
     dispatch.op(RENDER, maps, labels, built=built)
+    names = tuple(_native.patient_labels())
+    return [
+        _maps(b, m, marks, fov, field_t, oversample, names)
+        for b, m, marks in zip(built, maps, labels, strict=True)
+    ]
+
+
+def _maps(
+    built: dict, maps: Any, labels: Any, fov: tuple, field_t: float, oversample: int, names: tuple
+) -> TissueMaps:
     t1, t2, pd, adc, ppm, lesion = maps.unbind(0)
     return TissueMaps(
         t1_ms=t1,
@@ -201,7 +261,7 @@ def _sampled(built: dict, fov: tuple, field_t: float, oversample: int, dev: Any)
         field_t=float(field_t),
         fov_mm=fov,
         slice_mm=built["slice_mm"],
-        label_names=tuple(_native.patient_labels()),
+        label_names=names,
         record=built["record"],
         oversample=oversample,
     )

@@ -31,6 +31,14 @@ impl Draws {
         }
     }
 
+    /// A block that no disease takes, `block` well above the length of their table.
+    pub fn own(seed: u64, block: u64) -> Self {
+        Draws {
+            stream: Stream::from_owner_seed(seed),
+            next: block << 32,
+        }
+    }
+
     /// Uniform in `[0, 1)`.
     pub fn unit(&mut self) -> f64 {
         let mut v = [0.0];

@@ -140,30 +140,30 @@
   },
   {
    "key": "nist_mrf",
-   "path": "external/nist_mrf",
+   "path": "external/nist_mrf/MRF_invivo_anon",
    "scan": {
-    "kind": "files",
-    "subject": "stem"
+    "kind": "dicom",
+    "folders": [
+     "subject"
+    ]
    },
    "dataset": {
     "name": "nist_mrf",
     "kind": "nist_mrf",
-    "description": "T1/T2 maps (no PD), 20 subj + NMR-validated phantom",
+    "description": "MRF maps (M0, T1, T2, B1) of 20 participants; the phantom maps are not indexed",
     "source": {
      "origin": "NIST MRF (mds2-3379)",
      "url": "https://data.nist.gov/pdr/lps/ark:/88434/mds2-3379",
      "access_tier": "open"
     },
-    "domain": "brain + phantom",
+    "domain": "brain",
     "standards": [
-     "dicom",
-     "nifti"
+     "dicom"
     ],
     "data_kinds": [
      "mrf",
      "qmaps",
-     "image",
-     "phantom"
+     "image"
     ],
     "representation": "image",
     "acquisition": {
@@ -186,12 +186,11 @@
     },
     "requirements": {
      "readers": [
-      "dicom",
-      "nifti"
+      "dicom"
      ],
      "needs_extraction": false,
      "approx_disk_gb": 0.843,
-     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=16 data_root=databases/external/nist_mrf/extracted download=incomplete; download reason: marker lists only docs/landing-page files (mds2-3379) \u2014 no imaging/archive; re-download; MRF_invivo_anon / MRF_phantom_anon zips also unpacked at top level (1736 DICOM) in addition to extracted/; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+     "notes": "one record per map folder, subject from the Subj_NN folder: 160 records of 20 subjects, two sets of maps each (test and retest); the phantom (MRF_phantom_anon) and the 16 NIfTI copies of single maps, whose names carry no subject, are outside this root; vendors and sites not recorded; pairing unverified (recorded as none)"
     },
     "counts": {},
     "splits": {
@@ -202,10 +201,7 @@
    "layout": {
     "container": "per_volume",
     "files": {
-     "extension_set": [
-      ".ima",
-      ".nii.gz"
-     ]
+     "extension_set": []
     },
     "array": {}
    }

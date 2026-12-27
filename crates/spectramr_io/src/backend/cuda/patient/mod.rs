@@ -14,33 +14,29 @@ pub(crate) static MODULE: Module = Module {
     kernels: &["pt_render"],
 };
 
-/// Device pointers: `rows` float64, `table` float32, `maps` float32 `(6, cells)`, `labels` uint8.
+/// Device pointers: `rows` and `heads` (7 per scene: `Warp::flat`, the height) float64, `table`
+/// float32, `maps` float32 `(scene, 6, cells)`, `labels` uint8 `(scene, cells)`.
 pub struct Buffers {
     pub rows: u64,
+    pub heads: u64,
     pub table: u64,
     pub maps: u64,
     pub labels: u64,
 }
 
-/// Enqueue the sampling of `nrow` scene rows on `grid`; `warp` is `Warp::flat`.
+/// Enqueue the sampling of `scenes` scenes of `nrow` rows each on `grid`, whose `z` is not read.
 pub fn render(
     (device, stream): (i32, u64),
-    nrow: usize,
-    warp: [f64; 6],
+    (scenes, nrow): (usize, usize),
     grid: &Grid,
     b: &Buffers,
 ) -> Result<()> {
     let l = Launch::new(&MODULE, device, stream)?;
-    let [cx, cy, cz, radius, amp, width] = warp.map(Arg::D);
     let mut args = [
         Arg::P(b.rows),
         u(nrow),
-        cx,
-        cy,
-        cz,
-        radius,
-        amp,
-        width,
+        Arg::P(b.heads),
+        u(scenes),
         Arg::P(b.table),
         u(grid.cells.0),
         u(grid.cells.1),
@@ -48,9 +44,13 @@ pub fn render(
         Arg::D(grid.step.1),
         Arg::D(grid.origin.0),
         Arg::D(grid.origin.1),
-        Arg::D(grid.z),
         Arg::P(b.maps),
         Arg::P(b.labels),
     ];
-    l.run("pt_render", grid_checked(grid.len())?, BLOCK, &mut args)
+    l.run(
+        "pt_render",
+        grid_checked(scenes * grid.len())?,
+        BLOCK,
+        &mut args,
+    )
 }
