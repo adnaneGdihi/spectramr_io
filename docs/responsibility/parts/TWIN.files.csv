@@ -71,12 +71,13 @@ crates/spectramr_io/src/pulseq/events.rs,223,cpu,impl,R-TWIN-009,The event table
 crates/spectramr_io/src/pulseq/ext.rs,89,cpu,impl,R-TWIN-009,[EXTENSIONS]
 crates/spectramr_io/src/pulseq/lines.rs,90,cpu,impl,R-TWIN-009,"The file as numbered, non-comment lines grouped by section"
 crates/spectramr_io/src/pulseq/md5.rs,39,cpu,impl,R-TWIN-009,MD5 (RFC 1321) of a byte string as lowercase hex
-crates/spectramr_io/src/pulseq/mod.rs,40,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
+crates/spectramr_io/src/pulseq/mod.rs,42,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
 crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
 crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
 crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
 crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
+crates/spectramr_io/src/pulseq/sampled.rs,34,cpu,impl,R-TWIN-009,The gradients of a sequence on a uniform raster
 crates/spectramr_io/src/pulseq/shapes.rs,81,cpu,impl,R-TWIN-009,[SHAPES]
 crates/spectramr_io/src/pulseq/tests.rs,74,cpu,test-support,R-TWIN-009,Unit tests
 crates/spectramr_io/src/pulseq/timeline.rs,209,cpu,impl,R-TWIN-009,"The played sequence, one entry per excitation and per ADC. k starts at 0 at the RF centre of the excitation and chang..."
@@ -85,7 +86,7 @@ crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient wave
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
 crates/spectramr_io/src/py/patient.rs,203,cpu,glue,R-TWIN-003,Python bindings of patient
 crates/spectramr_io/src/py/patient_cuda.rs,193,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
-crates/spectramr_io/src/py/pulseq.rs,127,cpu,glue,R-TWIN-009,Python bindings of pulseq
+crates/spectramr_io/src/py/pulseq.rs,142,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,138,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
 crates/spectramr_io/src/py/saturation_cuda.rs,69,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
@@ -119,7 +120,8 @@ python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a
 python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/phase_contrast_volume.py,146,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
-python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/pulseq.py,131,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/saturation_check.py,168,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,55,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
@@ -137,10 +139,13 @@ python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
 python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,430,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
-python/spectramr_io/sequence_blocks.py,220,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,299,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,308,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
+python/spectramr_io/sequence_safety.py,177,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
+python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values

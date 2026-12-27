@@ -3,6 +3,8 @@ crates/spectramr_io/src/backend/cuda/runtime/sense_normal.cuh,95,cuda,impl,R-DEG
 crates/spectramr_io/src/backend/cuda/solvers/bssfp.cu,239,cuda,impl,R-SOLVERS-013,Kernel of the phase-cycled bSSFP fits; the arithmetic of `cpu_bssfp.rs` and `bssfp_planet.rs`
 crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-001,Strides and the chunked reduction every solver module shares
 crates/spectramr_io/src/backend/cuda/solvers/complex.cuh,7,cuda,impl,R-SOLVERS-013,"Complex products of double2 for the kernels of qmri, krylov, sparsity and the basis fits"
+crates/spectramr_io/src/backend/cuda/solvers/contrast.cu,98,cuda,impl,R-SOLVERS-028,The closed forms on the device.
+crates/spectramr_io/src/backend/cuda/solvers/contrast.rs,72,cuda,impl,R-SOLVERS-028,Launches `ct_formula`.
 crates/spectramr_io/src/backend/cuda/solvers/denoised.rs,141,cuda,impl,R-SOLVERS-004,A stepped solve on device tensors over one workspace
 crates/spectramr_io/src/backend/cuda/solvers/dft.cuh,90,cuda,impl,R-SOLVERS-001,Butterflies of radix 2 to 16 in registers
 crates/spectramr_io/src/backend/cuda/solvers/dixon.cu,128,cuda,impl,R-SOLVERS-013,Kernels of the two-point Dixon steps; the arithmetic of `solvers/qmri/cpu_dixon.rs`
@@ -14,7 +16,7 @@ crates/spectramr_io/src/backend/cuda/solvers/field.rs,532,cuda,impl,R-SOLVERS-00
 crates/spectramr_io/src/backend/cuda/solvers/field_regions.cu,145,cuda,impl,R-SOLVERS-005,Kernels of the quality-guided unwrapping; the arithmetic of `solvers/field/cpu_regions.rs`
 crates/spectramr_io/src/backend/cuda/solvers/field_regions.rs,120,cuda,impl,R-SOLVERS-005,"The quality-guided unwrapping on CUDA: launches, kernel module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,201,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
-crates/spectramr_io/src/backend/cuda/solvers/fit.rs,316,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
+crates/spectramr_io/src/backend/cuda/solvers/fit.rs,320,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,233,cuda,impl,R-SOLVERS-007,The device kernel of the AMARES fit.
 crates/spectramr_io/src/backend/cuda/solvers/fit_amares_sums.cu,150,cuda,impl,R-SOLVERS-007,The sample sums of the AMARES fit on the device.
 crates/spectramr_io/src/backend/cuda/solvers/fit_dsc.cu,67,cuda,impl,R-SOLVERS-007,The device kernel of the residue function.
@@ -22,8 +24,9 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_lcm.cu,307,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/fit_lcm.rs,137,cuda,impl,R-SOLVERS-007,Launches of the metabolite basis fits.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lcm_model.cu,296,cuda,impl,R-SOLVERS-007,Rows and normal equations of the basis fits on the device.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lcm_team.cu,227,cuda,impl,R-SOLVERS-007,"Block-wide sums, DFT and dense solves of the basis fits."
-crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,232,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
-crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,84,cuda,impl,R-SOLVERS-007,The device launches of the Levenberg-Marquardt engine and of AMARES.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,236,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,87,cuda,impl,R-SOLVERS-007,The device launches of the Levenberg-Marquardt engine and of AMARES.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm_contrast.cu,171,cuda,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models on the device.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,230,cuda,impl,R-SOLVERS-007,"The models of `fit_lm.cu`, the rows of `solvers/fit/cpu_lm_models.rs`."
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_perfusion.cu,317,cuda,impl,R-SOLVERS-007,The diffusion and perfusion rows of the device Levenberg-Marquardt engine.
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
@@ -34,7 +37,7 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_spectral.rs,105,cuda,impl,R-SOL
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVERS-007,fit_varpro
 crates/spectramr_io/src/backend/cuda/solvers/forest.cuh,77,cuda,impl,R-SOLVERS-013;R-SOLVERS-005,"A maximum spanning forest with a number on each pair, by Boruvka; the forest of `solvers/forest.rs`"
-crates/spectramr_io/src/backend/cuda/solvers/gates.rs,61,cuda,test-support,R-SOLVERS-001,"Every lane's kernel modules and precision rows, for the compile and precision gates"
+crates/spectramr_io/src/backend/cuda/solvers/gates.rs,63,cuda,test-support,R-SOLVERS-001,"Every lane's kernel modules and precision rows, for the compile and precision gates"
 crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,136,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
 crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,125,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/gmap.cu,71,cuda,impl,R-SOLVERS-008,The kernels of `gmap.rs`; the arithmetic of `solvers/kspace/gmap_cpu.rs`
@@ -58,7 +61,7 @@ crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,161,cuda,impl,R-SO
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,317,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,99,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: energy peak, mirrored k-space and fold"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,98,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/mod.rs,287,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
+crates/spectramr_io/src/backend/cuda/solvers/mod.rs,288,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,283,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
@@ -114,7 +117,17 @@ crates/spectramr_io/src/solvers/algo/irgnm.rs,106,shared,impl,R-SOLVERS-004,Iter
 crates/spectramr_io/src/solvers/algo/mod.rs,60,shared,owner,R-SOLVERS-004,Algorithm modules
 crates/spectramr_io/src/solvers/algo/power.rs,92,shared,impl,R-SOLVERS-004,Operator norm: closed bound or power iteration
 crates/spectramr_io/src/solvers/algo/stop.rs,227,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
-crates/spectramr_io/src/solvers/check.rs,295,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
+crates/spectramr_io/src/solvers/check.rs,300,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
+crates/spectramr_io/src/solvers/contrast/asl_buxton.rs,125,cpu,impl,R-SOLVERS-028,`asl_buxton`: the general kinetic model.
+crates/spectramr_io/src/solvers/contrast/asl_cbf.rs,191,cpu,impl,R-SOLVERS-028,`asl_cbf`: the consensus formula.
+crates/spectramr_io/src/solvers/contrast/cest_asym.rs,125,cpu,impl,R-SOLVERS-028,`cest_asym` and the split of offsets into references and spectrum.
+crates/spectramr_io/src/solvers/contrast/cest_lorentzian.rs,167,cpu,impl,R-SOLVERS-028,`cest_lorentzian` and the shared Lorentzian run.
+crates/spectramr_io/src/solvers/contrast/cpu.rs,137,cpu,impl,R-SOLVERS-028,The closed forms on the host.
+crates/spectramr_io/src/solvers/contrast/mod.rs,103,cpu,owner,R-SOLVERS-028,"The lane: `Ops::formula`, the job and the row list."
+crates/spectramr_io/src/solvers/contrast/mtr.rs,57,cpu,impl,R-SOLVERS-028,`mtr`.
+crates/spectramr_io/src/solvers/contrast/mtsat.rs,103,cpu,impl,R-SOLVERS-028,`mtsat` (Helms).
+crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,87,cpu,impl,R-SOLVERS-028,`prf_temperature`.
+crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
 crates/spectramr_io/src/solvers/cpu_loops.rs,273,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/denoised/host.rs,105,cpu,impl,R-SOLVERS-004,A stepped solve on the host
 crates/spectramr_io/src/solvers/denoised/mod.rs,196,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
@@ -158,9 +171,10 @@ crates/spectramr_io/src/solvers/fit/cpu_amares_sums.rs,250,cpu,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/fit/cpu_basis.rs,116,cpu,impl,R-SOLVERS-001,The leading eigenvectors a dictionary is compressed to
 crates/spectramr_io/src/solvers/fit/cpu_dsc.rs,95,cpu,impl,R-SOLVERS-007,The residue function of a concentration curve and its summaries on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,204,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
-crates/spectramr_io/src/solvers/fit/cpu_lm.rs,296,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
+crates/spectramr_io/src/solvers/fit/cpu_lm.rs,325,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
+crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
 crates/spectramr_io/src/solvers/fit/cpu_lm_ivim.rs,173,cpu,impl,R-SOLVERS-007,The IVIM row of the Levenberg-Marquardt engine and its starting search.
-crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,59,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
+crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,67,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
 crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,299,cpu,impl,R-SOLVERS-007,The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 crates/spectramr_io/src/solvers/fit/cpu_lm_perfusion.rs,281,cpu,impl,R-SOLVERS-007,"The IVIM, extended Tofts and gamma-variate rows of the Levenberg-Marquardt engine."
 crates/spectramr_io/src/solvers/fit/cpu_match.rs,256,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
@@ -176,7 +190,7 @@ crates/spectramr_io/src/solvers/fit/ideal.rs,202,cpu,impl,R-SOLVERS-007,`ideal`:
 crates/spectramr_io/src/solvers/fit/ivim_lm.rs,53,cpu,impl,R-SOLVERS-007,`ivim_lm`: the bi-exponential fitted to all b-values at once.
 crates/spectramr_io/src/solvers/fit/ivim_segmented.rs,140,cpu,impl,R-SOLVERS-007,`ivim_segmented`: the two-step fit of intravoxel incoherent motion.
 crates/spectramr_io/src/solvers/fit/jobs.rs,265,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
-crates/spectramr_io/src/solvers/fit/jobs_lm.rs,106,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
+crates/spectramr_io/src/solvers/fit/jobs_lm.rs,118,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
 crates/spectramr_io/src/solvers/fit/lcm/background.rs,114,cpu,impl,R-SOLVERS-007,The HSVD model of the background a basis fit leaves in the first samples.
 crates/spectramr_io/src/solvers/fit/lcm/mod.rs,329,cpu,impl,R-SOLVERS-007,"The job, table layout and shared inputs of the metabolite basis fits."
 crates/spectramr_io/src/solvers/fit/lcm/model.rs,293,cpu,impl,R-SOLVERS-007,Rows and start of the basis fits on host slices.
@@ -186,7 +200,7 @@ crates/spectramr_io/src/solvers/fit/lcm/tests.rs,87,cpu,test-support,R-SOLVERS-0
 crates/spectramr_io/src/solvers/fit/lcm/voxel.rs,329,cpu,impl,R-SOLVERS-007,The metabolite basis fit of one voxel on host slices.
 crates/spectramr_io/src/solvers/fit/linfit.rs,97,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,144,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,330,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,331,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,107,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,89,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/ops_cpu.rs,114,cpu,impl,R-SOLVERS-007,[`Ops`](super::Ops) on the host.
@@ -324,7 +338,7 @@ crates/spectramr_io/src/solvers/methods/record.rs,198,shared,owner,R-SOLVERS-005
 crates/spectramr_io/src/solvers/methods/screen.rs,107,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,178,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,61,shared,impl,R-SOLVERS-005,zero_filled
-crates/spectramr_io/src/solvers/mod.rs,131,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
+crates/spectramr_io/src/solvers/mod.rs,134,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
 crates/spectramr_io/src/solvers/noncart/cg_sense_b0.rs,110,shared,impl,R-SOLVERS-005,cg_sense_b0
 crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,46,shared,impl,R-SOLVERS-005,cg_sense_nufft
 crates/spectramr_io/src/solvers/noncart/conjugate_phase.rs,56,shared,impl,R-SOLVERS-005,conjugate_phase
@@ -468,6 +482,7 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
+python/spectramr_io/thermometry.py,32,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
 tests/_krylov_problems.py,26,py,test-support,R-SOLVERS-007,Dense total-variation operators of the Krylov tests
 tests/_spectro_problems.py,131,py,test-support,R-SOLVERS-007,Simulated proton spectra from a density-matrix simulation.
 tests/_spectro_reference.py,171,py,test-support,R-SOLVERS-007,SciPy references of the metabolite basis fits.

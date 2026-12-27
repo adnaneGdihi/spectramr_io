@@ -19,6 +19,7 @@ use std::cell::Cell;
 pub use denoised::{DeviceSolve, denoised_bytes};
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod contrast;
 mod denoised;
 mod dynamic;
 mod field;

@@ -22,6 +22,39 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.
+- DICOM writing: `save(folder, array, format="dicom", affine=...)` and `write.write_dicom` store a volume
+  as a series of MR images, integers exactly and floats in 16 bits with a reported error bound. Patient and
+  study come only from a `source` file the caller names. `write.to_dicom_axes` takes a NIfTI volume over.
+- DICOM folders and files of several volumes (echoes, b-values and directions, inversion times, flip
+  angles, time points, magnitude and phase, series): `read.list_dicom` names them, `load(folder, key=name)`
+  reads one and `read.read_dicom_volumes` all. Siemens mosaics are cut into their slices.
+- DICOM pixels compressed with RLE, JPEG lossless, JPEG-LS lossless and JPEG 2000 lossless are read.
+- The minimum Rust version is 1.92 (was 1.89), which the new dependency `hayro-jpeg2000` needs.
+- Sequence families `radial` (uniform or golden angle, optional half spokes) and `spiral`
+  (time-optimal Archimedean interleaves), written with arbitrary gradient shapes. See
+  `docs/scanner-twin.md`.
+- `rf_design`: Shinnar-Le Roux pulses (small tip, excitation, inversion, refocusing; linear, minimum
+  and maximum phase) and multiband sums with Schroeder phases. See `docs/rf-design.md`.
+- `sequence_safety`: research estimates of nerve stimulation (SAFE with your hardware parameters;
+  the IEC 60601-2-33 hyperbolic limit) and of relative RF energy (B1+rms). Not a safety check. See
+  `docs/sequence-safety.md`.
+- `spectramr_io.measures`: organ volume, surface area and extents from label maps, ventricular
+  function and wall thickness by heart segment, and vessel flow from phase-contrast velocities.
+  Research calculations, not clinical measurements. See `docs/measures.md`.
+- `spectramr_io.fmri`: slice timing correction, a first-level GLM with AR(1) prewhitening, contrasts
+  and FDR or Bonferroni thresholds, tSNR, framewise displacement, DVARS, percent signal change and
+  seed correlation. CPU and CUDA. See `docs/fmri.md`.
+- `spectramr_io.fmri`: head motion correction with its parameters, slice timing correction, a
+  first-level GLM with AR(1) prewhitening, contrasts and FDR or Bonferroni thresholds, tSNR,
+  framewise displacement, DVARS, percent signal change and seed correlation. CPU and CUDA. See `docs/fmri.md`.
+- `read_nifti` attributes include `slice_start` and `slice_end`.
+- Bruker ParaVision: `read_bruker` (`fid`, `rawdata.job0`) and `read_bruker_2dseq` (images with their
+  slope, offset and LPS affine); `load` recognises the files and the experiment folder. No scanner raw
+  file was available to test on. See `docs/vendor-raw.md`.
+- Philips: `read_philips` (`.list`/`.data` raw exports) and `read_parrec` (PAR/REC images, V4 to V4.2). No
+  raw export was available to test on; `.raw`/`.lab` files are refused.
+- GE: `read_ge` reads P-files of header revisions 24 to 31 whose offsets are published; every other revision
+  and ScanArchive is refused by name. No P-file was available to test on.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.
@@ -100,7 +133,15 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- `spectramr_io.spatial`: deformable registration across contrasts and between people
+  (`register_deformable(metric="local_correlation")`), `invert_displacement`, `to_template` (rigid, affine,
+  deformable, both directions and quality measures), `transfer_labels`, `fuse_labels` and
+  `region_statistics`. CPU and CUDA. No lesion handling; research use.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
+  (`unring`), CPU and CUDA. See `docs/cleanup.md`.
+- `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
+  phase-encode pair), and `cleanup.correct_diffusion` (affine per volume with b-vector rotation).
 
 - The plan of a play is built 2 to 5 times faster, bit for bit as before: 60 ms instead of 224 to 305 for
   a spin echo of 128 lines at TR 487 ms. Counting excitations no longer samples every pulse, and threads that prepare different
@@ -110,6 +151,28 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   protocol reads nothing anew and reuses its plan on CUDA. The pulses `echo_moments` returns hold
   `excitation` and `refocusing` only.
 - `PhaseContrast.noise_std`: the noise level of every line, given without a `noise_seed` too.
+- Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
+  `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
+  Levenberg-Marquardt engine now holds up to 8 parameters.
+- `spectramr_io.elastography`: wave harmonic, curl and high-pass filters, direct Helmholtz inversion
+  to the complex shear modulus. CPU and CUDA. See `docs/elastography.md`.
+- `spectramr_io.diffusion.kurtosis`: diffusion kurtosis maps (MD, FA, MK, AK, RK). CPU and CUDA. See
+  `docs/diffusion.md`.
+- `spectramr_io.diffusion`: `fibre_response`, `csd` (constrained spherical deconvolution) and `peaks`.
+  CPU and CUDA.
+- `spectramr_io.diffusion`: deterministic (`track`) and probabilistic (`track_fod`) streamlines and
+  `write_tck`. CPU and CUDA; the writer is host only.
+- `spectramr_io.diffusion.noddi`: NODDI maps (intracellular fraction, orientation dispersion, free
+  water). CPU and CUDA.
+- `PulseqSequence.gradients`: the gradients of a `.seq` file as samples in T/m, for the stimulation
+  estimates; `sequence_safety.sequence_rf_exposure`: B1+rms of all its pulses. See `docs/sequence-safety.md`.
+- `mrd_stream`: the ISMRMRD (MRD) streaming session protocol, with a TCP server and client, decoding
+  under length and time limits, and 2-D Cartesian gridding. No authentication or encryption; loopback
+  unless `allow_remote=True`. Not tested against a scanner. See `docs/mrd-streaming.md`.
+- `spectramr_io.fmri`: `smooth` (by FWHM, inside a mask), F contrasts, a mixed-effects group model
+  (`fit_group`) and a sign-flip test with family-wise p values of voxels and clusters
+  (`sign_flip_test`). CPU and CUDA. See `docs/fmri.md`.
+- `spatial.mask_tools.components`: same labels, faster (18 times on sparse masks, about 2 on solid ones).
 
 ## [0.1.0]
 

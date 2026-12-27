@@ -105,7 +105,9 @@ fn slice_at(z: f64, instance: i64) -> Header {
         iop: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
         ps: Some([0.5, 0.75]),
         rescale: None,
-    }];
+    }]
+    .into();
+    h.acqs = vec![Default::default()].into();
     h
 }
 
@@ -113,7 +115,7 @@ fn slice_at(z: f64, instance: i64) -> Header {
 fn axial_stack_orders_by_position_and_measures_the_gap() {
     // InstanceNumber runs against +z; the volume still ascends along row x col = +z.
     let files = [slice_at(8.0, 1), slice_at(2.0, 3), slice_at(5.0, 2)];
-    let v = volume(&files, true).unwrap();
+    let v = volume(&files, None, true).unwrap();
     let order: Vec<usize> = v.slices.iter().map(|s| s.file).collect();
     assert_eq!(order, [1, 2, 0]);
     let want = [
@@ -129,18 +131,22 @@ fn axial_stack_orders_by_position_and_measures_the_gap() {
     // One slice has no gap: SliceThickness, else no slice spacing and no affine.
     let mut one = slice_at(2.0, 1);
     assert_eq!(
-        volume(std::slice::from_ref(&one), false).unwrap().spacing,
+        volume(std::slice::from_ref(&one), None, false)
+            .unwrap()
+            .spacing,
         Some((0.5, 0.75, None))
     );
     one.thickness = Some(1.5);
     assert_eq!(
-        volume(&[one], false).unwrap().spacing,
+        volume(&[one], None, false).unwrap().spacing,
         Some((0.5, 0.75, Some(1.5)))
     );
     let uneven = [slice_at(0.0, 1), slice_at(3.0, 2), slice_at(7.0, 3)];
-    assert!(matches!(volume(&uneven, true), Err(Error::Value(m)) if m.contains("not uniform")));
+    assert!(
+        matches!(volume(&uneven, None, true), Err(Error::Value(m)) if m.contains("not uniform"))
+    );
     let nan = [slice_at(0.0, 1), slice_at(f64::NAN, 2)];
-    assert!(volume(&nan, true).is_err());
+    assert!(volume(&nan, None, true).is_err());
 }
 
 pub(crate) fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> PathBuf {

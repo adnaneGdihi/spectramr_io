@@ -54,8 +54,23 @@ def ds(v: float) -> Any:
     return DSfloat(float(v), auto_format=True)
 
 
-def write(path, pixels, *, ts=EXPLICIT_VR_LITTLE_ENDIAN, bits_stored=None, instance=None, **tags):
-    """One Part 10 file; `pixels` (rows, cols) or (frames, rows, cols) in its stored dtype."""
+def write(
+    path,
+    pixels,
+    *,
+    ts=EXPLICIT_VR_LITTLE_ENDIAN,
+    bits_stored=None,
+    instance=None,
+    encoded=None,
+    fragments=1,
+    offset_table=True,
+    **tags,
+):
+    """One Part 10 file; `pixels` (rows, cols) or (frames, rows, cols) in its stored dtype.
+
+    A compressed `ts` takes `encoded`, the coded stream of each frame, stored in `fragments` items
+    per frame with or without a Basic Offset Table.
+    """
     _require()
     meta = FileMetaDataset()
     meta.TransferSyntaxUID = ts
@@ -77,7 +92,9 @@ def write(path, pixels, *, ts=EXPLICIT_VR_LITTLE_ENDIAN, bits_stored=None, insta
         d.InstanceNumber = instance
     for k, v in tags.items():
         setattr(d, k, v)
-    if ts == JPEG_BASELINE_8BIT:
+    if encoded is not None:
+        d.PixelData = encapsulate(encoded, fragments_per_frame=fragments, has_bot=offset_table)
+    elif ts == JPEG_BASELINE_8BIT:
         d.PixelData = encapsulate([b"\xff\xd8\xff\xd9"])
     else:
         order = ">" if ts == EXPLICIT_VR_BIG_ENDIAN else "<"

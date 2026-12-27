@@ -1,6 +1,6 @@
 // The rows of `ft_lm_*`, as `solvers/fit/cpu_lm_models.rs`; the loop is in `fit_lm.cu`.
 
-#define FT_LM 4
+#define FT_LM 8
 #define FT_E 64
 #define FT_M 128
 #define FT_ALIAS 6

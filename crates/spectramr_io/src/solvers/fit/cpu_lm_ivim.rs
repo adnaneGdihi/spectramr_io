@@ -2,7 +2,7 @@
 //! same arithmetic.
 
 use super::super::space::C32;
-use super::cpu_lm::{Carry, Model, Theta};
+use super::cpu_lm::{Carry, Model, Theta, wide};
 use super::jobs::{IVIM_GRID, MAX_E, MAX_LM, MAX_P};
 
 /// Golden steps of the search for `d_star`.
@@ -142,8 +142,8 @@ impl Model for Ivim<'_> {
         let (_, p, q) = self.amplitudes(z, &held, self.curve(d_star));
         let good = fitted && p + q > 0.0;
         *theta = match good {
-            true => [p + q, p / (p + q), d, d_star],
-            false => [1.0, 0.1, d, d_star],
+            true => wide([p + q, p / (p + q), d, d_star]),
+            false => wide([1.0, 0.1, d, d_star]),
         };
         good
     }
@@ -153,21 +153,21 @@ impl Model for Ivim<'_> {
         let b = self.b[k];
         let (u, v) = ((-b * th[3]).exp(), (-b * th[2]).exp());
         let unit = th[1] * u + (1.0 - th[1]) * v;
-        jac[0] = [
+        jac[0] = wide([
             unit,
             th[0] * (u - v),
             -b * th[0] * (1.0 - th[1]) * v,
             -b * th[0] * th[1] * u,
-        ];
+        ]);
         [th[0] * unit, 0.0]
     }
 
     /// `f`, `d`, `d_star`, `s0`.
     fn maps(&self, th: &Theta, scale: f64, maps: &mut Theta) {
-        *maps = [th[1], th[2], th[3], scale * th[0]];
+        *maps = wide([th[1], th[2], th[3], scale * th[0]]);
     }
 
     fn variances(&self, _: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta) {
-        *var = [cov[1][1], cov[2][2], cov[3][3], scale * scale * cov[0][0]];
+        *var = wide([cov[1][1], cov[2][2], cov[3][3], scale * scale * cov[0][0]]);
     }
 }
