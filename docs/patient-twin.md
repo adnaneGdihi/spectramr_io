@@ -689,7 +689,7 @@ data.record["scan_s"]                     # how long it took
 
 Between two R waves `views` lines, each with all its encodings, are read over and over; every phase then takes the readout
 of each line that is nearest to its middle (`cine.retrospective_plan`). So the lines of a phase come from many beats,
-each with its own stroke, systole and inflow history, and two phases of a short beat may share a readout with its noise. A
+each with its own stroke, systole and inflow history, and two phases of a short beat may share a readout with its noise; `data.readouts` `(phase, nz, ny)` numbers them. A
 heartbeat without `beats_ms` works too. `sampling` must then be one pattern `(nz, ny)`, and lines that are left out
 make the scan shorter. The truth of a phase is the flow at the mean speed on the axes, the mean area and the mean
 growth of its readouts, over all lines alike; the image weighs the beats of the central lines more, as a real one does. `ScannerErrors(motion=)`

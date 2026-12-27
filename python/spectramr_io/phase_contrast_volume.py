@@ -187,4 +187,5 @@ def acquire_volume_phase_contrast(
         magnitude=pd, coil_maps=coils, venc_cm_s=float(venc[0]), encodings=("reference", *axes),
         axes=axes, record=record, noise_std=levels, sampling=kept,
         spread_cm_s=spread, volume_flow_ml_s=through,
+        readouts=plan and plan.numbers(kspace.device).unflatten(1, (nz, ny)),
     )  # fmt: skip

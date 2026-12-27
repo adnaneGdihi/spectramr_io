@@ -135,6 +135,7 @@ def test_equal_beats_are_the_ideally_gated_scan(walls):
         layers, flow = patient(heartbeat=h, walls=None if walls is None else Walls(walls))
         scans.append(acquire_volume_phase_contrast(layers, SCANNER, flow=flow, views=views, **SCAN))
     ideal, regular, listed = scans
+    assert ideal.readouts is None
     change = ideal.kspace[1] - ideal.kspace[0]
     for scan in (regular, listed):
         error = float((scan.kspace - ideal.kspace).norm() / change.norm())
@@ -151,6 +152,7 @@ def test_two_phases_with_one_readout_share_its_noise():
     clean = acquire_volume_phase_contrast(layers, SCANNER, flow=flow, **kw)
     noise = (noisy.kspace - clean.kspace).flatten(3, 4)
     plan = gated_volume.plan(flow, np.ones((FRAMES, 2, NZ, N), bool), 8, 9.0 * 1e-3)
+    assert np.array_equal(noisy.readouts.flatten(1).cpu().numpy(), plan.number)
     shared = 0
     for p in range(FRAMES):
         for q in range(p):
@@ -176,6 +178,9 @@ def test_lines_left_out_make_the_scan_shorter_and_walls_have_a_truth():
     assert part.record["scan_s"] < 0.6 * full.record["scan_s"]
     assert not part.kspace[:, :, :, :, 1::2].any() and part.kspace[:, :, :, :, ::2].any()
     assert full.blood_fraction.shape == (FRAMES, NZ, N, N)
+    assert (part.readouts.cpu().numpy() >= 0).all(0)[half].all() and (
+        part.readouts[:, :, 1::2] == -1
+    ).all()
     # The truth of a phase is the flow at the mean of its readouts, here against the mean of their flows.
     plan = gated_volume.plan(flow, np.ones((FRAMES, 2, NZ, N), bool), VIEWS, 7e-3)
     for p in range(FRAMES):

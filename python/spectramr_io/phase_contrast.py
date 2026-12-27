@@ -40,7 +40,9 @@ class PhaseContrast:
     middle of each partition along +z, for the vessels of ``record["velocity_field"]["vessels"]``. Where walls move
     (``vessel_wall``), ``vessel_mask``, ``blood_fraction`` and ``magnitude`` have a phase axis in front and all truth is
     that of the lumen of the phase; ``coil_maps`` are ``(coil, layer, ny * os, nx * os)``, and
-    ``sampling`` ``(phase, encoding, nz, ny)`` bool are the lines read: the others are 0."""
+    ``sampling`` ``(phase, encoding, nz, ny)`` bool are the lines read: the others are 0. With ``views``,
+    ``readouts`` int64 ``(phase, nz, ny)`` numbers the readouts of the scan: phases that have the same one share its
+    noise, as noise that is added later must; -1 is a line not read."""
 
     kspace: Any
     velocity_cm_s: Any
@@ -57,6 +59,7 @@ class PhaseContrast:
     sampling: Any = None
     spread_cm_s: Any = None
     volume_flow_ml_s: Any = None
+    readouts: Any = None
 
 
 def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:

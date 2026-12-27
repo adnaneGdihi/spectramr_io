@@ -2282,7 +2282,7 @@ python/spectramr_io/fmri/quality.py,95,py,owner,R-FMRI-005,"tSNR, displacement, 
 python/spectramr_io/fmri/slice_timing.py,101,py,owner,R-FMRI-001,Header slice times and the phase-shift correction
 python/spectramr_io/fmri/smoothing.py,46,py,owner,R-FMRI-007,"Smoothing by full width at half maximum, inside a mask"
 python/spectramr_io/fmri/thresholds.py,120,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"
-python/spectramr_io/gated_volume.py,99,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
+python/spectramr_io/gated_volume.py,107,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
@@ -2335,7 +2335,7 @@ python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of t
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
-python/spectramr_io/phase_contrast_volume.py,190,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
+python/spectramr_io/phase_contrast_volume.py,191,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
 python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."

@@ -37,6 +37,14 @@ class Readouts:
         out[:, self.taken] = self.times + encoding * self.step_s
         return out
 
+    def numbers(self, device: Any) -> Any:
+        """``(phase, line)`` int64 of all lines: the readout of each, -1 for one that is not read."""
+        import torch
+
+        out = np.full((len(self.number), self.lines), -1, dtype=np.int64)
+        out[:, self.taken] = self.number
+        return torch.as_tensor(out, device=device)
+
     def share_noise(self, noise: Any) -> None:
         """Gives each line of ``(phase, coil, line, nx)`` the noise of the first phase with its readout."""
         import torch
