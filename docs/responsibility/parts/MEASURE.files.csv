@@ -1,0 +1,6 @@
+path,loc,backend,role,ids,summary
+python/spectramr_io/measures/__init__.py,23,py,glue,R-MEASURE-001,"The public names of spectramr_io.measures"
+python/spectramr_io/measures/cardiac.py,75,py,owner,R-MEASURE-002,"Summation of disks over frames"
+python/spectramr_io/measures/flow.py,67,py,owner,R-MEASURE-004,"Flow per frame and per beat"
+python/spectramr_io/measures/organ.py,125,py,owner,R-MEASURE-001,"Counts, Crofton surface and widths per label"
+python/spectramr_io/measures/wall.py,97,py,owner,R-MEASURE-003,"Sector areas to thickness in 16 segments"
