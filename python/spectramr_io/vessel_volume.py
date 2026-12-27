@@ -44,10 +44,18 @@ from spectramr_io.vessel_flow import (
     _wall_share,
     waveform,
 )  # fmt: skip
-from spectramr_io.vessel_path import Path, Tube, along, cells_across, near_path, profile_gain
+from spectramr_io.vessel_path import (
+    Path,
+    Tube,
+    along,
+    cells_across,
+    cerebral_paths,
+    near_path,
+    profile_gain,
+)
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
-__all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "vessel_flow"]
+__all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "slice_flow", "vessel_flow"]
 
 #: Cells per diameter below which a painted vessel loses too much of its flow in a bend.
 _CELLS = 2.0
@@ -120,21 +128,7 @@ def add_cerebral_paths(layers: Any) -> tuple[Any, ...]:
     layers = _checked(layers)
     if layers[0].record.get("anatomy") != "brain":
         raise ValueError("add_cerebral_paths needs a brain")
-    ax, ay, az = layers[0].record["pial_semi_axes_mm"]
-    bend = 0.12 * ax
-    turn = np.linspace(0.0, math.pi / 2, 24)
-    middle = np.stack(
-        [0.2 * ax + bend * (1 - np.cos(turn)), 0 * turn - 7.0, bend * np.sin(turn) - bend], 1
-    )
-    middle = np.vstack([[0.2 * ax, -7.0, -0.6 * az], middle, [0.68 * ax + 2.5, -7.0, 0.0]])
-    height = np.linspace(0.8 * az, -0.6 * az, 57)
-    behind = ay * np.sqrt(1 - (height / az) ** 2) - 2.0
-    paths = {
-        "middle_cerebral_left": Path(middle, 2.5),
-        "middle_cerebral_right": Path(middle * [-1.0, 1.0, 1.0], 2.5),
-        "anterior_cerebral": Path([[0.0, -0.45 * ay, -0.3 * az], [0.0, -0.45 * ay, 0.8 * az]], 2.0),
-        "sagittal_sinus": Path(np.stack([0 * height, behind, height], 1), 4.5),
-    }
+    paths = cerebral_paths(layers[0].record["pial_semi_axes_mm"])
     z, (y, x) = _heights(layers), _positions(layers[0])
     seen = {n: p for n, p in paths.items() if len(near_path(p, y, x, z, _cell(layers[0]))[0])}
     left_out = {"vessel_paths_left_out": sorted(set(paths) - set(seen))}
@@ -299,6 +293,40 @@ def vessel_flow(
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
         torch.cat([t.travel_mm for t in found], 1),
         heartbeat=heartbeat, inflow=inflow, record=record,
+    )  # fmt: skip
+
+
+def slice_flow(
+    maps: Any, table: Mapping[str, Vessel], *, frames: int, profile: str, jet: Jet | None,
+    heartbeat: Heartbeat | None,
+) -> VolumeFlow:  # fmt: skip
+    """The blood of one slice in the vessels painted along a path, as a slab of one layer. A cell has
+    the velocity in the middle of the slice, with the speed of ``table`` on the axis; its blood came
+    into the slice along its streamline. A stenosis is at the middle of the part in the slice."""
+    import torch
+
+    (y, x), z, size = _positions(maps), _heights([maps]), _cell(maps)
+    found, waves = [], []
+    for name, path in maps.record["vessel_paths"].items():
+        if name in VESSELS and tuple(table[name].direction) != tuple(VESSELS[name].direction):
+            raise ValueError(
+                f"vessel_velocity: {name!r} runs along its path; its direction is fixed"
+            )
+        own = jet if jet is not None and jet.vessel == name else None
+        if own is not None and own.peak_cm_s is not None:
+            raise ValueError(
+                "vessel_velocity: the flow along a path sets the speed of a jet, not peak_cm_s"
+            )
+        if own is not None and own.centre_mm is None:
+            s = near_path(path, y, x, z, size)[1]
+            own = replace(own, centre_mm=float((s.min() + s.max()) / 2))
+        found.append(along(path, y, x, z, size, profile=profile, jet=own, carry=False))
+        waves.append([waveform(table[name], (i + 0.5) / frames) for i in range(frames)])
+    return VolumeFlow(
+        (1, *maps.pd.shape), torch.cat([t.cells for t in found]),
+        torch.cat([t.unit for t in found], 1),
+        torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
+        torch.cat([t.travel_mm for t in found], 1), heartbeat=heartbeat,
     )  # fmt: skip
 
 

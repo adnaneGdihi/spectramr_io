@@ -17,7 +17,7 @@ crates/spectramr_io/src/backend/cuda/sequence/lines.rs,277,cuda,glue,R-TWIN-002,
 crates/spectramr_io/src/backend/cuda/sequence/step.cu,127,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
 crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
 crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
-crates/spectramr_io/src/backend/cuda/sequence/waves.rs,249,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
+crates/spectramr_io/src/backend/cuda/sequence/waves.rs,250,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
 crates/spectramr_io/src/kernels/saturation/action.rs,105,cpu,impl,R-TWIN-021,Gaps and trains and the steady state by acting on states
 crates/spectramr_io/src/kernels/saturation/cell.rs,278,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
 crates/spectramr_io/src/kernels/saturation/lineshape.rs,116,cpu,impl,R-TWIN-021,Absorption lineshapes of a bound pool
@@ -43,7 +43,7 @@ crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pul
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
 crates/spectramr_io/src/kernels/sequence/propagate.rs,309,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
 crates/spectramr_io/src/kernels/sequence/readout.rs,177,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
-crates/spectramr_io/src/kernels/sequence/tests.rs,409,cpu,test-support,R-TWIN-002,Unit tests
+crates/spectramr_io/src/kernels/sequence/tests.rs,434,cpu,test-support,R-TWIN-002,Unit tests
 crates/spectramr_io/src/patient/abdomen.rs,156,cpu,impl,R-TWIN-003,Abdomen and its liver pathologies
 crates/spectramr_io/src/patient/body.rs,243,cpu,impl,R-TWIN-003,Tissues and shapes that the trunk anatomies share
 crates/spectramr_io/src/patient/brain.rs,229,cpu,impl,R-TWIN-003,The analytic brain
@@ -72,9 +72,9 @@ crates/spectramr_io/src/pulseq/ext.rs,89,cpu,impl,R-TWIN-009,[EXTENSIONS]
 crates/spectramr_io/src/pulseq/lines.rs,90,cpu,impl,R-TWIN-009,"The file as numbered, non-comment lines grouped by section"
 crates/spectramr_io/src/pulseq/md5.rs,39,cpu,impl,R-TWIN-009,MD5 (RFC 1321) of a byte string as lowercase hex
 crates/spectramr_io/src/pulseq/mod.rs,42,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
-crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
-crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
-crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
+crates/spectramr_io/src/pulseq/parse.rs,260,cpu,impl,R-TWIN-009,The reader
+crates/spectramr_io/src/pulseq/played.rs,176,cpu,impl,R-TWIN-009,The blocks as played
+crates/spectramr_io/src/pulseq/program.rs,244,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
 crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
 crates/spectramr_io/src/pulseq/sampled.rs,34,cpu,impl,R-TWIN-009,The gradients of a sequence on a uniform raster
@@ -86,7 +86,7 @@ crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient wave
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
 crates/spectramr_io/src/py/patient.rs,203,cpu,glue,R-TWIN-003,Python bindings of patient
 crates/spectramr_io/src/py/patient_cuda.rs,193,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
-crates/spectramr_io/src/py/pulseq.rs,142,cpu,glue,R-TWIN-009,Python bindings of pulseq
+crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
 crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
@@ -122,7 +122,7 @@ python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/phase_contrast_volume.py,146,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
 python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
-python/spectramr_io/pulseq.py,131,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/saturation_check.py,197,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
@@ -154,6 +154,6 @@ python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds be
 python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
 python/spectramr_io/tissue_pools.py,314,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
-python/spectramr_io/vessel_path.py,282,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_volume.py,313,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
+python/spectramr_io/vessel_path.py,304,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
+python/spectramr_io/vessel_volume.py,341,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/volume_flow.py,177,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen

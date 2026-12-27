@@ -54,6 +54,9 @@ pub struct Period {
     pub flip_deg: f64,
     pub phase_rad: f64,
     pub dt_s: f64,
+    /// What is transverse at the end of it is gone: an excitation of a sequence marked as
+    /// perfectly spoiled follows.
+    pub spoiled: bool,
     pub q: [f64; 3],
     pub m1: [f64; 3],
     pub b: f64,
@@ -228,6 +231,7 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
             flip_deg: pulse.flip_deg,
             phase_rad: (pulse.phase_rad + phase(r.offset, field_t)).rem_euclid(TAU),
             dt_s: sec(t1 - t0),
+            spoiled: e.spoiled_after(s, i),
             q: w.k[z],
             m1: w.m1[z],
             b: trace(z),

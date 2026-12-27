@@ -72,6 +72,8 @@ class PulseqSequence:
     n_blocks: int
     duration_s: float
     native: Any = field(repr=False, compare=False)
+    #: What is transverse when an excitation starts is taken as gone.
+    ideal_spoiling: bool = False
 
     def timeline(self) -> list[AdcEvent]:
         """One :class:`AdcEvent` per ADC in play order."""
@@ -92,15 +94,23 @@ class PulseqSequence:
         return self.native.gradients(start_s, dt_s, n) / GAMMA_HZ_PER_T
 
 
-def read_pulseq(source: str | os.PathLike[str] | bytes) -> PulseqSequence:
-    """Read a text ``.seq`` from a path or from its bytes."""
+def read_pulseq(
+    source: str | os.PathLike[str] | bytes, *, ideal_spoiling: bool = False
+) -> PulseqSequence:
+    """Read a text ``.seq`` from a path or from its bytes.
+
+    With ``ideal_spoiling`` a play of it takes the transverse magnetisation left at each excitation as
+    gone, as the closed forms do: no scanner does, but a short TR then needs few states.
+    """
+    if not isinstance(ideal_spoiling, bool):
+        raise TypeError(f"ideal_spoiling must be a bool, got {ideal_spoiling!r}")
     if isinstance(source, bytes):
         data = source
     elif isinstance(source, (str, os.PathLike)):
         data = Path(source).read_bytes()
     else:
         raise TypeError(f"source must be a path or bytes, got {type(source).__name__}")
-    seq = _native.pulseq_read(data)
+    seq = _native.pulseq_read(data, ideal_spoiling)
     return PulseqSequence(
         version=seq.version,
         definitions=seq.definitions,
@@ -109,6 +119,7 @@ def read_pulseq(source: str | os.PathLike[str] | bytes) -> PulseqSequence:
         n_blocks=seq.n_blocks,
         duration_s=seq.duration_s,
         native=seq,
+        ideal_spoiling=ideal_spoiling,
     )
 
 
