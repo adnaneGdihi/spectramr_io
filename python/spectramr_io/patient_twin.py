@@ -30,7 +30,7 @@ __all__ = [
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 RENDER = "patient_twin:render"
-#: The standard deviation of the height of a brain over its mean, from MRI of 35 men in each of two
+#: The standard deviation of the height of a brain over its mean, from MRI of 35 young men in each of two
 #: cohorts (110.7 +- 4.5 mm and 106.3 +- 6.1 mm), pooled: Tang et al. 2010,
 #: doi:10.1016/j.neuroimage.2010.01.111.
 HEAD_HEIGHT_CV = 0.05
