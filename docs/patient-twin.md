@@ -165,6 +165,9 @@ the first `n` of them precede the scan, and before the list every beat was regul
   fraction, do not depend on it. A beat that comes earlier starts from a ventricle that is not full.
   In atrial fibrillation no atrium contracts, nor before an ectopic beat (`kicks`): the ventricle
   stays at what the early filling gave it.
+  Between the two parts a heart is not at end-diastole: at 0.7 of a regular beat, where many scans have their gate, its contraction is
+  0.26 with the default rates. `Physiology.reference()` gives the state that a gated scan sees, so render the image that it is compared
+  with at that phase. With `Filling(0.25, 0.0)`, the curve of one wave, the heart is full there.
 * **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
   interval before the beat and `RR2` the one before that. In atrial fibrillation with normal ventricles these are the slopes of
   the peak ejection velocity, over that velocity at an interval of 1 s [Ko 2005]. That volume follows velocity, that the same

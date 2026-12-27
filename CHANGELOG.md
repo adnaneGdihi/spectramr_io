@@ -109,7 +109,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Changed default: a ventricle fills early and by its atrium (`heart_filling`), with the peak rates of 120 healthy adults, by age and sex
   on request; before, all filling was early and over at 0.60 of the beat. Volumes at end-diastole and end-systole and the ejection fraction are
   unchanged. In atrial fibrillation no atrium fills, so its beats eject 30 % less, and none does before an ectopic
-  beat (`Heartbeat(kicks=)`). `Heartbeat(filling=Filling(0.25, 0.0))` is the curve before.
+  beat (`Heartbeat(kicks=)`). `Heartbeat(filling=Filling(0.25, 0.0))` is the curve before. A scan gated at
+  0.7 of the beat now finds the heart 0.26 contracted and not at end-diastole: compare it with a render at
+  `Physiology.reference()`.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
