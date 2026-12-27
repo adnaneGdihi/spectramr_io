@@ -2,6 +2,7 @@
 //! element `(i0, i1, i2, i3)` of the owner's axis order is `val`, so every element is distinct.
 
 use super::super::core::dtype::DType;
+use super::super::core::geometry::Affine;
 use super::super::core::nifti_writer::{Recipe, Spec, header};
 use super::super::core::npy_writer;
 use super::super::sample::Meta;
@@ -63,10 +64,20 @@ pub fn nifti(path: &Path, shape: &[usize], f: &dyn Fn(&[usize]) -> f32) -> Strin
         [0.0, 0.0, 1.0, 0.0],
         [0.0, 0.0, 0.0, 1.0],
     ];
+    nifti_at(path, shape, &eye, f)
+}
+
+/// `nifti` with an affine of its own.
+pub fn nifti_at(
+    path: &Path,
+    shape: &[usize],
+    affine: &Affine,
+    f: &dyn Fn(&[usize]) -> f32,
+) -> String {
     let spec = Spec {
         dtype: DType::F32,
         shape,
-        affine: &eye,
+        affine,
         zooms: None,
         units: None,
         recipe: Recipe::Image,
