@@ -29,6 +29,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `spectramr_io.fmri`: slice timing correction, a first-level GLM with AR(1) prewhitening, contrasts
   and FDR or Bonferroni thresholds, tSNR, framewise displacement, DVARS, percent signal change and
   seed correlation. CPU and CUDA. See `docs/fmri.md`.
+- `spectramr_io.fmri`: head motion correction with its parameters, slice timing correction, a
+  first-level GLM with AR(1) prewhitening, contrasts and FDR or Bonferroni thresholds, tSNR,
+  framewise displacement, DVARS, percent signal change and seed correlation. CPU and CUDA. See `docs/fmri.md`.
 - `read_nifti` attributes include `slice_start` and `slice_end`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;

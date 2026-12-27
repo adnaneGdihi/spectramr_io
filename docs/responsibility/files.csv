@@ -2376,8 +2376,10 @@ python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of unt
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
 python/spectramr_io/fmri/__init__.py,36,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
+python/spectramr_io/fmri/__init__.py,40,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
-python/spectramr_io/fmri/glm.py,194,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
+python/spectramr_io/fmri/glm.py,197,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
+python/spectramr_io/fmri/motion.py,103,py,owner,R-FMRI-006,"Rigid motion of a series, its parameters and the covered voxels"
 python/spectramr_io/fmri/quality.py,95,py,owner,R-FMRI-005,"tSNR, displacement, DVARS, signal change, seed correlation"
 python/spectramr_io/fmri/slice_timing.py,101,py,owner,R-FMRI-001,"Header slice times and the phase-shift correction"
-python/spectramr_io/fmri/thresholds.py,106,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"
+python/spectramr_io/fmri/thresholds.py,110,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"

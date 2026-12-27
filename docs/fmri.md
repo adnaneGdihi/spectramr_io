@@ -1,11 +1,11 @@
 # Analysis of functional series (`spectramr_io.fmri`)
 
-Slice timing, a first-level general linear model and quality measures. A series is a floating-point
+Head motion, slice timing, a first-level general linear model and quality measures. A series is a floating-point
 tensor `(..., T)`, time last as NIfTI stores it; every function runs on the tensor's device (CPU or
 CUDA). Research calculations, **not a clinical tool**.
 
 ```python
-from spectramr_io import fmri, read_nifti
+from spectramr_io import fmri, read_nifti, spatial
 from spectramr_io.functional_paradigm import blocks
 
 data, meta = read_nifti("run.nii.gz")                     # (x, y, z, T)
@@ -14,11 +14,43 @@ times = fmri.slice_times_from_header(meta, series.shape)  # or your own, in seco
 tr = 2.0
 series = fmri.correct_slice_timing(series, times, tr, slice_axis=2, reference_s=tr / 2)
 volume_times = np.arange(series.shape[-1]) * tr + tr / 2  # on the clock of the events
-design = fmri.design_matrix({"task": blocks(on_s=20, off_s=20, count=5)}, volume_times)
-fit = fmri.fit_glm(series, design, mask=brain)
+moved = fmri.correct_motion(series, spatial.Grid.from_affine(meta["affine"], series.shape))
+displaced = fmri.framewise_displacement(moved.parameters, angles="rad")
+task = {"task": blocks(on_s=20, off_s=20, count=5)}
+design = fmri.design_matrix(task, volume_times, confounds=moved.parameters.cpu())
+fit = fmri.fit_glm(moved.series, design, mask=brain & moved.covered)
 task = fit.contrast({"task": 1})                          # effect, variance, t, z, p
 found = fmri.fdr_threshold(task.p, 0.05, mask=brain)
 ```
+
+## Head motion
+
+`correct_motion` lays every volume over a reference volume (the middle one by default) with
+`spatial.register`, rigid, by mutual information. The fits run outwards from the reference and each
+starts from its neighbour's result. It returns the resampled series, the matrices from reference to
+volume (LPS), their six parameters in the order `framewise_displacement` takes, and `covered`: the
+voxels every volume holds. Voxels outside it were filled with 0 at some time and must be left out.
+
+The parameters are the displacement of the centre of the field of view (mm, LPS) and the rotation
+vector (rad). They are not in the axes, the order or the sign of FSL or SPM.
+
+Test on one real head (T1-weighted, 1 mm, moved and then cropped in k-space to 3.4 x 3.4 x 4 mm,
+white noise added), four volumes per row, error on a sphere of 70 mm radius:
+
+| motion (mm) | noise | largest error (mm) |
+|---|---|---|
+| 0.5 | 2 % | 0.03 |
+| 0.5 | 5 % | 0.05 |
+| 2.5 | 2 % | 0.06 |
+| 2.5 | 5 % | 0.09 |
+| 7.5 | 2 % | 0.07 |
+
+It takes about 1.5 s a volume (64 x 64 x 36) on one CPU thread. Motion within a volume, changes of
+the susceptibility distortion with the head's position and spin-history effects are not corrected.
+On a simulated 60-volume task
+series with up to 0.5 mm of displacement per volume, the median tSNR rose from 50 to 66 and FDR at
+0.05 found 99.6 % of the active region instead of 94 % (outside it: 0.6 % instead of 0.1 %). No real
+functional series with known motion has been tested.
 
 ## Slice timing
 
@@ -76,9 +108,7 @@ change into the neighbours.
 
 ## Not included
 
-Motion correction of a series: `spatial.register` of each volume to a reference is the intended
-route and comes after that package is merged. No smoothing, normalisation to a template, or
-group-level model.
+No smoothing, normalisation to a template, or group-level model.
 
 ## References
 
