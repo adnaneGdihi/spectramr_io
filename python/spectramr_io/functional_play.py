@@ -1,7 +1,7 @@
 """The basis images of ``functional_basis`` for every weight and head pose from one play.
 
 The states of a slice do not depend on its proton density, so the slice and its weighted copies share
-them, the fit and the transform (``scanner_tissue``'s ``densities``). Several poses are several copies of
+them and the fit or the sum over the cells (``scanner_tissue``'s ``densities``). Several poses are several copies of
 the sequence one after the other, each :data:`APART_S` later, when the magnetisation of the last has
 recovered to within ``exp(-APART_S / T1)``, 1e-6 for the longest T1 of the brain. SIMULATED data.
 """
@@ -62,10 +62,10 @@ def shared_basis(
     parts = torch.stack([torch.ones_like(maps.pd), *weights])
     size = parts.abs().amax((1, 2)).clamp_min(1.0)
     parts = parts / size[:, None, None]
-    kw = {**kw, "noise_seed": None, "offset_mm": 0.0, "min_amplitude": 1e-4, "readouts": None}
+    kw = {**kw, "noise_seed": None, "offset_mm": 0.0, "min_amplitude": 1e-4}
     seq = copies(text, 1)
     require_contrast(maps, seq)
-    shots = excitations(seq)
+    shots, lines = excitations(seq), len(seq.timeline())
     errors = scanner.errors or ScannerErrors()
 
     def played(some: np.ndarray, together: int) -> tuple[Any, Any]:
@@ -78,7 +78,13 @@ def shared_basis(
             shift[:, :2], turn[:, 2] = table[:, :2], table[:, 2]
             moved = replace(errors, motion=Motion(shift, turn))
         out = play_slice(
-            run, maps, replace(scanner, errors=moved), method="tissues", densities=parts, **kw
+            run,
+            maps,
+            replace(scanner, errors=moved),
+            method="tissues",
+            densities=parts,
+            readouts=np.arange(together * lines) < len(some) * lines,
+            **kw,
         )
         signal = out.signal.reshape(len(parts), -1, together, out.signal.shape[1] // together)
         return signal.permute(2, 0, 1, 3)[: len(some)], out
@@ -96,6 +102,5 @@ def shared_basis(
 
     pieces = [of(poses[i : i + limit]) for i in range(0, len(poses), limit)]
     first = pieces[0][1]
-    lines = len(first.samples) if len(poses) == 1 else len(first.samples) // limit
     once = replace(first, samples=first.samples[:lines], noise_std=first.noise_std[:lines])
     return torch.cat([p[0] for p in pieces]) * size[:, None, None], once
