@@ -236,6 +236,10 @@ within 1e-6. What the samples see is then found in the way that is faster (`scan
   sum does not depend on the field and has no error of a fit.
 - With a field and more cells than the sum is worth, as a fit of each pose by itself.
 
+With an off-resonance field, `"shared"` and `"tissues"` give the same bits only for the same number of host
+threads (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`), also on a GPU: 1 against 4 threads changed 16 of 54 series, by up to
+1.6e-8 of the peak. Fix the number to compare bits.
+
 `method="tissues"`, the default before, plays every weight and pose on its own, and `method="cells"` follows
 every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volumes, `Nuisance.typical`
 (69 poses) at 3 T, in one run on a Tesla V100, with the field of `volume_b0` (-116 to 393 Hz):
