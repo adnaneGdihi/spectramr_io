@@ -41,6 +41,14 @@ assumptions.
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
+  Length and width differ between patients, the height does not: the pial surface reaches 79 mm above the
+  reference slice in all of them. `PatientSpec(head_height_cv=HEAD_HEIGHT_CV)` draws it, normal and clipped at
+  two deviations, by stretching the head with everything in it along z. 0.05 is the pooled spread of the height
+  of the brain in Tang et al. 2010 (110.7 +- 4.5 mm and 106.3 +- 6.1 mm, 35 men each).
+  Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
+  independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
+  slice is the same for every height, so the option shows in volumes and in the other slices.
+  `record["head_height_scale"]` holds the draw.
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
@@ -140,7 +148,8 @@ not at all; navigator gating is not in it.
 `scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
 same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
 `play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
-scanner.
+scanner. `flow(phase)`, if given, returns the `VolumeFlow` of the layers of a phase, with the heartbeat of `physiology`:
+`flow=lambda phase: vessel_flow(render(phase), heartbeat=beat)`, best made once for each phase.
 
 ### Irregular beats, and a gate that errs (`heart_rhythm`, `rhythm_draws`)
 
@@ -155,8 +164,18 @@ the first `n` of them precede the scan, and before the list every beat was regul
   beat/min that the rate of the interval before is higher (1.6 in men, 1.8 in women, one fit over all beats of
   volunteers at rest in real-time MRI [Meyer 2017]). A change of the interval from 600 to 1200 ms lengthens systole
   by 85 ms; diastole takes the other 515. That one person's beats follow the slope of the pooled fit is an assumption.
-* **Filling** takes 0.25 of the regular interval in every beat (assumption). A beat that comes earlier starts
-  from a ventricle that is not full.
+* **Filling** (`heart_filling`, in `record["filling"]` of a cine) has two parts: early, right after systole, and by the atrium, in the last 0.14 of the regular interval
+  before the next R wave. Their peak rates are the means of 120 healthy adults [Maceira 2006]: 3.6 and 2.5 end-diastolic
+  volumes per second over all ages, 4.8 and 1.5 at 20 to 29 years, 2.3 and 3.5 at 70 to 79.
+  `Heartbeat(filling=Filling.published(age, sex))` takes those of one age, `Filling.of_rates` any others. The atrium then fills 0.30 of the area that a beat
+  ejects (0.18 to 0.43 with age). Assumptions: the share 0.14, a cosine for each part, that the rates hold at 65 beats a minute, and that both parts
+  scale with the regular interval. The volumes at end-diastole and end-systole, and so the ejection
+  fraction, do not depend on it. A beat that comes earlier starts from a ventricle that is not full.
+  In atrial fibrillation no atrium contracts, nor before an ectopic beat (`kicks`): the ventricle
+  stays at what the early filling gave it.
+  Between the two parts a heart is not at end-diastole: at 0.7 of a regular beat, where many scans have their gate, its contraction is
+  0.26 with the default rates. `Physiology.reference()` gives the state that a gated scan sees, so render the image that it is compared
+  with at that phase. With `Filling(0.25, 0.0)`, the curve of one wave, the heart is full there.
 * **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
   interval before the beat and `RR2` the one before that. In atrial fibrillation with normal ventricles these are the slopes of
   the peak ejection velocity, over that velocity at an interval of 1 s [Ko 2005]. That volume follows velocity, that the same
@@ -169,8 +188,8 @@ ventricle also shortens, so a beat of area ratio 0.8 or 1.2 has a volume ratio o
 the change in the drawn slice of a healthy heart, before the phases are rounded to `levels`. Speeds of blood
 in a beat scale with it. A beat may contract up to 1.5 times as much as a regular one (area ratio 1.34); a
 list of beats that asks for more is refused. The rhythms below, with their defaults, stay
-under it: none of 800 drawn scans each (10 min, mean RR 550 to 1300 ms) went beyond 1.12 (variable),
-1.26 (fibrillation) and 1.48 (the beat after an ectopic pause).
+under it: none of 800 drawn scans each (10 min, mean RR 550 to 1300 ms) went beyond 1.11 (variable),
+1.18 (fibrillation) and 1.48 (the beat after an ectopic pause).
 
 `rhythm_draws.draw_beats(heartbeat, rhythm, seed, duration_s)` draws the list:
 
@@ -236,8 +255,11 @@ Without `heart` every render is identical to the bit to what it was. With it:
 
 **What is ejected.** `heart_function.stroke_share(maps)`, also in the truth, is the volume a regular beat ejects over that
 of the same heart in health: 0.5 at half the ejection fraction, 1 when a ventricle 1.26 times as wide makes up for it. The speed that
-`blood_outflow` draws scales with it, and a speed the caller gives stays as given. The velocity of `BloodFlow`
-and of a `VelocityField` is the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
+`blood_outflow` draws scales with it, and a speed the caller gives stays as given. So do the speeds that
+`vessel_velocity` and `vessel_flow` take from `VESSELS`, but for
+the vessels of the brain, which holds its own flow (ASSUMPTION for a moderately weak heart; at an ejection fraction of at most
+35 % it was 19 % less than in health, doi:10.1016/j.amjcard.2005.11.059); `record["speeds_autoregulated"]` names them. The velocity of `BloodFlow` and of a `VelocityField` you fill yourself is
+the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
 with the ejected volume, at a fixed area of the vessel and a fixed time of ejection, is an assumption.
 
 **What is conserved.** The ventricle is an ellipsoid whose radii depend on the angle. With the option it also
@@ -247,12 +269,20 @@ move differently and the wall is not kept exactly: at severity 0.8 it loses 1 to
 region is dyskinetic (3.7 at severity 1). Blood fills what the wall leaves:
 its volume changes with the beat, as it does through the valves, which are not drawn. Nothing else of the body gives way.
 
+**Both ventricles eject the same volume**, at every contraction, so in every beat of any rhythm: without a shunt or a leaking
+valve, which the library does not have, they must. In health the right one's ejection fraction is 0.585 (0.485 to 0.685, by its drawn size): published
+0.57 +- 0.08 in men and 0.60 +- 0.07 in women, papillary muscle counted as volume [Kawel-Boehm 2020, table 10]. Its volume
+at end-diastole follows from that and the stroke volume; a heart that ejects more than 0.74 of it, the upper reference limit in women, gets a wider one, and one that ejects less than in health
+keeps its size. It shortens along its axis as much as the left one, an assumption. The image of the right ventricle, and the myocardium around it, therefore
+differ from those of a heart without the option, whose right ventricle ejects 0.36 of its volume on average: use `HeartFunction` where the function of the heart matters.
+
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
 volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
 against the same angle at rest. They are engineering strains, `length / length at rest - 1`. The circumferential one is that of
 the line of tissue around the ventricle, `sqrt(r^2 + (dr/dtheta)^2)` over the same at rest: on the border of a region that does not
 move that line runs inwards too, and is stretched where the radius alone would call it shortened. `area_mm2` is of the slice,
-`volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. The right ventricle has no such truth.
+`volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. `record["heart"]["right"]` has the
+right ventricle's `end_diastolic_ml`, `end_systolic_ml`, `ejection_fraction` and `volume_ml`, without masks.
 
 `lesion_carry` follows the same motion, so a lesion drawn at rest moves with an infarcted wall.
 
@@ -348,9 +378,39 @@ that the wall, or the slice of tissue, was elsewhere a moment ago. Against parti
 
 `record["through_slice_mm"]` is the largest way of the heart through the slice in the scan, and `record["history_error"]` the mean error
 the table gives for it (`cine.history_error`): an estimate, not a bound. In a breath-hold it is that of the beat alone.
-Blood that flows into the slice, brighter in a real cine, is not modelled either. Where all blood that enters in diastole is fresh, from
-equilibrium, 59 % of the cavity in each beat, a balanced frame is 13 % off (18 % at most), the blood 1.05 to 1.43 times brighter: an upper
-estimate from one phantom, and larger than every error of the line order.
+
+**Fresh blood (`inflow=True`).** Blood that enters the slice has not seen its pulses and is brighter. By default all blood is as at rest.
+With `inflow=True` and a patient with a `HeartFunction`, the volume of each ventricle moves its blood (`chamber_flow`): the apex is closed, so a layer
+of blood keeps the volume below it, going down as the ventricle fills and up as it empties; what the ventricle has no room for has
+left it, and blood at equilibrium takes its place. Parcels of equal volume, 512 in the slice, are followed pulse by pulse, all three
+components of their magnetisation and the slice profile included (`balanced_history`, `kernels/parcels.rs`). A regular beat that is a whole number of
+repetitions, in a breath-hold, is one lap that repeats for ever; else every pulse is played from six T1 before the scan, at the times the scan has them
+(`cine_pulses`): a balanced sequence turns the blood from pulse to pulse, so a beat rounded to whole pulses is up to 0.02 of k-space off. Between the groups of a gated scan the pulses go on; the last wait before a group is one to two repetitions. The signal of the parcels over that of blood at
+rest multiplies the blood in every line, at its own pulse, and in the true frames (`cine_inflow`), with both methods. No speed is given: it
+follows from the ejection fraction, the rhythm and the filling.
+
+```python
+got = acquire_cine(..., inflow=True)
+got.record["inflow_gain"]  # of every frame: signal of the blood of the left ventricle over that at rest
+```
+
+Balanced, flip 50 degrees, TR 6 ms, 1.5 T, 8 mm: 1.17 to 1.77 over the frames, k-space 0.16 off that without inflow. A spoiled gradient echo of 20 degrees: 1.4
+to 9.9, 0.37. `states`, `maps` and `still` then have one row for every state and pulse that a frame shows. Checked against closed
+forms of one speed (1e-4, balanced and spoiled) and a plain recursion of its own in double precision (2e-4); 512 parcels, the
+rounding of off-resonance and flip angle, and the few modes that carry the gain are about 0.004 off a much finer cine.
+
+Cost on a V100 for 200 frames, 36 states and 8 coils, without and with it: at 128, steady 0.20 and 0.75 s, stepped 2.8 and 3.2 s; at 192, 0.21 and 0.78 s, 5.9 and
+6.7 s. With maps of B0 and B1 the steady one takes 0.9 s at 128 and 2.1 s at 192, with breathing 1.4 and 2.4 s, most of it to play the blood once for each of about 35 modes of its gain;
+memory at 192 is 1.6 to 3.9 GiB instead of 1.2 to 1.4. At 192 the beat was not a whole number of repetitions, so every pulse was played.
+
+What it leaves out: the speed is the same over each section (`inflow_profile="plug"`, the only one yet). With a parabolic
+profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
+the spoiled one. Nor is there the jet through the valve, vortices and mixing. The blood of the ventricles alone moves; that of the aorta in the
+slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
+seen in, and gets no phase from its velocity. The blood of a sequence that is not balanced is ideally spoiled, whatever the file plays: against particles with a phase cycle
+of 117 degrees and the spoiler of the file (TR 8 ms, one patient, one spoiler) its gain is 7 % off (rms) at a flip angle of 12 degrees and 17 % at 20 degrees. With eddy
+currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
+spread of the field within a voxel.
 
 **Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.
 `cine_order.retrospective_plan(lines, frames, tr_s, views, heartbeat)` gives the frame, line, time and readout of every sample line.
@@ -458,7 +518,7 @@ chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r
 to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
-spins between cells from one excitation to the next, acceleration, turbulence, motion (refused).
+spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -487,9 +547,34 @@ begins inside the slab is in the steady state. The flow belongs to its layers an
 scan of others refuses it.
 
 Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
-liver. Refused: flow that reverses, tubes that meet, a path of which some blood leaves the slab and comes
+liver.
+
+Blood may turn round: `Vessel(systolic, diastolic, direction, "triphasic", reversal_cm_s)` runs back between
+end-systole and the share 0.6 of the beat, a negative diastolic speed all through diastole. Its history is then
+followed back and forth along its streamline: a pulse that finds it in the slab saturates it, and it recovers
+between all pulses, also outside, so blood that comes back by either face keeps what is left of its
+saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
+pulses long, for four waveforms and two speeds: within 1 percent per layer.
+
+A measured waveform of one's own is `Vessel(systolic, diastolic, direction, "wave", wave=(...))`: values at equal steps from the
+R wave on over one beat, straight in between, as shares of the way from the diastolic speed (0) to the systolic one (1, the largest;
+below 0 is slower than in diastole, and may turn round). It works in slices, slabs, nets and moving walls, and the record holds it.
+
+In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, and its blood the way it went
+over the real beats, before which every beat was regular. The blood that passes a vessel in systole is the stroke of
+the beat times that of a regular one, in every vessel, that of the brain too: the speed in systole is scaled with the stroke over
+the ratio of the lengths of systole, in diastole with the stroke alone (`beat_ways.paces`). The paper behind the stroke (Ko 2005)
+measured the peak VELOCITY; as the volume follows its law here, the peak after a short interval, whose systole is
+shorter, is higher than the paper's by that ratio (1.07 instead of 0.85 of a regular beat after 560 ms at 850 ms).
+
+Two limits. In beats that are not gated, blood has one enhancement for each frame of the beat, that of the middle of the frame: with 8 frames 6 to 13 %
+rms per cell against the true time of each readout; more `frames` lower it. And flow that reverses in a steep vessel
+(60 degrees off z) is followed with 1.4 to 2.9 % rms per cell, its mean within 0.2 %. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
+beat to show and refuses such a rhythm; a volume over real beats takes it with `views`.
+
+Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
-4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
+4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: the longer way
 round the outside of a bend, secondary flow.
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
@@ -503,6 +588,135 @@ round the outside of a bend, secondary flow.
 At 2 to 3 cells per diameter the flow through a section is right within 8 %, but the peak speed on the
 grid is not that of the axis: the median is 0.82 to 1.02 of it, and 0.55 at worst for a vessel in the
 plane.
+
+### Vessels that branch and join (`vessel_net`, `net_volume`, `vessel_anatomy`)
+
+```python
+from spectramr_io.vessel_anatomy import add_aortic_branches, add_circle_of_willis
+
+layers = add_circle_of_willis(brain, seed=7)  # or add_aortic_branches(abdomen, seed=7)
+flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
+flow.record["nets"]["circle_of_willis"]["carries"]  # flow of every artery over that of the reference
+```
+
+A `VesselNet` is a set of `Path`s. A path that begins or ends inside another one joins it there; the other ends
+are free, and take in or let out given shares, or shares by area. Loops are allowed. The lumen is the smooth
+union of the tubes, so that the crotch of a fork is rounded (`fillet`), and a stenosis among `jets` narrows it
+truly. The velocity is that of a pressure with `k = R^2 - r^2` as mobility: Poiseuille's parabola in a straight tube, and
+in a loop the division by `L / R^4`. Not modelled there: inertia, so no separation or helical flow behind a fork. It is
+solved for the flux through each face of the grid, over the whole net, also outside the slab; blood is followed through these
+faces cell by cell. The speed of the table is that on the axis of the first part with a free start, and one
+waveform holds for the whole net: the shares do not change over the beat, and an aorta that turns round
+below the kidneys but not above them is not possible. `paint_nets` paints nets of your own; a slice through
+one shows the layer that the slab would.
+
+| Net | From | Assumed |
+| --- | --- | --- |
+| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people), shares of the flow, carotid flow and its waveform | the course of each artery, 2.8 mm for the middle cerebral |
+| `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
+| `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
+
+The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
+communicating artery turns round between systole and diastole.
+
+`seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
+they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
+named in `record["vessel_nets_left_out"]`, as in people who lack one; any other part needs a diameter of `sqrt(3)`
+cells along every axis, or the net is refused. `vessel_anatomy.COARSEST_MM` names the longest cell side and thickest layer that
+serve every seed: 0.86 mm for the circle of Willis, 2.65 mm for the aorta, 2.03 mm for the carotid bifurcation; `coarsest_mm(name, jets=)`
+with a stenosis. Also refused: a net
+whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
+follow the breath, the ends of the renal arteries do not.
+
+| Checked | |
+| --- | --- |
+| what enters a cell leaves it; the shares below a fork; both daughters against the parent, 5 phases | to 1e-7; 1e-6; 1e-5 |
+| the seven nodes of the circle of Willis, for three divisions of the inflow | to 1e-6 |
+| its communicating arteries against a network of resistances | within 1 % of the largest |
+| parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
+| the way of the blood through a fork against points walked in small steps | within 0.5 % |
+
+`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
+its cells cost.
+
+### Turbulence behind a stenosis (`turbulence`)
+
+```python
+from spectramr_io.turbulence import Turbulence
+
+flow = vessel_flow(layers, jet=Jet("aorta", 0.5, centre_mm=20.0), turbulence=Turbulence())
+flow.spread_cm_s(frame)               # standard deviation of the velocity in each cell, along every axis
+flow.record["pressure_drop_mmhg"]     # {"aorta": [drop over the throat in every frame]}
+```
+
+Behind the throat the velocity in a cell spreads: Gaussian, alike along the three axes, with the standard deviation
+`sigma`. The mean velocity and the mean phase stay; of the signal is left
+
+`exp(-(2 pi)^2 sigma^2 |M|^2 / 2)`, `M = int g(t) t dt` in cycles s / m from the excitation to the sample,
+
+with the moment of every sample, that of the readout included. An encoding of `venc` differs by `1 / (2 venc)`, so a
+spread of `venc / pi` leaves 61 % of the encoded signal. The spread is the same in the jet and in the slow blood beside it; it is
+zero before the throat, highest 4 diameters behind it and cut at 14, and follows the speed of the beat, from a
+Reynolds number of 400 on. `intensity` is its root mean square over six diameters, 0.13 of the mean speed in the throat.
+`PhaseContrast.spread_cm_s` is the truth in the voxels. The pressure drop is `rho / 2 (v2^2 - v1^2)` with the speeds on the axis.
+
+It works in slabs and in slices of vessels along a path or of nets (the `jets` of a net, whose lumen is truly narrow). A slice
+through a drawn disc is at the throat and is refused. ASSUMPTIONS: the course of `sigma` between the
+measured values, one share for all narrowings, no change within an encoding. In a net the wake goes
+on into the vessels that the blood runs into, by the way along their axes from the throat, counted in diameters of
+the narrowed vessel; one that only joins the flow has it from the joint on.
+
+On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encodings and 8 phases, and 9 MiB.
+
+| Checked | |
+| --- | --- |
+| the loss in `scan_volume` and `play_volume` against 343 spins to a cell, each with a velocity of its own | 1.5e-4 of the signal |
+| what turbulence changes over a beat, `scan_volume` against `play_volume` | 2e-5 of the change |
+| the loss in the image of a slice against the formula (0.65 left) | within 0.02 |
+| turbulent energy behind a throat of 75 % at 10 and 20 ml/s against doi:10.1002/mrm.25698 | +4 %, -9 % |
+
+### Walls that move with the beat (`vessel_wall`)
+
+`vessel_flow(layers, heartbeat=..., walls=Walls())` widens the arteries by a published strain of the diameter:
+6.2 % for the abdominal aorta, 7.3 % for the common carotid, 1.3 % for the middle cerebral arteries (area +2.58 % at 7 T,
+doi:10.1159/000446397) and 2.1 % for the other arteries of the brain (volume +4.20 % in 4-D CT, doi:10.1161/STROKEAHA.111.626846).
+The end of the internal carotid moves far more in phase contrast (area by 0.31 of its mean at 3 T, 0.21 at 7 T); that is not used.
+`Walls({"aorta": 0.04})` sets it by vessel or net, and `Walls(seed=7)` draws it within the spread between the people of those
+studies: log-normal in the area, with their mean and standard deviation, and cut 2.5 standard deviations above the median
+(ASSUMPTION; at most 17 % of the area of a middle cerebral artery, 13 % of the others of the brain, 34 % of a carotid);
+the aorta uniform between its age groups. The drawn lumen is the diastolic one; it is
+widest at 0.3 of the beat.
+
+The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
+keeps the rest, so that the volume of blood is exact for any cell size. The profile is stretched over the wider
+lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
+aorta stores about 15 ml/s over 5 cm. The waveform keeps its volume flow in the middle layer of a single vessel, and in a net
+where the blood enters the slab. Blood keeps its place between axis and wall, and its inflow history follows the moving wall and the blood
+that it stores. The inflow of the blood in the rings is right as a sum, within 0.5 %. A single ring cell can be wrong
+by 0.2 of a mean lumen cell (strain 6.2 %), so ring cells are no truth for inflow.
+
+`record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. With walls the truth of a
+phase-contrast cine is that of each phase: `blood_fraction`, `vessel_mask` and `magnitude` get a phase axis in front, and
+`velocity_cm_s` and `spread_cm_s` are means over the widened lumen. Without walls they keep their shapes.
+`volume_flow_ml_s` `(phase, vessel, partition)`, given for every volume, is the blood that crosses each partition.
+It works in slabs, and `vessel_velocity` of a slice
+has no such option. With `beats_ms` the wall follows the systole and diastole of each real beat, and widens in proportion to
+its stroke. ASSUMPTIONS: the curve over the beat, its size in a weak or strong beat, veins and
+heart chambers without strain, tissue that gives way instead of moving aside.
+
+| Checked | |
+| --- | --- |
+| volume of blood in each phase, strains of 2 to 30 %, drawn, painted and net vessels | to 1e-9 |
+| fall of the volume flow along the vessel against the growth of the lumen | within 6 % of the largest |
+| inflow history against points carried along a widening tube that stores blood, strain 20 %, pulse and triphasic | 0.7 % rms, 3.3 % at most, mean within 0.2 % (without the stored blood 4.8 and 8.6 % rms) |
+| the same history in beats of 520 to 1300 ms with strokes of 0.5 to 1.2 | 0.7 % rms, 2.1 % at most |
+| the scan against that of a lumen drawn wider by 20 %, change of the image | 0.96 alike, 8 % smaller |
+| truth of each phase against the scan, strain 20 %: change of the image at low spatial frequencies | 0.998 alike, size 1.01 |
+| volume flow of the truth against that read from the phase of the scan | within 0.01 ml/s of 46 to 184 |
+| what the walls change over a beat, `scan_volume` against `play_volume` | within 1e-3 of the change |
+
+A phase-contrast cine of 96 x 96 x 16 with 4 encodings and 8 phases takes 0.61 s with moving walls instead of 0.34 s on
+a P100: the blood in the rings is a second sum.
 
 ## Phase contrast
 
@@ -531,13 +745,21 @@ velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.
 ```
 
 `data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
-follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel at the
+follows from the moments of the gradients as written, as on a scanner; `data.velocity_cm_s` is the mean over the lumen of each voxel at the
 excitation, unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density), `record` and `noise_std`, the
 noise level of every line `(phase, encoding, ny)`, come with it.
 With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
 their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
-removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`.
+removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`. `ideal_spoiling=True` takes what is transverse at each
+excitation of a slice as gone, as the closed form of a slab does: the signal of Ernst within 0.2 %. Eddy currents and gradient delays change the first moment as well,
+so velocities decode by a share too low or too high, about the amplitude of a slow eddy current, which no background
+fit removes. Concomitant fields give blood the phase of its place, not of its motion (ASSUMPTION): at 100 cm/s and
+within 10 cm of the centre that leaves out at most 0.7 cm/s at 0.55 T and 6 cm/s at 64 mT (rms 0.2 and 1.5). Gradients that
+bend over the field of view (`gradient_nonlinearity`) are refused with flow. `record["order"]` is
+`segmented`: each encoding is a scan of its own, with the eddy currents of its own lines. `record["velocity_frame"]` is
+`patient_at_rest`: with `ScannerErrors(motion=)` the truth, velocities included, stays at the places and along the axes of
+the maps, and does not turn with the patient.
 
 ### A slab over the beat ("4-D flow", `phase_contrast_volume`)
 
@@ -569,15 +791,105 @@ at 3.5 ms), along the phase and partition directions by the velocity times the t
 1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
 
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
-and the history of the blood follows the beat. Not modelled: a scan whose heart rate varies, breathing.
+and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):
+
+```python
+beat = Heartbeat(900.0, beats_ms=(...))   # the RR intervals, at least one for each segment of lines
+flow = vessel_flow(layers, frames=8, heartbeat=beat)
+data = acquire_volume_phase_contrast(layers, scanner, flow=flow, views=6, ...)
+data.record["scan_s"]                     # how long it took
+```
+
+Between two R waves `views` lines, each with all its encodings, are read over and over; every phase then takes the readout
+of each line that is nearest to its middle (`cine.retrospective_plan`). So the lines of a phase come from many beats,
+each with its own stroke, systole and inflow history, and two phases of a short beat may share a readout with its noise; `data.readouts` `(phase, nz, ny)` numbers them. A
+heartbeat without `beats_ms` works too. `sampling` must then be one pattern `(nz, ny)`, and lines that are left out
+make the scan shorter. The truth of a phase is the flow at the mean speed on the axes, the mean area and the mean
+growth of its readouts, over all lines alike; the image weighs the beats of the central lines more, as a real one does. `ScannerErrors(motion=)`
+counts the excitations of the file, not the time of these beats. Not modelled: gating by the breath.
+
+| Checked | |
+| --- | --- |
+| each line of a plug along z in beats of 560 to 1250 ms against its own speed, worked out line by line | 1.3e-5 of what flow adds (the speed of a regular beat: 0.48 off) |
+| equal beats against the ideally gated scan, fixed and moving walls | 2e-6 of what a phase changes; equal to the bit without `beats_ms` |
+| histories of many beats at once against one by one, also with walls and reversal | 1e-6 |
+| volume flow of the truth against the mean over the readouts, strain 15 % | within 0.1 % |
+
+The histories and the sums of all beats are taken together: 48 x 48 x 8 voxels over 64 beats take 1 s on a CPU, as
+long as the ideally gated scan. Motion, concomitant fields and gradient errors are summed line by line, each line with
+its own beat, in the time of the ideally gated scan with them (4.7 s). Between moving walls every pulse of the history is
+followed, which costs more: 10.7 s in place of 6.7 s with motion. In `method="played"` the states are played one after the other.
 
 Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the decoded velocity is within
 0.1 cm/s (rms per axis) of the truth inside the lumen when only the blood gives signal. The ringing of the
 tissue around adds up to 1 cm/s for a vessel through the slab and 3.5 cm/s for one that crosses the scalp.
 At the wall, a voxel weighs its velocities by their signal, so it differs from the mean that is the truth.
 
-96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.7 s and 0.7 GiB on a P100 (the first scan 3
-to 4 s, which writes and reads the four sequences).
+The closed form takes the moving cells in tiles of 12 voxels and fits all lines and samples to the few
+that span them (`flow_sum`). How many follows from the tile, the moments and the speeds of the scan; a fit
+that leaves more than 3e-7 on cells it was not made on is replaced by every line or sample. It holds for the
+whole range of off-resonance, T2, T2' and field spread of the blood, and those cells are taken evenly in the value of
+each, so that a few cells far from the others count too. Against sums
+in double precision, up to 5 m/s, a `venc_cm_s` of 5, an echo time of 20 ms and 256 x 256 lines and
+samples, the signal of the blood is within 7e-7. What the motion changes is a part of that signal and is
+within 2e-6 of itself, the limit of single precision: the sum over all cells and lines gives 1.4e-6.
+
+96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.3 s and 0.4 GiB on a P100 (the first scan
+2.6 s, which writes and reads the four sequences).
+
+### Eddy currents in the order that is played (`eddy_order`)
+
+An eddy current of a line comes from the gradients before it, and those depend on the order of the scan.
+`acquire_volume_phase_contrast(order="segmented")`, the default, plays one encoding after the other;
+`order="interleaved"` plays all encodings of a line in turn, the dummy repetitions too. With `views` it is always the latter, along the
+readouts of the real beats, so that every heart phase has a background of its own and costs a scan of the tissue of its own.
+`record["order"]` names it. The difference is large: at 1 % and 5 ms, tissue at rest 10 cm off the centre decodes to about 7 cm/s
+segmented and 12 interleaved. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
+eddy currents of an interleaved scan. In a slice, which is always played, an eddy current of 100 ms leaves every line another
+moment, so the play keeps more states: where it stops at 4096 of them, raise `min_amplitude`
+(1e-3 to 1e-2) or set `ideal_spoiling=True`.
+
+Seconds of one scan of 96 x 96 x 16 voxels, 8 heart phases, 4 encodings and 4 coils on a V100 (the first scan of a program takes
+up to 3 s more), at most 1.4 GiB:
+
+| | ideally gated | real beats, `views=6` |
+| --- | --- | --- |
+| no errors | 0.35 | 1.0 |
+| eddy currents | 2.9 (interleaved 3.0) | 9.4 |
+| motion of 6 poses (`flow_pose`) | 1.3 | 2.4 |
+| motion of 6 poses, moving walls | 2.3 | 11.5 |
+| concomitant fields | 3.9 | 6.9 |
+| concomitant fields, moving walls | 5.3 | 17.5 |
+
+| Checked | |
+| --- | --- |
+| k and first moment of a file, of files in turn, and along the readouts of real beats, against sums over microseconds of its gradients | within 1 % of what the errors change |
+| every k-space sample of blood of one velocity in a slice, in the closed form in both orders and in the engine, against `exp(-2 pi i M . v)` with `M` of those sums | within 2 % of what the errors change |
+
+### A patient who moves while blood flows (`flow_pose`)
+
+`ScannerErrors(motion=Motion(...))` works with the flow of a slice and of a volume, in `scan_volume`, `play_volume`, `play` and the
+phase-contrast scans. In the pose `R r + d` a cell of blood lies there in the scanner and moves with `R v`, so its phase
+is `(R^T M) . v` for the moment `M` of every sample; walls, turbulence, irregular beats and the edge of the readout follow, and
+the coils and B0 stay with the scanner. In a phase-contrast cine every phase and encoding goes through the same motion. A breath, which moves
+organs by different ways, is a volume of its own for each phase (`scan_moving_volume(flow=...)`).
+
+The closed form sums the lines of a pose at once, as of a patient at rest there. A pose costs about the time of 11 lines, so with
+fewer than 16 lines a pose, as in a steady drift, each line is summed alone: 17 s instead of 3 s for a cine of 160 x 160 x 32
+in 4 heart phases, with 853 lines for each of 4 encodings, on a V100.
+
+ASSUMPTIONS: the inflow history, and the B1 of its pulses, are those of the patient at rest, so the faces where fresh
+blood enters move with the patient (with a breath: as if the patient always was in that phase). For a shift along the slab
+the enhancement by fresh blood is then off by, rms over 36 mm at TR 8 ms and 12 degrees: at 3 mm 13, 5 and 1 % for 5, 15 and 80
+cm/s; at 10 mm 51, 19 and 4 %. A motion between two
+excitations gives no velocity phase, neither to blood nor to tissue. `play_volume(method="tissues")`, a bent gradient and a slice profile are refused.
+
+| Checked | |
+| --- | --- |
+| a quarter turn against the maps and the flow drawn turned, both engines, slice and volume | 2e-6 of what the blood adds |
+| 20, -15 and 30 degrees with a shift, against a sum over the blood with the gradients of the file | 9e-6 |
+| three poses summed pose by pose against line by line: laminar, turbulence, walls, irregular beats | 2e-6 of what the blood adds |
+| `scan_volume` against `play_volume` over several poses: laminar, turbulence, walls, irregular beats | within 5e-5 of what the blood adds; laminar 1e-6 to 1e-5 |
 
 ## Gas (`patient_susceptibility`)
 
@@ -597,8 +909,43 @@ offsets (3e-4 of the signal maximum: gradient, spin, fast spin and planar echo) 
 (1e-3). A balanced steady state is approximate: within 0.04 percent of the maximum at a spread of 60 Hz
 and 1 percent at 200 Hz (TR 8 ms).
 Limits: the field is computed on 5 mm cells and interpolated, so the gradient at a gas boundary is smoothed
-and the loss there is a lower bound; the slice is taken as a box; no tissue T2' is assigned (none with a
-source was found), and `play` takes your own as `t2_prime_ms`.
+and the loss there is a lower bound; the slice is taken as a box. Tissue has no T2' of its own unless it is
+[given one](#t2-of-the-tissue-tissue_dephasing).
+
+### T2* of the tissue (`tissue_dephasing`)
+
+The maps hold T2, so a gradient echo of a patient decays with T2 and the field it is given: longer than
+measured. `with_r2_prime(maps)` gives every tissue its R2' (`TissueMaps.r2_prime`, 1/s by tissue) from the
+measured T2*, `R2' = 1/T2* - 1/T2` with the median T2 of the tissue in the maps, at least 0. It is off unless
+called, and then the scans are the same to the bit. `play`, `play_volume`, `scan`, `scan_volume`, `acquire_mt`,
+`acquire_cest` and `functional_series` take it. A `t2_prime_ms` that is given wins; the two never add. Give
+the function all slices of a patient together, before a contrast agent changes their T2.
+
+| Tissue | T2* at 1.5 T, ms | T2* at 3 T, ms | Source |
+|---|---|---|---|
+| cortex, white matter, deep grey | 89, 72, 59 | 60, 55, 46 | [functional twin](functional-twin.md#published-sizes), 0.5 to 7 T |
+| myocardium | 42.7 | 33.3 | 10.1002/jmri.20816, 20 people; others found 32 and 21 (10.1186/s12968-016-0259-9) |
+| liver | 25.5 | 14.5 | the same two; the second 26 and 17 |
+| kidney, cortex and medulla | 76.7, 60.7 | 52.0, 35.4 | 10.1097/rli.0b013e31828b9830, 17 people |
+| lung | 2.11 | 0.74 | 10.1002/mrm.22829, 5 people |
+| spleen | 63.5 | - | 10.1016/j.mri.2008.08.004, 7 people |
+| muscle | - | 24.4 | 10.1371/journal.pone.0049337, calf of 22 people |
+| cartilage | - | 26.7 | 10.1038/s41598-020-72299-7, patella of 18 people |
+| prostate, peripheral, transition, cancer | - | 35.9, 46.2, 38.5 | 10.1259/bjr.20210461, 145 patients |
+| liver lesion | 42.9 | - | 10.1371/journal.pone.0091751, 79 carcinomas |
+
+Outside the brain a value holds at its fields and between them, not beyond. Tissue without one (fat, marrow,
+meniscus, blood, cerebellum, bowel, fluids) has an ASSUMPTION, linear in the field: 3 1/s at 3 T, 4 in the
+cerebellum, 0.2 in fluid. `with_r2_prime(maps, "measured")` refuses maps that need one, by name.
+
+Lesions: those of multiple sclerosis have 0.85 of the R2' of white matter (8.5 and 7.7 against 9.5 1/s,
+10.1136/jnnp-2012-302541). Stroke, tumour and oedema keep that of white matter, an infarct that of the
+myocardium, damaged cartilage and a fatty liver that of the healthy organ: ASSUMPTIONS. The twin has no blood
+products, whose T2* is far shorter.
+
+`record["r2_prime"]` holds the rate, the source and `clipped` for each tissue. `clipped` says that the measured T2* is longer than
+the T2 of the twin, so R2' is 0 and T2* stays T2: white matter, spleen and renal cortex at 1.5 T.
+Two gradient echoes of the patient give the tabled T2* within 3 %, and the centre of a spin echo does not change (tests).
 
 `volume_b0(spec, slices=..., slice_mm=...)` is the field of a slab, `(slices, h, w)`, with a shim that also
 has terms along z.
@@ -893,6 +1240,7 @@ itself a secondary table.
 * [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
+* [Maceira 2006] Maceira et al., J. Cardiovasc. Magn. Reson. 8(3):417-426, 2006, doi: 10.1080/10976640600572889 (tables 5 to 8).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
 * [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).
 * [Nunan 2010] Nunan et al., Pacing Clin. Electrophysiol., 2010, doi: 10.1111/j.1540-8159.2010.02841.x,
@@ -903,6 +1251,8 @@ itself a secondary table.
 * [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * [Kawel-Boehm 2020] Kawel-Boehm et al., J. Cardiovasc. Magn. Reson. 22:87, 2020, doi: 10.1186/s12968-020-00683-3.
 * [Muehling 2007] Muehling et al., Int. J. Cardiol., 2007, doi: 10.1016/j.ijcard.2006.08.036 (abstract read).
+* Tang Y. et al., The construction of a Chinese MRI brain atlas: A morphometric comparison study between
+  Chinese and Caucasian cohorts, NeuroImage 51 (2010) 33-41, doi:10.1016/j.neuroimage.2010.01.111.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

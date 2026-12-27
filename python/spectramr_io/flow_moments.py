@@ -9,26 +9,34 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
 from spectramr_io._kept import Kept
+from spectramr_io.sequence_read import played_as, read_periods
 
 __all__ = ["echo_moments", "readout_gains", "readout_times", "since_centre"]
 
 _MOMENTS = Kept(32)
 
 
-def echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[dict]]:
+def echo_moments(seq: Any, field_t: float, errors: Any = None) -> tuple[np.ndarray, list[dict]]:
     """``((readout, 3), pulses)``: ``int g_eff(t) t dt`` (cycles s / m) from the excitation to the
     middle sample of each readout, and whether each RF pulse of ``seq`` is an ``excitation`` and
-    ``refocusing``. A spin of velocity ``v`` has gathered ``-2 pi v . moment`` there."""
-    field_t = float(field_t)
-    out, roles = _MOMENTS.of(seq.native, field_t, lambda: _echo_moments(seq, field_t))
+    ``refocusing``. A spin of velocity ``v`` has gathered ``-2 pi v . moment`` there. With ``errors``, a
+    ``ScannerErrors``, the gradients are those that its delay and eddy currents play."""
+    key = float(field_t), played_as(errors)
+    out, roles = _MOMENTS.of(seq.native, key, lambda: _echo_moments(seq, key[0], errors))
     return out.copy(), [{"excitation": e, "refocusing": r} for e, r in roles]
 
 
-def _echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
-    roles = _native.sequence_pulse_roles(seq.native)
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
+def _echo_moments(
+    seq: Any, field_t: float, errors: Any = None
+) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
+    roles, periods, readouts = read_periods(seq, field_t, errors)
+    if not any(refocusing for _, refocusing in roles):  # every pulse starts anew
+        if not readouts:
+            return np.zeros((0, 3)), roles
+        middle = [(r["t_s"][len(r["t_s"]) // 2], r["q"][len(r["t_s"]) // 2]) for r in readouts]
+        t, at = (np.stack(v) for v in zip(*middle, strict=True))
+        return t[:, None] * at - np.array([r["m1"] for r in readouts]), roles
     of_period: list[list[int]] = [[] for _ in periods]
     for i, r in enumerate(readouts):
         of_period[r["period"]].append(i)
@@ -66,16 +74,17 @@ def since_centre(k: Any, t: Any) -> Any:
     return moment - moment[..., mid : mid + 1, :]
 
 
-def readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
-    """For each readout of ``seq`` the ``(sample, 3)`` :func:`since_centre` of its gradients."""
-    return _GAINS.of(seq.native, float(field_t), lambda: _readout_gains(seq, float(field_t)))
+def readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarray]:
+    """For each readout of ``seq`` the ``(sample, 3)`` :func:`since_centre` of its gradients, as ``errors`` play
+    them."""
+    key = float(field_t), played_as(errors)
+    return _GAINS.of(seq.native, key, lambda: _readout_gains(seq, key[0], errors))
 
 
-def readout_times(seq: Any, periods: list, readouts: list) -> list[np.ndarray]:
-    """For each of the ``readouts`` of ``sequence_periods`` the times of its samples in s since the
-    excitation."""
+def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:
+    """For each readout of ``seq`` the times of its samples in s since the excitation."""
     start, time = [], 0.0
-    roles = _native.sequence_pulse_roles(seq.native)
+    roles, periods, readouts = read_periods(seq, field_t)
     for (_, refocusing), period in zip(roles, periods, strict=True):
         time = time if refocusing else 0.0
         start.append(time)
@@ -83,11 +92,10 @@ def readout_times(seq: Any, periods: list, readouts: list) -> list[np.ndarray]:
     return [np.asarray(r["t_s"]) + start[r["period"]] for r in readouts]
 
 
-def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
+def _readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarray]:
     import torch
 
-    periods, readouts = _native.sequence_periods(seq.native, field_t)
-    times = readout_times(seq, periods, readouts)
+    readouts, times = read_periods(seq, field_t, errors)[2], readout_times(seq, field_t)
     out: list = [None] * len(readouts)
     sizes = np.array([len(t) for t in times])
     for size in np.unique(sizes):
@@ -99,18 +107,24 @@ def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
     return out
 
 
+_NETS = Kept(32)
+
+
 def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
     """Whether every repetition but the last has no net gradient moment."""
-    roles = _native.sequence_pulse_roles(seq.native)
-    periods, _ = _native.sequence_periods(seq.native, float(field_t))
-    nets: list[np.ndarray] = []
-    for (excitation, _), period in zip(roles, periods, strict=True):
-        if excitation:
-            nets.append(np.zeros(3))
-        if nets:
-            nets[-1] += np.asarray(period["q"])
+    largest = _NETS.of(seq.native, float(field_t), lambda: _largest_net(seq, float(field_t)))
     # A spoiler turns at least once across a slice.
-    return all(np.linalg.norm(n) * voxel_mm * 1e-3 < 0.5 for n in nets[1:-1])
+    return bool(largest * voxel_mm * 1e-3 < 0.5)
+
+
+def _largest_net(seq: Any, field_t: float) -> float:
+    """The largest net gradient moment (cycles/m) of a repetition, the last left out."""
+    roles, periods, _ = read_periods(seq, field_t)
+    repetition = np.cumsum([excitation for excitation, _ in roles], dtype=np.int64) - 1
+    nets = np.zeros((repetition.max(initial=-1) + 1, 3))
+    of = repetition >= 0
+    np.add.at(nets, repetition[of], np.array([p["q"] for p in periods]).reshape(-1, 3)[of])
+    return float(np.linalg.norm(nets[1:-1], axis=1).max(initial=0.0))
 
 
 def _turns(gains: np.ndarray, vmax_m_s: Any) -> np.ndarray:

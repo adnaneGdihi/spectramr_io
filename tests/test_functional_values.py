@@ -183,6 +183,22 @@ def test_slow_noise_grows_with_the_echo_time_and_the_cardiac_part_does_not():
         np.testing.assert_allclose((late[cells] / early[cells]).numpy(), 2.0**power, rtol=1e-5)
 
 
+def test_the_two_ratios_measured_at_3_t_go_by_name():
+    maps, at = head(), np.arange(4.0)
+    draws = {
+        r: draw_noise(PhysiologicalNoise(ratio=r, patient_spread=0.0), maps, [0.0], at, 2)
+        for r in (None, "kruger_2001", "gonzalez_castillo_2011", 0.0067)
+    }
+    assert np.array_equal(draws[None].courses, draws["kruger_2001"].courses)
+    assert np.array_equal(draws[0.0067].courses, draws["gonzalez_castillo_2011"].courses)
+    assert draws["kruger_2001"].record["ratio"] == pytest.approx(1 / 88.5)
+    low = draws["gonzalez_castillo_2011"].record
+    assert low["ratio"] == 0.0067 and low["doi"] == ("10.1016/j.neuroimage.2010.11.020",)
+    assert draws[0.0067].record["status"] == "given"
+    with pytest.raises(ValueError, match="measured at 3.0 T"):
+        draw_noise(PhysiologicalNoise(ratio="kruger_2001"), head(7.0), [0.0], at, 2)
+
+
 def test_patients_and_regions_differ_by_the_spread_asked_for():
     draws = np.stack([
         FunctionalSpec(ALWAYS, s, regions=6, amplitude_spread=(PATIENT_SPREAD, 0.1)).amplitudes(3.0)[0]
@@ -219,7 +235,7 @@ def test_published_nuisances():
     assert out.record["physiological_noise"]["status"] == "measured"
     assert out.record["r2_prime"] == "published"
     grey = out.record["r2_prime_published"][0]["cortical_grey"]
-    assert grey["t2_star"]["value"] == 59.7 and grey["r2_prime_per_s"] > 0
+    assert grey["value"] == 59.7 and grey["r2_prime_per_s"] > 0
 
 
 @pytest.mark.parametrize(
@@ -230,7 +246,9 @@ def test_published_nuisances():
         lambda: FunctionalSpec(ALWAYS, 1, amplitude_spread=(0.2, 1.5)),
         lambda: PhysiologicalNoise(cardiac=0.5),
         lambda: PhysiologicalNoise(ratio=-0.1),
+        lambda: PhysiologicalNoise(ratio="kruger"),
         lambda: PhysiologicalNoise(patterns=0),
+        lambda: PhysiologicalNoise(cycle_length_mm=0.0),
     ],
 )
 def test_unknown_sizes_are_refused(make):

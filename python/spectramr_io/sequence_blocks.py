@@ -71,6 +71,8 @@ class Writer:
         self._grads: dict[tuple[str, str], int] = {}
         self._shapes: dict[tuple[float, ...], int] = {}
         self._adc: dict[str, int] = {}
+        #: The ids of the moments played before; most repetitions play the same.
+        self._moves: dict[tuple[int, float, float, float], tuple[int, ...]] = {}
         self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
         self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
         self.rf_us = raster("pulse_ms", g.pulse_ms)
@@ -92,6 +94,7 @@ class Writer:
             * (0.54 + 0.46 * math.cos(2 * math.pi * v))
             for v in x
         ]  # fmt: skip
+        self._sinc_area = sum(self._sinc) * 1e-6
 
     def _limited(self, what: str, amp: float) -> float:
         if abs(amp) > self.grad * (1 + 1e-9):
@@ -141,10 +144,9 @@ class Writer:
     def pulse(self, flip_deg: float, phase_deg: float, use: str, *, select: bool = True) -> None:
         """A slice-selective pulse; ``use`` is ``e``, ``r`` or ``i`` of the file format. Without
         ``select`` it has no gradient and takes the same time."""
-        area = sum(self._sinc) * 1e-6
         rf = self._id(
             self._rf,
-            f"{flip_deg / 360 / area!r} 1 2 0 {self.rf_us // 2} {self.rise} 0 0 0 "
+            f"{flip_deg / 360 / self._sinc_area!r} 1 2 0 {self.rf_us // 2} {self.rise} 0 0 0 "
             f"{math.radians(phase_deg % 360)!r} {use}",
         )
         trap = f"{self.select!r} {self.rise} {self.rf_us} {self.rise} 0"
@@ -153,6 +155,12 @@ class Writer:
 
     def move(self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
         """The moments ``x, y, z`` in ``us``, each with the shortest ramps that reach it."""
+        if (ids := self._moves.get((us, x, y, z))) is None:
+            ids = self._moves[us, x, y, z] = self._ramps(us, what, x, y, z)
+        if us > 0:
+            self._add(us, 0, ids)
+
+    def _ramps(self, us: int, what: str, x: float, y: float, z: float) -> tuple[int, ...]:
         ids = []
         for axis, area in zip("xyz", (x, y, z), strict=True):
             if abs(area) < 1e-9:
@@ -165,8 +173,7 @@ class Writer:
                     f"within {self.g.max_grad_mt_m:g} mT/m and {self.g.max_slew_t_m_s:g} T/m/s"
                 )
             ids.append(self._trap(f"{amp!r} {ramp} {us - 2 * ramp} {ramp} 0"))
-        if us > 0:
-            self._add(us, 0, tuple(ids))
+        return tuple(ids)
 
     def _trapezoid(self, us: int, area: float) -> tuple[int, float]:
         """Ramp and amplitude of the moment ``area`` in ``us``; infinite when the slew rate forbids it."""

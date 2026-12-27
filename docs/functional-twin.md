@@ -31,13 +31,13 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 
 | Part | Default (ASSUMPTION) |
 |---|---|
-| R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
+| R2' of tissue without a measured T2* (`tissue_dephasing.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
 | Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread of each delay between regions |
 | Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion; or [networks](#networks-along-the-cortex) |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
 | Breathing and cardiac R2* share (`functional_layout.PHYSIO_WEIGHT`) | grey 1, white 0.4, CSF 1.5 |
 | `Nuisance.typical` | gain drift 1 %, frequency drift 3 Hz, breathing 0.15 1/s and 1 Hz, cardiac 0.1 1/s and 0.2 Hz |
-| `HeadMotion` | walk 0.05 mm and degrees per volume, jerks of 1 mm and degree in 2 % of volumes, poses rounded to 0.1 |
+| `HeadMotion` | walk 0.05 mm and degrees per volume, jerks of 1 mm and degree in 2 % of volumes, poses rounded to 0.1; or a [head that returns](#head-motion) |
 
 `Nuisance()` has everything off. Thermal noise is `noise_seed`. Geometric distortion is the
 scanner's `b0_hz` (`patient_susceptibility.volume_b0`), dropout its `b0_spread_hz`
@@ -71,6 +71,46 @@ The T2* is the default. The others are options whose defaults stay as they were:
 7 T, 10.1002/mrm.10145). The random walk of `HeadMotion` already gives the mean framewise displacement of adults
 who lie still, 0.114 mm (10.2463/mrms.mp.2020-0081). The gain drift (1 %) and the jerks stay ASSUMPTIONS.
 
+Two measurements at 3 T of the ratio of physiological noise to the signal of grey matter disagree by a factor of 1.7.
+`PhysiologicalNoise(ratio=)` takes either by name: `"kruger_2001"`, 1/88.5 (10.1002/mrm.1240), also the value without a
+name, or `"gonzalez_castillo_2011"`, 0.0067 (10.1016/j.neuroimage.2010.11.020).
+
+### Head motion
+
+The tissue of the head makes most of its off-resonance, so the map `scanner.b0_hz` moves with it (`field="head"`, the
+default); a number stays with the scanner. A shift in the plane then moves the image and leaves it unchanged, as a
+test asserts by the shift theorem. `field="scanner"`, the default before, let the head move through a field that stood
+still: a shift of 0.1 mm changed the voxels by 3.6 to 5.3 % (RMS, one patient) where the shift itself makes 0.5 to 0.6 %.
+A still head, and a scanner without a map, keep their bits.
+Fat suppression picks fat by its chemical shift alone, for a still and a moving head; what a selective pulse misses
+where the field is off is not modelled in either.
+
+| `HeadMotion` | Path | Use |
+|---|---|---|
+| `kind="walk"`, the default | a random walk: right from one volume to the next, but over 200 volumes 0.27 mm and degrees from its mean on each axis (SD), and more with the lasting jerks (ASSUMPTION: 1 mm and 1 degree in 2 % of the volumes) | as before |
+| `kind="returns"` | wanders about its place by `spread_mm`, `spread_deg`, and forgets where it was within `return_s`; jerks that pass within `brief_s` or that last, each with a rate | `HeadMotion.published("adults")` or `("children")` |
+
+| RMS displacement, mm | Measured | `published`, about six axes |
+|---|---|---|
+| Adults of 20 to 27 years, from the middle volume | 0.28 +- 0.14 (10.3389/fnhum.2019.00087) | 0.29 +- 0.14 |
+| - from volume to volume, TR 2 s | 0.06 +- 0.02 (same) | 0.06 +- 0.03 |
+| Children of 5 and 6 years, from the reference, without runs beyond 1.5 mm | 0.64 +- 0.37 (10.1371/journal.pone.0094019) | 0.63 +- 0.31 |
+| - from volume to volume, translations, TR 1.7 s, without runs beyond 0.55 mm | 0.20 +- 0.13 (same) | 0.21 +- 0.11 |
+| - median step; median of the largest displacement | 0.03; 3.54 (same) | 0.07; 3.2 |
+
+In the same quantity about six axes the walk is 0.74 mm from the middle of 200 volumes without its jerks, and 0.11 mm
+from volume to volume. The rigid motion of two public resting scans at 3 T is 0.26 and 0.31 mm, and 0.09 and
+0.08 mm: from the middle as the published adults.
+
+The papers give sizes only. ASSUMPTIONS: as many mm as degrees and the same about every axis, although nodding is the
+largest part in children who move much (10.1371/journal.pone.0265112); the exponential return; that the jerks of children pass.
+Lasting ones at the same rate would put the head further from its place than was measured. Old age and patients are
+not covered: children move more than adults and older adults more than young ones (10.1016/j.neuroimage.2011.07.044).
+
+```python
+nuisance = replace(Nuisance.published(3.0, run_s=400), motion=HeadMotion.published("adults"))
+```
+
 ### T2* of tissue
 
 `r2_prime="published"`, the default, sets R2' of cortex, white matter and deep grey matter to 1/T2* less 1/T2 of the
@@ -102,9 +142,10 @@ The change in a 3 T scan at TE 35 ms (64 x 64, 224 mm, one 5 mm slice, `snr0` 12
 0.492 and 0.440, white matter 0.393 and 0.360, deep grey 0.445 and 0.372; image SNR 46 and 41, 36 and 33, 38 and 31;
 temporal SNR with physiological noise 41 and 38, 34 and 31, 35 and 29. The percent change of an activation is unchanged.
 
-Only `functional_series` gives tissue an R2'. Every other gradient echo or echo-planar play decays with the T2 of the
-maps and the field it is given, unless its caller passes `t2_prime_map` as `t2_prime_ms`: the tissue table has no R2'
-or T2*. So one patient has a shorter T2* in a functional series than in a gradient echo of another path.
+Every other scan of the patient decays with the T2 of the maps unless they have been given an R2' by
+`with_r2_prime` ([T2* of the tissue](patient-twin.md#t2-of-the-tissue-tissue_dephasing)), which reads the same table. A series of
+such maps takes theirs and refuses another `r2_prime`. Without it one patient has a shorter T2* in a functional series
+than in another gradient echo, and lesions keep the assumed 3 1/s at 3 T; the maps of `with_r2_prime` bring the rules for lesions given there.
 
 The simulated air field takes only 1 to 3 ms off T2* at 3 T, where the measurement lost 11 to 13 ms. The shim of order 2 is
 fitted to each patient without error and the head has no sinuses or ear canals of real shape, so the twin's field is
@@ -118,7 +159,10 @@ the images. White matter has 0.79 and CSF 1.42 times the `lambda` of grey matter
 A test compares image and temporal SNR of a series with the relation. ASSUMPTIONS: the shares of slow, respiratory
 and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles having 3 % or 43 %), the spectra
 (1/f from 0.005 to 0.1 Hz; lines about the patient's breathing and heart rate and twice the latter), the cardiac
-part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
+part lying within some 4 mm of CSF, patterns 25 mm wide in the slow part, and 10 % spread of `lambda` between
+patients. In the mean of a region the cycles of breath and heart are negligible, slow fluctuations are not
+(10.1016/j.mri.2009.02.004), so the cycles have patterns 5 mm wide (`cycle_length_mm`; the size is an ASSUMPTION). They
+had 25 mm before, which `cycle_length_mm=25.0` brings back.
 Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
 
 ## Networks along the cortex
@@ -203,6 +247,10 @@ within 1e-6. What the samples see is then found in the way that is faster (`scan
   sum does not depend on the field and has no error of a fit.
 - With a field and more cells than the sum is worth, as a fit of each pose by itself.
 
+With an off-resonance field, `"shared"` and `"tissues"` give the same bits only for the same number of host
+threads (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`), also on a GPU: 1 against 4 threads changed 16 of 54 series, by up to
+1.6e-8 of the peak. Fix the number to compare bits.
+
 `method="tissues"`, the default before, plays every weight and pose on its own, and `method="cells"` follows
 every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volumes, `Nuisance.typical`
 (69 poses) at 3 T, in one run on a Tesla V100, with the field of `volume_b0` (-116 to 393 Hz):
@@ -215,9 +263,58 @@ every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volu
 | Off `"cells"` without a field, of the largest sample | 4e-5 | 2e-5 | - |
 | Off `"cells"` with the field, of the largest sample | 3e-6 | 2e-4 | - |
 
+The times with the field are those of `field="scanner"`; `field="head"` takes as long (3.5, 43 and 21 s).
 A still head takes 0.1 to 0.3 s. Between `"shared"` and `"tissues"` the median tSNR is the same to 1e-4 and that
 of a voxel to 0.3 %; a percent change of 1.4 differs by 0.001 at most. The time grows with the number of
 poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
+
+## Against measured series
+
+Two public resting scans at 3 T (3 x 3 x 4 mm, TR 2 s, TE 30 ms) and simulations of 3.75 x 3.75 x 4 mm, TE 32 ms, with
+`Nuisance.published` and a thermal SNR chosen for the comparison. No default was tuned to them.
+
+| | Measured | `"adults"`, 3 patients | Walk, 2 patients | Still, 4 patients |
+|---|---|---|---|---|
+| Median temporal SNR | 65, 68 | 67 to 71 | 35 to 38 | 74 to 87 |
+| Variance below 0.01 Hz | 0.11, 0.17 | 0.10 to 0.16 | 0.35 to 0.39 | 0.05 to 0.12 |
+| Variance from 0.01 to 0.05 Hz | 0.20, 0.21 | 0.30 to 0.38 | 0.35 to 0.42 | 0.29 to 0.35 |
+| Variance from 0.2 to 0.25 Hz (breathing) | 0.16, 0.16 | 0.20 to 0.23 | 0.08 | 0.25 to 0.30 |
+| Correlation of neighbouring volumes | 0.09, 0.21 | 0.30 to 0.37 | 0.69 to 0.74 | 0.18 to 0.28 |
+| Temporal SNR of averages over 2000 mm3 | 202, 221 | 114 to 131 | 108 to 116 | 114 to 140 |
+
+With a field that stood still and cycles 25 mm wide, the defaults before, `"adults"` had a temporal SNR of 43 to 53, a
+correlation of 0.50 to 0.53 and 86 to 88 in the averages.
+
+What each part makes with `"adults"`, one part switched on at a time (median over the voxels, mean of 3 patients, after a
+cubic trend is removed). The parts add up to the variance of all together within 0.2 % in the mean voxel:
+
+| Part | Share in a voxel | Share in 2000 mm3 | Correlation of neighbouring volumes |
+|---|---|---|---|
+| Thermal noise | 17 % | 1 % | -0.02 |
+| Slow fluctuations | 33 % | 88 % | 0.87 |
+| Breath, in the tissue | 7 % | 4 % | -0.87 |
+| Breath, by its field | 5 % | 0.1 % | -0.90 |
+| Heart | 5 % | 3 % | 0.05 |
+| Motion | 15 % | 0.4 % | 0.85 |
+| Drift of gain and field, networks (outside their regions) | below 0.1 % | below 0.1 % | |
+
+The shares are medians, so they do not add up to 100 %.
+
+Open gaps, against two scans only:
+
+- Averages over 2000 mm3 fluctuate more than in the two scans, and nearly all of it is the slow part. Its size, 0.78 %
+  at TE 32 ms, is inside the published range: 0.9 % (grey matter) and 1.2 % (visual cortex) at 3 T and TE 43 ms after
+  the known nuisances were removed (10.1016/j.mri.2009.02.004, after 10.1016/j.mri.2006.04.018), 0.67 to 0.89 % if
+  scaled to TE 32 ms. The scans, 0.45 to 0.5 %, are quieter than that group. The default stays.
+- Neighbouring volumes are more alike than in the scans, by the slow part and motion. No published value of this
+  correlation was found. The scans used parallel imaging of factor 2, which adds thermal noise that is not alike;
+  the simulations did not.
+- The breathing peak is too strong. Parallel imaging of factor 2 also halves the shift of the image by the field of
+  a breath. Whether either is the reason was not shown.
+- The scanned heads moved mostly along the slice axis, the simulated ones alike along every axis, which is an ASSUMPTION.
+
+A task at 7 T was compared for one subject only, whose sequence and region size differ from the simulation: no
+conclusion rests on it.
 
 ## Result (`FunctionalSeries`)
 
@@ -231,7 +328,7 @@ poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
 
 - R2* only: no change of blood flow or volume and its T1 effect, no spin-echo BOLD.
 - Single echo. 2-D slices, so head motion is in the plane only, constant within a volume, without
-  spin history; the field and coils stay with the scanner.
+  spin history. The coils stay with the scanner, and the whole map `b0_hz` moves with the head, its shim included.
 - One R2* per region and readout. No `Slab`, flowing blood or digitiser.
 - The sequences sample the full matrix: no partial Fourier or parallel-imaging acceleration.
 - `activation` marks voxels more than half active. The cortex is thin, so at 3.5 mm voxels few pass:

@@ -20,13 +20,18 @@ _CHUNK = 1 << 24
 #: Cells whose sum takes as long as one image of the fit, measured with 64 x 64 and 96 x 96 on a Tesla V100
 #: and on 8 cores.
 _CELLS_OF_IMAGE = {"cuda": 1000, "cpu": 250}
+#: More chemical shifts than an object has: the cells carry a field of their own.
+_SHIFTS = 32
 
 
 def images_of(seen: Seen, cells: Cells, times: Any) -> float:
     """About how many images a fit of one pose needs: two for every turn by which the B0 field drives
     the cells apart from the first to the last of ``times`` ``(readout, sample)`` s, and five for
-    the decay and the tissues, whose chemical shifts are few."""
+    the decay and the tissues, whose chemical shifts are few. More than :data:`_SHIFTS` of them are a
+    field that moves with the cells and count as one."""
     hz = seen.b0.flatten()[cells.index]
+    if len(cells.ppm_hz.unique()) > _SHIFTS:
+        hz = hz + cells.ppm_hz
     return 5.0 + 2.0 * float(hz.max() - hz.min()) * float(times.max() - times.min())
 
 

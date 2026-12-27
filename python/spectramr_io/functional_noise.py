@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.functional_values import NOISE_SHARES, TISSUE_NOISE, value
+from spectramr_io.functional_values import NOISE_RATIOS, NOISE_SHARES, TISSUE_NOISE, Value, value
 from spectramr_io.patient_motion import draw_physiology
 from spectramr_io.tissue_ops import blur, tissue_mask
 
@@ -38,17 +38,22 @@ _LOW_HZ, _WIDTH = (0.005, 0.1), (0.1, 0.05)
 _HARMONIC = 0.2
 #: Reach of the cardiac part around CSF, mm.
 _REACH_MM = 4.0
+#: Width of the patterns of breath and heart, mm. Averaged over a region their cycles vanish
+#: (10.1016/j.mri.2009.02.004), so they are far smaller than one; the size itself is an ASSUMPTION.
+_CYCLE_MM = 5.0
 
 
 @dataclass(frozen=True)
 class PhysiologicalNoise:
     """``ratio`` is the noise over the signal in grey matter; None takes the published one of the
-    field. The shares of its variance add up to 1. ``te_ms`` is the echo time ``ratio`` holds at,
+    field, and a name of ``functional_values.NOISE_RATIOS`` one of the two measured at 3 T, which
+    disagree. The shares of its variance add up to 1. ``te_ms`` is the echo time ``ratio`` holds at,
     None for half the published T2* of grey matter (45, 30 and 16 ms at 1.5, 3 and 7 T, near the
     40, 30 and 20 ms of the measurement). ``patient_spread`` is the relative standard deviation of
-    ``ratio`` between patients, an ASSUMPTION. ``patterns`` per source, ``length_mm`` wide."""
+    ``ratio`` between patients, an ASSUMPTION. ``patterns`` per source, ``length_mm`` wide
+    those of the slow part and ``cycle_length_mm`` those of breath and heart."""
 
-    ratio: float | None = None
+    ratio: float | str | None = None
     low_frequency: float = NOISE_SHARES["low_frequency"]
     respiratory: float = NOISE_SHARES["respiratory"]
     cardiac: float = NOISE_SHARES["cardiac"]
@@ -56,16 +61,30 @@ class PhysiologicalNoise:
     patient_spread: float = 0.1
     patterns: int = 3
     length_mm: float = 25.0
+    cycle_length_mm: float = _CYCLE_MM
 
     def __post_init__(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
-            if v is not None and not (math.isfinite(v) and v >= 0):
+            if f.name == "ratio" and isinstance(v, str):
+                if v not in NOISE_RATIOS:
+                    known = tuple(NOISE_RATIOS)
+                    raise ValueError(
+                        f"PhysiologicalNoise: ratio is a number or one of {known}, got {v!r}"
+                    )
+            elif v is not None and not (math.isfinite(v) and v >= 0):
                 raise ValueError(f"PhysiologicalNoise: {f.name} must be finite and >= 0, got {v}")
         if abs(sum(getattr(self, s) for s in SOURCES) - 1.0) > 1e-6:
             raise ValueError(f"PhysiologicalNoise: the shares of {SOURCES} must add up to 1")
-        if not isinstance(self.patterns, int) or self.patterns < 1 or not self.length_mm > 0:
-            raise ValueError("PhysiologicalNoise: patterns is an int >= 1 and length_mm positive")
+        if (
+            not isinstance(self.patterns, int)
+            or self.patterns < 1
+            or not self.length_mm > 0
+            or not self.cycle_length_mm > 0
+        ):
+            raise ValueError(
+                "PhysiologicalNoise: patterns is an int >= 1, length_mm and cycle_length_mm positive"
+            )
         if self.te_ms == 0 or self.patient_spread >= 0.5:
             raise ValueError("PhysiologicalNoise: te_ms > 0 and patient_spread < 0.5")
 
@@ -177,6 +196,18 @@ def _patterns(maps: Sequence[Any], z_mm: Sequence[float], count: int, length: fl
     return (out / out.square().sum(0).sqrt().clamp_min(1e-9)).float()
 
 
+def _source(ratio: float | str | None, field_t: float) -> Value | None:
+    """The measurement ``ratio`` stands for at ``field_t``; None for a number of the caller."""
+    if ratio is None:
+        return value("noise_ratio", field_t)
+    if not isinstance(ratio, str):
+        return None
+    at, size, doi = NOISE_RATIOS[ratio]
+    if abs(field_t - at) > 0.05 * at:
+        raise ValueError(f"PhysiologicalNoise: {ratio} was measured at {at} T, not at {field_t}")
+    return Value(size, "measured", (doi,))
+
+
 def draw_noise(
     noise: PhysiologicalNoise, maps: Sequence[Any], z_mm: Sequence[float], times_s: Any, seed: int
 ) -> NoiseDraw:
@@ -184,14 +215,14 @@ def draw_noise(
     import torch
 
     field = float(maps[0].field_t)
-    source = value("noise_ratio", field) if noise.ratio is None else None
+    source = _source(noise.ratio, field)
     te_ms = (
         0.5 * value("t2_star_cortical_grey", field).value if noise.te_ms is None else noise.te_ms
     )
     g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "physiological_noise", []))
     draw = lambda *s: torch.randn(s, generator=g, dtype=torch.float64).numpy()  # noqa: E731
     even = lambda *s: torch.rand(s, generator=g, dtype=torch.float64).numpy()  # noqa: E731
-    ratio = source.value if noise.ratio is None else float(noise.ratio)
+    ratio = float(noise.ratio) if source is None else source.value
     ratio *= float(spread_factor(noise.patient_spread, np.clip(draw(1)[0], -2, 2)))
     body, times = draw_physiology(int(seed)), np.asarray(times_s, dtype=np.float64)
     weights, courses, of_signal, sizes = [], [], [], []
@@ -201,7 +232,8 @@ def draw_noise(
             (*_frequencies(name, even(_TONES), draw(_TONES), body), even(_TONES))
             for _ in range(noise.patterns)
         ]
-        patterns = _patterns(maps, z_mm, noise.patterns, noise.length_mm, g)
+        wide = noise.length_mm if name == "low_frequency" else noise.cycle_length_mm
+        patterns = _patterns(maps, z_mm, noise.patterns, wide, g)
         if not share * ratio:
             continue
         weights.append(patterns * noise_maps(maps, name))

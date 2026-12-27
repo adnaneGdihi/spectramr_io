@@ -6,6 +6,7 @@ during the readout is neither, and is interpolated across y. SIMULATED data."""
 from __future__ import annotations
 
 import math
+from itertools import product
 from typing import Any
 
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
@@ -27,8 +28,8 @@ def turned(turns: Any, size: Any = None) -> Any:
     return torch.polar(size, angle)
 
 
-def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
-    """``(state, coil, line, sample)`` of the ``SliceStates`` ``s``."""
+def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any, gains: Any = None) -> Any:
+    """``(state, coil, line, sample)`` of the ``SliceStates`` ``s``, or ``(state, gain, coil, line, sample)``."""
     import torch
 
     from spectramr_io.running_slice import nodes
@@ -58,7 +59,8 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
         at = {int(v): i for i, v in enumerate(orders.tolist())}
     bend = errors.gradient_nonlinearity
     y, x = s.y[s.place // s.shape[1]], s.x[s.place % s.shape[1]]
-    out = s.coils.new_zeros((len(s.members), len(s.coils), len(s.ky), len(s.kx)))
+    many = () if gains is None else (len(gains[0]),)
+    out = s.coils.new_zeros((len(s.members), *many, len(s.coils), len(s.ky), len(s.kx)))
     coils, away = s.coils.flatten(1), on([[0.0], [0.0], [s.offset]])
     for b, height in enumerate(s.z):
         where = torch.stack([x, y, torch.full_like(x, float(height))]).double()
@@ -107,8 +109,14 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any) -> Any:
             for i, mine in enumerate(s.members):
                 for some in mine.split(_CELLS):
                     held = coils[:, s.place[some]] * s.pd[some].float()
-                    for lag_of, after in parts:
+                    into = [(out[i], held)]
+                    if gains is not None:
+                        into = [
+                            (o, held * g[s.place[some]])
+                            for o, g in zip(out[i], gains[i], strict=True)
+                        ]
+                    for (to, held), (lag_of, after) in product(into, parts):
                         own = held if lag_of is None else held * lag_of[some]
                         got = (left[:, some] * own[:, None]) @ right[:, some].T
-                        out[i] += got if after is None else got * after
+                        to += got if after is None else got * after
     return out * s.scale

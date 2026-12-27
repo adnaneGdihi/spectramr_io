@@ -4,7 +4,9 @@
 use super::super::core::error::Error;
 use super::super::kernels::scanner_twin::{Object, seeded};
 use super::super::kernels::sequence::{self as engine, B0Axis, Graph, Grid, Pose, Poses};
-use super::super::pulseq::{Gradients, Program, Readout, program, program_with, pulses, roles};
+use super::super::pulseq::{
+    Gradients, Program, Readout, moments, program, program_with, pulses, roles,
+};
 use super::plane::{err, threads_of};
 use super::pulseq::PySeq;
 use super::{c_slice, c_slice_mut};
@@ -245,22 +247,28 @@ fn sequence_sample_noise(
 /// flip angle, phase and length, and per readout its period, receiver phase, dwell, the sample
 /// times from that pulse's centre and the gradient moment from it (cycles/m). `m1` is `int q dt`
 /// (cycles s / m) over the period, and for a readout up to its middle sample. `spoiled` periods leave
-/// nothing transverse. The gradients come `gradient_delay_s` late.
+/// nothing transverse. The gradients come `gradient_delay_s` late and with the `eddy` currents
+/// `(amplitude, tau in seconds)`.
 #[pyfunction]
-#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3]))]
+#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3], eddy=vec![]))]
 fn sequence_periods<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
     field_t: f64,
     gradient_delay_s: [f64; 3],
+    eddy: Vec<(f64, f64)>,
 ) -> PyResult<(Dicts<'py>, Dicts<'py>)> {
     let seq = &seq.get().seq;
-    let late = Gradients {
+    let errors = Gradients {
         delay_s: gradient_delay_s,
-        ..Gradients::default()
+        eddy,
     };
+    // Eddy currents would cut the waveform into very many pieces.
     let p = py
-        .detach(|| program_with(seq, field_t, &late))
+        .detach(|| match errors.eddy.is_empty() {
+            true => program_with(seq, field_t, &errors),
+            false => moments(seq, field_t, &errors),
+        })
         .map_err(err)?;
     let periods = p
         .periods

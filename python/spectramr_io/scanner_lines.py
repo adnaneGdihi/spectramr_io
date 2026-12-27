@@ -15,6 +15,7 @@ from typing import Any
 
 from spectramr_io import _native, scanner_errors
 from spectramr_io._kept import Kept, frozen
+from spectramr_io.eddy_order import carried_gradients, carried_k
 from spectramr_io.nufft_3d import points_of
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
 from spectramr_io.scanner_sequence import echo_amplitude, refuse, refuse_unsteady
@@ -65,10 +66,11 @@ def _played(seq: Any, a: dict, errors: Any, scanner: Any, on: Any) -> tuple[Any,
         raise refuse("gradient errors and concomitant fields of a spin echo are not in it")
     given = (float(scanner.field_t), delay, eddy, bent)
     row = _PLAYED.of(seq.native, frozen(given), lambda: _native.sequence_lines(seq.native, *given))
-    k = on(row["q"][lines])
+    k = on(carried_k(errors, row["q"][lines], a["t"], lines))
     if not bent:
         return k, None
     maxwell = {name: on(row[name][lines]) for name in ("nodes", "before", "mid_s", "grad")}
+    carried_gradients(errors, maxwell, lines, on)
     maxwell |= {
         "run_of_sample": on(row["run_of_sample"]).long(),
         "larmor_hz": GAMMA_HZ_PER_T * float(scanner.field_t),
@@ -254,7 +256,7 @@ def played_kspace(
     ideal_spoiling: bool,
 ) -> tuple[Any, int, float]:
     """``((coil, line, nx) k-space, transforms, relative error of the expansion)``; the arguments are
-    those of ``scanner_closed._kspace``."""
+    those of ``scanner_at_rest.at_rest``."""
     import numpy as np
     import torch
 

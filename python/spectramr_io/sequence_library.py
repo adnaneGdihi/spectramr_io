@@ -84,11 +84,13 @@ def _typed(value: Any) -> Any:
     return type(value), frozen(value)
 
 
-def parsed_sequence(family: str, **options: Any) -> PulseqSequence:
+def parsed_sequence(family: str, *, ideal_spoiling: bool = False, **options: Any) -> PulseqSequence:
     """``read_pulseq`` of :func:`write_sequence`. The last few files are kept, so that scans of one
     protocol also share what is kept of a parsed sequence, such as the plan of a play."""
-    key = family, tuple((name, _typed(options[name])) for name in sorted(options))
-    make = lambda: read_pulseq(write_sequence(family, **options).encode())  # noqa: E731
+    key = family, ideal_spoiling, tuple((name, _typed(options[name])) for name in sorted(options))
+    make = lambda: read_pulseq(  # noqa: E731
+        write_sequence(family, **options).encode(), ideal_spoiling=ideal_spoiling
+    )
     kept = _PARSED.of(None, key, make)
     return replace(kept, definitions=dict(kept.definitions))
 

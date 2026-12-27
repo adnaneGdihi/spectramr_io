@@ -8,12 +8,11 @@ import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
 from spectramr_io.cine import (
-    _order_error,
     acquire_cine,
-    history_error,
     measured_phase,
     retrospective_plan,
 )
+from spectramr_io.cine_errors import history_error, order_error
 from spectramr_io.cine_order import rows_of
 from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
@@ -322,12 +321,12 @@ def test_the_errors_of_the_scanner_are_in_a_cine(seq):
     ],
 )
 def test_the_error_of_the_line_order_is_stated_where_it_was_measured(scan, balanced, axis, want):
-    found, case = _order_error(replace(SCANNER, concomitant=True, b0_axis=axis), balanced, *scan)
+    found, case = order_error(replace(SCANNER, concomitant=True, b0_axis=axis), balanced, *scan)
     assert found == want and ("not measured" in case) == (want is None)
-    assert _order_error(SCANNER, balanced, *scan)[0] == 0.0
+    assert order_error(SCANNER, balanced, *scan)[0] == 0.0
     if balanced and axis == "z":
         bent = replace(SCANNER, concomitant=True)
-        assert _order_error(bent, balanced, *scan, 30.0)[0] is None
+        assert order_error(bent, balanced, *scan, 30.0)[0] is None
 
 
 def test_the_record_holds_the_error_of_the_line_order(seq):
