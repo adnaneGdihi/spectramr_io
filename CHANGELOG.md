@@ -13,6 +13,20 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
   1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
   matter is not that of a table: `values=`, or pools made by hand.
+- `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
+  each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
+- `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
+  negative responses (`relative_amplitudes`), draining veins (`Veins`), networks that correlate
+  (`Rest(between=...)`), and the truth of a series as `percent_change`, `correlation`, `vein_fraction`
+  and `vein_courses`. Off by default, without change.
+- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
+  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
+  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
+- Changed default: `functional_series` plays all regions and head poses of a slice at once
+  (`method="shared"`), more than ten times faster for a head that moves, with and without a B0 field. The series
+  differs from that of `method="tissues"`, the default before, by the tolerance of its fit: 4e-5 of the
+  largest sample, 0.001 in a percent change of 1.4 and 0.07 % of a tSNR without a field, 2e-4 of the
+  largest sample with one.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
@@ -31,12 +45,6 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   concomitant fields and nonlinear gradients are in them, and eddy currents in RF-spoiled ones; balanced ones
   refuse those, and concomitant fields below 0.5 T with B0 across the bore. `record["order_error"]` says how far its
   lines are off because each remembers the one before, where that was measured.
-- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
-  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
-  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
-- `functional_series(method="shared")`: one play for all regions and head poses of a slice, about ten times
-  faster for a head that moves without a B0 field. With the air field of a patient it can be slower than the
-  default, which is unchanged. See `docs/functional-twin.md`.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
