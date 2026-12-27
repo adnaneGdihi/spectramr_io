@@ -12,7 +12,7 @@ from typing import Any
 from spectramr_io.dispatch import exact_products
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
-from spectramr_io.scanner_steady import balanced, coherences
+from spectramr_io.scanner_steady import balanced
 
 __all__ = ["bent_steady", "turned"]
 
@@ -54,10 +54,7 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any, gains: Any = None) 
     if flat:
         terms = [None]
     else:
-        each = [coherences(rep, t1, t2, rep.flip * float(v) * b1) for v in s.flips[:, -1]]
-        orders, amps = each[0][0], torch.stack([a for _, a in each], 1)
-        terms = s.terms(amps.abs().amax(2).cpu().numpy(), orders.tolist())
-        at = {int(v): i for i, v in enumerate(orders.tolist())}
+        terms, amps = s.held(t1, t2, b1)
     bend = errors.gradient_nonlinearity
     y, x = s.y[s.place // s.shape[1]], s.x[s.place % s.shape[1]]
     many = () if gains is None else (len(gains[0]),)
@@ -80,13 +77,13 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any, gains: Any = None) 
         to_sample = kx[:, None] * seen[0] + s.hz * s.t[:, None] + along + aside
         size = torch.exp(-s.t[:, None] / s.t2)
         flip = rep.flip * float(s.flips[b, -1])
-        for term in terms:
+        for which, term in enumerate(terms):
             order = 0 if term is None else term.order
             if term is None:
                 weight = balanced(s.t1, s.t2, flip * s.b1, turns + rep.turn, rep.tr_s)
                 line = to_line
             else:
-                weight = amps[at[order], b][of]
+                weight = amps[which, b][of]
                 line = to_line + order * turns
             left = weight.to(torch.complex64) * turned(line)
             if term is not None:

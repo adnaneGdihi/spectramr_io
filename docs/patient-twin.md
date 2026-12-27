@@ -402,9 +402,9 @@ Blood is spoiled as the file says: the phase cycle of its pulses and its spoiler
 between two pulses, by the phase of the cell it is seen in, which spreads over the cell with the gradients in the plane. A file read with
 `ideal_spoiling=True` leaves nothing transverse, and so does a file without a phase cycle that is not balanced. 16 phases are followed. Against single
 isochromats in motion (TR 8 ms, flip 12 and 20 degrees, slices of 6 and 15 mm) the gain is 0.5 to 0.7 % off; taken as ideally spoiled it was 13 to 35 % off. Such a scan plays every pulse, also of a
-regular beat. On a V100, 200 frames, 36 states and 8 coils take 0.38 s without inflow and 1.8 s with it at 128, 0.57 and 2.7 s at 192 (9 and 13 ms per
-frame), with 1.5 and 3.8 GiB instead of 0.45 and 1.2; ideally spoiled 0.73 and 0.92 s. The blood is played once for each of about 30 modes of its gain, and in
-each coherence that the samples see. With maps of B0 and B1 it is 3.2 and 5.1 s at 128 and 6.7 GiB with or without inflow; at 192 neither fits in 16 GiB.
+regular beat. On a V100, 200 frames, 36 states and 8 coils take 0.3 s without inflow and 1.9 s with it at 128, 0.6 and 2.7 s at 192 (9 and 13 ms per
+frame), with 1.5 and 3.8 GiB instead of 0.45 and 1.2; ideally spoiled 0.8 and 0.9 s. The blood is played once for each of about 30 modes of its gain, and in
+each coherence that the samples see. With maps of B0 and B1, where every cell is a kind of matter, it is 3.1 and 4.9 s at 128, 6.7 and 9.5 s at 192, in 1.6 and 4.0 GiB.
 With eddy
 currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
 spread of the field within a voxel.

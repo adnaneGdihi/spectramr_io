@@ -106,7 +106,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   Blood is spoiled as the file says, like the tissue: by the phase cycle of its pulses and the spoiler along the slice. It is
   ideally spoiled only in a file read with `ideal_spoiling=True` or without a phase cycle.
 - Coherences that no sample sees are left out on the host: a cine of an RF-spoiled gradient echo of 200 frames at 128 takes
-  0.38 s instead of 1.13 s on a V100.
+  0.3 s instead of 1.1 s on a V100. With maps of B0 and B1 the steady state is solved in blocks of cells: 0.5 GiB instead of 6.7 at 128,
+  and 1.3 at 192, which did not fit in 16; same bits.
 - Products of `play_running`, `play_cine` and `acquire_cine` in single precision are exact also where a training allows TF32.
 - Changed: the right ventricle of a heart with a `HeartFunction` ejects the volume that the left one does, in every beat, with a published
   ejection fraction in health; before, it ejected 43 ml on average against 73 ml. `record["heart"]["right"]` has its

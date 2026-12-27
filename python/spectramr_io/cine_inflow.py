@@ -263,7 +263,8 @@ class Inflow:
         if self._cycled:
             one = flips[:, ::_PHASES]
             n = one.numel()
-            still = coherences(s.rep, t1[:1].expand(n), t2[:1].expand(n), one.flatten())[1][0]
+            same = t1[:1].expand(n), t2[:1].expand(n)
+            still = coherences(s.rep, *same, one.flatten(), lambda order: order == 0)[1][0]
             still = still.view_as(one).repeat_interleave(_PHASES, 1)
         else:
             still = balanced(t1, t2, flips, rows[0], tr)  # (bin, kind)
@@ -319,9 +320,9 @@ class Inflow:
                                           [self._painted(k) for k in some]), strict=True):  # fmt: skip
                 shown = np.flatnonzero(self.rows[:, 0] == k)
                 with exact_products(out):
-                    out[on(shown)] += (self._size[on(self.rows[shown, 1])] @ more.flatten(1)).unflatten(
-                        1, more.shape[1:]
-                    )
+                    out[on(shown)] += (
+                        self._size[on(self.rows[shown, 1])] @ more.flatten(1)
+                    ).unflatten(1, more.shape[1:])
                 mine = np.flatnonzero(self._of == k)
                 size = self._size[on(self._read[mine])]
                 with exact_products(out):

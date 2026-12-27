@@ -22,7 +22,7 @@ from spectramr_io.dispatch import exact_products
 from spectramr_io.running_errors import bent_steady
 from spectramr_io.running_slice import SliceStates, Term, nodes, wave
 from spectramr_io.scanner_errors import ScannerErrors
-from spectramr_io.scanner_steady import balanced, coherences, settle
+from spectramr_io.scanner_steady import balanced, settle
 
 __all__ = ["Running", "play_running"]
 
@@ -61,15 +61,11 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term]]:
             total = total + complex(share[i]) * balanced(s.t1, s.t2, flip, turns, rep.tr_s)
         return [(None, total[None])], []
     t1, t2, b1, of = s.kinds()
-    each = [coherences(rep, t1, t2, rep.flip * float(v) * b1) for v in s.flips[:, -1]]
-    orders, amps = each[0][0], torch.stack([a for _, a in each], 1)  # (order, bin, kind)
-    size = amps.abs().amax(2).cpu().numpy()
-    terms = s.terms(size, orders.tolist())
-    at = {int(v): i for i, v in enumerate(orders.tolist())}
+    terms, amps = s.held(t1, t2, b1)
     times = None if s.spread is None else nodes(s.t, float(s.spread.abs().sum(0).amax()))[0]
     alone, together = [], 0.0
-    for term in terms:
-        w = (term.share @ amps[at[term.order]])[of] * s.waved(term.order)
+    for term, amp in zip(terms, amps, strict=True):
+        w = (term.share @ amp)[of] * s.waved(term.order)
         w = w[None] if times is None else w * s.blurred(term.order, times)
         whole = bool(term.samples.all() & term.lines.all())
         if whole and (rep.step == 0 or term.order == 0):

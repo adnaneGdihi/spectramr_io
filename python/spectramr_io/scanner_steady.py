@@ -11,6 +11,7 @@ Diffusion between the pulses is left out, and a spoiler strong enough for it is 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
@@ -27,6 +28,8 @@ _FLAT, _STEP = 1e-3, 5e-6
 _FINEST, _ANGLES = 4096, 1 << 14
 #: Coherences are followed until T2 leaves exp(-9) of them.
 _LASTS = 9.0
+#: Memory that the kinds of matter solved at once may take.
+_BYTES = 1 << 28
 #: Loss of the strongest coherence of a repetition by diffusion of water (3e-9 m^2/s) that may be left out.
 _DIFFUSED = 0.01
 _WATER = 3e-9
@@ -162,9 +165,12 @@ def _step_of(t1_s: Any, t2_s: Any, flip: Any, turns: Any, dt_s: float) -> tuple[
     return a, b
 
 
-def coherences(rep: Repetition, t1_s: Any, t2_s: Any, flip: Any) -> tuple[Any, Any]:
+def coherences(
+    rep: Repetition, t1_s: Any, t2_s: Any, flip: Any, keep: Callable[[np.ndarray], np.ndarray] | None = None,
+) -> tuple[Any, Any]:  # fmt: skip
     """``(orders (m,), amplitudes (m, kind))`` complex128 of kinds of matter: after a pulse a cell holds
-    ``sum_m a_m exp(-2 pi i m (turns of the last repetition))``. ``flip`` rad per kind."""
+    ``sum_m a_m exp(-2 pi i m (turns of the last repetition))``. ``flip`` rad per kind.
+    ``keep`` says which orders to return. The kinds are worked through in blocks of ``_BYTES``."""
     import torch
 
     device = t1_s.device
@@ -176,19 +182,27 @@ def coherences(rep: Repetition, t1_s: Any, t2_s: Any, flip: Any) -> tuple[Any, A
     count = 2 * math.ceil(_LASTS * float(t2_s.max()) / rep.tr_s) + 2
     n = fine * math.ceil(min(count, _ANGLES) / fine)
     turns = torch.arange(n, dtype=torch.float64, device=device)[:, None] / n
-    if rep.step == 0:
-        after = balanced(t1_s, t2_s, flip, turns, rep.tr_s)
-    else:
-        a, b = _step_of(t1_s, t2_s, flip, turns, rep.tr_s)
-        back = round(n * rep.step) % n
-        # After j doublings G(b) = a G(b - 2^j s) + b, and a falls as exp(-2^j TR / T1).
-        for _ in range(math.ceil(math.log2(max(2.0, 40 * float(t1_s.max()) / rep.tr_s)))):
-            b = b + (a @ b.roll(back, 0)[..., None])[..., 0]
-            a = a @ a.roll(back, 0)
-            back = 2 * back % n
-        after = torch.complex(b[..., 0], b[..., 1])
-    orders = torch.arange(n, device=device)
-    return torch.where(orders > n // 2, orders - n, orders), torch.fft.ifft(after, dim=0)
+    doublings = math.ceil(math.log2(max(2.0, 40 * float(t1_s.max()) / rep.tr_s)))
+    orders = np.arange(n)
+    orders = np.where(orders > n // 2, orders - n, orders)
+    rows = np.arange(n) if keep is None else np.flatnonzero(keep(orders))
+    kept, out = torch.from_numpy(rows).to(device), []
+    # A kind takes a 3 x 3 matrix and a vector per angle, and what a doubling makes of them.
+    for some in torch.arange(len(t1_s), device=device).split(max(1, _BYTES // (8 * 30 * n))):
+        t1, t2, tip = t1_s[some], t2_s[some], flip[some]
+        if rep.step == 0:
+            after = balanced(t1, t2, tip, turns, rep.tr_s)
+        else:
+            a, b = _step_of(t1, t2, tip, turns, rep.tr_s)
+            back = round(n * rep.step) % n
+            # After j doublings G(b) = a G(b - 2^j s) + b, and a falls as exp(-2^j TR / T1).
+            for _ in range(doublings):
+                b = b + (a @ b.roll(back, 0)[..., None])[..., 0]
+                a = a @ a.roll(back, 0)
+                back = 2 * back % n
+            after = torch.complex(b[..., 0], b[..., 1])
+        out.append(torch.fft.ifft(after, dim=0)[kept])
+    return torch.from_numpy(orders[rows]).to(device), torch.cat(out, 1)
 
 
 def settle(
