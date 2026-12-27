@@ -10,24 +10,27 @@ from typing import Any
 import numpy as np
 
 from spectramr_io._kept import Kept
-from spectramr_io.sequence_read import read_periods
+from spectramr_io.sequence_read import played_as, read_periods
 
 __all__ = ["echo_moments", "readout_gains", "readout_times", "since_centre"]
 
 _MOMENTS = Kept(32)
 
 
-def echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[dict]]:
+def echo_moments(seq: Any, field_t: float, errors: Any = None) -> tuple[np.ndarray, list[dict]]:
     """``((readout, 3), pulses)``: ``int g_eff(t) t dt`` (cycles s / m) from the excitation to the
     middle sample of each readout, and whether each RF pulse of ``seq`` is an ``excitation`` and
-    ``refocusing``. A spin of velocity ``v`` has gathered ``-2 pi v . moment`` there."""
-    field_t = float(field_t)
-    out, roles = _MOMENTS.of(seq.native, field_t, lambda: _echo_moments(seq, field_t))
+    ``refocusing``. A spin of velocity ``v`` has gathered ``-2 pi v . moment`` there. With ``errors``, a
+    ``ScannerErrors``, the gradients are those that its delay and eddy currents play."""
+    key = float(field_t), played_as(errors)
+    out, roles = _MOMENTS.of(seq.native, key, lambda: _echo_moments(seq, key[0], errors))
     return out.copy(), [{"excitation": e, "refocusing": r} for e, r in roles]
 
 
-def _echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
-    roles, periods, readouts = read_periods(seq, field_t)
+def _echo_moments(
+    seq: Any, field_t: float, errors: Any = None
+) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
+    roles, periods, readouts = read_periods(seq, field_t, errors)
     if not any(refocusing for _, refocusing in roles):  # every pulse starts anew
         if not readouts:
             return np.zeros((0, 3)), roles
@@ -71,9 +74,11 @@ def since_centre(k: Any, t: Any) -> Any:
     return moment - moment[..., mid : mid + 1, :]
 
 
-def readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
-    """For each readout of ``seq`` the ``(sample, 3)`` :func:`since_centre` of its gradients."""
-    return _GAINS.of(seq.native, float(field_t), lambda: _readout_gains(seq, float(field_t)))
+def readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarray]:
+    """For each readout of ``seq`` the ``(sample, 3)`` :func:`since_centre` of its gradients, as ``errors`` play
+    them."""
+    key = float(field_t), played_as(errors)
+    return _GAINS.of(seq.native, key, lambda: _readout_gains(seq, key[0], errors))
 
 
 def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:
@@ -87,10 +92,10 @@ def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:
     return [np.asarray(r["t_s"]) + start[r["period"]] for r in readouts]
 
 
-def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
+def _readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarray]:
     import torch
 
-    readouts, times = read_periods(seq, field_t)[2], readout_times(seq, field_t)
+    readouts, times = read_periods(seq, field_t, errors)[2], readout_times(seq, field_t)
     out: list = [None] * len(readouts)
     sizes = np.array([len(t) for t in times])
     for size in np.unique(sizes):

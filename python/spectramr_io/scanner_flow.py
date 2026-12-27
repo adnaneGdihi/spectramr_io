@@ -29,10 +29,24 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import scanner_errors
+from spectramr_io.eddy_order import carried_moments
 from spectramr_io.flow_edge import edges, split
-from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
+from spectramr_io.flow_moments import (
+    _balanced,
+    echo_moments,
+    readout_gains,
+    since_centre,
+)
 from spectramr_io.flow_pose import line_changes, poses_of
-from spectramr_io.flow_sum import AtRest, Beats, Lines, Motion, by_line, lines_of, summed
+from spectramr_io.flow_sum import (
+    AtRest,
+    Beats,
+    Lines,
+    Motion,
+    by_line,
+    lines_of,
+    summed,
+)
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.sequence_read import read_roles
 from spectramr_io.turbulence import spread_loss
@@ -242,7 +256,8 @@ def closed_changes(
         return rows if fade is None else rows * fade[samples][:, some]
 
     weights = coils.flatten(1)[:, index]
-    moments = echo_moments(seq, float(first.field_t))[0][a["readouts"]]
+    moments = echo_moments(seq, float(first.field_t), scanner.errors)[0][a["readouts"]]
+    moments = carried_moments(scanner.errors, moments, a["t"], a["readouts"])
     unit, vessel = flow.unit[:, own].double(), flow.vessel[own]
     flips = torch.deg2rad(a["flip"] * b1.flatten()[index].double())
     t1_s = cells.tissue[0] * 1e-3
@@ -369,7 +384,8 @@ def _by_tile(
 
 
 def _factors(
-    flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray, poses: Any = None
+    flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray, poses: Any = None,
+    errors: Any = None,
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
     """``velocity_field._factors`` of a volume, with factors ``(P, L, h, w)``."""
     import torch
@@ -378,8 +394,8 @@ def _factors(
     from spectramr_io.vessel_flow import _positions
 
     events = seq.timeline()
-    moments = echo_moments(seq, float(layers[0].field_t))[0][lines]
-    gains = readout_gains(seq, float(layers[0].field_t))
+    moments = echo_moments(seq, float(layers[0].field_t), errors)[0][lines]
+    gains = readout_gains(seq, float(layers[0].field_t), errors)
     gains = [gains[j] for j in lines]
     if poses is not None:
         moments, gains = poses.turned(moments, gains, lines)
@@ -437,7 +453,8 @@ def played_frames(
 
     def moving(maps: Sequence[Any], given: Sequence[VolumeFlow], base: float) -> tuple:
         parts = [
-            list(_factors(f, seq, maps, b1, taken, poses)) if len(f.cells) else [] for f in given
+            list(_factors(f, seq, maps, b1, taken, poses, scanner.errors)) if len(f.cells) else []
+            for f in given
         ]
         there = torch.zeros(math.prod(flows[0].shape), dtype=torch.bool, device=coils.device)
         there[given[0].cells] = True

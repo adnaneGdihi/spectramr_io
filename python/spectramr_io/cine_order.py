@@ -11,7 +11,7 @@ import numpy as np
 from spectramr_io.heart_rhythm import Heartbeat, real_times, true_waves
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["ORDERS", "measured_phase", "retrospective_plan", "rows_of"]
+__all__ = ["ORDERS", "measured_phase", "retrospective_lines", "retrospective_plan", "rows_of"]
 
 
 def rows_of(seq: PulseqSequence, ny: int, fov_y_mm: float) -> tuple[np.ndarray, float, int]:
@@ -88,14 +88,11 @@ def measured_phase(times_s: Any, waves_s: Any) -> tuple[np.ndarray, np.ndarray]:
     return np.where(inside, i, -1), share
 
 
-def retrospective_plan(
-    lines: int, frames: int, tr_s: float, views: int, heartbeat: Heartbeat
-) -> tuple[np.ndarray, ...]:
-    """``(frame, line, time, readout)`` of a retrospective cine that needs each of ``lines`` in each of
-    ``frames``. The scan runs on, one readout every ``tr_s``: between two detected waves one segment of ``views``
-    lines is read over and over, and the next one after. Each line of a frame is the readout nearest to it
-    in measured phase. ``readout`` counts them from the start of the scan: two frames may take the same one,
-    with the same noise."""
+def _retrospective_beats(
+    lines: int, tr_s: float, views: int, heartbeat: Heartbeat
+) -> tuple[list[np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
+    """``(segments, times, share, edges)`` of a retrospective cine: segment ``s`` is read over and over in the readouts
+    ``edges[s]`` to ``edges[s + 1]``, at ``times`` and ``share`` of their beats."""
     segments = _segments(lines, views)
     count = len(segments)
     waves = _waves(heartbeat, 2.0 * (count + 2) * heartbeat.rr_ms * 1e-3)
@@ -105,10 +102,32 @@ def retrospective_plan(
         )
     times = np.arange(int(np.ceil(waves[count] / tr_s)) + 1) * tr_s
     wave, share = measured_phase(times, waves[: count + 1])
-    middle, rows, picked = (np.arange(frames) + 0.5) / frames, np.concatenate(segments), []
     # The readouts before the first wave and after the last belong to no beat.
     edges = np.searchsorted(np.where(wave < 0, np.where(times < waves[0], -1, count), wave),
                             np.arange(count + 1))  # fmt: skip
+    return segments, times, share, edges
+
+
+def retrospective_lines(lines: int, tr_s: float, views: int, heartbeat: Heartbeat) -> np.ndarray:
+    """The line of every readout of the scan of :func:`retrospective_plan`, those included that no frame takes.
+    ASSUMPTION: before the first wave the first segment is read, after the last the last one."""
+    segments, times, _, edges = _retrospective_beats(lines, tr_s, views, heartbeat)
+    beat = np.searchsorted(edges[1:-1], np.arange(len(times)), side="right")
+    size = np.array([len(s) for s in segments])
+    place = (np.arange(len(times)) - edges[beat]) % size[beat]
+    return beat + place * len(segments)
+
+
+def retrospective_plan(
+    lines: int, frames: int, tr_s: float, views: int, heartbeat: Heartbeat
+) -> tuple[np.ndarray, ...]:
+    """``(frame, line, time, readout)`` of a retrospective cine that needs each of ``lines`` in each of
+    ``frames``. The scan runs on, one readout every ``tr_s``: between two detected waves one segment of ``views``
+    lines is read over and over, and the next one after. Each line of a frame is the readout nearest to it
+    in measured phase. ``readout`` counts them from the start of the scan: two frames may take the same one,
+    with the same noise."""
+    segments, times, share, edges = _retrospective_beats(lines, tr_s, views, heartbeat)
+    middle, rows, picked = (np.arange(frames) + 0.5) / frames, np.concatenate(segments), []
     for s, segment in enumerate(segments):
         n, first, held = len(segment), edges[s], edges[s + 1] - edges[s]
         if held < n:

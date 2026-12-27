@@ -13,7 +13,8 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.cine_order import retrospective_plan
+from spectramr_io.cine_order import retrospective_lines, retrospective_plan
+from spectramr_io.eddy_order import in_turn
 from spectramr_io.volume_flow import Instant, VolumeFlow, instants
 
 __all__ = ["Readouts", "plan"]
@@ -30,11 +31,21 @@ class Readouts:
     number: np.ndarray
     step_s: float
     encodings: int
+    #: The line, out of ``taken``, of every readout of the scan.
+    order: np.ndarray
 
     def clocks(self, encoding: int) -> np.ndarray:
         """``(phase, line)`` of all lines: when each is excited, NaN for one that is not read."""
         out = np.full((len(self.times), self.lines), np.nan)
         out[:, self.taken] = self.times + encoding * self.step_s
+        return out
+
+    def carried(self, files: Any, errors: Any) -> list[np.ndarray]:
+        """For each encoding ``(phase, line, term, 3)`` of all lines: ``eddy_order.CarriedErrors.carried``."""
+        lags = in_turn(files, errors, self.taken[self.order])
+        out = [np.zeros((len(self.number), self.lines, *lag.shape[1:])) for lag in lags]
+        for one, lag in zip(out, lags, strict=True):
+            one[:, self.taken] = lag[self.number]
         return out
 
     def numbers(self, device: Any) -> Any:
@@ -104,4 +115,5 @@ def plan(flow: VolumeFlow, read: np.ndarray, views: Any, tr_s: float) -> Readout
     )
     times, number = np.empty((flow.frames, len(taken))), np.empty((flow.frames, len(taken)), int)
     times[frame, line], number[frame, line] = time, readout
-    return Readouts(taken, read[0, 0].size, times, number, tr_s, encodings)
+    order = retrospective_lines(len(taken), encodings * tr_s, int(views), h)
+    return Readouts(taken, read[0, 0].size, times, number, tr_s, encodings, order)

@@ -1,11 +1,11 @@
 //! The readouts of a sequence as its scanner plays them, without a state graph: what the closed form
 //! needs of gradient errors and concomitant fields.
 
-use super::super::pulseq::{Gradients, program_with};
+use super::super::pulseq::{Gradients, lags, program_with};
 use super::plane::err;
 use super::pulseq::PySeq;
 use numpy::ndarray::{Array2, Array3};
-use numpy::{IntoPyArray, PyArray1};
+use numpy::{IntoPyArray, PyArray1, PyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -120,7 +120,26 @@ fn sequence_lines<'py>(
     Ok(d)
 }
 
+/// `(t_s, lag)` of `seq` at every pulse centre and one repetition after the last: `t_s` `(pulse + 1,)` since the
+/// first and `lag` `(pulse + 1, term, 3)` in Hz/m, what an eddy current of each time constant `tau_s` holds there per
+/// unit of its amplitude.
+#[pyfunction]
+fn sequence_lags<'py>(
+    py: Python<'py>,
+    seq: &Bound<'py, PySeq>,
+    gradient_delay_s: [f64; 3],
+    tau_s: Vec<f64>,
+) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray3<f64>>)> {
+    let seq = &seq.get().seq;
+    let (t, lag) = py
+        .detach(|| lags(seq, gradient_delay_s, &tau_s))
+        .map_err(err)?;
+    let lag = Array3::from_shape_fn((t.len(), tau_s.len(), 3), |(i, j, a)| lag[i][j][a]);
+    Ok((PyArray1::from_vec(py, t), lag.into_pyarray(py)))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(sequence_lags, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_lines, m)?)
 }
 

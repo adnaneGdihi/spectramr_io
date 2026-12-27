@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, gated_volume
+from spectramr_io.eddy_order import in_turn, with_carried
 from spectramr_io.phase_contrast import (
     PhaseContrast,
     encoding_files,
@@ -58,7 +59,8 @@ def acquire_volume_phase_contrast(
     layers: Sequence[Any], scanner: Any, *, flow: VolumeFlow, matrix: tuple[int, int, int],
     slab_mm: float, venc_cm_s: float, tr_ms: float, te_ms: float, flip_deg: float,
     noise_seed: int | None, axes: tuple[str, ...] = ("x", "y", "z"),
-    reference: str = "compensated", sampling: Any = None, views: int | None = None, method: str = "closed",
+    reference: str = "compensated", sampling: Any = None, views: int | None = None, order: str = "segmented",
+    method: str = "closed",
     ideal_spoiling: bool = True, min_amplitude: float = 1e-4, threads: int | None = None,
     **sequence: Any,
 ) -> PhaseContrast:  # fmt: skip
@@ -68,7 +70,9 @@ def acquire_volume_phase_contrast(
     ``frame`` every frame is a heart phase; else one phase is scanned. ``sampling`` picks the lines,
     bool ``(nz, ny)``, with a phase or a phase and an encoding axis in front; a line has the samples
     and the noise it has in the full scan. ``views`` scans over real beats, ``views`` lines with all their encodings
-    again and again in each; ``beats_ms`` needs it. ``method`` is ``closed`` (``scan_volume``; with
+    again and again in each; ``beats_ms`` needs it. ``order`` of the encodings without ``views`` is ``segmented``, one whole
+    scan after the other, or ``interleaved``, all encodings of a line in turn as ``views`` always has them: it is
+    where the eddy currents of a line come from. ``method`` is ``closed`` (``scan_volume``; with
     ``ideal_spoiling``, as a short TR needs) or ``played`` (``play_volume``, minutes to hours, which reads
     ``min_amplitude``). ``sequence`` holds further options of the ``phase_contrast`` family."""
     import torch
@@ -83,6 +87,15 @@ def acquire_volume_phase_contrast(
         raise TypeError(f"acquire_volume_phase_contrast: flow must be a VolumeFlow, got {flow!r}")
     if method not in ("closed", "played"):
         raise ValueError(f"unknown method {method!r}; known: ['closed', 'played']")
+    if order not in ("segmented", "interleaved"):
+        raise ValueError(f"unknown order {order!r}; known: ['interleaved', 'segmented']")
+    turns = views is not None or order == "interleaved"
+    eddy = scanner.errors is not None and any(a for a, _ in scanner.errors.eddy)
+    if eddy and turns and method == "played":
+        raise ValueError(
+            "acquire_volume_phase_contrast: method 'played' has the eddy currents of encodings one after "
+            "the other; use method 'closed' with views or order 'interleaved'"
+        )
     if "partitions" in sequence:
         raise ValueError("acquire_volume_phase_contrast sets partitions itself, from matrix")
     layers, axes = list(getattr(layers, "layers", ()) or layers), tuple(axes)
@@ -127,10 +140,24 @@ def acquire_volume_phase_contrast(
     takens = [None if len(lines) == nz * ny else lines for lines in per_file]
     if method == "closed":
         scan["encodings"] = Encodings(files, takens)
+    carried = None
+    if eddy and turns:
+        carried = plan.carried(files, exact.errors) if plan else in_turn(files, exact.errors, None)
     for e, (seq, lines, taken) in enumerate(zip(files, per_file, takens, strict=True)):
         if plan is not None:
             flows = [flow.at_clock(clock) for clock in clocks[e]]
-        shots = run(seq, layers, exact, flows, [None] * len(flows), lines=taken, **scan)
+        # Over real beats each phase has eddy currents of its own, in the tissue too.
+        each = [(exact, flows)] if carried is None or plan is None else [(exact, [f]) for f in flows]
+        if carried is not None:
+            lags = [carried[e]] if plan is None else carried[e]
+            each = [
+                (replace(exact, errors=with_carried(exact.errors, lag)), some)
+                for (_, some), lag in zip(each, lags, strict=True)
+            ]
+        shots = [
+            shot for one, some in each
+            for shot in run(seq, layers, one, some, [None] * len(some), lines=taken, **scan)
+        ]  # fmt: skip
         at = torch.as_tensor(lines, device=kspace.device)
         noise = None
         if plan is not None and noise_seed is not None:
@@ -176,7 +203,8 @@ def acquire_volume_phase_contrast(
         "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
         "noise_seed": noise_seed, "first_moments_cycles_s_per_m": [m.tolist() for m in moments],
         "phases": "retrospective" if plan else "ideal_gating" if gated else "single",
-        "views": views, "scan_s": plan and float(plan.times.max()) + len(files) * plan.step_s,
+        "views": views, "order": "interleaved" if turns else "segmented",
+        "velocity_frame": "patient_at_rest", "scan_s": plan and float(plan.times.max()) + len(files) * plan.step_s,
         "rr_ms": None if flow.heartbeat is None else flow.heartbeat.rr_ms,
         "velocity_field": flow.record, "slab_mm": float(slab_mm), "method": method,
         "ideal_spoiling": ideal_spoiling if method == "closed" else None,

@@ -30,7 +30,8 @@ class PhaseContrast:
     ``(phase, axis, ny, nx)`` along ``axes``, the mean over the lumen in each voxel, unwrapped;
     ``vessel_mask`` bool and ``blood_fraction`` ``(ny, nx)``; ``magnitude`` the proton density on the
     image grid; ``coil_maps`` ``(coil, ny * os, nx * os)``. ``venc_cm_s`` follows from the played
-    first moments. ``encodings`` names the k-space entries, the reference first. ``noise_std`` float64
+    first moments as the gradients are written. Of a patient that moves all truth is of the patient at rest, along the
+    axes and at the places of the maps. ``encodings`` names the k-space entries, the reference first. ``noise_std`` float64
     ``(phase, encoding, ny)`` is the noise level of each line, as ``Played.noise_std``: what
     ``noise_seed`` draws from, and given without a seed too. ``spread_cm_s`` ``(phase, ny, nx)`` is the truth of a
     ``turbulence``: the root mean square over the lumen of the velocity spread along one axis; else None.
@@ -228,6 +229,7 @@ def acquire_phase_contrast(
         "te_ms": float(te_ms), "tr_ms": float(tr_ms), "flip_deg": float(flip_deg),
         "noise_seed": noise_seed, "first_moments_cycles_s_per_m": [m.tolist() for m in moments],
         "phases": "ideal_gating" if field.heartbeat is not None else "single",
+        "order": "segmented", "velocity_frame": "patient_at_rest",
         "rr_ms": None if field.heartbeat is None else field.heartbeat.rr_ms,
         "velocity_field": field.record,
     }  # fmt: skip

@@ -252,7 +252,7 @@ region is dyskinetic (3.7 at severity 1). Blood fills what the wall leaves:
 its volume changes with the beat, as it does through the valves, which are not drawn. Nothing else of the body gives way.
 
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
-volumes) and of the wall, and per per cell of the wall the change of its thickness and the circumferential strain, both
+volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
 against the same angle at rest. They are engineering strains, `length / length at rest - 1`. The circumferential one is that of
 the line of tissue around the ventricle, `sqrt(r^2 + (dr/dtheta)^2)` over the same at rest: on the border of a region that does not
 move that line runs inwards too, and is stretched where the radius alone would call it shortened. `area_mm2` is of the slice,
@@ -581,7 +581,8 @@ On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encoding
 doi:10.1159/000446397) and 2.1 % for the other arteries of the brain (volume +4.20 % in 4-D CT, doi:10.1161/STROKEAHA.111.626846).
 The end of the internal carotid moves far more in phase contrast (area by 0.31 of its mean at 3 T, 0.21 at 7 T); that is not used.
 `Walls({"aorta": 0.04})` sets it by vessel or net, and `Walls(seed=7)` draws it within the spread between the people of those
-studies. The drawn lumen is the diastolic one; it is
+studies: log-normal in the area, with their mean and standard deviation, so that no artery is stiff by a cut of the draw;
+the aorta uniform between its age groups. The drawn lumen is the diastolic one; it is
 widest at 0.3 of the beat.
 
 The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
@@ -642,13 +643,19 @@ velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.
 ```
 
 `data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
-follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel at the
+follows from the moments of the gradients as written, as on a scanner; `data.velocity_cm_s` is the mean over the lumen of each voxel at the
 excitation, unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density), `record` and `noise_std`, the
 noise level of every line `(phase, encoding, ny)`, come with it.
 With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
 their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
-removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`.
+removes it with `pc_background`, `unwrap=True` runs `pc_unwrap`. Eddy currents and gradient delays change the first moment as well,
+so velocities decode by a share too low or too high, about the amplitude of a slow eddy current, which no background
+fit removes. Concomitant fields give blood the phase of its place, not of its motion (ASSUMPTION). Gradients that
+bend over the field of view (`gradient_nonlinearity`) are refused with flow. `record["order"]` is
+`segmented`: each encoding is a scan of its own, with the eddy currents of its own lines. `record["velocity_frame"]` is
+`patient_at_rest`: with `ScannerErrors(motion=)` the truth, velocities included, stays at the places and along the axes of
+the maps, and does not turn with the patient.
 
 ### A slab over the beat ("4-D flow", `phase_contrast_volume`)
 
@@ -726,6 +733,21 @@ within 2e-6 of itself, the limit of single precision: the sum over all cells and
 96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.3 s and 0.4 GiB on a P100 (the first scan
 2.6 s, which writes and reads the four sequences).
 
+### Eddy currents in the order that is played (`eddy_order`)
+
+An eddy current of a line comes from the gradients before it, and those depend on the order of the scan.
+`acquire_volume_phase_contrast(order="segmented")`, the default, plays one encoding after the other;
+`order="interleaved"` plays all encodings of a line in turn, the dummy repetitions too. With `views` it is always the latter, along the
+readouts of the real beats, so that every heart phase has a background of its own and costs a scan of the tissue of its own.
+`record["order"]` names it. The difference is large: at 1 % and 5 ms, tissue at rest 10 cm off the centre decodes to about 7 cm/s
+segmented and 14 interleaved. Without eddy currents the order changes nothing. `method="played"` plays each file alone and refuses
+eddy currents of an interleaved scan.
+
+| Checked | |
+| --- | --- |
+| k and first moment of a file, of files in turn and along the readouts of real beats, against sums over microseconds of its gradients | within 1 % of what the errors change |
+| every k-space sample of blood of one velocity in a slice, in the closed form in both orders and in the engine, against `exp(-2 pi i M . v)` with `M` of those sums | within 2 % of what the errors change |
+
 ### A patient who moves while blood flows (`flow_pose`)
 
 `ScannerErrors(motion=Motion(...))` works with the flow of a slice and of a volume, in `scan_volume`, `play_volume`, `play` and the
@@ -735,7 +757,9 @@ the coils and B0 stay with the scanner. In a phase-contrast cine every phase and
 organs by different ways, is a volume of its own for each phase (`scan_moving_volume(flow=...)`).
 
 ASSUMPTIONS: the inflow history, and the B1 of its pulses, are those of the patient at rest, so the faces where fresh
-blood enters move with the patient (with a breath: as if the patient always was in that phase); a motion between two
+blood enters move with the patient (with a breath: as if the patient always was in that phase). For a shift along the slab
+the enhancement by fresh blood is then off by, rms over 36 mm at TR 8 ms and 12 degrees: at 3 mm 13, 5 and 1 % for 5, 15 and 80
+cm/s; at 10 mm 51, 19 and 4 %. A motion between two
 excitations gives no velocity phase, neither to blood nor to tissue. `play_volume(method="tissues")`, a bent gradient and a slice profile are refused.
 
 | Checked | |

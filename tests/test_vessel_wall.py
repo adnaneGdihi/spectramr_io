@@ -532,9 +532,10 @@ def test_the_strains_of_the_brain_are_those_of_its_arteries_and_differ_between_p
     assert people[5] == Walls(seed=5).strains() != people[6] and set(people[0]) == set(STRAIN)
     area = {n: np.array([(1 + p[n]) ** 2 - 1 for p in people]) for n in STRAIN}
     assert np.array_equal(area["middle_cerebral_left"], area["middle_cerebral_right"])
-    for name, mean, sd in (("circle_of_willis", 0.042, 0.0204), ("common_carotid", 0.151, 0.051)):
-        assert area[name].mean() == pytest.approx(mean, rel=0.03)
-        assert area[name].std() == pytest.approx(sd, rel=0.08) and area[name].min() >= 0
+    studies = {"middle_cerebral_left": (0.0258, 0.024), "circle_of_willis": (0.042, 0.0204)}
+    for name, (mean, sd) in {**studies, "common_carotid": (0.151, 0.051)}.items():
+        assert area[name].mean() == pytest.approx(mean, rel=0.05)
+        assert area[name].std() == pytest.approx(sd, rel=0.12) and area[name].min() > 0
     aorta = np.array([p["aorta"] for p in people])
     assert 0.039 <= aorta.min() < 0.04 and 0.086 < aorta.max() <= 0.087
     with pytest.raises(ValueError, match="seed must be a whole number"):

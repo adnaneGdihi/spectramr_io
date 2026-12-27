@@ -227,6 +227,7 @@ def _factors(
     moments: Any,
     pulses: Any,
     poses: Any = None,
+    errors: Any = None,
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
     """For each frame of ``flow`` that some readout falls in: those readouts or their samples
     (``sample_weights``), the factors ``(P, h, w)`` complex64 on the coil maps, and the weight
@@ -235,7 +236,7 @@ def _factors(
 
     from spectramr_io.vessel_flow import _positions
 
-    events, gains = seq.timeline(), readout_gains(seq, maps.field_t)
+    events, gains = seq.timeline(), readout_gains(seq, maps.field_t, errors)
     if poses is not None:
         moments, gains = poses.turned(moments, gains, np.arange(len(events)))
     if not flow.velocity_phase:
@@ -315,10 +316,10 @@ def flowing_frames(
         moving.view(-1)[flow.along.cells] = True
     parts: list[list] = [[] for _ in flows]
     if bool(moving.any()):
-        moments, pulses = echo_moments(seq, maps.field_t)
+        moments, pulses = echo_moments(seq, maps.field_t, errors)
         poses = poses_of(scanner, seq, maps.field_t)
         parts = [
-            list(_factors(f, seq, maps, scanner.b1_scale, moving, moments, pulses, poses))
+            list(_factors(f, seq, maps, scanner.b1_scale, moving, moments, pulses, poses, errors))
             if f.velocity_phase or f.inflow else []
             for f in flows
         ]  # fmt: skip
@@ -404,7 +405,7 @@ def _played(
 
     for i in range(0, len(factors), _SETS):
         some = factors[i : i + _SETS]
-        if scanner.errors is not None and scanner.errors.motion is not None:
+        if scanner.errors is not None and "motion" in scanner.errors.beyond_scan():
             given = carried(scanner, coils, torch.stack(some))
         else:
             stack = torch.cat([coils * f for f in some])

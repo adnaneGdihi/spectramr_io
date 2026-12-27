@@ -7,8 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
   (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
 - `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective
-  gating (`gated_volume`); `beats_ms` was refused. Motion, concomitant fields and gradient errors take no more time in it
-  than in an ideally gated scan.
+  gating (`gated_volume`); `beats_ms` was refused. Motion, concomitant fields and gradient delays take no more time in it
+  than in an ideally gated scan; with eddy currents each heart phase has a tissue scan of its own.
+- Fixed: eddy currents and gradient delays did not reach the first moment, so flowing blood decoded as if the gradients were played
+  as written: with an eddy current of 5 % and 5 ms velocities came out 4 % too high. This changes every scan of slices and
+  volumes with flowing blood and one of these errors; other scans keep their bits.
+- `acquire_volume_phase_contrast(order=)`: eddy currents of encodings one after the other, as before, or in turn
+  (`eddy_order`). `record` of a phase-contrast scan names `order` and `velocity_frame`.
+- Fixed: a phase-contrast scan with a `Motion` of zeros crashed.
 - Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
