@@ -1,5 +1,6 @@
 // The sequence engine on the device: kernels/sequence's rotation, routes, concomitant phase and
-// readout sums. Amplitudes are (state, slot, cell) for the occupied and empty cells alike.
+// readout sums. Amplitudes are (state, slot, i) of the `n` occupied cells; `at[i]` is the cell of the
+// maps, which hold empty cells too.
 // Prepended with runtime/rng.cu (normal_f32, so the noise is the host's draw for draw).
 
 #define TWO_PI_D 6.283185307179586476925286766559
@@ -55,13 +56,14 @@ __device__ __forceinline__ double weighting(const float* warp, u32 i, u32 ncell,
 
 // The phase a coherence has gathered stays with its spins when the object moves:
 // F e^(-2 pi i (K.r + f tau)) is the same before and after. `keys` holds [kx, ky, kz, tau].
-extern "C" __global__ void sq_pose(float2* amp, const float* pd, const float* b0_old,
+extern "C" __global__ void sq_pose(float2* amp, const int* at, u32 occupied, const float* b0_old,
                                    const float* b0_new, const double* keys, u32 ncell,
                                    u32 states, const double* old_pose, const double* new_pose,
                                    const double* table, const float* old_warp,
                                    const float* new_warp) {
-    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= ncell || !(pd[i] > 0.0f)) return;
+    u32 o = blockIdx.x * blockDim.x + threadIdx.x;
+    if (o >= occupied) return;
+    u32 i = (u32)at[o];
     Place p = read_place(table);
     double ro[3], rn[3];
     place(p, i, old_pose, ro);
@@ -76,7 +78,7 @@ extern "C" __global__ void sq_pose(float2* amp, const float* pd, const float* b0
         double s, c;
         sincos(-TWO_PI_D * (turns - rint(turns)), &s, &c);
         float2 e = make_float2((float)c, (float)s), ec = make_float2((float)c, (float)-s);
-        float2 *a = amp + 3 * (size_t)k * ncell + i, *b = a + ncell, *z = b + ncell;
+        float2 *a = amp + 3 * (size_t)k * occupied + o, *b = a + occupied, *z = b + occupied;
         *a = cmul(*a, e);
         *b = cmul(*b, ec);
         *z = cmul(*z, e);
@@ -98,8 +100,7 @@ __device__ double sq_field(const double* g, const double* r, const Place& p) {
 
 extern "C" __global__ void sq_check(const float* t1, const float* t2, const float* pd,
                                     const float* adc, const float* ppm, const float* b0,
-                                    const float* b1, const float* t2p, float2* amp, int* status,
-                                    u32 ncell) {
+                                    const float* b1, const float* t2p, int* status, u32 ncell) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ncell) return;
     int flag = 0;
@@ -109,65 +110,14 @@ extern "C" __global__ void sq_check(const float* t1, const float* t2, const floa
     if (pd[i] > 0.0f && !(t1[i] > 0.0f && t2[i] > 0.0f)) flag |= 2;
     if (t2p && !(t2p[i] > 0.0f)) flag |= 4;
     if (flag) atomicOr(status, flag);
-    amp[i] = amp[ncell + i] = make_float2(0.0f, 0.0f);
-    amp[2 * (size_t)ncell + i] = make_float2(1.0f, 0.0f);
 }
 
-// (cos^2(a/2), sin^2(a/2), sin a) of the B1-scaled flip angle of every cell.
-extern "C" __global__ void sq_coef(float4* coef, const float* b1, u32 ncell, double flip) {
+// The equilibrium: Z of the state at the centre is 1.
+extern "C" __global__ void sq_start(float2* amp, u32 occupied) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= ncell) return;
-    double s, c;
-    sincos(flip * (double)b1[i] * (TWO_PI_D / 360.0), &s, &c);
-    coef[i] = make_float4((float)(0.5 * (1.0 + c)), (float)(0.5 * (1.0 - c)), (float)s, 0.0f);
-}
-
-// The rotation of (F_K, F_-K, Z_K) by a pulse of phase `phase`.
-struct Pulse {
-    float2 ee, ie, iec;
-};
-
-__device__ __forceinline__ Pulse sq_pulse(double phase) {
-    double ps, pc;
-    sincos(phase, &ps, &pc);
-    Pulse p = {make_float2((float)(pc * pc - ps * ps), (float)(2.0 * pc * ps)),
-               make_float2((float)-ps, (float)pc), make_float2((float)-ps, (float)-pc)};
-    return p;
-}
-
-__device__ __forceinline__ float2 sq_conj(float2 v) { return make_float2(v.x, -v.y); }
-
-__device__ __forceinline__ float2 sq_row(float2 f, float2 g, float2 fz, const Pulse& p,
-                                         float4 q) {
-    float2 u = cmul(p.ee, sq_conj(g)), v = cmul(p.ie, fz);
-    return make_float2(f.x * q.x + u.x * q.y - v.x * q.z, f.y * q.x + u.y * q.y - v.y * q.z);
-}
-
-__device__ __forceinline__ void sq_turned(float2 fa, float2 fb, float2 fz, const Pulse& p,
-                                          float4 q, float2* out) {
-    out[0] = sq_row(fa, fb, fz, p, q);
-    out[1] = sq_row(fb, fa, sq_conj(fz), p, q);
-    float2 x = cmul(p.iec, fa), y = cmul(p.ie, sq_conj(fb));
-    out[2] = make_float2(fz.x * (q.x - q.y) + (x.x + y.x) * 0.5f * q.z,
-                         fz.y * (q.x - q.y) + (x.y + y.y) * 0.5f * q.z);
-}
-
-// What a readout sees of one state just after the period's pulse: slot `from` (0 or 1), rotated,
-// times `share`. With `add` it is summed to what the layers before have left in `seen`.
-extern "C" __global__ void sq_see(const float2* amp, float2* seen, const float4* coef,
-                                  const float* pd, u32 ncell, u32 state, u32 from,
-                                  double phase, float share, u32 add) {
-    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= ncell) return;
-    if (!(pd[i] > 0.0f)) {
-        seen[i] = make_float2(0.0f, 0.0f);
-        return;
-    }
-    const float2* a = amp + 3 * (size_t)state * ncell + i;
-    float2 v[3];
-    sq_turned(a[0], a[ncell], a[2 * (size_t)ncell], sq_pulse(phase), coef[i], v);
-    float2 sum = add ? seen[i] : make_float2(0.0f, 0.0f);
-    seen[i] = make_float2(sum.x + share * v[from].x, sum.y + share * v[from].y);
+    if (i >= occupied) return;
+    amp[i] = amp[occupied + i] = make_float2(0.0f, 0.0f);
+    amp[2 * (size_t)occupied + i] = make_float2(1.0f, 0.0f);
 }
 
 // Adds the cycles of nodes[first..end) ([s, gx, gy, gz]) to `cycles`, zeroed first if `reset`.
@@ -187,60 +137,6 @@ extern "C" __global__ void sq_cycles(double* cycles, const double* nodes, const 
         }
     }
     cycles[i] = sum;
-}
-
-// One period after its readouts: every state rotated by the pulse, then routed. Routes are
-// [src, from | add << 2, dst, to] sorted by src, with weightings b; `add` marks a slot an earlier
-// route has written, and src -1 one that no route writes. So each slot is read and written once.
-extern "C" __global__ void sq_step(const float2* amp, float2* next, const float4* coef,
-                                   const float* t1, const float* t2, const float* adc,
-                                   const float* pd, const double* cycles, const int* routes,
-                                   const float* b, u32 ncell, u32 first, u32 end, double dt,
-                                   double phase, const float* bt, const float* warp) {
-    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= ncell || !(pd[i] > 0.0f)) return;
-    float e1 = (float)exp(-dt / ((double)t1[i] * 1e-3));
-    float e2 = (float)exp(-dt / ((double)t2[i] * 1e-3));
-    double s, c, turn = cycles[i];
-    sincos(-TWO_PI_D * (turn - rint(turn)), &s, &c);
-    float2 xy = make_float2((float)c * e2, (float)s * e2);
-    Pulse p = sq_pulse(phase);
-    float4 q = coef[i];
-    u32 n = first;
-    for (; n < end && routes[4 * (size_t)n] < 0; ++n) {
-        const int* r = routes + 4 * (size_t)n;
-        next[(3 * (size_t)r[2] + r[3]) * ncell + i] = make_float2(0.0f, 0.0f);
-    }
-    int loaded = -1;
-    float2 turned[3];
-    for (; n < end; ++n) {
-        const int* r = routes + 4 * (size_t)n;
-        if (r[0] != loaded) {
-            loaded = r[0];
-            const float2* a = amp + 3 * (size_t)loaded * ncell + i;
-            sq_turned(a[0], a[ncell], a[2 * (size_t)ncell], p, q, turned);
-        }
-        u32 from = r[1] & 3;
-        float2 v = turned[from];
-        v = from == 2 ? make_float2(v.x * e1, v.y * e1) : cmul(v, xy);
-        if (b[n] > 1e-3f) {
-            double tensor[6] = {0.0};
-            if (warp)
-                for (u32 a = 0; a < 6; ++a) tensor[a] = bt[6 * (size_t)n + a];
-            double local = weighting(warp, i, ncell, b[n], tensor);
-            float w = (float)exp(-local * (double)adc[i]);
-            v.x *= w;
-            v.y *= w;
-        }
-        float2* o = next + (3 * (size_t)r[2] + r[3]) * ncell + i;
-        if (r[1] & 4) {
-            v.x += o->x;
-            v.y += o->y;
-        }
-        *o = v;
-    }
-    next[2 * (size_t)ncell + i].x += 1.0f - e1;
-    next[(size_t)ncell + i] = next[i];
 }
 
 // Coils one thread sums together: they share the phase and the decay of a cell.

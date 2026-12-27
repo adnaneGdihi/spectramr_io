@@ -9,6 +9,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `tissue_pools(pool_cv=, pool_spatial_cv=, pool_length_mm=, seed=)`: ratios and rates of the exchanging
   pools that differ between patients and vary smoothly within a tissue, lesions included; `"table"`
   takes the spreads of `pool_table()`. Off by default, without change. See `docs/saturation-twin.md`.
+- Fixed: `acquire_phase_contrast` gave scans of consecutive `noise_seed`s the same noise in different
+  encodings or heart phases. The seed of each play is now derived, so scans with noise differ from before;
+  noise-free ones do not.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.
@@ -22,6 +25,14 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - CUDA buffers mapped by PyTorch's `expandable_segments` are no longer refused as overrunning their
   allocation.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
+- `acquire_phase_contrast` and a `VelocityField` play the object at rest once and all factors of the
+  moving cells in one play; the heart phases of a cine share both. Outputs are the same to the bit.
+- The sequence engine on CUDA keeps amplitudes for the cells that hold something only, and spreads the
+  routes of a period over threads. Outputs are the same to the bit.
+- The sequence engine on CUDA sums the readouts by matrix products (cuBLAS `zgemm`). The samples of
+  every play on CUDA move by up to 5e-7 of the largest one; plays on the CPU do not change.
+- The sequence engine on CUDA follows cells of equal T1, T2, ADC and B1 once, unless the object moves or a
+  nonlinear gradient or concomitant fields act. Outputs are the same to the bit.
 - Phase contrast: the `phase_contrast` sequence family (`venc_cm_s`), a velocity per cell
   (`velocity_field.VelocityField`), vessel and chamber velocities of the patient twin (`vessel_flow`)
   and `phase_contrast.acquire_phase_contrast` / `reconstruct_velocity`. A too short gradient moment

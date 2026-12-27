@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import blood_flow, gpu, sequence_entries, sequence_library
+from spectramr_io import blood_flow, coverage, gpu, sequence_entries, sequence_library
 from spectramr_io import patient_twin as pt
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.patient_motion import Heartbeat
@@ -134,6 +134,34 @@ def test_a_cine_has_one_phase_per_frame_and_background_stays():
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_the_heart_phases_share_the_plays_and_equal_their_own_scans(monkeypatch, device):
+    """Bit for bit what a scan of each frame gives, for one play of the object at rest and one of
+    the blood per encoding."""
+    maps, _ = vessel((20.0, 0.0, 40.0), device, alone=False)
+    v = (
+        maps.flow.velocity_cm_s
+        * torch.tensor([1.0, 0.5, -0.25], device=device)[:, None, None, None]
+    )
+    maps = replace(maps, flow=VelocityField(v, heartbeat=Heartbeat(900.0)))
+    kw = SCAN | {"venc_cm_s": 100.0, "axes": ("x", "z"), "dummies": 20, "noise_seed": 11}
+    plays = []
+    entry = coverage.TENSOR_OPS["scanner_twin:play"][device]
+    count = lambda *a, **k: plays.append(k["coils"].shape[0]) or entry(*a, **k)  # noqa: E731
+    with monkeypatch.context() as m:
+        m.setitem(coverage.TENSOR_OPS["scanner_twin:play"], device, count)
+        cine = acquire_phase_contrast(maps, SCANNER, **kw)
+    # The coils times the blood at rest and the factors of three frames, at least one each.
+    assert len(plays) == 2 * 3 and set(plays[::2]) == {2} and min(plays[1::2]) >= 2 * 4
+    for i in range(3):
+        flow = replace(maps.flow, heartbeat=None, frame=i)
+        own = acquire_phase_contrast(
+            replace(maps, flow=flow), SCANNER, **(kw | {"noise_seed": 11 + 3 * i})
+        )
+        assert torch.equal(cine.kspace[i], own.kspace[0]), i
+        assert torch.equal(cine.velocity_cm_s[i], own.velocity_cm_s[0])
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, device):
     maps, _ = vessel((30.0, -20.0, 50.0), device)
     kw = SCAN | {"venc_cm_s": 110.0, "axes": ("x", "y", "z"), "te_ms": 9.0, "noise_seed": 3}
@@ -160,6 +188,23 @@ def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, dev
     assert np.array_equal(again, want) and pulses[0]["excitation"] is True
     fresh, roles = blood_flow._echo_moments(seq, 3.0)
     assert np.array_equal(fresh, want) and len(roles) == len(pulses)
+
+
+def test_scans_of_consecutive_seeds_share_no_noise():
+    maps, _ = vessel()
+    maps = replace(maps, flow=VelocityField(maps.flow.velocity_cm_s.repeat(2, 1, 1, 1),
+                                            Heartbeat(900.0), inflow=False))  # fmt: skip
+    kw = SCAN | {"venc_cm_s": 100.0}
+    quiet, *noisy = (
+        acquire_phase_contrast(maps, SCANNER, **(kw | {"noise_seed": s})).kspace
+        for s in (None, 5, 6)
+    )
+    noise = torch.stack([k - quiet for k in noisy]).flatten(0, 2)
+    assert len(noise) == 8  # two seeds, two heart phases, two encodings
+    for a in range(8):
+        for b in range(a):
+            alike = (noise[a] * noise[b].conj()).sum().abs() / noise[a].abs().square().sum()
+            assert float(alike) < 0.1, (a, b)
 
 
 def test_the_noise_level_is_that_of_the_play():

@@ -9,8 +9,15 @@ crates/spectramr_io/src/backend/cuda/saturation_action.cu,275,cuda,impl,R-TWIN-0
 crates/spectramr_io/src/backend/cuda/saturation_matrix.cu,319,cuda,impl,R-TWIN-021,Cells and matrices and lineshapes of the saturation kernel
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,128,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,172,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
-crates/spectramr_io/src/backend/cuda/sequence.cu,334,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.rs,486,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence.cu,230,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.rs,420,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence/direct.rs,93,cuda,glue,R-TWIN-002,The readouts as a sum over the cells for every sample: the reference of the matrix products
+crates/spectramr_io/src/backend/cuda/sequence/lines.cu,87,cuda,impl,R-TWIN-002,The readouts of the sequence engine as matrix products on CUDA
+crates/spectramr_io/src/backend/cuda/sequence/lines.rs,277,cuda,glue,R-TWIN-002,The workspace and launches of the matrix products of the readouts
+crates/spectramr_io/src/backend/cuda/sequence/step.cu,127,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
+crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
+crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
+crates/spectramr_io/src/backend/cuda/sequence/waves.rs,249,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
 crates/spectramr_io/src/kernels/saturation/action.rs,105,cpu,impl,R-TWIN-021,Gaps and trains and the steady state by acting on states
 crates/spectramr_io/src/kernels/saturation/cell.rs,257,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
 crates/spectramr_io/src/kernels/saturation/lineshape.rs,116,cpu,impl,R-TWIN-021,Absorption lineshapes of a bound pool
@@ -83,8 +90,8 @@ crates/spectramr_io/src/py/saturation.rs,138,cpu,glue,R-TWIN-021,Python bindings
 crates/spectramr_io/src/py/saturation_cuda.rs,69,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,470,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
-crates/spectramr_io/src/py/sequence_cuda.rs,203,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence.rs,475,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence_cuda.rs,258,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/blood_flow.py,269,py,owner,R-TWIN-016,Flowing blood
@@ -130,7 +137,7 @@ python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,397,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/sequence_blocks.py,218,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
-python/spectramr_io/sequence_entries.py,233,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
+python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
