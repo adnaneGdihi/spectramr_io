@@ -62,6 +62,8 @@ VESSELS = {
     "middle_cerebral_right": Vessel(80.0, 35.0, (-1, 0, 0)),
     "anterior_cerebral": Vessel(60.0, 25.0, (0, 0, 1)),
     "sagittal_sinus": Vessel(20.0, 15.0, (0, 0, -1)),
+    "circle_of_willis": Vessel(79.0, 38.6, (0, 0, 1)),
+    "common_carotid": Vessel(124.0, 38.0, (0, 0, 1)),
 }
 
 
@@ -276,7 +278,8 @@ def vessel_velocity(
         raise ValueError(f"vessel_velocity: profile {profile!r} is not 'laminar' or 'plug'")
     if not isinstance(frames, int) or frames < 1:
         raise ValueError(f"vessel_velocity: frames must be a positive int, got {frames!r}")
-    table, paths = VESSELS | dict(speeds or {}), maps.record.get("vessel_paths", {})
+    table, own_paths = VESSELS | dict(speeds or {}), maps.record.get("vessel_paths", {})
+    paths = {**own_paths, **maps.record.get("vessel_nets", {})}
     if unknown := sorted(set(speeds or {}) - set(VESSELS) - set(paths)):
         raise ValueError(f"vessel_velocity: unknown vessels {unknown}; known: {sorted(VESSELS)}")
     blood = maps.labels == maps.label_names.index("blood")
@@ -284,7 +287,7 @@ def vessel_velocity(
     if paths:
         from spectramr_io.vessel_volume import _blood, _heights, slice_flow
 
-        (blood,) = _blood([maps], paths, _heights([maps]))
+        (blood,) = _blood([maps], own_paths, _heights([maps]))
     regions = _regions(blood)
     names = [_name(maps, r, y, x) for r in regions]
     if missing := sorted(set(paths) - set(table)):
@@ -330,6 +333,8 @@ def vessel_velocity(
     record |= turning(table, used)
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
-    if paths:
-        record["paths"] = {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()}
+    if own_paths:
+        record["paths"] = {n: [p.points_mm.tolist(), p.radius_mm] for n, p in own_paths.items()}
+    if nets := maps.record.get("vessel_nets", {}):
+        record["nets"] = {n: net.record() for n, net in nets.items()}
     return VelocityField(out, heartbeat=heartbeat, inflow=inflow, record=record, along=along)

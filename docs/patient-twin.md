@@ -319,7 +319,7 @@ beat to show and refuses such a rhythm.
 
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
-4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
+4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: moving walls, the longer way
 round the outside of a bend, secondary flow.
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
@@ -333,6 +333,54 @@ round the outside of a bend, secondary flow.
 At 2 to 3 cells per diameter the flow through a section is right within 8 %, but the peak speed on the
 grid is not that of the axis: the median is 0.82 to 1.02 of it, and 0.55 at worst for a vessel in the
 plane.
+
+### Vessels that branch and join (`vessel_net`, `net_volume`, `vessel_anatomy`)
+
+```python
+from spectramr_io.vessel_anatomy import add_aortic_branches, add_circle_of_willis
+
+layers = add_circle_of_willis(brain, seed=7)  # or add_aortic_branches(abdomen, seed=7)
+flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
+flow.record["nets"]["circle_of_willis"]["carries"]  # flow of every artery over that of the reference
+```
+
+A `VesselNet` is a set of `Path`s. A path that begins or ends inside another one joins it there; the other ends
+are free, and take in or let out given shares, or shares by area. Loops are allowed. The lumen is the smooth
+union of the tubes, so that the crotch of a fork is rounded (`fillet`), and a stenosis among `jets` narrows it
+truly. The velocity is that of a pressure with `k = R^2 - r^2` as mobility: Poiseuille's parabola in a straight tube, and
+in a loop the division by `L / R^4`. Not modelled there: inertia, so no separation or helical flow behind a fork. It is
+solved for the flux through each face of the grid, over the whole net, also outside the slab; blood is followed through these
+faces cell by cell. The speed of the table is that on the axis of the first part with a free start, and one
+waveform holds for the whole net: the shares do not change over the beat, and an aorta that turns round
+below the kidneys but not above them is not possible. `paint_nets` paints nets of your own; a slice through
+one shows the layer that the slab would.
+
+| Net | From | Assumed |
+| --- | --- | --- |
+| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people), shares of the flow, carotid flow and its waveform | the course of each artery, 2.8 mm for the middle cerebral |
+| `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
+| `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
+
+The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
+communicating artery turns round between systole and diastole.
+
+`seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
+they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
+named in `record["vessel_nets_left_out"]`, as in people who lack one; any other part needs a diameter of `sqrt(3)`
+cells along every axis, or the net is refused. For a circle of Willis that is a cell of about 0.8 mm. Also refused: a net
+whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
+follow the breath, the ends of the renal arteries do not.
+
+| Checked | |
+| --- | --- |
+| what enters a cell leaves it; the shares below a fork; both daughters against the parent, 5 phases | to 1e-7; 1e-6; 1e-5 |
+| the seven nodes of the circle of Willis, for three divisions of the inflow | to 1e-6 |
+| its communicating arteries against a network of resistances | within 1 % of the largest |
+| parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
+| the way of the blood through a fork against points walked in small steps | within 0.5 % |
+
+`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
+its cells cost.
 
 ## Phase contrast
 

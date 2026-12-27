@@ -1,0 +1,256 @@
+"""The nets of vessels of the body in the layers of a patient, up to the velocity a scan decodes."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from spectramr_io import gpu
+from spectramr_io import patient_twin as pt
+from spectramr_io import vessel_anatomy as va
+from spectramr_io import vessel_flow as vf
+from spectramr_io import vessel_volume as vv
+from spectramr_io.net_volume import paint_nets, stack_grid
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.patient_volume import render_volume
+from spectramr_io.vessel_flow import Jet
+from spectramr_io.vessel_net import VesselNet, solve
+
+DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
+
+
+def stack(anatomy, device="cpu", *, n=64, fov=None, slices=16, dz=3.0):
+    return render_volume(
+        pt.PatientSpec(anatomy, "healthy", 1, tissue_cv=0.0), matrix=n,
+        fov_mm=fov or {"abdomen": 340.0, "brain": 150.0}[anatomy], slices=slices, slice_mm=dz,
+        field_t=3.0, device=device,
+    )  # fmt: skip
+
+
+def through(flow, layers, vessel=0):
+    """The volume flow up through every layer over the speed on the axis, mm^2."""
+    own = flow.vessel == vessel
+    layer = flow.cells[own] // math.prod(flow.shape[1:])
+    out = torch.zeros(flow.shape[0], dtype=torch.float64, device=layer.device)
+    size = stack_grid(layers).size_mm
+    return out.index_add_(0, layer, flow.unit[2, own].double()).cpu().numpy() * size[0] * size[1]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_aorta_gives_the_kidneys_and_the_legs_their_shares(device):
+    layers = va.add_aortic_branches(stack("abdomen", device, slices=44))
+    flow = vv.vessel_flow(layers, frames=4)
+    names = [n for n in ("aorta", "vena_cava") if n in flow.record["vessels"]]
+    assert names == ["aorta", "vena_cava"]
+    got = through(flow, layers, list(flow.record["vessels"]).index("aorta"))
+    z = np.array(flow.record["stack"]["z_mm"])
+    full = math.pi * 81 / 2
+    assert np.allclose(got[z > 25], -full, rtol=1e-5)
+    # Below the renal arteries and above the fork, and below the fork, 13 of 36 parts.
+    assert np.allclose(got[z < -5], -full * 13 / 36, rtol=1e-5)
+    assert flow.record["nets"]["aorta"]["carries"]["renal_left"] == pytest.approx(11.5 / 36)
+    assert flow.record["at_rest"] == ["liver_vein"]
+
+
+def test_the_net_replaces_the_drawn_aorta_and_nothing_else():
+    before = stack("abdomen", slices=76)
+    after = va.add_aortic_branches(before)
+    code = before[0].label_names.index("blood")
+    y, x = vf._positions(before[0])
+    near = (x - 9) ** 2 + (y - 18) ** 2 <= 81
+    z = vv._heights(before)
+    fork = after[0].record["vessel_nets"]["aorta"].parts["aorta"].points_mm[-1, 2]
+    assert z[0] < fork - 20 < z[-1]
+    for i, m in enumerate(after):
+        blood = m.labels == code
+        if z[i] > fork + 10:
+            assert blood[near & (y < 17)].all()
+        if z[i] < fork - 20:  # two iliac arteries, neither aorta nor cava
+            assert not blood[(x - 9) ** 2 + (y - 18) ** 2 <= 9].any()
+            assert len(vf._regions(blood)) == 2
+        same = ~blood & (before[i].labels != code)
+        assert torch.equal(m.t1_ms[same], before[i].t1_ms[same])
+        assert torch.equal(m.labels[same], before[i].labels[same])
+        gone, old = ~blood & (before[i].labels == code), before[i].t1_ms[before[i].labels == code]
+        assert not torch.isin(m.t1_ms[gone], old.unique()).any(), "tissue where the aorta was"
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_circle_of_willis_feeds_every_artery(device):
+    layers = va.add_circle_of_willis(stack("brain", device, n=100, slices=24, dz=0.75))
+    assert layers[0].record["vessel_nets_left_out"] == []
+    flow = vv.vessel_flow(layers, frames=4)
+    carries = flow.record["nets"]["circle_of_willis"]["carries"]
+    unit = 36 * 82 / 92  # what the first carotid takes in
+    for side in ("left", "right"):
+        assert carries[f"middle_{side}"] == pytest.approx(21 / unit)
+        assert carries[f"anterior_{side}"] == pytest.approx(12 / unit)
+        # What enters a carotid and does not leave by its arteries crosses to the back or the front.
+        spare = carries[f"carotid_{side}"] - (21 + 12) / unit
+        front = carries["communicating"] * (1 if side == "left" else -1)
+        assert spare == pytest.approx(carries[f"communicating_{side}"] + front, abs=1e-6)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_daughters_carry_what_the_parent_brings_at_every_junction_and_phase(device):
+    """Every net, every junction: the velocity of each frame summed over the cells of a section, which no two
+    vessels share."""
+    body, brain = (
+        stack("abdomen", device, slices=76),
+        stack("brain", device, n=100, slices=60, dz=0.75),
+    )
+    empty = [replace(m, labels=torch.where(m.labels == m.label_names.index("blood"), 1, m.labels).to(m.labels.dtype))
+             for m in brain]  # fmt: skip
+    neck = paint_nets(empty, {"common_carotid": va.carotid_net((0.0, 0.0, -10.0))})
+    willis = va.add_circle_of_willis(brain)
+    # Heights of the parent, of the daughters, and what splits them: a sign of x for each daughter.
+    cases = (
+        ("aorta", va.add_aortic_branches(body), 30.0, -20.0, 23 / 36),
+        ("aorta", va.add_aortic_branches(body), -20.0, -110.0, 0.0),
+        ("common_carotid", neck, -20.0, 8.0, 0.0),
+        ("circle_of_willis", willis, -20.0, None, 0.0),
+    )
+    ran = 0
+    for name, layers, parent, daughters, left in cases:
+        flow = vv.vessel_flow(layers, frames=5, heartbeat=Heartbeat(900.0))
+        assert len(torch.unique(flow.cells)) == len(flow.cells), "no cell twice"
+        own = flow.vessel == list(flow.record["vessels"]).index(name)
+        assert int(own.sum()) == len(flow.cells[own])
+        layer, z = flow.cells // math.prod(flow.shape[1:]), vv._heights(layers)
+        x = vf._positions(layers[0])[1].flatten()[flow.cells % math.prod(flow.shape[1:])]
+        at = lambda h: int(np.abs(z - h).argmin())  # noqa: E731
+        for frame in range(5):
+            v = flow.velocity(frame)[2].double()
+            above = float(v[own & (layer == at(parent))].sum())
+            if daughters is None:
+                # Into the circle by two carotids and the basilar, out by six arteries: over the closed
+                # surface of the slab nothing is left.
+                carries = flow.record["nets"][name]["carries"]
+                out = sum(
+                    carries[f"{n}_{s}"]
+                    for n in ("middle", "anterior", "posterior")
+                    for s in ("left", "right")
+                )
+                assert out == pytest.approx(
+                    carries["carotid_left"] + carries["carotid_right"] + carries["basilar"]
+                )
+                assert above != 0
+            else:
+                centre = float(x[own & (layer == at(parent))].double().mean())
+                here = own & (layer == at(daughters))
+                parts = [float(v[here & side].sum()) for side in (x > centre, x <= centre)]
+                assert sum(parts) == pytest.approx(above * (1 - left), rel=1e-5)
+                if not left:
+                    assert min(abs(p) for p in parts) > 0.4 * abs(above), "two daughters"
+            ran += 1
+    assert ran == 20
+
+
+def test_a_closed_carotid_is_fed_through_the_communicating_arteries():
+    net = va.willis_net((64.0, 80.0, 60.0))
+    closed = replace(net, inflow={"carotid_left": 1e-3, "carotid_right": 72.0, "basilar": 20.0})
+    grid = stack_grid(stack("brain", n=100, slices=4, dz=0.75))
+    flow = solve(closed, grid, "cpu", profile="laminar").carried()
+    brought = flow["communicating"] + flow["communicating_left"] - flow["carotid_left"]
+    assert brought == pytest.approx(-flow["middle_left"] - flow["anterior_left"], rel=1e-6)
+    assert flow["communicating"] < 0 and flow["communicating_left"] < 0
+
+
+def test_patients_differ_and_a_seed_repeats():
+    axes = (64.0, 80.0, 60.0)
+    for make in (
+        lambda s: va.willis_net(axes, s), lambda s: va.aortic_net(1.0, s),
+        lambda s: va.carotid_net((0, 0, 0), s, sex="female"),
+    ):  # fmt: skip
+        assert make(3).record() == make(3).record() != make(4).record()
+        mean = make(None).least_mm()
+        drawn = np.array([[make(s).least_mm()[n] / mean[n] for n in mean] for s in range(40)])
+        assert drawn.min() > 0.4 and drawn.max() < 1.6
+        moving = drawn.std(0) > 0
+        assert moving.sum() >= 3 and np.abs(drawn.mean(0) - 1).max() < 0.12
+
+
+def test_a_vessel_finer_than_the_cells_is_left_out_or_refused():
+    layers = va.add_circle_of_willis(stack("brain", n=80, slices=8, dz=0.9))
+    assert set(layers[0].record["vessel_nets_left_out"]) == {
+        "communicating", "communicating_left", "communicating_right",
+    }  # fmt: skip
+    flow = vv.vessel_flow(layers, frames=2)
+    assert "communicating" not in flow.record["nets"]["circle_of_willis"]["carries"]
+    with pytest.raises(ValueError, match="cells of at most"):
+        va.add_circle_of_willis(stack("brain", slices=4))
+
+
+@pytest.mark.parametrize("anatomy", ["abdomen"])
+def test_a_slice_shows_the_layer_of_the_slab(anatomy):
+    layers = va.add_aortic_branches(stack(anatomy))
+    whole = vv.vessel_flow(layers, frames=2).on_grid(0)[:, 9]
+    one = vf.vessel_velocity(layers[9], frames=2)
+    y, x = vf._positions(layers[0])
+    own = (x > -5) & (y > 5)
+    assert float(whole[:, own].abs().max()) > 30
+    assert torch.allclose(one.velocity_cm_s[0][:, own], whole[:, own], atol=1e-3)
+    assert "aorta" in one.record["nets"]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_scan_decodes_the_velocity_in_every_branch(device):
+    from spectramr_io.phase_contrast import reconstruct_velocity
+    from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
+    from spectramr_io.scanner_twin import ScannerCondition
+
+    empty = [replace(m, labels=torch.where(m.labels == m.label_names.index("blood"), 1, m.labels).to(m.labels.dtype))
+             for m in stack("brain", device, n=48, fov=96.0, slices=8, dz=2.0)]  # fmt: skip
+    layers = paint_nets(empty, {"common_carotid": va.carotid_net((0.0, 0.0, -2.0))})
+    # Slow enough to move by less than a partition between its encoding and the echo.
+    slow = {"common_carotid": vf.Vessel(20.0, 20.0, (0, 0, 1))}
+    flow = replace(vv.vessel_flow(layers, frames=4, speeds=slow), inflow=False)
+    seen = acquire_volume_phase_contrast(
+        layers, ScannerCondition(3.0, 1, coil_seed=1), flow=replace(flow, frame=0), matrix=(8, 48, 48),
+        slab_mm=16.0, venc_cm_s=40.0, tr_ms=12.0, te_ms=5.0, flip_deg=15.0, dwell_us=8.0,
+        noise_seed=None, dummies=600,
+    )  # fmt: skip
+    got = reconstruct_velocity(seen)[0]
+    want, full = seen.velocity_cm_s[0], seen.blood_fraction > 0.99
+    assert int(full.sum()) > 40
+    error = (got - want)[:, full].pow(2).mean(1).sqrt()
+    assert float(want[:, full].abs().amax(1)[0]) > 2, "the branches run across"
+    assert float(error.max()) < 0.15 * float(want[:, full].norm(dim=0).max())
+
+
+def test_the_history_follows_the_net():
+    layers = va.add_aortic_branches(stack("abdomen"))
+    flow = vv.vessel_flow(layers, frames=4, heartbeat=Heartbeat(900.0))
+    own = flow.vessel == list(flow.record["vessels"]).index("aorta")
+    layer = (flow.cells // math.prod(flow.shape[1:]))[own]
+    way = flow.travel_mm.mean(0)[own]
+    # The blood came in from above: the lower, the longer its way.
+    means = [float(way[layer == i].median()) for i in range(flow.shape[0])]
+    assert means[-1] < 2.5 * 3.0 and all(a > b for a, b in pairwise(means))
+
+
+def test_refusals():
+    brain, body = stack("brain", n=100, slices=4, dz=0.75), stack("abdomen", slices=4)
+    aorta = va.add_aortic_branches(body)
+    net = aorta[0].record["vessel_nets"]["aorta"]
+    beside = VesselNet({"a": vv.Path([[9.0, 18.0, -50.0], [9.0, 18.0, 50.0]], 9.0)})
+    for make, match in (
+        (lambda: va.add_circle_of_willis(body), "needs a brain"),
+        (lambda: va.add_aortic_branches(brain), "needs an abdomen"),
+        (lambda: va.willis_net((60, 80, 60), left_out=("basilar",)), "can be left out"),
+        (lambda: va.aortic_net(sex="x"), "sex"),
+        (lambda: va.carotid_net((0, 0, 0), internal=0.0), "internal"),
+        (lambda: paint_nets(aorta, {"aorta": net}), "in the layers already"),
+        (lambda: paint_nets(body, {"b": beside}), "runs into another vessel"),
+        (lambda: vv.vessel_flow(paint_nets(body, {"b": beside}, replaces=("aorta",))), "speeds of"),
+        (lambda: vv.vessel_flow(aorta, jet=Jet("aorta", 0.5)), "one of its jets"),
+        (lambda: vf.vessel_velocity(aorta[1], jet=Jet("aorta", 0.5)), "one of its jets"),
+    ):  # fmt: skip
+        with pytest.raises(ValueError, match=match):
+            make()
