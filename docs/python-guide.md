@@ -39,6 +39,7 @@ first_two = sio.load("scan.npy", selector=(slice(0, 2),)).array    # reads only 
 | File | Call |
 |---|---|
 | DICOM series | `sio.load("series_dir")`: pass the directory |
+| Train on DICOM folders, without conversion | `sio.manifest_build("study", "dicom_folders")`, see [manifests](manifests.md#dicom-folders) |
 | DICOM folder of several volumes | `spectramr_io.read.list_dicom("dir")` names them; `sio.load("dir", key="echo1")` |
 | ISMRMRD | `sio.load("k.h5", format="ismrmrd", key="dataset")`: it shares the `.h5` suffix with plain HDF5 |
 | HDF5, `.mat` or `.npz` with several arrays | `sio.load("k.h5", key="kspace")` |

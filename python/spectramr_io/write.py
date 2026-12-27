@@ -1,6 +1,8 @@
 """Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's
 copy-through rewrite), ``append_h5`` (h5py mode ``"a"``) and ``write_image`` (PNG and WebP, with
-Pillow's ``thumbnail``), and ``write_dicom`` (a series of MR images), all in the compiled core."""
+Pillow's ``thumbnail``), and ``write_dicom`` (a series of MR images), all in the compiled core.
+
+``DICOM_IDENTITY`` holds the keywords of the elements ``write_dicom`` copies from its ``source``."""
 
 from __future__ import annotations
 
@@ -9,7 +11,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io._native import (
+    DICOM_IDENTITY,
     append_h5,
+    dicom_xyz_affine,
     rewrite_h5,
     thumbnail_u8,
     write_dicom,
@@ -19,6 +23,7 @@ from spectramr_io._native import (
 )
 
 __all__ = [
+    "DICOM_IDENTITY",
     "append_h5",
     "rewrite_h5",
     "string_dtype",
@@ -40,7 +45,7 @@ def to_dicom_axes(array: Any, affine: Any) -> tuple[Any, Any]:
     x, a = np.asarray(array), np.asarray(affine, dtype=np.float64)
     if x.ndim != 3 or a.shape != (4, 4):
         raise ValueError(f"expected a 3-D array and a 4x4 affine, got {x.shape} and {a.shape}")
-    return x.transpose(2, 1, 0), np.diag([-1.0, -1.0, 1.0, 1.0]) @ a[:, [1, 0, 2, 3]]
+    return x.transpose(2, 1, 0), dicom_xyz_affine(a)
 
 
 def vlen_dtype(base: Any) -> Any:

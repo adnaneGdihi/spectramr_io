@@ -1,0 +1,156 @@
+"""What eddy currents and concomitant fields add to the repetition of a running scan (``scanner_running``).
+
+Both come from the gradients of one repetition. Every line has its own: a sequence may play a small phase
+encoding with a plateau and a large one with longer ramps. Each line is taken as repeated for ever: its eddy
+currents are then periodic, known in closed form, and leave no moment after a repetition, and its concomitant
+phase is the same in every one. SIMULATED data.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+from spectramr_io.pulseq import GAMMA_HZ_PER_T
+from spectramr_io.scanner_factor import concomitant_hz
+
+__all__ = ["Waveform"]
+
+#: Raster of the gradients, s; a change of slope below ``_ALIKE`` of the peak is none, and gradients that
+#: differ between lines by less than ``_SAME`` of it are one.
+_RASTER, _ALIKE, _SAME = 1e-6, 1e-6, 1e-3
+#: Pieces of the concomitant phase summed at once, and how many values (line, piece, node, cell) at most.
+_PIECES, _VALUES = 16, 1 << 23
+
+
+class Waveform:
+    """The gradients of the repetition of every line of ``seq`` from the centre of its pulse: ``whole``
+    ``(line, time, 3)`` Hz/m at the times ``raster``. ``reads_s`` are the times of the samples."""
+
+    def __init__(self, seq: Any, rep: Any, delay_s: Sequence[float]) -> None:
+        starts = np.asarray([e.t_excitation_s for e in seq.timeline()])
+        n = math.ceil(rep.tr_s / _RASTER - 1e-6)
+        self.raster = np.minimum(np.arange(n + 1) * _RASTER, rep.tr_s)
+        self.reads_s = np.asarray(rep.t_s)
+
+        def played(start: float) -> np.ndarray:
+            axes = [seq.gradients(_RASTER, start_s=start - late, duration_s=n * _RASTER)[:, i]
+                    for i, late in enumerate(delay_s)]  # fmt: skip
+            return np.stack(axes, 1) * GAMMA_HZ_PER_T
+
+        self.whole = np.stack([played(float(start)) for start in starts])  # (line, time, 3)
+        # The sequence ends within its last repetition: that ends as the line of the nearest size does.
+        ky = rep.k[:, rep.k.shape[1] // 2, 1]
+        near = int(np.abs(np.abs(ky[:-1]) - abs(ky[-1])).argmin())
+        ratio = ky[-1] / ky[near] if ky[near] else 0.0
+        over = self.raster > seq.duration_s - starts[-1] + min(delay_s)
+        self.whole[-1, over] = self.whole[near, over] * np.array([1.0, ratio, 1.0])
+        self.peak = np.abs(self.whole).max()
+        first, last = np.searchsorted(self.raster, self.reads_s[[0, -1]])
+        if np.ptp(self.whole[:, first:last], axis=0).max() > _SAME * self.peak:
+            raise ValueError(
+                "steady state: concomitant fields need lines whose gradients during the readout are the same"
+            )
+
+    def nodes(self, more: Any = ()) -> tuple[np.ndarray, np.ndarray]:
+        """``t`` ``(line, node)`` and ``g`` ``(line, node, 3)``: straight pieces between the corners of
+        each line and the times ``more``. A line with fewer corners than another ends in pieces of no
+        length."""
+        n = len(self.raster) - 1
+        bend = np.abs(np.diff(self.whole, 2, axis=1)).max(2) > _ALIKE * self.peak
+        most = int(bend.sum(1).max())
+        at = np.where(bend, np.arange(1, n), n)
+        at = np.partition(at, most - 1, axis=1)[:, :most] if 0 < most < n - 1 else at[:, :most]
+        lines = len(at)
+        fixed = np.broadcast_to(
+            np.concatenate([[0.0, self.raster[-1]], more]), (lines, len(more) + 2)
+        )
+        t = np.sort(np.concatenate([self.raster[at], fixed], 1), axis=1)
+        low = np.minimum((t / _RASTER + 1e-6).astype(int), n - 1)
+        step = self.raster[low + 1] - self.raster[low]
+        share = ((t - self.raster[low]) / step)[..., None]
+        row = np.arange(lines)[:, None]
+        return t, self.whole[row, low] * (1 - share) + self.whole[row, low + 1] * share
+
+    def eddy(self, terms: Sequence[tuple[float, float]], at_s: Any = None) -> np.ndarray:
+        """``(line, sample, 3)``: the moment, cycles/m, that the eddy currents ``(amplitude, tau s)`` add from
+        the pulse to the samples, or to the times ``at_s``, once periodic."""
+        if np.ptp(self.whole[..., ::2], axis=0).max() > _SAME * self.peak:
+            raise ValueError(
+                "steady state: eddy currents need lines whose gradients along x and z are the same"
+            )
+        at_s = self.reads_s if at_s is None else np.asarray(at_s)
+        t, g = self.nodes(at_s)
+        dt = np.diff(t, axis=1)[..., None]
+        slope = np.diff(g, axis=1) / np.maximum(dt, 1e-15) * (dt > 1e-12)
+        out = np.zeros_like(g)
+        for amplitude, tau in terms:
+            decay, held = np.exp(-dt / tau), slope * tau
+            # From rest, then what a periodic one starts from: e(T) = e0 exp(-T / tau) + own.
+            own = np.zeros_like(g[:, 0])
+            for i in range(dt.shape[1]):
+                own = own * decay[:, i] + held[:, i] * (1 - decay[:, i])
+            lag = own / -math.expm1(-float(self.raster[-1]) / tau)
+            for i in range(dt.shape[1]):
+                part = held[:, i] * dt[:, i] + (lag - held[:, i]) * tau * (1 - decay[:, i])
+                out[:, i + 1] -= amplitude * part
+                lag = lag * decay[:, i] + held[:, i] * (1 - decay[:, i])
+        out = np.cumsum(out, 1)
+        # The times are among the nodes of every line.
+        where = np.stack([np.searchsorted(row, at_s - 1e-12) for row in t])
+        return np.take_along_axis(out, where[..., None], 1)
+
+    def concomitant(self, where: Any, larmor_hz: float, axis: int) -> tuple[Any, Any, Any]:
+        """Turns of the cells at ``where`` ``(3, n)`` m: of a whole repetition ``(line or 1, n)``, up to the
+        middle sample ``(line or 1, n)``, and from there to each sample ``(sample, n)``."""
+        import torch
+
+        on = lambda v: torch.as_tensor(v, dtype=torch.float64, device=where.device)  # noqa: E731
+        # Two Gauss nodes a piece: exact for what is quadratic in the gradient.
+        share = 0.5 + np.array([-0.5, 0.5]) / math.sqrt(3)
+
+        def pieces(t: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            step = np.diff(g, axis=1)
+            return np.diff(t, axis=1), g[:, :-1, None] + share[:, None] * step[:, :, None]
+
+        middle = self.reads_s[len(self.reads_s) // 2]
+        t, g = self.nodes([middle])
+        dt, two = pieces(t, g)
+        early = dt * (t[:, 1:] <= middle + 1e-12)
+        lines = len(t)
+        if np.ptp(two, axis=0).max() < _ALIKE * self.peak and np.ptp(dt, axis=0).max() < 1e-12:
+            lines = 1  # no phase encoding at all
+        whole, ahead = (where.new_zeros((lines, where.shape[1])) for _ in range(2))
+        dt, early, two = on(dt[:lines]), on(early[:lines]), on(two[:lines])
+        block = max(1, _VALUES // (2 * _PIECES * lines))
+        for start in range(0, where.shape[1], block):
+            cells = slice(start, start + block)
+            for i in range(0, two.shape[1], _PIECES):
+                some = slice(i, i + _PIECES)
+                # (line, piece, cell)
+                hz = concomitant_hz(two[:, some], where[:, cells], larmor_hz, axis).mean(2)
+                whole[:, cells] += torch.einsum("lp,lpn->ln", dt[:, some], hz)
+                ahead[:, cells] += torch.einsum("lp,lpn->ln", early[:, some], hz)
+        # No line has a phase encoding during its readout, so what is left is that of any.
+        first, last = self.reads_s[0], self.reads_s[-1]
+        t, g = self.nodes(self.reads_s)
+        read = (t[0] >= first - 1e-12) & (t[0] <= last + 1e-12)
+        dt, two = pieces(t[:1, read], g[:1, read])
+        dt, two = on(dt[0])[:, None], on(two[0])
+        at = torch.as_tensor(np.searchsorted(t[0, read], self.reads_s - 1e-12), device=where.device)
+        along = where.new_empty((len(at), where.shape[1]))
+        block = max(1, _VALUES // (2 * len(two)))
+        for start in range(0, where.shape[1], block):
+            cells = slice(start, start + block)
+            turns = dt * concomitant_hz(two, where[:, cells], larmor_hz, axis).mean(1)
+            along[:, cells] = torch.cat([turns.new_zeros((1, turns.shape[1])), turns.cumsum(0)])[at]
+        return _one(whole), _one(ahead), along - along[len(at) // 2]
+
+
+def _one(turns: Any) -> Any:
+    """One line of ``turns`` if all of them agree to 1e-5."""
+    alike = float((turns - turns[:1]).abs().max()) < 1e-5
+    return turns[:1] if alike else turns

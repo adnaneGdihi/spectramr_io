@@ -2,6 +2,8 @@
 //! It is held as the flat float64 table both backends evaluate (`backend/cuda/patient/patient.cu`
 //! repeats [`Scene::eval`]); positions are mm, x the readout axis, y the phase axis, z the slice.
 
+use std::f64::consts::{PI, TAU};
+
 /// Constraints a primitive can AND together.
 pub const MAXC: usize = 5;
 /// float64 per constraint: its kind and ten parameters.
@@ -38,6 +40,15 @@ pub enum Con {
         count: f64,
         phase: f64,
         sharp: f64,
+    },
+    /// Inside a solid round `c` of half-length `az`, whose squared radius in the plane of `c` is
+    /// `square[0] + square[1] w + square[2] w^2`. `window` is `(mid, half, border)` in rad: `w` is 1
+    /// within `half` of the angle `mid` and falls to 0 by a cosine over `border`.
+    Wall {
+        c: [f64; 3],
+        az: f64,
+        square: [f64; 3],
+        window: [f64; 3],
     },
 }
 
@@ -81,6 +92,12 @@ impl Con {
             } => [
                 3., c[0], c[1], c[2], a[0], a[1], a[2], depth, count, phase, sharp,
             ],
+            Con::Wall {
+                c,
+                az,
+                square: [q0, q1, q2],
+                window: [mid, half, border],
+            } => [4., c[0], c[1], c[2], q0, q1, az, q2, mid, half, border],
         }
     }
 }
@@ -98,6 +115,22 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
         let fold = (0.5 * (1.0 + w)).powf(k[10]);
         let edge = 1.0 - k[7] * fold;
         return u * u + v * v + z * z <= edge * edge;
+    }
+    if k[0] == 4.0 {
+        let mut square = k[4];
+        if k[5] != 0.0 || k[7] != 0.0 {
+            let mut off = d[1].atan2(d[0]) - k[8];
+            off = (off - TAU * (off / TAU).round()).abs();
+            let w = if off <= k[9] {
+                1.0
+            } else if off >= k[9] + k[10] {
+                0.0
+            } else {
+                0.5 * (1.0 + (PI * (off - k[9]) / k[10]).cos())
+            };
+            square += w * (k[5] + w * k[7]);
+        }
+        return d[0] * d[0] + d[1] * d[1] <= square * (1.0 - z * z);
     }
     let u = (d[0] * k[7] + d[1] * k[8]) / k[4];
     let v = (d[1] * k[7] - d[0] * k[8]) / k[5];

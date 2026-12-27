@@ -56,6 +56,23 @@ def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
     return index, kind, table, maps
 
 
+def _shared(index: Any, kind: Any, maps: dict, cells: int, states: int) -> tuple:
+    """The cells of ``states`` objects on one grid of ``cells`` with every pair of a place and a
+    material listed once, and for each object its places in that list."""
+    import torch
+
+    _, stuff = torch.unique(
+        torch.stack([kind.double(), maps["pd"].double(), maps["ppm"].double()]),
+        dim=1, return_inverse=True,
+    )  # fmt: skip
+    of = index // cells
+    pair = (index % cells) * (stuff.amax() + 1 if len(stuff) else 1) + stuff
+    listed, back = torch.unique(pair, return_inverse=True)
+    one = torch.zeros_like(listed).index_copy_(0, back, torch.arange(len(back), device=back.device))
+    maps = {n: v[one] for n, v in maps.items()}
+    return index[one] % cells, kind[one], maps, [back[of == s] for s in range(states)]
+
+
 def _planned(
     seq: Any, layer_mm: float, min_amplitude: float, pairs: Any, turns: str | None, **grid: Any
 ) -> tuple:
@@ -85,11 +102,13 @@ def play_stack_tissues(
     layer_mm: float, weight: float, scales: Any, voxel_z: tuple[int, int, float, float],
     noise_std_of: Any, noise_seed: int | None, t2_prime_ms: Any, min_amplitude: float,
     threads: int | None, coils: Any, pairs: Any = None, readouts: list[bool] | None = None,
-    densities: Any = None,
+    densities: Any = None, states: bool = False,
 ) -> Any:  # fmt: skip
     """``scanner_volume._play_stack`` by tissue: the same arguments and result. ``densities`` ``(P, h, w)``
     within [-1, 1] gives the noise-free signal ``(P * coil, sample)`` of the object with its proton
-    density times each of them instead, for the states of one play."""
+    density times each of them instead, for the states of one play. With ``states`` the ``layers`` are not
+    a stack but states of one layer, played together: ``signal`` then is ``(state, coil, sample)``,
+    without noise. Not both."""
     import numpy as np
     import torch
 
@@ -115,9 +134,14 @@ def play_stack_tissues(
         )
     layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
     device = first.pd.device
-    shape = (len(layers), *first.pd.shape)
+    if states and (noise_seed is not None or len(z_mm) != 1):
+        raise ValueError("play: states are those of one layer, and take no noise")
+    shape = (1 if states else len(layers), *first.pd.shape)
     b0, b1 = (_layered(n, getattr(scanner, n), shape, device) for n in ("b0_hz", "b1_scale"))
-    index, kind, table, maps = _tissues(layers, b1)
+    index, kind, table, maps = _tissues(layers, b1.expand(len(layers), -1, -1))
+    members: Sequence[Any] = ()
+    if states:
+        index, kind, maps, members = _shared(index, kind, maps, math.prod(shape), len(layers))
     fov, (ny, nx), os = tuple(float(v) for v in first.fov_mm), matrix, shape[2] // matrix[1]
     grid = {"matrix": (ny, nx), "fov_mm": fov, "field_t": float(first.field_t)}
     turns = scanner_errors.turns(errors.motion)
@@ -140,9 +164,11 @@ def play_stack_tissues(
     })  # fmt: skip
     merged = fit_error = 0.0
     count, k_played = len(samples), info["k"].copy() if any(delay) or eddy else None
-    if densities is not None and (noise_seed is not None or scanner.digitiser is not None):
-        raise ValueError("play by tissue: densities are noise-free")
-    wide = len(coils) * (1 if densities is None else len(densities))
+    if densities is not None and (
+        states or noise_seed is not None or scanner.digitiser is not None
+    ):
+        raise ValueError("play by tissue: densities are noise-free and not for several states")
+    wide = len(coils) * (max(len(members), 1) if densities is None else len(densities))
     out = coils.new_zeros((wide, count, samples[0]))
     if index.numel():
         where = positions(shape[1:], matrix, fov, device=device)[:, None].repeat(1, shape[0], 1, 1)
@@ -187,12 +213,15 @@ def play_stack_tissues(
             centre,
             shape,
             readouts,
+            members,
             None
             if densities is None
             else densities[:, None].expand(-1, *shape).flatten(1)[:, index],
         )
         out *= weight / (os * os * math.sqrt(ny * nx))
     signal = out.flatten(1)
+    if states:
+        signal = signal.unflatten(0, (len(members), -1))
     if noise_seed is not None:
         level = np.repeat(std, samples).astype(np.float32)
         signal = dispatch.op(

@@ -3,9 +3,11 @@
 //! each raise; nothing is skipped to make a scan succeed.
 
 mod cfl;
+mod dicom;
 mod files;
 mod h5;
 mod listed;
+mod measure;
 mod nifti;
 mod slices;
 mod walk;
@@ -15,9 +17,10 @@ use super::super::core::py_json::Value;
 use super::defaults::{V, set};
 use super::model::{Builder, Manifest, generated, records_digest};
 use super::pairing;
-use super::profile::{Profile, Scan, ScanKind};
+use super::profile::Profile;
 use super::record::Record;
-use super::validate::{refused_suffix, validate_rows};
+use super::scan_kind::{Scan, ScanKind};
+use super::validate::{check_path, refused_suffix, validate_rows};
 pub use listed::{from_files, from_files_filtered, from_pairs};
 use std::collections::HashSet;
 use std::path::Path;
@@ -34,11 +37,12 @@ impl Scan {
     }
 }
 
-fn read(files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
+fn read(root: &Path, files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
     let ext = scan.ext();
     match &scan.kind {
         ScanKind::H5 { naming } => h5::records(files, *naming, ext),
         ScanKind::Bids { dirs } => nifti::bids(files, dirs, ext),
+        ScanKind::Dicom { folders } => dicom::records(root, files, folders),
         ScanKind::Files => files::records(files, ext),
         ScanKind::NpySlices => slices::records(files, ext),
         ScanKind::Cfl => cfl::records(files, ext),
@@ -112,11 +116,25 @@ pub fn build(
     created_utc: &str,
     relocatable: bool,
 ) -> Result<Manifest> {
+    build_without(root, profile, &[], (created_utc, relocatable))
+}
+
+/// `build` leaving out `also`, root-relative directories, besides those the profile excludes; each
+/// must exist, and all are stamped into the manifest.
+pub fn build_without(
+    root: &Path,
+    profile: &Profile,
+    also: &[String],
+    (created_utc, relocatable): (&str, bool),
+) -> Result<Manifest> {
     check_root(root)?;
     let shown = root.display();
-    let exclude = &profile.scan.exclude;
+    for d in also {
+        check_path(d, "exclude_dirs")?;
+    }
+    let exclude = &[&profile.scan.exclude[..], also].concat()[..];
     let (files, hit) = walk::list(root, exclude)?;
-    let mut records = read(&files, &profile.scan)?;
+    let mut records = read(root, &files, &profile.scan)?;
     if records.is_empty() {
         let zip = files.iter().find(|f| refused_suffix(f.name()).is_some());
         return Err(Error::Value(match zip {
