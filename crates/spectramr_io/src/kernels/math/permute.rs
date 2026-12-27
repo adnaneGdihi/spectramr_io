@@ -8,7 +8,8 @@
 //! buffer and written row by row from it. The transposes whose tiles are not square (a flattened
 //! suffix; a short `q` such as re/im) are in `permute_blocks.rs`. [`permute_map_threads`] applies
 //! an element map on the way (a cast), so a cast and a permutation are one pass over memory.
-//! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
+//! Parallel over output slabs (rows, or the axes before `q`) above `scoped_par::PAR_MIN_BYTES`; a
+//! transpose with `q` outermost, as a full reversal, is one slab and runs on one thread. Each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
 //! Not `core::strided`: that streams a borrowed view to a writer in bounded chunks, this fills a
@@ -159,7 +160,7 @@ where
     while dims[q] >= TILE && split > q + 1 && d_str[split - 1] < TILE {
         split -= 1;
     }
-    if split < last || packs((dims[q], inner_n), n) {
+    if split < last || packs::<S>((dims[q], inner_n), n) {
         return walk_flat(src, dst, f, (&axes, &dims, &d_str), (q, split, unit), t);
     }
     if blocks(&axes, q) {

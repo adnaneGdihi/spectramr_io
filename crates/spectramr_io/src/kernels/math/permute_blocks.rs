@@ -96,8 +96,9 @@ where
     })
 }
 
-/// The transpose of the walk with q packed or tiled against the flattened output axes `split..`: contiguous
-/// in `dst` for one q and mid index, so every tile row is written `TILE` wide.
+/// The transpose of the walk with q against the flattened output axes `split..`, which are contiguous
+/// in `dst` for one q and mid index: a tile row is written `TILE` wide, and a packed block's row as
+/// wide as the block.
 pub(super) fn walk_flat<S, D, M>(
     src: &[S],
     dst: &mut [D],
@@ -121,7 +122,7 @@ where
     let fill = f.one(src[0]);
     scoped_par::try_for_each_run(dst, unit, t, |first, run| -> Result<()> {
         let mut buf = [fill; TILE * TILE];
-        let mut pack = Pack::for_transpose(src, (qn, l_len), src.len());
+        let mut pack = Pack::for_transpose(src, (qn, l_len));
         let mut pre = unravel(first, pre_dims);
         let mut li = vec![0usize; l_dims.len()];
         let mut m = vec![0usize; mid.len()];

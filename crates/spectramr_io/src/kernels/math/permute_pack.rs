@@ -13,12 +13,15 @@ use super::permute::{Map, TILE};
 const COLS: usize = 256;
 /// Bytes of one of the two buffers.
 const BLOCK_BYTES: usize = 128 << 10;
-/// Elements from which a transpose is packed: below it, the tiles are as fast.
-const MIN_LEN: usize = 1 << 18;
-
-/// Whether a transpose of extents `full` of an array of `n` elements is packed.
-pub(super) fn packs(full: (usize, usize), n: usize) -> bool {
-    n >= MIN_LEN && full.0 >= TILE && full.1 >= TILE
+/// Whether a transpose of extents `full` of an array of `n` elements `S` is packed: below these
+/// counts the tiles are as fast.
+pub(super) fn packs<S>(full: (usize, usize), n: usize) -> bool {
+    let least = if size_of::<S>() <= 2 {
+        1 << 16
+    } else {
+        1 << 18
+    };
+    n >= least && full.0 >= TILE && full.1 >= TILE
 }
 
 /// The buffers of one thread's blocks.
@@ -34,9 +37,9 @@ pub(super) struct Pack<S> {
 }
 
 impl<S: Sample> Pack<S> {
-    /// The buffers for a transpose of [`packs`], or `None` for one the walk's tiles serve as fast.
-    pub(super) fn for_transpose(src: &[S], full: (usize, usize), n: usize) -> Option<Self> {
-        if !packs(full, n) {
+    /// The buffers for a transpose of all of `src`, or `None` for one that [`packs`] leaves to tiles.
+    pub(super) fn for_transpose(src: &[S], full: (usize, usize)) -> Option<Self> {
+        if !packs::<S>(full, src.len()) {
             return None;
         }
         let cols = full.1.min(COLS);

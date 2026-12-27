@@ -4,11 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
-- Faster change of axis order for arrays of 2^18 elements and more (`kernels/math/permute_pack.rs`), as in
-  a whole volume read into `(X, Y, Z)`: the reversal of a 176 x 256 x 256 volume from int16 to float32 took
-  66 ms and takes 16 ms, and that of 24 x 512 x 512 took 41 ms and takes 7 ms, on one thread of a shared
-  2.4 GHz Skylake node. The output is the same to the bit. Smaller arrays, and axes shorter than 32
-  elements, keep the loop they had.
+- Faster change of axis order (`kernels/math/permute_pack.rs`) for arrays of 2^18 elements and more, or 2^16
+  of one- and two-byte elements: the reversal of a 176 x 256 x 256 volume from int16 to float32 took 66 ms
+  and takes 16 ms, and that of 24 x 512 x 512 took 41 ms and takes 7 ms, on one thread of a shared 2.4 GHz
+  Skylake node. The read of that first volume from NIfTI took 100 ms and takes 38 ms on a Broadwell node.
+  The output is the same to the bit. Smaller arrays, and axes shorter than 32 elements, keep the loop
+  they had.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

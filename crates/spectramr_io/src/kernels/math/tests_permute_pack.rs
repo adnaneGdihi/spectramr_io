@@ -5,10 +5,10 @@
 
 use super::super::super::core::dtype::{Sample, as_bytes, cast};
 use super::super::super::core::half::F16;
-use super::super::super::core::shape::{advance, c_strides};
 use super::super::simd::Job;
 use super::permute::{permute_map_threads, permute_threads};
 use super::permute_pack::{Four, packs, tiles};
+use super::tests_permute::plain;
 use num_complex::Complex;
 
 const THREADS: [usize; 4] = [1, 2, 3, 7];
@@ -23,20 +23,6 @@ fn noise<S: Sample>(n: usize) -> Vec<S> {
         })
         .collect();
     cast::<S>(as_bytes(&words), n).unwrap().to_vec()
-}
-
-/// `f(src).permute(p)`, one element at a time.
-fn plain<S: Copy, D>(src: &[S], shape: &[usize], p: &[usize], f: impl Fn(S) -> D) -> Vec<D> {
-    let st = c_strides(shape);
-    let out: Vec<usize> = p.iter().map(|&a| shape[a]).collect();
-    let mut i = vec![0; p.len()];
-    (0..src.len())
-        .map(|_| {
-            let at: usize = i.iter().zip(p).map(|(i, &a)| i * st[a]).sum();
-            advance(&mut i, &out);
-            f(src[at])
-        })
-        .collect()
 }
 
 fn check<S, D>(shape: &[usize], p: &[usize], f: impl Fn(S) -> D + Sync + Copy)
@@ -134,12 +120,18 @@ fn small_and_empty_arrays_match_a_plain_loop() {
 
 #[test]
 fn large_transposes_are_packed_and_the_others_are_not() {
-    let packed = packs;
-    assert!(packed((256, 176), 176 * 256 * 256));
-    assert!(packed((512, 24 * 512), 24 * 512 * 512));
-    assert!(!packed((64, 33), 33 * 64 * 64), "below the size");
-    assert!(!packed((65_536, 16), 1 << 20), "a last axis of half a tile");
-    assert!(!packed((16, 65_536), 1 << 20), "a `q` of half a tile");
+    let packs2 = packs::<i16>;
+    let packs4 = packs::<f32>;
+    assert!(packs4((256, 176), 176 * 256 * 256));
+    assert!(packs4((512, 24 * 512), 24 * 512 * 512));
+    assert!(packs2((64, 33), 33 * 64 * 64));
+    assert!(
+        !packs4((64, 33), 33 * 64 * 64),
+        "below the size for four bytes"
+    );
+    assert!(!packs2((63, 32), 32 * 32 * 63), "below the size for two");
+    assert!(!packs2((65_536, 16), 1 << 20), "a last axis of half a tile");
+    assert!(!packs2((16, 65_536), 1 << 20), "a `q` of half a tile");
 }
 
 /// The registers of a CPU without AVX2, which `simd::run` does not take on the test machine.
