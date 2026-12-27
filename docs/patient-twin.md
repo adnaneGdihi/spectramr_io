@@ -471,7 +471,7 @@ communicating artery turns round between systole and diastole.
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
 named in `record["vessel_nets_left_out"]`, as in people who lack one; any other part needs a diameter of `sqrt(3)`
-cells along every axis, or the net is refused. For a circle of Willis that is a cell of about 0.8 mm. Also refused: a net
+cells along every axis, or the net is refused. For a circle of Willis cells and layers of at most 0.86 mm serve every seed. Also refused: a net
 whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
 follow the breath, the ends of the renal arteries do not.
 
@@ -525,8 +525,11 @@ On a P100 it adds 0.03 s to the 0.35 s of a scan of 96 x 96 x 16 with 4 encoding
 ### Walls that move with the beat (`vessel_wall`)
 
 `vessel_flow(layers, heartbeat=..., walls=Walls())` widens the arteries by a published strain of the diameter:
-6.2 % for the abdominal aorta, 7.3 % for the common carotid, 16.2 % for the arteries of the brain (the papers are named in
-the module; the last is the area change of 0.31 of the MEAN area at the end of the internal carotid, `strain_of(0.31)`). `Walls({"aorta": 0.04})` sets it by vessel or net. The drawn lumen is the diastolic one; it is
+6.2 % for the abdominal aorta, 7.3 % for the common carotid, 1.3 % for the middle cerebral arteries (area +2.58 % at 7 T,
+doi:10.1159/000446397) and 2.1 % for the other arteries of the brain (volume +4.20 % in 4-D CT, doi:10.1161/STROKEAHA.111.626846).
+The end of the internal carotid moves far more in phase contrast (area by 0.31 of its mean at 3 T, 0.21 at 7 T); that is not used.
+`Walls({"aorta": 0.04})` sets it by vessel or net, and `Walls(seed=7)` draws it within the spread between the people of those
+studies. The drawn lumen is the diastolic one; it is
 widest at 0.3 of the beat.
 
 The object grid stays. The blood that an artery takes up is a share of the cells around it, ring by ring, and their tissue
@@ -534,7 +537,8 @@ keeps the rest, so that the volume of blood is exact for any cell size. The prof
 lumen. Along the vessel the volume flow falls by what the wall takes up: at the start of systole the abdominal
 aorta stores about 15 ml/s over 5 cm. The waveform keeps its volume flow in the middle layer of a single vessel, and in a net
 where the blood enters the slab. Blood keeps its place between axis and wall, and its inflow history follows the moving wall and the blood
-that it stores.
+that it stores. The inflow of the blood in the rings is right as a sum, within 0.5 %. A single ring cell can be wrong
+by 0.2 of a mean lumen cell (strain 6.2 %), so ring cells are no truth for inflow.
 
 `record["velocity_field"]["walls"]` has the strains and the area of each lumen in every phase. With walls the truth of a
 phase-contrast cine is that of each phase: `blood_fraction`, `vessel_mask` and `magnitude` get a phase axis in front, and

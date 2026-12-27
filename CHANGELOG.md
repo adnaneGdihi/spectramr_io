@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
   keeps its bits. A `Vessel` with an unknown `shape` is refused; it was taken for a pulse.
-- `vessel_flow(walls=Walls())`: arteries that widen with every beat by published strains, with the blood they take up, a
+- `vessel_flow(walls=Walls())`: arteries that widen with every beat by published strains, which `Walls(seed=)` draws for each patient, with the blood they take up, a
   volume flow that falls along the vessel by it, and an inflow history that follows the wall. The truth of
   a volume cine then has a phase axis; `PhaseContrast.volume_flow_ml_s` is the flow through each partition.
 - Speeds that `vessel_flow` and `vessel_velocity` draw follow the stroke volume of a heart with a `HeartFunction`,

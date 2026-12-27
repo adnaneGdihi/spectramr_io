@@ -308,3 +308,24 @@ def test_refusals():
     ):  # fmt: skip
         with pytest.raises(ValueError, match=match):
             make()
+
+
+@pytest.mark.parametrize(
+    ("fov", "slices", "dz", "seed", "left_out"),
+    [
+        (200.0, 50, 1.0, 1, ("communicating_left", "communicating")),
+        (220.0, 62, 0.8, 2, ("communicating_left", "communicating_right")),
+        (240.0, 83, 0.6, 2, ("communicating_left",)),
+    ],
+)
+def test_circles_of_willis_that_did_not_converge(fov, slices, dz, seed, left_out):
+    """A 0 among the eigenvalues of the coarse level, rounded to 1.5e-12, passed for a small one: 2600 iterations
+    ended at 1e-3."""
+    from spectramr_io.vessel_anatomy import willis_net
+
+    cell = fov / 512
+    first = (-(fov + cell) / 2, -(fov + cell) / 2, -(slices // 2) * dz)
+    net = willis_net((64.45669519742323, 81.9535405497863, 79.0), seed, left_out=left_out)
+    flow = solve(net, Grid((slices, 512, 512), first, (cell, cell, dz)), "cpu", profile="laminar")
+    print("iterations", flow.iterations)
+    assert flow.iterations < 400

@@ -19,10 +19,15 @@ The radial speed of the wall, below 1 cm/s, gives no velocity phase.
 
 **Strains** of the diameter (:data:`STRAIN`). Abdominal aorta: 6.2 % (doi:10.1016/j.ijcrp.2026.200685; 8.7 %
 below 30 years, 3.9 % above 50). Common carotid: 15.1 % of the area (doi:10.1002/jmri.20257, as
-reported in doi:10.1007/s10237-026-02103-4). Brain: the area of the end of the internal carotid in the skull (C7)
-changes by 0.31 of its MEAN over the beat, that of the basilar artery there by 0.27 (doi:10.1161/JAHA.120.016883);
-:func:`strain_of` turns 0.31 into the strain from the least diameter. ASSUMPTIONS: the first two are shares of
-the least lumen, which their sources do not say; all arteries of the brain have the strain of the carotid at C7, veins and heart chambers have none, and the
+reported in doi:10.1007/s10237-026-02103-4). Middle cerebral artery: 2.58 % of the area at 7 T, 1.3 % of the
+diameter (doi:10.1159/000446397). The other arteries of the brain: 4.20 % of the volume of normal ones in 4-D CT,
+2.1 % of the diameter if their length stays (doi:10.1161/STROKEAHA.111.626846, abstract). The end of the internal
+carotid alone moves far more in phase contrast, its area by 0.31 of the mean at 3 T (doi:10.1161/JAHA.120.016883) and
+0.21 at 7 T (doi:10.1007/s12021-021-09526-7); those are not used. ``Walls(seed=)`` draws each strain within the
+spread between the people of these studies, which holds the error of the measurement too. ASSUMPTIONS: shares are of
+the least lumen, which the sources of the first two do not say; that of the aorta is uniform between the means of
+its two age groups, the others are normal and cut at 0 and at two standard deviations; veins and heart chambers
+have none; the
 curve ``h``: a squared sine up to its top at 0.3 of the beat, then an exponential fall with a time
 constant of 0.35 of the beat.
 """
@@ -40,7 +45,7 @@ from spectramr_io.beat_ways import BeatClock
 from spectramr_io.heart_rhythm import END_SYSTOLE, _beats
 from spectramr_io.wall_history import Drift
 
-__all__ = ["STRAIN", "Wall", "Walls", "distension", "filled", "strain_of", "with_walls"]
+__all__ = ["STRAIN", "Wall", "Walls", "distension", "filled", "with_walls"]
 
 #: Share of the beat at which an artery is widest, and the time constant of its fall.
 _TOP, _FALL = 0.3, 0.35
@@ -62,32 +67,50 @@ def distension(cycle: Any) -> tuple[np.ndarray, np.ndarray]:
     return value, np.where(up, rise, -fall / _FALL / (1 - low))
 
 
-def strain_of(pulsatility: float) -> float:
-    """The strain of the diameter whose area changes by ``pulsatility`` times its MEAN over the beat, the
-    ``(max - min) / mean`` of phase-contrast studies."""
-    h = distension((np.arange(4000) + 0.5) / 4000)[0]
-    a, b = 1.0 - pulsatility * np.mean(h**2), 2.0 - 2.0 * pulsatility * np.mean(h)
-    # (1 + e)^2 - 1 = pulsatility mean((1 + e h)^2)
-    return float((-b + math.sqrt(b**2 + 4.0 * a * pulsatility)) / (2.0 * a))
-
-
-_BRAIN = strain_of(0.31)
+#: Mean and standard deviation of the change of the area over a beat.
+_MCA, _BRAIN, _CAROTID = (0.0258, 0.024), (0.0420, 0.0204), (0.151, 0.051)
+_AREA = {
+    "common_carotid": _CAROTID, "circle_of_willis": _BRAIN, "anterior_cerebral": _BRAIN,
+    "middle_cerebral_left": _MCA, "middle_cerebral_right": _MCA,
+}  # fmt: skip
+#: Strain of the aorta above 50 and below 30 years.
+_AORTA = (0.039, 0.087)
 #: Strain of the diameter of each artery over a beat.
 STRAIN: dict[str, float] = {
-    "aorta": 0.062, "common_carotid": math.sqrt(1.151) - 1.0, "circle_of_willis": _BRAIN,
-    "middle_cerebral_left": _BRAIN, "middle_cerebral_right": _BRAIN, "anterior_cerebral": _BRAIN,
+    "aorta": 0.062, **{n: math.sqrt(1.0 + mean) - 1.0 for n, (mean, _) in _AREA.items()}
 }  # fmt: skip
 
 
 @dataclass(frozen=True)
 class Walls:
-    """Walls that move: ``strain`` replaces entries of :data:`STRAIN`, by the name of a vessel or net."""
+    """Walls that move: ``strain`` replaces entries of :data:`STRAIN`, by the name of a vessel or net. ``seed``
+    draws the others for one patient; both sides of the brain get the same."""
 
     strain: Mapping[str, float] = field(default_factory=dict)
+    seed: int | None = None
 
     def __post_init__(self) -> None:
         if bad := {n: e for n, e in self.strain.items() if not 0 <= e <= 0.3}:
             raise ValueError(f"Walls: a strain must be in [0, 0.3], got {bad}")
+        if self.seed is not None and (
+            isinstance(self.seed, bool) or not isinstance(self.seed, int)
+        ):
+            raise ValueError(f"Walls: seed must be a whole number or None, got {self.seed!r}")
+
+    def strains(self) -> dict[str, float]:
+        """The strain of every artery that has one."""
+        if self.seed is None:
+            return {**STRAIN, **self.strain}
+        from spectramr_io import _native
+
+        def draw(what: str) -> np.random.Generator:
+            return np.random.default_rng(_native.derive_seed(self.seed, "vessel_wall", [what]))
+
+        drawn = {"aorta": float(draw("aorta").uniform(*_AORTA))}
+        for name, (mean, sd) in _AREA.items():
+            z = draw(name.removesuffix("_left").removesuffix("_right")).standard_normal()
+            drawn[name] = math.sqrt(1.0 + max(mean + sd * min(max(z, -2.0), 2.0), 0.0)) - 1.0
+        return {**drawn, **self.strain}
 
 
 @dataclass(frozen=True, eq=False)
@@ -310,7 +333,8 @@ def with_walls(
         raise ValueError(f"vessel_flow: walls of {unknown}; there are {sorted(names)}")
     if (heartbeat := flow.heartbeat) is None:
         raise ValueError("vessel_flow: moving walls need a heartbeat")
-    strain = np.array([{**STRAIN, **walls.strain}.get(n, 0.0) for n in names])
+    strains = walls.strains()
+    strain = np.array([strains.get(n, 0.0) for n in names])
     if not strain.any():
         raise ValueError(f"vessel_flow: none of {sorted(names)} has a wall that moves")
     area, rate = _areas(strain, flow.frames, 1.0, 1e3 / heartbeat.rr_ms)

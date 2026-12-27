@@ -28,7 +28,7 @@ from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.turbulence import Turbulence
 from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
-from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension, strain_of
+from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension
 from spectramr_io.volume_flow import instants, mz_after
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -523,11 +523,22 @@ def test_irregular_beats_in_the_closed_form_and_the_engine(device):
     assert error < 1e-3 and same < 1e-3
 
 
-def test_a_strain_from_the_change_over_the_mean_area():
-    e = strain_of(0.31)
-    wide = (1 + e * distension(np.linspace(0, 1, 20001))[0]) ** 2
-    assert (wide.max() - wide.min()) / wide.mean() == pytest.approx(0.31, rel=1e-3)
-    assert STRAIN["circle_of_willis"] == e and 0.15 < e < 0.18
+def test_the_strains_of_the_brain_are_those_of_its_arteries_and_differ_between_patients():
+    """Area +2.58 (SD 2.4) % in the middle cerebral artery, +4.20 (2.04) % in normal intracranial arteries."""
+    assert (1 + STRAIN["middle_cerebral_left"]) ** 2 == pytest.approx(1.0258)
+    assert (1 + STRAIN["circle_of_willis"]) ** 2 == pytest.approx(1.0420)
+    assert Walls().strains() == STRAIN and Walls({"aorta": 0.1}, seed=3).strains()["aorta"] == 0.1
+    people = [Walls(seed=s).strains() for s in range(2000)]
+    assert people[5] == Walls(seed=5).strains() != people[6] and set(people[0]) == set(STRAIN)
+    area = {n: np.array([(1 + p[n]) ** 2 - 1 for p in people]) for n in STRAIN}
+    assert np.array_equal(area["middle_cerebral_left"], area["middle_cerebral_right"])
+    for name, mean, sd in (("circle_of_willis", 0.042, 0.0204), ("common_carotid", 0.151, 0.051)):
+        assert area[name].mean() == pytest.approx(mean, rel=0.03)
+        assert area[name].std() == pytest.approx(sd, rel=0.08) and area[name].min() >= 0
+    aorta = np.array([p["aorta"] for p in people])
+    assert 0.039 <= aorta.min() < 0.04 and 0.086 < aorta.max() <= 0.087
+    with pytest.raises(ValueError, match="seed must be a whole number"):
+        Walls(seed=1.5)
 
 
 def test_a_net_holds_the_waveform_where_the_blood_enters_the_slab():

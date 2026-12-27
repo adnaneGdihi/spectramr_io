@@ -395,10 +395,11 @@ def solve(
     gain = torch.where(there, 2 * k * other / (k + other), 0.0) * (face / size)[:, None, None]
     piece = _connected(next_)
     source, taken, ends = _sources(net, cells, size, k, piece, name)
+    group, of_group = _groups(cells, piece)
     full = math.pi * net.parts[net.reference].radius_mm ** 2 * (1.0 if profile == "plug" else 0.5)
 
     def through(entering: Any) -> tuple[Any, int]:
-        pressure, count = _pressure(gain, next_, entering, _groups(cells), name)
+        pressure, count = _pressure(gain, next_, entering, group, of_group, name)
         out = gain * (pressure - pressure[next_])  # what leaves through each face
         return out * out.new_tensor([-1.0, 1.0])[None, :, None] / face[:, None, None], count
 
@@ -480,17 +481,21 @@ def _sources(
     return source, taken, {p: abs(v) / taken for (p, _, _), v in zip(ends, into, strict=True)}
 
 
-def _groups(cells: Lumen) -> Any:
-    """Pieces of the net about a diameter long, numbered from 0: the coarse level of the solver."""
+def _groups(cells: Lumen, piece: Any) -> tuple[Any, Any]:
+    """Stretches of the vessels about a diameter long, numbered from 0, the coarse level of the solver: that of each
+    cell, and the ``piece`` of the net that each one lies in."""
     import torch
 
-    piece = (cells.along_mm / (2 * cells.radius_mm)).long()
-    return torch.unique(cells.part * (int(piece.max()) + 1) + piece, return_inverse=True)[1]
+    along = (cells.along_mm / (2 * cells.radius_mm)).long()
+    rows, group = torch.unique(torch.stack([piece, cells.part, along]), dim=1, return_inverse=True)
+    return group, torch.unique(rows[0], return_inverse=True)[1]
 
 
-def _pressure(gain: Any, next_: Any, source: Any, group: Any, name: str) -> tuple[Any, int]:
+def _pressure(
+    gain: Any, next_: Any, source: Any, group: Any, of_group: Any, name: str
+) -> tuple[Any, int]:
     """The pressure of the flow with the conductances ``gain`` of the faces: conjugate gradients, preconditioned
-    by the diagonal and by the net as a graph of its ``group``."""
+    by the diagonal and by the net as a graph of its ``group``, each in the piece ``of_group``."""
     import torch
 
     total = gain.sum((0, 1))
@@ -501,10 +506,12 @@ def _pressure(gain: Any, next_: Any, source: Any, group: Any, name: str) -> tupl
     coarse.scatter_add_(0, rows * n + group[next_].flatten(), -gain.flatten())
     coarse.scatter_add_(0, group * (n + 1), total)
     coarse = coarse.view(n, n)
-    # A constant pressure drives nothing: lift it, and any group cut off, out of the null space.
-    lift = coarse.diagonal().mean()
-    values, vectors = torch.linalg.eigh(coarse)
-    inverse = (vectors * torch.where(values > 1e-12 * lift, 1 / values, 0.0)) @ vectors.T
+    # A pressure that is constant over a piece drives nothing. These are all the null vectors, and lifting them
+    # needs no bound that tells a rounded 0 from a small eigenvalue.
+    flat = torch.nn.functional.one_hot(of_group).to(coarse)
+    flat = flat / flat.sum(0).sqrt()
+    inverse = torch.linalg.inv(coarse + coarse.diagonal().mean() * flat @ flat.T)
+    inverse = (inverse + inverse.T) / 2
 
     def better(r: Any) -> Any:
         down = r.new_zeros(n).scatter_add_(0, group, r)
