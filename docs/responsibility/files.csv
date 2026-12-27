@@ -1221,7 +1221,7 @@ crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit te
 crates/spectramr_io/src/patient/tissue.rs,245,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/tumour.rs,102,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,185,cpu,impl,R-TWIN-003,A patient's material table
-crates/spectramr_io/src/patient/ventricle.rs,312,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
+crates/spectramr_io/src/patient/ventricle.rs,329,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
 crates/spectramr_io/src/patient/ventricle_tests.rs,70,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/plan/canonical_json.rs,297,shared,owner,R-SAMP-025,Strict parser/validator of Python canonical JSON text.
 crates/spectramr_io/src/plan/canonical_json_tests.rs,141,shared,test-support,R-SAMP-025,Planted refusals for canonical JSON.
@@ -2284,7 +2284,7 @@ python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations o
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
-python/spectramr_io/heart_function.py,131,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
+python/spectramr_io/heart_function.py,140,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
 python/spectramr_io/heart_rhythm.py,260,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
@@ -2321,7 +2321,7 @@ python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a 
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
-python/spectramr_io/patient_motion.py,282,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
+python/spectramr_io/patient_motion.py,295,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin

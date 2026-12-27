@@ -6,8 +6,9 @@ import math
 import pytest
 import torch
 from _patient import label
-from spectramr_io.heart_function import WALL_MOTION, HeartFunction, ventricle_truth
+from spectramr_io.heart_function import WALL_MOTION, HeartFunction, stroke_share, ventricle_truth
 from spectramr_io.lesion_carry import cell_positions, rest_points
+from spectramr_io.patient_motion import blood_outflow
 from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
 from spectramr_io.patient_volume import render_volume
 from test_scanner_closed import devices
@@ -100,6 +101,29 @@ def test_the_ejection_fraction_is_that_of_the_stack():
         assert found == pytest.approx(stack[0]["ejection_fraction"], abs=0.006)
         assert found == pytest.approx(want, abs=0.006)
         assert muscle[1] == pytest.approx(muscle[0], rel=0.03), "the wall is neither made nor lost"
+
+
+def test_a_heart_that_ejects_less_has_slower_blood():
+    """A wide ventricle keeps its stroke volume at half the ejection fraction."""
+    share = {}
+    for name, spec in (
+        ("plain", PatientSpec("heart", "healthy", 4)),
+        ("healthy", healthy()),
+        ("weak", healthy(ejection_fraction=0.32)),
+        ("dilated", healthy(ejection_fraction=0.32, cavity=1.26)),
+        ("infarct", infarct("akinetic")),
+    ):
+        maps = ends(spec)[0]
+        share[name] = stroke_share(maps)
+        drawn = blood_outflow(maps, 30.0).record["blood"]["velocity_cm_s"]
+        assert drawn == pytest.approx(share[name] * share.setdefault("speed", drawn))
+        given = blood_outflow(maps, 30.0, velocity_cm_s=20.0).record["blood"]
+        assert given["velocity_cm_s"] == 20.0
+    healthy_part = 1 - 0.64**2 / 1.136
+    assert share["plain"] == share["healthy"] == 1.0
+    assert share["weak"] == pytest.approx(0.32 / healthy_part)
+    assert share["dilated"] == pytest.approx(1.26**3 * 0.32 / healthy_part)
+    assert 0.98 < share["dilated"] < 1.02 and share["infarct"] < 0.75
 
 
 def test_an_infarct_moves_as_its_name_says_and_the_rest_as_before():

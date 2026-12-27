@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["WALL_MOTION", "HeartFunction", "ventricle_truth", "wall_radii"]
+__all__ = ["WALL_MOTION", "HeartFunction", "stroke_share", "ventricle_truth", "wall_radii"]
 
 #: Contraction of an infarcted wall over that of the rest of the ventricle, by name. The names are
 #: those of echocardiography; the numbers are ASSUMPTIONS within what they mean.
@@ -90,13 +90,21 @@ def wall_radii(heart: Mapping, when: str, angle: Any, dz: Any) -> tuple[Any, Any
     return inner * torch.sqrt(ends[0]), outer
 
 
+def stroke_share(maps: Any) -> float:
+    """The volume a regular beat of the patient of ``maps`` ejects over what the same heart ejects in
+    health: 1 without a :class:`HeartFunction`. The mean speed of blood in the ventricles and the great
+    vessels scales with it, where no one gave the speed; that of one beat also with
+    ``heart_rhythm.HeartState.stroke``. A wide ventricle can have a low ejection fraction and a share of 1."""
+    return float(maps.record.get("heart", {}).get("stroke_share", 1.0))
+
+
 def ventricle_truth(maps: Any) -> dict[str, Any]:
     """The left ventricle of the rendered ``maps`` of a heart with a :class:`HeartFunction`, on their
     grid and device: bool ``cavity`` and ``wall``, and, 0 outside the wall, ``thickening`` (the wall's
     thickness on the ray of each cell over that at end-diastole, less 1) and ``circumferential`` (the
     cell's distance to the centre over what it was at end-diastole, less 1; tissue keeps its share of
     the wall and its angle). Papillary muscles lie in the cavity, as in clinical contours. The numbers
-    beside them are those of the record: ``ejection_fraction``, ``volume_ml``, ``area_mm2`` and
+    beside them are those of the record: ``ejection_fraction``, ``stroke_share`` (:func:`stroke_share`), ``volume_ml``, ``area_mm2`` and
     ``contraction``."""
     import torch
 
@@ -125,6 +133,7 @@ def ventricle_truth(maps: Any) -> dict[str, Any]:
         "thickening": torch.where(wall, thick / was.clamp_min(1e-6) - 1, zero),
         "circumferential": torch.where(wall, r / there.clamp_min(1e-6) - 1, zero),
         "ejection_fraction": heart["ejection_fraction"],
+        "stroke_share": heart["stroke_share"],
         "volume_ml": now["volume_ml"],
         "area_mm2": now["area_mm2"],
         "contraction": heart["beat"],

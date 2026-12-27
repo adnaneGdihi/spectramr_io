@@ -153,6 +153,8 @@ pub struct Beating {
     region: Option<(Region, Function)>,
     /// Contraction over that of the healthy heart.
     pub gain: f64,
+    /// Stroke volume in ml of the patient's heart in health.
+    usual: f64,
 }
 
 pub fn check(f: &Function) -> Result<()> {
@@ -196,7 +198,16 @@ impl Beating {
             long: LENGTH * f.cavity,
             region: region.map(|r| (r, *f)),
             gain: 1.0,
+            usual: 1.0,
         };
+        let health = Beating {
+            rest,
+            wall,
+            long: LENGTH,
+            region: None,
+            ..b
+        };
+        b.usual = health.stroke();
         if let Some((lo, hi)) = f.ejection {
             let want = lo + (hi - lo) * share;
             let at = |gain: f64| Beating { gain, ..b }.ejection_fraction();
@@ -251,6 +262,11 @@ impl Beating {
         }
     }
 
+    /// Volume in ml that a regular beat ejects.
+    fn stroke(&self) -> f64 {
+        self.at(0.0).volume(false) - self.at(1.0).volume(false)
+    }
+
     pub fn ejection_fraction(&self) -> f64 {
         1.0 - self.at(1.0).volume(false) / self.at(0.0).volume(false)
     }
@@ -283,6 +299,7 @@ impl Beating {
             "end_systolic_ml",
             Rec::F(self.at(1.0).volume(false)),
         );
+        put(&mut out, "stroke_share", Rec::F(self.stroke() / self.usual));
         let motion = self.region.map_or(1.0, |(at, f)| at.part(&f));
         put(&mut out, "wall_motion", Rec::F(motion));
         put(&mut out, "window", floats(&now.window));

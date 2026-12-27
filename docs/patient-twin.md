@@ -217,6 +217,20 @@ Without `heart` every render is identical to the bit to what it was. With it:
   With a given `ejection_fraction` the healthy wall works harder to reach it; what it cannot reach is refused.
 * `scar_thickness` (0.6, assumption) is the wall left by a chronic infarct, of its thickness at rest.
 
+| Value | Where from |
+|---|---|
+| ejection fraction in health 0.639 | the model's own; published 0.64 +- 0.08 (men) and 0.66 +- 0.07 (women) [Kawel-Boehm 2020] |
+| thickening falls with the depth of the infarct | published [Muehling 2007] in two classes of depth; the straight line `graded` draws through them is assumed |
+| 1, 0.5, 0, -0.25 for `normal`, `hypokinetic`, `akinetic`, `dyskinetic` | the names are clinical usage; the numbers are assumed |
+| `scar_thickness` 0.6, `border_deg` 25 | assumed: no measured value was found |
+| ejection fraction, cavity and wall of a dilated or thick heart | not set by the library: the user gives them |
+
+**What is ejected.** `heart_function.stroke_share(maps)`, also in the truth, is the volume a regular beat ejects over that
+of the same heart in health: 0.5 at half the ejection fraction, 1 when a ventricle 1.26 times as wide makes up for it. The speed that
+`blood_outflow` draws scales with it, and a speed the caller gives stays as given. The velocity of `BloodFlow`
+and of a `VelocityField` is the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
+with the ejected volume, at a fixed area of the vessel and a fixed time of ejection, is an assumption.
+
 **What is conserved.** The ventricle is an ellipsoid whose radii depend on the angle. With the option it also
 shortens, so that a healthy wall keeps its volume exactly at every contraction (without it the drawn volume grows by 2.2 percent at
 end-systole). With an infarct, or its thin scar, the parts of the ventricle

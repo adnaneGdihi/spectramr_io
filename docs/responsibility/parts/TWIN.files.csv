@@ -64,7 +64,7 @@ crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit te
 crates/spectramr_io/src/patient/tissue.rs,245,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/tumour.rs,102,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,185,cpu,impl,R-TWIN-003,A patient's material table
-crates/spectramr_io/src/patient/ventricle.rs,312,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
+crates/spectramr_io/src/patient/ventricle.rs,329,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
 crates/spectramr_io/src/patient/ventricle_tests.rs,70,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/pulseq/design.rs,78,cpu,impl,R-TWIN-009,Event design on the writer's rasters (times in microseconds)
 crates/spectramr_io/src/pulseq/distort.rs,135,cpu,impl,R-TWIN-009,Gradient errors on the played waveform
@@ -104,7 +104,7 @@ python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the 
 python/spectramr_io/flow_moments.py,118,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
-python/spectramr_io/heart_function.py,131,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
+python/spectramr_io/heart_function.py,140,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
 python/spectramr_io/heart_rhythm.py,260,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/lesion_carry.py,103,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
@@ -119,7 +119,7 @@ python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the 
 python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
-python/spectramr_io/patient_motion.py,282,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
+python/spectramr_io/patient_motion.py,295,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin
