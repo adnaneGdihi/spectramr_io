@@ -15,6 +15,7 @@ from spectramr_io import blood_flow as bf
 from spectramr_io import gpu
 from spectramr_io import patient_motion as pm
 from spectramr_io import patient_twin as pt
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_blocks import Geometry, Writer
@@ -106,8 +107,8 @@ def test_the_moment_of_a_pair_of_lobes_is_their_area_times_their_distance(refocu
     without, _ = bipolar("y", 0.0, us, refocused)
     if not refocused:
         without, _ = bipolar("y", 1e-12, us, refocused)
-    got, _ = bf.echo_moments(with_lobes, 3.0)
-    base, _ = bf.echo_moments(without, 3.0)
+    got, _ = echo_moments(with_lobes, 3.0)
+    base, _ = echo_moments(without, 3.0)
     # ``int g t``: -A d for +A then -A; around a refocusing pulse the first counts negated.
     want = area * distance * 1e-6 * (1.0 if refocused else -1.0)
     assert (got - base)[0, 1] == pytest.approx(want, rel=1e-6)
@@ -140,7 +141,7 @@ def test_blood_at_rest_is_the_plain_play_and_the_rest_of_the_patient_is_untouche
 def test_a_velocity_loses_signal_as_a_laminar_profile_does():
     seq, maps = sequence(), patient()
     flow = bf.BloodFlow(30.0, 30.0, inflow=False)
-    moments, _ = bf.echo_moments(seq, 3.0)
+    moments, _ = echo_moments(seq, 3.0)
     got = bf.blood_flow_factors(seq, maps, flow)
     u = moments[:, 2] * 0.6  # turns across the spread from 0 to 2 x 0.3 m/s
     want = np.exp(-1j * math.pi * u) * np.sinc(u)

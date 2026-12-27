@@ -2232,7 +2232,7 @@ pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spect
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/blood_flow.py,373,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
 python/spectramr_io/cleanup/bspline.py,31,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
 python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
@@ -2261,7 +2261,8 @@ python/spectramr_io/diffusion/tracking.py,273,py,owner,R-SPATIAL-012,Determinist
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/dispatch.py,321,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/elastography.py,181,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
-python/spectramr_io/flow_edge.py,124,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
+python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
+python/spectramr_io/flow_moments.py,119,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,The public names of spectramr_io.fmri
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
 python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"

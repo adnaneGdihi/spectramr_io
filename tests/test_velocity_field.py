@@ -14,7 +14,8 @@ torch = pytest.importorskip("torch")
 from spectramr_io import gpu, velocity_field
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
-from spectramr_io.blood_flow import BloodFlow, echo_moments, readout_gains
+from spectramr_io.blood_flow import BloodFlow
+from spectramr_io.flow_moments import echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan

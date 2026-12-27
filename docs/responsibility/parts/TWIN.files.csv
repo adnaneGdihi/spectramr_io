@@ -95,10 +95,11 @@ crates/spectramr_io/src/py/sequence.rs,475,cpu,glue,R-TWIN-002,Python bindings o
 crates/spectramr_io/src/py/sequence_cuda.rs,258,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
-python/spectramr_io/blood_flow.py,373,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/flow_edge.py,124,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
+python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
+python/spectramr_io/flow_moments.py,119,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth

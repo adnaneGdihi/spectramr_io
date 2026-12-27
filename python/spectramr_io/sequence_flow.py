@@ -2,7 +2,7 @@ r"""The ``phase_contrast`` family: ``gradient_echo`` with a velocity-encoding gr
 
 One file is one encoding. A pair of lobes of opposite area after the excitation changes the first
 moment ``M1 = int g t dt`` of an axis and no other moment. A spin of velocity ``v`` gathers
-``-2 pi v M1`` (``blood_flow.echo_moments``), so two files whose moments differ by ``-1 / (2 venc)``
+``-2 pi v M1`` (``flow_moments.echo_moments``), so two files whose moments differ by ``-1 / (2 venc)``
 differ in phase by ``pi v / venc``:
 
 * ``venc_reference="compensated"``: the lobes of ``venc_state="reference"`` null ``M1`` of all three
@@ -35,7 +35,7 @@ _AXES = "xyz"
 
 def _trial(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
     """``M1`` (cycles s / m) at the central echo with the lobes' time left empty."""
-    from spectramr_io.blood_flow import echo_moments
+    from spectramr_io.flow_moments import echo_moments
 
     w = Writer(Geometry(**{**g.__dict__, "matrix": (2, g.matrix[1])}))
     w.after_excitation = lambda: w.wait(2 * lobe_us, "venc_cm_s")

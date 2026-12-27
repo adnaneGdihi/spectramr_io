@@ -161,7 +161,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   a spin echo of 128 lines at TR 487 ms. Counting excitations no longer samples every pulse, and threads that prepare different
   sequences no longer wait for each other.
 - `acquire_phase_contrast` and `FunctionalProtocol.sequence` keep the last parsed files
-  (`sequence_library.parsed_sequence`), and `blood_flow.echo_moments` its moments, so another scan of one
+  (`sequence_library.parsed_sequence`), and `flow_moments.echo_moments` its moments, so another scan of one
   protocol reads nothing anew and reuses its plan on CUDA. The pulses `echo_moments` returns hold
   `excitation` and `refocusing` only.
 - `PhaseContrast.noise_std`: the noise level of every line, given without a `noise_seed` too.

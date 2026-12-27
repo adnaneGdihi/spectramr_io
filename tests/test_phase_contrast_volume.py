@@ -13,8 +13,8 @@ from spectramr_io import gpu
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
-from spectramr_io.blood_flow import echo_moments
 from spectramr_io.digitiser import Digitiser
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast import reconstruct_velocity

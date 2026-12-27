@@ -28,8 +28,8 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, scanner_errors
-from spectramr_io.blood_flow import _balanced, echo_moments, readout_gains, since_centre
 from spectramr_io.flow_edge import edges, split
+from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]

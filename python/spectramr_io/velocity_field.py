@@ -4,7 +4,7 @@ r"""A velocity per cell in a scan of one slice: velocity phase and inflow. SIMUL
 for the vessels of a patient). ``scanner_twin.play`` then adds, to the object at rest, the change of
 the moving cells: a cell that is at ``r`` at the excitation carries ``exp(-2 pi i v(r) . M1)`` in every
 sample, with ``M1`` the first moment of the played gradients about the excitation
-(``blood_flow.echo_moments`` and ``readout_gains``). ``M1`` differs between readouts (the phase-encode
+(``flow_moments.echo_moments`` and ``readout_gains``). ``M1`` differs between readouts (the phase-encode
 blip) and grows along a readout, which displaces blood by its velocity times the echo time. So the coil
 maps of the moving cells are weighted at a few values of ``M1`` and the samples are combined by polynomial
 interpolation in ``M1``, to 1e-6. The weights act as more coils: one play of the moving cells serves
@@ -27,8 +27,9 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.blood_flow import _turns, echo_moments, inflow_ratio, readout_gains
+from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.flow_edge import edges, split
+from spectramr_io.flow_moments import _balanced, _turns, echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat, _shares
 
 __all__ = [
@@ -149,7 +150,6 @@ def _inflow(seq: Any, maps: Any, v_z: Any, moving: Any, b1: Any, pulses: list, e
     many = sum(p["excitation"] for p in pulses) > 1
     if not many or any(p["refocusing"] for p in pulses) or not all(p["excitation"] for p in pulses):
         return out
-    from spectramr_io.blood_flow import _balanced
 
     weight = moving.double()
     scale = b1 if isinstance(b1, torch.Tensor) else torch.full_like(maps.pd, float(b1))
@@ -288,6 +288,7 @@ def with_changes(
         sets = _played(run, seq, blood, exact, coils, [torch.ones_like(factors[0]), *factors])
         base = next(sets)
         samples = torch.as_tensor(still.samples, device=base.device)
+
         # The weight of a readout, repeated over its samples.
         def each(w: np.ndarray) -> Any:
             w = torch.as_tensor(w, device=base.device)

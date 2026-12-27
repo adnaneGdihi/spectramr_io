@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.blood_flow import echo_moments
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.velocity_field import VelocityField, flowing_frames

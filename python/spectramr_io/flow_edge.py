@@ -18,6 +18,7 @@ import numpy as np
 
 from spectramr_io import _native
 from spectramr_io._kept import Kept
+from spectramr_io.flow_moments import readout_times
 
 __all__ = ["Edges", "beyond_columns", "edges", "split"]
 
@@ -55,8 +56,6 @@ def edges(seq: Any, field_t: float) -> Edges:
 
 
 def _edges(seq: Any, field_t: float) -> Edges:
-    from spectramr_io.blood_flow import readout_times
-
     periods, readouts = _native.sequence_periods(seq.native, field_t)
     rows = []
     for readout, times in zip(readouts, readout_times(seq, periods, readouts), strict=True):
