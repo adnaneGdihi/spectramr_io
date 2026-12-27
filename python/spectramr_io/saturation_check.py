@@ -13,6 +13,7 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io.contrast_signal import FROZEN
 from spectramr_io.patient_twin import LESION_LABELS, PatientSpec
+from spectramr_io.pool_spread import Spread
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
 from spectramr_io.scanner_twin import ScannerCondition, _object, _seed
 from spectramr_io.sequence_encoding import Encoding
@@ -97,16 +98,19 @@ def check_saturation(
     fov_mm: tuple[float, float] | None = None, slice_mm: float | None = None,
     solutes: Sequence[str] = DEFAULT_SOLUTES, lineshape: str = "super_lorentzian",
     values: Mapping[str, Mapping[str, float]] | None = None, extrapolate: bool = False,
+    pool_cv: Spread | None = None, pool_spatial_cv: Spread | None = None,
+    pool_length_mm: float | None = None,
     patient: PatientSpec | None = None, noise_seed: int | None = None, **options: Any,
 ) -> tuple[Encoding, list[tuple[float, float]]]:  # fmt: skip
     """Raise what ``acquire_mt`` (``offset_hz``) or ``acquire_cest`` (``offsets_ppm``) would refuse.
 
     With ``maps`` the field, field of view and slice are theirs, and without they must be given, as
-    the time a readout takes depends on them. ``solutes``, ``lineshape``, ``values`` and
-    ``extrapolate`` are those of ``tissue_pools`` and judged where ``pools`` is not given. ``patient``
-    is a kind of patient to have values for; the tissues of anatomies other than the brain are only
-    known with ``maps``. ``options`` are those of ``play``. Returns the encoded readout and the
-    ``(offset ppm, b1 uT)`` of every image.
+    the time a readout takes depends on them. ``solutes``, ``lineshape``, ``values``,
+    ``extrapolate`` and ``pool_cv``, ``pool_spatial_cv``, ``pool_length_mm`` are those of
+    ``tissue_pools`` and judged where ``pools`` is not given. ``patient`` is a kind of patient to have
+    values for; the tissues of anatomies other than the brain are only known with ``maps``.
+    ``options`` are those of ``play``. Returns the encoded readout and the ``(offset ppm, b1 uT)`` of
+    every image.
     """
     check_patient(maps, pools, scanner)
     if maps is not None:
@@ -129,7 +133,10 @@ def check_saturation(
         raise ValueError(f"unknown method {options['method']!r}; known: ['cells', 'tissues']")
     _seed("noise_seed", noise_seed)
     if pools is None:
-        check_pools(field_t, solutes, lineshape, values, extrapolate)
+        check_pools(
+            field_t, solutes, lineshape, values, extrapolate, pool_cv, pool_spatial_cv,
+            pool_length_mm,
+        )  # fmt: skip
         if patient is not None:
             _check_kind(patient, values)
         lines, bound_t1_ms = {s: SOLUTES[s] for s in solutes}, 1000.0

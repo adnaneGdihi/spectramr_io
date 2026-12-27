@@ -110,8 +110,9 @@ python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of t
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
+python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pulseq.py,116,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
-python/spectramr_io/saturation_check.py,168,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
+python/spectramr_io/saturation_check.py,175,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,55,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
 python/spectramr_io/saturation_scan.py,180,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
@@ -135,5 +136,5 @@ python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves withi
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
 python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
-python/spectramr_io/tissue_pools.py,294,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
+python/spectramr_io/tissue_pools.py,314,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"

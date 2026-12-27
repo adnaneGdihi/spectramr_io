@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `tissue_pools(pool_cv=, pool_spatial_cv=, pool_length_mm=, seed=)`: ratios and rates of the exchanging
+  pools that differ between patients and vary smoothly within a tissue, lesions included; `"table"`
+  takes the spreads of `pool_table()`. Off by default, without change. See `docs/saturation-twin.md`.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.

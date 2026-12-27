@@ -115,6 +115,60 @@ Every other tissue (muscle, liver, cartilage, blood, ...) is **unknown and refus
 fields need `extrapolate=True`, which the record then says. Line positions scale with the field, pool
 sizes and exchange rates do not.
 
+## Spread between patients and within a tissue
+
+Without it every patient has the same pools, and a map of the bound fraction is a map of the tissues.
+
+```python
+pools = tissue_pools(maps, pool_cv="table", pool_spatial_cv="table")            # the values below
+pools = tissue_pools(maps, pool_cv=0.1, pool_spatial_cv=0.05, pool_length_mm=15)  # one number for all
+pools = tissue_pools(maps, pool_cv={"white_matter": {"bound_ratio": 0.1}})        # the rest does not vary
+```
+
+`pool_cv` multiplies each ratio and rate of a label by `1 + cv z`, one `z` per patient, label and quantity,
+as `PatientSpec.tissue_cv` does for T1, T2, PD and ADC. `pool_spatial_cv` multiplies it again by
+`1 + cv z(x)`, a smooth field per quantity that all tissues of the patient share: white noise under a
+Gaussian of standard deviation `pool_length_mm` in three dimensions, so its correlation is `1/e` at twice
+that and slices of one patient fit together. `z` is clipped at two deviations and rescaled, so the spread
+that comes out is the one asked for (that of `tissue_cv` is 4 % below its number). Lesions are drawn like
+tissues, each label on its own. T2 and the position of the lines do not vary.
+
+The draws come from the patient's seed (`maps.record["seed"]`, or `seed=`) by `derive_seed`. They do not
+depend on the solutes asked for, the matrix, the field of view (400 mm at most) or the slice.
+`record["spread"]` holds the seed, what was asked and `patient_values`, the value of every quantity per
+label before the variation in space; `TissuePools.values` are the maps with it. Without the options
+nothing is drawn, and the pools are those of before to the bit. A spread under which some draw could
+bring a value below a tenth of its table value is refused, whatever the seed.
+
+**Relation to T1: none.** In brain R1 rises with the bound ratio, `R1 = 0.31 + 4.47 ratio` over grey
+matter, white matter and voxels shared with CSF in 11 people
+([Yarnykh 2021](https://doi.org/10.1109/TMI.2021.3088258)). The means of the tables hold that relation
+between tissues; the spread about them is drawn independently of the T1 of the patient. So the T1 map says
+nothing about how a patient's bound ratio differs from that of others, less than it does in reality.
+
+The values of `"table"` (rows `*_cv` and `*_spatial_cv` of `pool_table()`):
+
+| Spread | Value | Status |
+|---|---|---|
+| bound ratio between patients, white matter | 0.031 | from the fraction 12.34 (0.34) % of 11 people, Yarnykh 2021 |
+| the same, cortical grey | 0.019 | from 6.33 (0.11) % of all grey matter, the same paper |
+| bound ratio, deep grey; cerebellum and brainstem | as cortical grey; as white matter | assumption |
+| amide ratio, white and grey matter | 0.12, 0.14 | assumption: the spread between 12 people of an amide contrast, 12.6 and 15.2 %, less that of a repeated scan ([Cronin 2024](https://doi.org/10.1038/s41598-024-75777-4)), all given to the ratio |
+| `noe` ratio, white and grey matter | 0.027, 0.039 | assumption, likewise, from 3.4 and 4.2 % |
+| bound rate, other solutes, rates of solutes | 0.10 | assumption |
+| lesions, bound ratio; all else | 0.20; 0.10 | assumption |
+| within a tissue, all quantities | 0.05, lesions 0.10 | assumption |
+| `pool_length_mm` | 15 | assumption |
+
+For the rate and the variation within a tissue no usable measurement was found.
+[Dortch 2011](https://doi.org/10.1002/mrm.22928) gives 11.4 (1.2) % and 11 (2) 1/s for white matter over
+nine people and four regions together, but two scans of one person there differ by 1.6 % and 3 1/s
+(standard deviation), so the repeat error alone accounts for that spread. The measured spread between
+healthy people is small: for a network to have to measure the bound pool, give more than the table.
+
+Drawing takes 5 ms per patient for `pool_cv` and 40 ms with `pool_spatial_cv` for eight quantities, on the
+host (P100 node); the field is interpolated on the device of the maps.
+
 ## Asymmetry against measurements
 
 `100 (Z(-d) - Z(+d))` in percent, homogeneous field:
@@ -180,7 +234,7 @@ included. The first call on CUDA in a process also compiles the kernel (about 12
   to correct for T1.
 * The train is not in the `.seq` file and its power is not checked against SAR or hardware limits.
 * Not modelled: a dipolar reservoir, exchange between solutes, pH and temperature (other than through
-  `values`), spread of the values between patients.
+  `values`), a relation of the spread of the pools to T1.
 * Refused by name: stacks, flowing blood, motion, slice profiles, frozen contrasts, 3-D readouts.
 
 Fits of such data are inverse problems and not part of the twin. The percentage
