@@ -153,8 +153,9 @@ def functional_series(
     measured T2* of 0.5 to 7 T (``functional_tissue``), ``"assumed"``, the table that was the default
     before it, or False for tissue without R2'. ``order`` is
     the number of terms of ``functional_basis``; ``method`` that of ``play``, or ``shared``: one play
-    by tissue for all basis images and head poses (``functional_play``), many times faster for a head
-    that moves and equal within the error of the fit, not to the bit."""
+    by tissue for all basis images and head poses (``functional_play``), equal within the error of
+    the fit, not to the bit. For a head that moves it is many times faster without a B0 field, and can be
+    slower than ``"tissues"`` with that of a patient."""
     import torch
 
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]

@@ -139,6 +139,11 @@ of a slice do not depend on its proton density, so its weighted copies share the
 transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
 within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
 off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
+Without a B0 field it is faster for a head that moves: on a Tesla P100, 4 slices of 64 x 64, 4 coils and 110
+volumes with `Nuisance.typical` (69 poses) take 3.3 s and 0.9 GB, against 33 s and 0.3 GB with `"tissues"`.
+With the air field of a patient (`volume_b0`) it can be slower: every pose sees another field, and the joint
+fit of the poses grows. On a CPU one slice of 64 x 64 with a field of -71 to 396 Hz and 6 poses took 29 s,
+against 3.1 s with `"tissues"`. Take `"tissues"` there.
 
 ## Result (`FunctionalSeries`)
 

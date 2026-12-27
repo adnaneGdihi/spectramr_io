@@ -6,6 +6,7 @@
 use super::dicom::{Error, bad};
 use super::dicom_bytes::Framing;
 use super::dicom_tags::err_at;
+use super::read_cache::FileId;
 use super::staged;
 use super::uninit;
 use std::fmt;
@@ -98,6 +99,15 @@ enum Io<'a> {
     Mem(&'a [u8]),
 }
 
+/// What is known of an opened [`Source`] before it is parsed.
+pub struct Head {
+    /// Its first bytes, up to 132.
+    pub bytes: Vec<u8>,
+    pub len: u64,
+    /// The file's identity (the source's, for a node-local copy); none for a buffer.
+    pub id: Option<FileId>,
+}
+
 /// An opened [`Source`]: its length, head, an offset read, and the stream the parser reads.
 pub struct Handle<'a> {
     pub(super) src: &'a Source,
@@ -109,25 +119,25 @@ impl<'a> Handle<'a> {
         self.src.label()
     }
 
-    fn size(&self) -> Res<u64> {
-        match &self.io {
-            Io::File(f) => Ok(f.metadata().map_err(|e| err_at(self.label(), e))?.len()),
-            Io::Mem(d) => Ok(d.len() as u64),
-        }
-    }
-
-    /// The first bytes (up to 132) of the source, and its length (one `fstat` for both).
-    pub fn head(&self) -> Res<(Vec<u8>, u64)> {
+    /// The start of the source, its length and its identity, from one `fstat`.
+    pub fn head(&self) -> Res<Head> {
         match &self.io {
             Io::File(f) => {
-                let len = self.size()?;
-                let n = len.min(HEAD as u64) as usize;
-                let mut v = vec![0; n];
-                f.read_exact_at(&mut v, 0)
+                let id = FileId::of(f)?;
+                let mut bytes = vec![0; id.size.min(HEAD as u64) as usize];
+                f.read_exact_at(&mut bytes, 0)
                     .map_err(|e| err_at(self.label(), e))?;
-                Ok((v, len))
+                Ok(Head {
+                    bytes,
+                    len: id.size,
+                    id: Some(id),
+                })
             }
-            Io::Mem(d) => Ok((d[..d.len().min(HEAD)].to_vec(), d.len() as u64)),
+            Io::Mem(d) => Ok(Head {
+                bytes: d[..d.len().min(HEAD)].to_vec(),
+                len: d.len() as u64,
+                id: None,
+            }),
         }
     }
 
