@@ -22,8 +22,8 @@ from spectramr_io.tissue_pools import (
     DEFAULT_SOLUTES,
     SOLUTES,
     TissuePools,
+    assumed,
     check_pools,
-    known_labels,
 )
 
 __all__ = ["check_poses", "check_saturation", "native_spec"]
@@ -98,17 +98,16 @@ def check_poses(poses: Any, images: int) -> Any:
     return out
 
 
-def _check_kind(patient: PatientSpec, values: Mapping[str, Mapping[str, float]] | None) -> None:
-    known = known_labels(values)
-    if patient.anatomy != "brain" and not values:
-        raise ValueError(
-            f"saturation: no exchange values are known for the tissues of {patient.anatomy!r}; give "
-            "values= for them"
-        )
+def _check_kind(
+    patient: PatientSpec,
+    values: Mapping[str, Mapping[str, float]] | None,
+    measured: Sequence[str],
+    table: str,
+) -> None:
     kinds = [patient.pathology, *(d.pathology for d in patient.also)]
     lesions = [n for k in kinds for n in LESION_LABELS.get(k, ())]
-    if missing := [n for n in lesions if n not in known]:
-        raise ValueError(f"saturation: no exchange values are known for {missing}; give values=")
+    if guessed := {n: q for n in lesions if (q := assumed(n, measured, values, table))}:
+        raise ValueError(f"saturation: not measured but assumed: {guessed}; give values= for them")
 
 
 def check_saturation(
@@ -119,7 +118,8 @@ def check_saturation(
     solutes: Sequence[str] = DEFAULT_SOLUTES, lineshape: str = "super_lorentzian",
     values: Mapping[str, Mapping[str, float]] | None = None, extrapolate: bool = False,
     pool_cv: Spread | None = None, pool_spatial_cv: Spread | None = None,
-    pool_length_mm: float | None = None,
+    pool_length_mm: float | None = None, measured: Sequence[str] = (),
+    table: str = "standard",
     patient: PatientSpec | None = None, noise_seed: int | None = None, poses: Any = None,
     **options: Any,
 ) -> tuple[Encoding, list[tuple[float, float]]]:  # fmt: skip
@@ -127,9 +127,9 @@ def check_saturation(
 
     With ``maps`` the field, field of view and slice are theirs, and without they must be given, as
     the time a readout takes depends on them. ``solutes``, ``lineshape``, ``values``,
-    ``extrapolate`` and ``pool_cv``, ``pool_spatial_cv``, ``pool_length_mm`` are those of
-    ``tissue_pools`` and judged where ``pools`` is not given. ``patient`` is a kind of patient to have
-    values for; the tissues of anatomies other than the brain are only known with ``maps``.
+    ``extrapolate`` and ``pool_cv``, ``pool_spatial_cv``, ``pool_length_mm``, ``measured``, ``table`` are
+    those of ``tissue_pools`` and judged where ``pools`` is not given. ``patient`` is a kind of patient,
+    whose lesions are held to ``measured``; its other tissues are with ``maps``.
     ``options`` are those of ``play``. Returns the encoded readout and the ``(offset ppm, b1 uT)`` of
     every image.
     """
@@ -156,10 +156,10 @@ def check_saturation(
     if pools is None:
         check_pools(
             field_t, solutes, lineshape, values, extrapolate, pool_cv, pool_spatial_cv,
-            pool_length_mm,
+            pool_length_mm, measured, table,
         )  # fmt: skip
         if patient is not None:
-            _check_kind(patient, values)
+            _check_kind(patient, values, measured, table)
         lines, bound_t1_ms = {s: SOLUTES[s] for s in solutes}, 1000.0
     else:
         lines, lineshape, bound_t1_ms = pools.solutes, pools.lineshape, pools.bound_t1_ms

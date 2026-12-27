@@ -92,7 +92,10 @@ def test_a_configuration_is_judged_without_a_patient(monkeypatch):
         ({"solutes": ["water"]}, "unknown solutes"),
         ({"lineshape": "box"}, "unknown lineshape"),
         ({"values": {"white_matter": {"size": 1.0}}}, "unknown quantities"),
-        ({"patient": pt.PatientSpec("knee", "healthy", 0)}, "for the tissues of 'knee'"),
+        (
+            {"patient": pt.PatientSpec("brain", "stroke", 0), "measured": ["bound_ratio"]},
+            "'stroke'",
+        ),
         ({"scanner": replace(SCANNER, errors=moving)}, "motion within an image is not served"),
         ({"readout": replace(GRE, flip_deg=200.0)}, "flip"),
         ({"noise_seed": -1}, "noise_seed must be"),

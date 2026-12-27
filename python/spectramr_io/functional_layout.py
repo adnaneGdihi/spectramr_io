@@ -13,7 +13,7 @@ import numpy as np
 from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = [
-    "PHYSIO_WEIGHT", "checked", "disturbed", "of_slice", "physio_weight", "sample_places",
+    "PHYSIO_WEIGHT", "checked", "disturbed", "heights", "of_slice", "physio_weight", "sample_places",
 ]  # fmt: skip
 
 #: Share of the breathing and cardiac change of R2* by tissue. Assumptions.
@@ -66,6 +66,15 @@ def of_slice(scanner: Any, s: int, slices: int, maps: Any) -> Any:
             raise ValueError(f"b0_spread_hz must be (3, slices, h, w), got {tuple(spread.shape)}")
         changes["b0_spread_hz"] = spread[:, s].contiguous()
     return replace(scanner, **changes) if changes else scanner
+
+
+def heights(maps: Sequence[Any]) -> list[float]:
+    """The height of each slice in the head, mm: that of its record, or of a stack about 0."""
+    out = []
+    for i, m in enumerate(maps):
+        about = (i - len(maps) // 2) * float(m.slice_mm)
+        out.append(float(m.record.get("volume", {}).get("z_mm", about)))
+    return out
 
 
 def physio_weight(maps: Any) -> Any:

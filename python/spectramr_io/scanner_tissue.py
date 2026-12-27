@@ -102,11 +102,13 @@ def play_stack_tissues(
     layer_mm: float, weight: float, scales: Any, voxel_z: tuple[int, int, float, float],
     noise_std_of: Any, noise_seed: int | None, t2_prime_ms: Any, min_amplitude: float,
     threads: int | None, coils: Any, pairs: Any = None, readouts: list[bool] | None = None,
-    states: bool = False,
+    densities: Any = None, states: bool = False,
 ) -> Any:  # fmt: skip
-    """``scanner_volume._play_stack`` by tissue: the same arguments and result. With ``states`` the
-    ``layers`` are not a stack but states of one layer, played together: ``signal`` then is
-    ``(state, coil, sample)``, without noise."""
+    """``scanner_volume._play_stack`` by tissue: the same arguments and result. ``densities`` ``(P, h, w)``
+    within [-1, 1] gives the noise-free signal ``(P * coil, sample)`` of the object with its proton
+    density times each of them instead, for the states of one play. With ``states`` the ``layers`` are not
+    a stack but states of one layer, played together: ``signal`` then is ``(state, coil, sample)``,
+    without noise. Not both."""
     import numpy as np
     import torch
 
@@ -162,7 +164,12 @@ def play_stack_tissues(
     })  # fmt: skip
     merged = fit_error = 0.0
     count, k_played = len(samples), info["k"].copy() if any(delay) or eddy else None
-    out = coils.new_zeros((len(coils) * max(len(members), 1), count, samples[0]))
+    if densities is not None and (
+        states or noise_seed is not None or scanner.digitiser is not None
+    ):
+        raise ValueError("play by tissue: densities are noise-free and not for several states")
+    wide = len(coils) * (max(len(members), 1) if densities is None else len(densities))
+    out = coils.new_zeros((wide, count, samples[0]))
     if index.numel():
         where = positions(shape[1:], matrix, fov, device=device)[:, None].repeat(1, shape[0], 1, 1)
         where[2] = where.new_tensor(z_mm)[:, None, None]
@@ -207,6 +214,9 @@ def play_stack_tissues(
             shape,
             readouts,
             members,
+            None
+            if densities is None
+            else densities[:, None].expand(-1, *shape).flatten(1)[:, index],
         )
         out *= weight / (os * os * math.sqrt(ny * nx))
     signal = out.flatten(1)

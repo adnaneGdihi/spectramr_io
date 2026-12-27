@@ -28,12 +28,15 @@ _WEAK = 1e-5
 def add(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
     centre: Any, shape: tuple[int, int, int], readouts: Any, members: Sequence[Any] = (),
+    densities: Any = None,
 ) -> float:  # fmt: skip
     """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``, zeros.
     ``times`` ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y
     and x. Returns by how much a checked sample may be off over the largest one. With ``members`` each of
     them, places in ``cells``, is an object of its own: ``out`` holds the coils of the first, then
-    those of the next; the check is that of all together."""
+    those of the next; the check is that of all together. With ``densities`` ``(density, cell)`` within
+    [-1, 1] instead, ``out`` is ``(density * coil, readout, sample)``, the object with its proton density
+    times each of them; the check adds the sizes over all cells and so holds for each."""
     import numpy as np
 
     readout = got["readout"]
@@ -53,7 +56,7 @@ def add(
         part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
         part["q"] = got["q"]
         left, peak, images = _part(
-            out, part, times, pose, seen, cells, step, centre, shape, peak, members
+            out, part, times, pose, seen, cells, step, centre, shape, peak, members, densities
         )
         off[np.unique(part["readout"])] += left  # the parts of one readout add up
         most = max(most, images)
@@ -63,6 +66,7 @@ def add(
 def _part(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
     centre: Any, shape: tuple[int, int, int], peak: float, members: Sequence[Any] = (),
+    densities: Any = None,
 ) -> tuple[float, float, int]:  # fmt: skip
     """``add`` of coherences that are fitted together. Returns by how much a checked sample may be
     off, a sample they reach at least, or ``peak``, and the number of images."""
@@ -138,7 +142,10 @@ def _part(
         if not len(mine):
             continue
         volume = out.new_zeros((len(some), len(out), math.prod(shape)))
-        volume[:, :, cells.index] = images[some]
+        held = images[some]
+        if densities is not None:
+            held = (held[:, None] * densities[:, None]).flatten(1, 2)
+        volume[:, :, cells.index] = held
         terms = points.lines(mine).forward(volume.flatten(0, 1).unflatten(1, shape))
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
         samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
