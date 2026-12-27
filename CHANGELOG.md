@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
+  each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
 - `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
   negative responses (`relative_amplitudes`), draining veins (`Veins`), networks that correlate
   (`Rest(between=...)`), and the truth of a series as `percent_change`, `correlation`, `vein_fraction`

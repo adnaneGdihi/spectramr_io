@@ -32,7 +32,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 | Part | Default (ASSUMPTION) |
 |---|---|
 | R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
-| Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread between patients and regions |
+| Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread of each delay between regions |
 | Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion; or [networks](#networks-along-the-cortex) |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
 | Breathing and cardiac R2* share (`functional_layout.PHYSIO_WEIGHT`) | grey 1, white 0.4, CSF 1.5 |
@@ -155,6 +155,32 @@ sustained activity. It leaves out the field across the voxel and the blur of the
 
 ASSUMPTIONS: the transfer of MNI places by the semi-axes of the brain, 4 mm scatter of the nodes and 15 % of the reach
 between patients, a reach of 20 mm, the correlation of 0.7, the share of cells with a vein.
+
+## Response and event-related designs
+
+```python
+from spectramr_io.functional_paradigm import HRF, random_events
+
+faces, houses = random_events(2, 20, duration_s=1.0, gap_s=(2.0, 6.0), seed=5)
+spec = FunctionalSpec((faces, houses), seed=1, hrf=HRF.published())
+```
+
+`Events` takes any onsets, durations and weights; `blocks` and `random_events` make them. `random_events` puts the
+conditions in random order with gaps of at least `gap_s[0]` and a mean of `gap_s[1]`, exponential beyond the least.
+
+`HRF` sets the two delays and dispersions, the undershoot and `onset_s`, the time before the response starts. It varies
+by `spread` (each delay, between regions), `patient_spread` (both delays together, between patients),
+`dispersion_spread` and `undershoot_spread` (between regions); the last three are 0 by default. `record["responses"]`
+holds the true response of each region with its peak, width and undershoot (`hrf_shape`), while `design` keeps the
+response without spreads, as an analysis would.
+
+| | Default | `HRF.published()` | Measured |
+|---|---|---|---|
+| Peak, s | 5.0 | 4.55 | 4.57 +- 0.41 between seven tasks, 3 T (10.1177/0271678X251325413) |
+| Width at half height, s | 5.3 | 4.5 | 4.51 +- 0.45 (same) |
+| Range of the peak in 20 people, s | 0 but for the 10 % of each region | 4.1 | about 4, more between people than regions (10.1016/j.neuroimage.2003.11.029) |
+
+ASSUMPTIONS: the undershoot and the spread between regions, also in `HRF.published()`.
 
 ## Time series without a simulation per volume
 

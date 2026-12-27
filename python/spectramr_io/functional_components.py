@@ -3,16 +3,16 @@ does: the tissue of each region and its draining veins. SIMULATED data."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import numpy as np
 
 from spectramr_io.contrast_signal import Contrast, signal
 from spectramr_io.functional_networks import draw_veins
-from spectramr_io.functional_paradigm import Rest, region_courses
+from spectramr_io.functional_paradigm import Rest, hrf_shape, region_courses, region_responses
 
-__all__ = ["Components", "activity", "steady_signal", "voxel_truth"]
+__all__ = ["Components", "activity", "response_record", "steady_signal", "voxel_truth"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,15 @@ def activity(
         count,
         record,
     )
+
+
+def response_record(spec: Any, count: int) -> list[dict] | None:
+    """The haemodynamic response that each region really has, None at rest."""
+    if isinstance(spec.paradigm, Rest):
+        return None
+    return [
+        {**asdict(own), **hrf_shape(own)} for own in region_responses(spec.hrf, count, spec.seed)
+    ]
 
 
 def steady_signal(maps: Any, protocol: Any, t2_prime_ms: Any) -> Any:

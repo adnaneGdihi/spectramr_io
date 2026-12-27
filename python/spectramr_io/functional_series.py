@@ -18,7 +18,7 @@ import numpy as np
 
 from spectramr_io import dispatch
 from spectramr_io.functional_basis import frames, play_basis, taylor_bound
-from spectramr_io.functional_components import activity, steady_signal, voxel_truth
+from spectramr_io.functional_components import activity, response_record, steady_signal, voxel_truth
 from spectramr_io.functional_layout import (
     PHYSIO_WEIGHT,
     checked,
@@ -293,6 +293,7 @@ def functional_series(
             **_record(protocol, spec, nuisance, slices, order, worst, r2_prime, method),
             "amplitude": sizes,
             "places": places,
+            "responses": response_record(spec, count),
             "veins": parts.veins,
             "physiological_noise": None if drawn is None else drawn.record,
             "r2_prime_published": published_record(maps) if r2_prime == "published" else None,

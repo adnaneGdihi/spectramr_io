@@ -2,18 +2,24 @@
 and the haemodynamic response that turns neural activity into a change of R2*.
 
 A response is normalised so that sustained activity of weight 1 reaches 1. Courses are evaluated on
-the host at any time. Every default is an ASSUMPTION, not a measurement. SIMULATED data.
+the host at any time. Every default is an ASSUMPTION, not a measurement; :meth:`HRF.published` holds
+measured times. SIMULATED data.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
-__all__ = ["HRF", "Events", "Rest", "blocks", "hrf_kernel", "region_courses", "task_response"]
+from spectramr_io import _native
+
+__all__ = [
+    "HRF", "Events", "Rest", "blocks", "hrf_kernel", "hrf_shape", "random_events", "region_courses",
+    "region_responses", "task_response",
+]  # fmt: skip
 
 #: Step of the time grid on which events are convolved, s.
 DT = 0.05
@@ -53,11 +59,38 @@ def blocks(*, on_s: float, off_s: float, count: int, start_s: float | None = Non
     return Events(tuple(start + i * (on_s + off_s) for i in range(count)), (on_s,) * count)
 
 
+def random_events(
+    conditions: int, count: int, *, duration_s: float, gap_s: tuple[float, float], seed: int,
+    start_s: float = 0.0,
+) -> tuple[Events, ...]:  # fmt: skip
+    """An event-related design: ``count`` events of ``duration_s`` for each of ``conditions``, in a
+    random order. Between the end of one and the onset of the next lie ``gap_s[0]`` s and an
+    exponential draw that makes ``gap_s[1]`` their mean; equal numbers give a regular design. A
+    condition is an :class:`Events`, as :class:`FunctionalSpec` takes them."""
+    least, mean = map(float, gap_s)
+    if conditions < 1 or count < 1:
+        raise ValueError(
+            f"random_events: conditions and count must be positive: {conditions}, {count}"
+        )
+    if not (duration_s >= 0 and 0 <= least <= mean < math.inf):
+        raise ValueError(f"random_events: duration_s >= 0 and 0 <= gap_s[0] <= gap_s[1]: {gap_s}")
+    rng = np.random.default_rng(_native.derive_seed(int(seed), "random_events", []))
+    order = rng.permutation(np.repeat(np.arange(conditions), count))
+    steps = duration_s + least + (mean - least) * rng.standard_exponential(len(order) - 1)
+    onsets = start_s + np.concatenate([[0.0], np.cumsum(steps)])
+    return tuple(
+        Events(tuple(onsets[order == c].tolist()), (float(duration_s),) * count)
+        for c in range(conditions)
+    )
+
+
 @dataclass(frozen=True)
 class HRF:
     """A double gamma: a response of mean ``response_delay_s`` minus ``undershoot_ratio`` times one
-    of mean ``undershoot_delay_s``. ``spread`` is the relative standard deviation of the two delays
-    between patients and regions. All values are ASSUMPTIONS."""
+    of mean ``undershoot_delay_s``, both ``onset_s`` after the activity. Relative standard deviations:
+    ``spread`` of each of the two delays between regions, ``patient_spread`` of both delays together
+    between patients, ``dispersion_spread`` of both dispersions and ``undershoot_spread`` of the ratio
+    between regions; draws stop at two of them. All values are ASSUMPTIONS."""
 
     response_delay_s: float = 6.0
     undershoot_delay_s: float = 16.0
@@ -66,6 +99,10 @@ class HRF:
     undershoot_ratio: float = 1.0 / 6.0
     spread: float = 0.1
     length_s: float = 32.0
+    onset_s: float = 0.0
+    patient_spread: float = 0.0
+    dispersion_spread: float = 0.0
+    undershoot_spread: float = 0.0
 
     def __post_init__(self) -> None:
         positive = (
@@ -74,8 +111,20 @@ class HRF:
         )  # fmt: skip
         if not all(v > 0 for v in positive) or not 0 <= self.undershoot_ratio < 1:
             raise ValueError(f"HRF: delays must be positive and undershoot_ratio in [0, 1): {self}")
-        if not 0 <= self.spread < 0.5:
-            raise ValueError(f"HRF: spread must be in [0, 0.5), got {self.spread}")
+        for name in ("spread", "patient_spread", "dispersion_spread", "undershoot_spread"):
+            if not 0 <= getattr(self, name) < 0.5:
+                raise ValueError(f"HRF: {name} must be in [0, 0.5), got {getattr(self, name)}")
+        if not 0 <= self.onset_s < self.length_s:
+            raise ValueError(f"HRF: onset_s must be in [0, length_s), got {self.onset_s}")
+
+    @classmethod
+    def published(cls) -> HRF:
+        """A response that peaks after 4.57 s and is 4.51 s wide at half its height, the means over
+        seven tasks at 3 T (4.57 +- 0.41 and 4.51 +- 0.45 between tasks, 10.1177/0271678X251325413).
+        ``patient_spread`` 0.2 gives a range of some four seconds in twenty people, as in
+        10.1016/j.neuroimage.2003.11.029, which found less between the regions of one: the 0.1 of
+        ``spread``, and the undershoot of the default, are ASSUMPTIONS."""
+        return cls(response_delay_s=5.364, response_dispersion_s=0.8, patient_spread=0.2)
 
 
 @dataclass(frozen=True)
@@ -115,22 +164,66 @@ class Rest:
         return out
 
 
-def hrf_kernel(hrf: HRF, delays: tuple[float, float] | None = None) -> np.ndarray:
+def hrf_kernel(hrf: HRF) -> np.ndarray:
     """The response on the grid of :data:`DT`, of unit sum."""
     t = np.arange(0.0, hrf.length_s, DT)
-    first, second = delays or (hrf.response_delay_s, hrf.undershoot_delay_s)
 
     def gamma(mean: float, dispersion: float) -> np.ndarray:
         shape = mean / dispersion
         out = np.zeros_like(t)
-        x = t[1:] / dispersion
-        out[1:] = np.exp((shape - 1) * np.log(x) - x - math.lgamma(shape)) / dispersion
+        late = t > hrf.onset_s
+        x = (t[late] - hrf.onset_s) / dispersion
+        out[late] = np.exp((shape - 1) * np.log(x) - x - math.lgamma(shape)) / dispersion
         return out
 
-    h = gamma(first, hrf.response_dispersion_s) - hrf.undershoot_ratio * gamma(
-        second, hrf.undershoot_dispersion_s
+    h = gamma(hrf.response_delay_s, hrf.response_dispersion_s) - hrf.undershoot_ratio * gamma(
+        hrf.undershoot_delay_s, hrf.undershoot_dispersion_s
     )
     return h / h.sum()
+
+
+def hrf_shape(hrf: HRF) -> dict[str, float]:
+    """The response to a short event: ``peak_s``, its ``width_s`` at half height, and ``undershoot``,
+    the lowest value over the highest."""
+    h = hrf_kernel(hrf)
+    t, top = np.arange(len(h)) * DT, int(h.argmax())
+    half = 0.5 * h[top]
+    rise = np.interp(half, h[: top + 1], t[: top + 1])
+    end = top + int((h[top:] < half).argmax())
+    fall = np.interp(half, h[[end, end - 1]], t[[end, end - 1]])
+    return {
+        "peak_s": float(t[top]),
+        "width_s": float(fall - rise),
+        "undershoot": float(h.min() / h[top]),
+    }
+
+
+def region_responses(hrf: HRF, count: int, seed: int) -> list[HRF]:
+    """The response of each of ``count`` regions of the patient ``seed``, without a spread."""
+    import torch
+
+    g = torch.Generator().manual_seed(int(seed))
+    new = torch.Generator().manual_seed(_native.derive_seed(int(seed), "response_shape", []))
+    patient = 1 + hrf.patient_spread * float(torch.randn(1, generator=new).clamp(-2, 2))
+    out = []
+    for _ in range(count):
+        z = torch.randn(2, generator=g, dtype=torch.float64).clamp(-2, 2).tolist()
+        w = torch.randn(2, generator=new, dtype=torch.float64).clamp(-2, 2).tolist()
+        wide = 1 + hrf.dispersion_spread * w[0]
+        ratio = hrf.undershoot_ratio * (1 + hrf.undershoot_spread * w[1])
+        own = replace(
+            hrf,
+            response_delay_s=hrf.response_delay_s * (1 + hrf.spread * z[0]) * patient,
+            undershoot_delay_s=hrf.undershoot_delay_s * (1 + hrf.spread * z[1]) * patient,
+            response_dispersion_s=hrf.response_dispersion_s * wide,
+            undershoot_dispersion_s=hrf.undershoot_dispersion_s * wide,
+            undershoot_ratio=min(ratio, 0.99),
+            **dict.fromkeys(
+                ("spread", "patient_spread", "dispersion_spread", "undershoot_spread"), 0.0
+            ),
+        )
+        out.append(own)
+    return out
 
 
 def task_response(events: Events, kernel: np.ndarray, times_s: Any) -> np.ndarray:
@@ -187,11 +280,7 @@ def region_courses(
             own = _tones(g, paradigm.band_hz, times)
             out[..., q] = math.sqrt(share) * shared[network] + math.sqrt(1 - share) * own
         return out
+    own = region_responses(hrf, len(conditions), seed)
     for q, condition in enumerate(conditions):
-        z = torch.randn(2, generator=g, dtype=torch.float64).clamp(-2, 2).tolist()
-        delays = (
-            hrf.response_delay_s * (1 + hrf.spread * z[0]),
-            hrf.undershoot_delay_s * (1 + hrf.spread * z[1]),
-        )
-        out[..., q] = task_response(paradigm[condition], hrf_kernel(hrf, delays), times)
+        out[..., q] = task_response(paradigm[condition], hrf_kernel(own[q]), times)
     return out
