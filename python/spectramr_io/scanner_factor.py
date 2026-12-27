@@ -63,9 +63,9 @@ class Factor:
         self.k, self.t_s, self.dephasing_s = k, t_s, dephasing_s
         self.poses, self.bend, self.maxwell = poses, bend, maxwell
 
-    def at(self, lines: Any, samples: Any, cells: Cells) -> Any:
-        """``(line, sample, coil, n)`` complex64, without the coils (one of them) of a patient whose
-        coils do not move: they are the same in every row."""
+    def at(self, lines: Any, samples: Any, cells: Cells, *, exact: bool = False) -> Any:
+        """``(line, sample, coil, n)`` complex64, or complex128 if ``exact``, without the coils (one of
+        them) of a patient whose coils do not move: they are the same in every row."""
         import torch
 
         where, b0, amplitude, coils = cells.where, cells.b0_hz, cells.amplitude, None
@@ -88,8 +88,10 @@ class Factor:
         if self.maxwell is not None:
             turns = turns + self._maxwell(lines, samples, where)
         turns = turns.expand(len(lines), -1, -1)
-        size = torch.exp(-rate).float() * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
-        angle = (-2.0 * math.pi * (turns - turns.round())).float()
+        size, angle = torch.exp(-rate), -2.0 * math.pi * (turns - turns.round())
+        if not exact:
+            size, angle = size.float(), angle.float()
+        size = size * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
         out = torch.polar(size.expand_as(angle).contiguous(), angle)
         return out[:, :, None] if coils is None else out[:, :, None] * coils[:, None]
 

@@ -11,8 +11,8 @@ moment of the played gradients about the excitation, along all three axes, phase
 encoding included. It grows along a readout, which displaces blood by its velocity times the echo
 time; blood that leaves the field of view there gives no signal (``flow_edge``). A cell at rest has the factor 1, so a flow of zero changes no bit.
 
-:func:`closed_changes` sums the moving cells over the lines directly, a matrix product for the lines
-of a Cartesian scan; all heart phases share the object at rest. :func:`played_frames` weights the
+:func:`closed_changes` sums the moving cells over the lines (``flow_sum``), line by line with gradient
+errors and concomitant fields; all heart phases share the object at rest. :func:`played_frames` weights the
 coil maps of the sequence engine as ``velocity_field`` does for a slice, a play per factor: the
 reference, and slow. Neither models acceleration or transverse
 magnetisation that moves from one repetition to the next.
@@ -30,6 +30,8 @@ import numpy as np
 from spectramr_io import _native, scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
+from spectramr_io.flow_sum import Lines, Motion, by_line, lines_of, summed
+from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
@@ -153,50 +155,39 @@ def closed_changes(
         width = spread.flatten(1)[:, index]
         fade = torch.sinc(width[:, None] * on(a["dephasing"]).float()[:, None]).prod(0)
 
-    def seen(lines: Any, axes: slice) -> Any:
-        """``(line, sample, n)``: the cells at rest in the samples of ``lines``."""
-        rows = factor.at(lines, every, cells)[:, :, 0]
-        rows = rows if fade is None else rows * fade
-        return rows * _phasor(k[lines][..., axes] @ cells.where[axes])
+    def seen(lines: Any, samples: Any, some: Any = slice(None), exact: bool = False) -> Any:
+        """``(line, sample, n)``: the cells at rest in the samples of ``lines``, but for the phase of
+        their place."""
+        rows = factor.at(lines, samples, cells.take(some), exact=exact)[:, :, 0]
+        return rows if fade is None else rows * fade[samples][:, some]
 
-    n = len(index)
     weights = coils.flatten(1)[:, index]
-    along = seen(every[:1] * 0, slice(0, 1))[0].T.contiguous() if not per_line else None  # (n, nx)
-    moments = on(echo_moments(seq, float(first.field_t))[0][a["readouts"]])
+    moments = echo_moments(seq, float(first.field_t))[0][a["readouts"]]
     unit, vessel = flow.unit[:, own].double(), flow.vessel[own]
     flips = torch.deg2rad(a["flip"] * b1.flatten()[index].double())
     t1_s = cells.tissue[0] * 1e-3
-    states = []
-    for f in flows:
-        states.append(_by_frame(f.only(own), a["events"], flips, t1_s, a["readouts"]))
-    gained = since_centre(k if per_line else k[:1], on(a["t"]))
     # All lines of these scans are read alike.
     of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])
-    size = 24 * n * (nx if per_line else len(coils))
-    for lines in torch.arange(count, device=device).split(max(1, _BYTES // size)):
-        at_rest = seen(lines, slice(0, 3)).transpose(1, 2) if per_line else None  # (line, n, nx)
-        lean = moments[lines] @ unit
-        for f, (state, more, speed), total in zip(flows, states, out, strict=True):
-            now = torch.as_tensor(state, device=device)[lines]
-            for i in range(len(more)):
-                # Gated scans have one state, the same for all lines.
-                some = slice(None) if len(more) == 1 else torch.nonzero(now == i)[:, 0]
-                v = unit * speed[i, vessel] * f.velocity_phase
-                held = torch.where(of.lost(line, cells.where, v), 0.0, more[i]).float()
-                moved = _phasor(lean[some] * speed[i, vessel] * f.velocity_phase) * held
-                if per_line:
-                    still = at_rest[some]
-                    turned = still * (_phasor(gained[lines[some]] @ v).transpose(1, 2) - 1.0)
-                    total[lines[some]] = torch.bmm((moved - 1.0)[:, None] * weights, still)
-                    total[lines[some]] += torch.bmm(moved[:, None] * weights, turned)
-                    continue
-                turned = along * (_phasor(gained[0] @ v).T - 1.0)
-                place = _phasor(k[lines[some], 0, 1:] @ cells.where[1:])
-                rows = torch.cat([(moved - 1.0) * place, moved * place], 1)[:, None]
-                rows = (rows * weights.repeat(1, 2)).flatten(0, 1)
-                total[lines[some]] = (rows @ torch.cat([along, turned])).unflatten(
-                    0, (-1, len(coils))
-                )
+    states, totals = [], []
+    for f, total in zip(flows, out, strict=True):
+        state, more, speeds = _by_frame(f.only(own), a["events"], flips, t1_s, a["readouts"])
+        for i, speed in enumerate(speeds * f.velocity_phase):
+            held = torch.where(of.lost(line, cells.where, unit * speed[vessel]), 0.0, more[i])
+            # Gated scans have one state, the same for all lines.
+            some = None if len(more) == 1 else on(np.flatnonzero(state == i))
+            states.append(Motion(speed, held.float(), some))
+            totals.append(total)
+    rows = None if per_line else lines_of(a["ky"], a["kz"], moments, device)
+    if rows is None:
+        place = lambda lines: _phasor(k[lines] @ cells.where)  # noqa: E731
+        by_line(lambda lines: seen(lines, every) * place(lines), on(moments),
+                since_centre(k, on(a["t"])), unit, vessel, weights, states, totals)  # fmt: skip
+    else:
+        beat = on(np.hstack([f.waves_cm_s * (1e-2 * f.velocity_phase) for f in flows]).T)
+        gained = since_centre(k[:1], on(a["t"]))[0, :, 0]
+        first_line = every[:1] * 0
+        _by_tile(rows, k[0, :, 0], gained, cells.where, unit, vessel, weights,
+                 lambda *of_cells: seen(first_line, *of_cells)[0], states, totals, beat)  # fmt: skip
     fov = first.fov_mm
     cell_m = on([fov[1] / w * 1e-3, fov[0] / h * 1e-3])
     amount = returned(k, cell_m, layer_mm * 1e-3, weight / (os * os * math.sqrt(ny * nx)))
@@ -205,11 +196,29 @@ def closed_changes(
     return [(o * last[:, None]).transpose(0, 1).contiguous() for o in out]
 
 
-def _phasor(turns: Any) -> Any:
+def _by_tile(
+    rows: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any, along: Any,
+    states: list[Motion], totals: list, speeds: Any,
+) -> None:  # fmt: skip
+    """:func:`closed_changes` where all lines are read alike: into the ``(line, coil, nx)`` of ``totals``
+    the sum over the cells as each of ``states`` moves them less that at rest."""
     import torch
 
-    angle = (-2.0 * math.pi * (turns - turns.round())).float()
-    return torch.polar(torch.ones_like(angle), angle)
+    # Rounding would leave a difference between a scan at rest and itself.
+    same = torch.stack([(s.speed == 0).all() & (s.held == 1).all() for s in states]).tolist()
+    moving = [
+        (s, total) for s, total, rest in zip(states, totals, same, strict=True)
+        if s.sigma is not None or not rest
+    ]  # fmt: skip
+    if not moving:
+        return
+    still = Motion(torch.zeros_like(states[0].speed), torch.ones_like(states[0].held))
+    every = [still, *(s for s, _ in moving)]
+    sums = summed(rows, kx, gained, where_m, unit, vessel, weights, along, every, speeds)
+    rest = next(sums)
+    for (state, total), moved in zip(moving, sums, strict=True):
+        some = slice(None) if state.lines is None else state.lines
+        total[some] = moved - rest[some]
 
 
 def _factors(

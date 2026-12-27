@@ -454,6 +454,13 @@ Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the 
 tissue around adds up to 1 cm/s for a vessel through the slab and 3.5 cm/s for one that crosses the scalp.
 At the wall, a voxel weighs its velocities by their signal, so it differs from the mean that is the truth.
 
+The closed form takes the moving cells in tiles of 12 voxels and fits all lines and samples to the few
+that span them (`flow_sum`). How many follows from the tile, the moments and the speeds of the scan; a fit
+that leaves more than 3e-7 on cells it was not made on is replaced by every line or sample. Against sums
+in double precision, up to 5 m/s, a `venc_cm_s` of 5, an echo time of 20 ms and 256 x 256 lines and
+samples, the signal of the blood is within 7e-7. What the motion changes is a part of that signal and is
+within 2e-6 of itself, the limit of single precision: the sum over all cells and lines gives 1.4e-6.
+
 96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.7 s and 0.7 GiB on a P100 (the first scan 3
 to 4 s, which writes and reads the four sequences).
 

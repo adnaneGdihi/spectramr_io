@@ -12,6 +12,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   lumen) in slices and volumes, with `vessel_anatomy.add_circle_of_willis`, `add_aortic_branches` and `carotid_net` from published
   calibres and shares that differ between patients by a seed.
 - The heart phases of a phase-contrast volume keep the inflow history for all their encodings.
+- Flowing blood in the closed form of a volume is summed in tiles of cells at a few lines and samples
+  (`flow_sum`), nine times faster. The k-space of a scan with flow differs from before by at most 5e-7 of its
+  norm; scans with gradient errors or concomitant fields, and scans at rest, keep their bits.
 - Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
   stroke of its beat, and the inflow history runs over the beats before it.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
