@@ -135,6 +135,10 @@ def acquire_phase_contrast(
     )  # fmt: skip
     coils = object_coils(scanner, maps, (ny, nx), threads)
     fixed = replace(scanner, coil_maps=coils, coil_seed=None)
+    if field.heartbeat is not None and not field.heartbeat.regular:
+        raise ValueError(
+            "acquire_phase_contrast: an ideally gated cine needs a regular beat, not beats_ms"
+        )
     frames = list(range(field.frames)) if field.heartbeat is not None else [field.frame]
     still = [replace(field, heartbeat=None, frame=frame) for frame in frames]
     run = partial(play, matrix=(ny, nx), min_amplitude=min_amplitude, threads=threads)
@@ -186,7 +190,8 @@ def reconstruct_velocity(
     volume = scan.kspace.ndim == 6
     dims = (-3, -2, -1) if volume else (-2, -1)
     images = torch.fft.fftshift(
-        torch.fft.ifftn(torch.fft.ifftshift(scan.kspace, dim=dims), dim=dims, norm="ortho"), dim=dims
+        torch.fft.ifftn(torch.fft.ifftshift(scan.kspace, dim=dims), dim=dims, norm="ortho"),
+        dim=dims,
     )
     if volume:  # every partition is an image of its own, (partition * phase, encoding, coil, ...)
         phases = images.shape[0]

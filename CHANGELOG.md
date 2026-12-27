@@ -4,6 +4,20 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
+  `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
+  the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
+  keeps its bits. A `Vessel` with an unknown `shape` is refused; it was taken for a pulse.
+- Vessels that branch and join: `vessel_net.VesselNet` (smooth lumen, conserved flow, loops, stenoses that narrow the
+  lumen) in slices and volumes, with `vessel_anatomy.add_circle_of_willis`, `add_aortic_branches` and `carotid_net` from published
+  calibres and shares that differ between patients by a seed.
+- The heart phases of a phase-contrast volume keep the inflow history for all their encodings.
+- Flowing blood follows the real beats of an irregular rhythm: the speed of a readout is scaled with the
+  stroke of its beat, and the inflow history runs over the beats before it.
+- Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
+  (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
+  or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
+  heart. A constant rhythm is the same to the bit; an impossible `Heartbeat` is now refused when it is made.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

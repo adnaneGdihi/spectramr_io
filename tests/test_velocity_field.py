@@ -21,6 +21,7 @@ from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_library import write_sequence
 from spectramr_io.velocity_field import VelocityField, moment_nodes, sample_weights
+from spectramr_io.volume_flow import instants
 
 N, FOV = 32, 320.0
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -143,6 +144,22 @@ def test_many_factors_go_through_more_than_one_play_with_the_same_result(monkeyp
         velocity_field.flowing_frames(
             partial(play, matrix=(N, N)), seq, maps, SCANNER, flows, [None, None]
         )
+
+
+def test_every_beat_of_an_irregular_rhythm_has_its_own_stroke():
+    seq, maps = sequence(dummies=10), patient()
+    v = torch.zeros((2, 3, *maps.pd.shape))
+    v[0, 1, 20:30, 22:36], v[1, 0, 20:30, 22:36] = 60.0, -80.0
+    beat = Heartbeat(600.0, beats_ms=(600.0, 300.0) * 40, strengths=(1.0, 0.5) * 40)
+    got = played(seq, replace(maps, flow=VelocityField(v, heartbeat=beat))).signal
+    times = np.asarray([e.t_excitation_s for e in seq.timeline()])
+    states, which = instants(times, beat, 2, seq.timeline()[0].tr_s)
+    assert len({s.stroke for s in states}) > 1
+    of = np.repeat(which, got.shape[1] // len(which))
+    for i, s in enumerate(states):
+        one = VelocityField(v[s.frame] * s.stroke)
+        want = played(seq, replace(maps, flow=one)).signal[:, of == i]
+        assert float((got[:, of == i] - want).abs().max()) < 1e-5 * float(got.abs().max())
 
 
 @pytest.mark.parametrize("anatomy", ["abdomen", "heart"])

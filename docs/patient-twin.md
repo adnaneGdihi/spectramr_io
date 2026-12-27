@@ -134,13 +134,51 @@ each phase and takes the samples of every excitation from the phase at its time.
 phase is played as if the patient had always been in it. For a rigid shift under a spoiled gradient
 echo this agrees with the exact `Motion` of `scanner_errors` (tests/test_patient_motion.py). A breath
 hold is `breathing=None`; `gate_ms` puts `shots_per_beat` excitations after each R wave, without
-playing the wait. A moving wall does not make its spins flow (next section), and there is no real-time or
+playing the wait in a regular rhythm. A moving wall does not make its spins flow (next section), and there is no real-time or
 navigator gating.
 
 `scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
 same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
 `play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
 scanner.
+
+### Irregular beats, and a gate that errs (`heart_rhythm`, `rhythm_draws`)
+
+`patient_motion.heart_state(times_s, heartbeat, tr_s)` is the one map from the time of an excitation to the
+state of the heart: `cycle` (beats plus the share of a *regular* beat, so that `cycle % 1` is 0.35 at every
+end-systole), `contraction` (what the renderer draws), `beat` and `stroke`. `Heartbeat(900.0)` beats
+regularly, as before to the bit. `Heartbeat(900.0, beats_ms=(...), before=n)` has the RR intervals listed;
+the first `n` of them precede the scan, and before the list every beat was regular.
+
+* **Systole** ends 0.35 of the regular interval after the R wave and shortens by 1.7 ms for each beat/min
+  that the rate of the interval before it is higher (1.6 in men, 1.8 in women in real-time MRI [Meyer 2017]). A
+  change of the interval from 600 to 1200 ms lengthens systole by 85 ms; diastole takes the other 515.
+  That a single beat follows the interval before it with the slope found between people is an assumption.
+* **Filling** takes 0.25 of the regular interval in every beat (assumption). A beat that comes earlier starts
+  from a ventricle that is not full.
+* **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
+  interval before the beat and `RR2` the one before that: the slopes of the peak ejection velocity in atrial
+  fibrillation with normal ventricles [Ko 2005]. That volume follows velocity, that the logarithm is natural (not
+  stated) and that the two add are assumptions. `strengths` multiplies it beat by beat.
+
+`stroke` is the change of the area of the left ventricle from the start of the beat to its end-systole over
+that of a regular beat, and equals that of the drawn slice: exactly before the phases are rounded to
+`levels`. Speeds of blood in a beat scale with it.
+
+`rhythm_draws.draw_beats(heartbeat, rhythm, seed, duration_s)` draws the list:
+
+| `rhythm` | What varies | Values |
+|---|---|---|
+| `variable` | successive intervals of a stationary normal process | SDNN 50 ms, RMSSD 42 ms, norms of healthy adults at rest (mean RR 926 ms) [Nunan 2010] |
+| `ectopic` | besides, a beat comes early at the rate `rate`; the pause after it makes up for it | stroke 0.44 of what its filling gives, one patient with bigeminy (others 0.3 to nearly 1) [Contijoch 2016]; rate 0.15, interval 0.6 of the regular one and a full pause are assumptions |
+| `atrial_fibrillation` | every interval by itself, 0.69 to 1.47 of the mean, coefficient of variation 0.20 | the range is that of 16 patients, whose coefficient was 0.20 to 0.24 [van den Berg 1994]; independence is an assumption |
+
+With `gate_ms` each group of `shots_per_beat` follows the first detected R wave that comes when the scanner
+is free again, so a short beat can be passed over. `real_times` gives the clock: the waits count for the
+rhythm and the breathing. (A regular gated heart keeps its old clock, which leaves out the waits.)
+`triggers_s` lists the waves the scanner sees; `draw_triggers(heartbeat, seed, duration_s, missed=, false=)`
+drops some and takes an end-systole, where the T wave ends, for others. At 7 T a vectorcardiogram missed 113
+and added 76 of 4634 waves [Hamilton-Craig 2021]. `heart_state(...).beat` and `.cycle` say what each readout really saw.
 
 Real blood leaves the slice between the pulses of a spin echo and is dark there. `blood_outflow(maps,
 span_ms)` scales its proton density by `1 - v span / thickness`, with `span_ms` from the excitation to the
@@ -265,9 +303,23 @@ begins inside the slab is in the steady state. The flow belongs to its layers an
 scan of others refuses it.
 
 Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
-liver. Refused: flow that reverses, tubes that meet, a path of which some blood leaves the slab and comes
+liver.
+
+Blood may turn round: `Vessel(systolic, diastolic, direction, "triphasic", reversal_cm_s)` runs back between
+end-systole and the share 0.6 of the beat, a negative diastolic speed all through diastole. Its history is then
+followed back and forth along its streamline: a pulse that finds it in the slab saturates it, and it recovers
+between all pulses, also outside, so blood that comes back by either face keeps what is left of its
+saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
+pulses long, for four waveforms and two speeds: within 1 percent per layer.
+
+In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, scaled with the
+stroke of that beat in every vessel, and its blood the way it went over the real beats, before which every beat
+was regular. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
+beat to show and refuses such a rhythm.
+
+Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
-4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
+4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: moving walls, the longer way
 round the outside of a bend, secondary flow.
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
@@ -281,6 +333,54 @@ round the outside of a bend, secondary flow.
 At 2 to 3 cells per diameter the flow through a section is right within 8 %, but the peak speed on the
 grid is not that of the axis: the median is 0.82 to 1.02 of it, and 0.55 at worst for a vessel in the
 plane.
+
+### Vessels that branch and join (`vessel_net`, `net_volume`, `vessel_anatomy`)
+
+```python
+from spectramr_io.vessel_anatomy import add_aortic_branches, add_circle_of_willis
+
+layers = add_circle_of_willis(brain, seed=7)  # or add_aortic_branches(abdomen, seed=7)
+flow = vessel_flow(layers, frames=8, heartbeat=Heartbeat(900.0))
+flow.record["nets"]["circle_of_willis"]["carries"]  # flow of every artery over that of the reference
+```
+
+A `VesselNet` is a set of `Path`s. A path that begins or ends inside another one joins it there; the other ends
+are free, and take in or let out given shares, or shares by area. Loops are allowed. The lumen is the smooth
+union of the tubes, so that the crotch of a fork is rounded (`fillet`), and a stenosis among `jets` narrows it
+truly. The velocity is that of a pressure with `k = R^2 - r^2` as mobility: Poiseuille's parabola in a straight tube, and
+in a loop the division by `L / R^4`. Not modelled there: inertia, so no separation or helical flow behind a fork. It is
+solved for the flux through each face of the grid, over the whole net, also outside the slab; blood is followed through these
+faces cell by cell. The speed of the table is that on the axis of the first part with a free start, and one
+waveform holds for the whole net: the shares do not change over the beat, and an aorta that turns round
+below the kidneys but not above them is not possible. `paint_nets` paints nets of your own; a slice through
+one shows the layer that the slab would.
+
+| Net | From | Assumed |
+| --- | --- | --- |
+| `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people), shares of the flow, carotid flow and its waveform | the course of each artery, 2.8 mm for the middle cerebral |
+| `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
+| `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
+
+The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
+communicating artery turns round between systole and diastole.
+
+`seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
+they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
+named in `record["vessel_nets_left_out"]`, as in people who lack one; any other part needs a diameter of `sqrt(3)`
+cells along every axis, or the net is refused. For a circle of Willis that is a cell of about 0.8 mm. Also refused: a net
+whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
+follow the breath, the ends of the renal arteries do not.
+
+| Checked | |
+| --- | --- |
+| what enters a cell leaves it; the shares below a fork; both daughters against the parent, 5 phases | to 1e-7; 1e-6; 1e-5 |
+| the seven nodes of the circle of Willis, for three divisions of the inflow | to 1e-6 |
+| its communicating arteries against a network of resistances | within 1 % of the largest |
+| parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
+| the way of the blood through a fork against points walked in small steps | within 0.5 % |
+
+`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
+its cells cost.
 
 ## Phase contrast
 
@@ -671,6 +771,14 @@ itself a secondary table.
 * [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
+* [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
+* [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20.
+* [Nunan 2010] Nunan et al., Pacing Clin. Electrophysiol., 2010, doi: 10.1111/j.1540-8159.2010.02841.x,
+  as table 6 of Shaffer and Ginsberg, Front. Public Health 5:258, 2017, doi: 10.3389/fpubh.2017.00258.
+* [Contijoch 2016] Contijoch et al., Circ. Arrhythm. Electrophysiol., 2016,
+  doi: 10.1161/CIRCEP.115.003520.
+* [van den Berg 1994] van den Berg et al., Clin. Sci., 1994, doi: 10.1042/cs0860531 (abstract read).
+* [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

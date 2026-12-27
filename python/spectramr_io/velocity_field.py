@@ -30,11 +30,11 @@ import numpy as np
 from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, _turns, echo_moments, readout_gains
-from spectramr_io.patient_motion import Heartbeat, _shares
-from spectramr_io.volume_flow import VolumeFlow
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.volume_flow import Instant, VolumeFlow, instants
 
 __all__ = [
-    "VelocityField", "flowing_field", "moment_nodes", "readout_frames", "sample_weights", "with_changes",
+    "VelocityField", "flowing_field", "moment_nodes", "sample_weights", "with_changes",
 ]  # fmt: skip
 
 #: Most nodes along one axis, and most plays of the moving cells that one velocity state may take.
@@ -86,8 +86,10 @@ class VelocityField:
     def frames(self) -> int:
         return int(self.velocity_cm_s.shape[0])
 
-    def at(self, frame: int | None) -> Any:
+    def at(self, frame: int | Instant | None) -> Any:
         """``(3, h, w)`` cm/s of ``frame``; None: the mean over the beat."""
+        if isinstance(frame, Instant):
+            return self.velocity_cm_s[frame.frame] * frame.stroke
         return self.velocity_cm_s.mean(0) if frame is None else self.velocity_cm_s[frame]
 
 
@@ -175,7 +177,7 @@ def _inflow(seq: Any, maps: Any, v_z: Any, moving: Any, b1: Any, pulses: list, e
 
 
 def _inflow_along(
-    along: VolumeFlow | None, frame: int | None, ratio: Any, seq: Any, maps: Any, b1: Any,
+    along: VolumeFlow | None, frame: int | Instant | None, ratio: Any, seq: Any, maps: Any, b1: Any,
     pulses: list, events: list,
 ) -> Any:  # fmt: skip
     """``ratio`` with the enhancement of the cells of ``along`` by the way of their blood; a spin echo
@@ -212,13 +214,6 @@ def flowing_field(
     return flowing_frames(run, seq, maps, scanner, [maps.flow], [noise_seed])[0]
 
 
-def readout_frames(events: Sequence[Any], heartbeat: Heartbeat, frames: int) -> np.ndarray:
-    """The frame of the beat that the excitation of each readout falls in."""
-    times = np.asarray([e.t_excitation_s for e in events])
-    share = _shares(times, heartbeat, events[0].tr_s)
-    return np.floor(np.asarray(share) * frames).astype(int) % frames
-
-
 def _factors(
     flow: VelocityField, seq: Any, maps: Any, b1: Any, moving: Any, moments: Any, pulses: Any
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
@@ -235,8 +230,9 @@ def _factors(
     if flow.heartbeat is None:
         frames = [(flow.frame, np.arange(len(events)))]
     else:
-        index = readout_frames(events, flow.heartbeat, flow.frames)
-        frames = [(int(f), np.flatnonzero(index == f)) for f in np.unique(index)]
+        times = np.asarray([e.t_excitation_s for e in events])
+        found, index = instants(times, flow.heartbeat, flow.frames, events[0].tr_s)
+        frames = [(f, np.flatnonzero(index == i)) for i, f in enumerate(found)]
     of, every = edges(seq, maps.field_t), np.arange(len(events))
     y, x = _positions(maps)
     where = torch.stack([x.flatten(), y.flatten(), torch.zeros_like(x).flatten()]) * 1e-3

@@ -14,7 +14,6 @@ shape of the contraction are assumptions. The breathing trace is that of ``respi
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -22,22 +21,34 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.heart_rhythm import (
+    END_SYSTOLE,
+    FILLED,
+    Heartbeat,
+    HeartState,
+    contraction,
+    heart_state,
+    real_times,
+)
 from spectramr_io.pulseq import PulseqSequence
 
 __all__ = [
+    "END_SYSTOLE",
+    "FILLED",
     "Breathing",
+    "HeartState",
     "Heartbeat",
     "Physiology",
     "blood_outflow",
+    "contraction",
     "draw_physiology",
+    "heart_state",
     "in_systole",
     "phases",
     "play_moving",
+    "real_times",
     "scan_moving_volume",
 ]
-
-#: Shares of the RR interval: end-systole, and the end of the early filling after it.
-END_SYSTOLE, FILLED = 0.35, 0.60
 
 
 @dataclass(frozen=True)
@@ -46,18 +57,6 @@ class Breathing:
 
     period_s: float
     start: float = 0.0
-
-
-@dataclass(frozen=True)
-class Heartbeat:
-    """A beat takes ``rr_ms``; the scan starts at the share ``start`` of one. With ``gate_ms`` the
-    scan is gated: ``shots_per_beat`` excitations follow each R wave after that delay. The wait
-    for the next R wave is not played, so the repetition time stays the sequence's."""
-
-    rr_ms: float
-    start: float = 0.0
-    gate_ms: float | None = None
-    shots_per_beat: int = 1
 
 
 @dataclass(frozen=True)
@@ -71,13 +70,9 @@ class Physiology:
     levels: int = 6
 
     def __post_init__(self) -> None:
-        b, h = self.breathing, self.heartbeat
+        b = self.breathing
         if b is not None and not (b.period_s > 0 and 0 <= b.start <= 1):
             raise ValueError(f"breathing needs period_s > 0 and start in [0, 1], got {b}")
-        if h is not None and not (h.rr_ms > 0 and 0 <= h.start <= 1 and h.shots_per_beat >= 1):
-            raise ValueError(f"heartbeat needs rr_ms > 0, start in [0, 1] and shots, got {h}")
-        if h is not None and h.gate_ms is not None and not 0 <= h.gate_ms < h.rr_ms:
-            raise ValueError(f"gate_ms must lie within the beat of {h.rr_ms} ms, got {h.gate_ms}")
         if not isinstance(self.levels, int) or self.levels < 2:
             raise ValueError(f"levels must be an int of at least 2, got {self.levels!r}")
 
@@ -111,38 +106,21 @@ def draw_physiology(
     )
 
 
-def contraction(share: Any) -> Any:
-    """How contracted the ventricle is at the shares ``share`` of the RR interval: a cosine to 1 at
-    end-systole and back to 0, then rest."""
-    s = np.asarray(share, dtype=np.float64) % 1.0
-    rise = 0.5 * (1 - np.cos(math.pi * s / END_SYSTOLE))
-    fall = 0.5 * (1 + np.cos(math.pi * (s - END_SYSTOLE) / (FILLED - END_SYSTOLE)))
-    return np.where(s < END_SYSTOLE, rise, np.where(s < FILLED, fall, 0.0))
-
-
 def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
     """``(excitation, 2)``: the ``(breath, beat)`` at the excitation times ``times_s``."""
     times = np.asarray(times_s, dtype=np.float64)
     out = np.zeros((len(times), 2))
     if (b := physiology.breathing) is not None:
-        out[:, 0] = _native.patient_breathing(times.tolist(), b.period_s, b.start)
+        real = real_times(times, physiology.heartbeat, tr_s)
+        out[:, 0] = _native.patient_breathing(real.tolist(), b.period_s, b.start)
     if (h := physiology.heartbeat) is not None:
-        out[:, 1] = contraction(_shares(times, h, tr_s))
+        out[:, 1] = heart_state(times, h, tr_s).contraction
     return physiology._rounded(out)
 
 
 def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
     """Whether the excitations at ``times_s`` fall before end-systole (:data:`END_SYSTOLE`)."""
-    return _shares(np.asarray(times_s, dtype=np.float64), heartbeat, tr_s) % 1.0 < END_SYSTOLE
-
-
-def _shares(times: Any, h: Heartbeat, tr_s: float) -> Any:
-    """The share of its beat at which each excitation lies."""
-    rr = h.rr_ms * 1e-3
-    if h.gate_ms is None:
-        return times / rr + h.start
-    shot = np.arange(len(times)) % h.shots_per_beat
-    return (h.gate_ms * 1e-3 + shot * tr_s) / rr
+    return heart_state(times_s, heartbeat, tr_s).cycle % 1.0 < END_SYSTOLE
 
 
 def play_moving(

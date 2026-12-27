@@ -30,7 +30,7 @@ import numpy as np
 from spectramr_io import _native, scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
-from spectramr_io.volume_flow import VolumeFlow, stack_identity
+from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
 
@@ -95,15 +95,13 @@ def _by_frame(
     """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s)``."""
     import torch
 
-    from spectramr_io.velocity_field import readout_frames
-
     if flow.heartbeat is None or flow.frame is not None:
         frames, state = [flow.frame], np.zeros(len(readouts), dtype=np.int64)
     else:
-        frames, state = np.unique(
-            readout_frames(events, flow.heartbeat, flow.frames)[readouts], return_inverse=True
-        )
-        frames = frames.tolist()
+        times = np.asarray([e.t_excitation_s for e in events])
+        found, which = instants(times, flow.heartbeat, flow.frames, events[0].tr_s)
+        kept, state = np.unique(which[readouts], return_inverse=True)
+        frames = [found[i] for i in kept]
     tr = float(events[0].tr_s)
     more = [
         flow.enhancement(f, tr_s=tr, flip_rad=flips, t1_s=t1_s)
@@ -111,7 +109,7 @@ def _by_frame(
         for f in frames
     ]  # fmt: skip
     waves = flow.waves_cm_s * 1e-2
-    speed = np.stack([waves.mean(1) if f is None else waves[:, f] for f in frames])
+    speed = np.stack([waves.mean(1) if f is None else flow.axis_cm_s(f) * 1e-2 for f in frames])
     return state, torch.stack(more), torch.as_tensor(speed, device=t1_s.device)
 
 
@@ -170,10 +168,7 @@ def closed_changes(
     t1_s = cells.tissue[0] * 1e-3
     states = []
     for f in flows:
-        of_cells = replace(
-            f, cells=index, unit=f.unit[:, own], vessel=vessel, travel_mm=f.travel_mm[:, own]
-        )
-        states.append(_by_frame(of_cells, a["events"], flips, t1_s, a["readouts"]))
+        states.append(_by_frame(f.only(own), a["events"], flips, t1_s, a["readouts"]))
     gained = since_centre(k if per_line else k[:1], on(a["t"]))
     # All lines of these scans are read alike.
     of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])
