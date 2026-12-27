@@ -2,10 +2,6 @@
 # open: seen in single precision on a GPU in the tests, or read so in the source, and not guarded yet. Guard it and delete the entry.
 # Shrink only: the scan fails on an entry with more products than the function has.
 blood_flow.py::blood_flow_factors 2 NumPy
-cine_inflow.py::Blood._change 1 open: complex64
-cine_inflow.py::Inflow.mean 1 open: complex64
-cine_inflow.py::Inflow.steady 2 open: complex64
-cine_inflow.py::_modes 5 open: complex64
 cleanup/bspline.py::separable 3 open: float32
 cleanup/deface.py::deface_run 1 open: float32, positions
 cleanup/susceptibility.py::_fit 1 open: float32
@@ -60,9 +56,7 @@ measures/wall.py::wall_thickness 3 no single precision seen in the tests
 measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
 patient_susceptibility.py::volume_b0 3 no single precision seen in the tests
 repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
-running_errors.py::bent_steady 1 open: complex64
 running_order.py::_eddies 1 NumPy
-running_order.py::play_ordered 1 open: complex64
 running_slice.py::nodes 1 double precision
 scanner_errors.py::_small_tip 1 NumPy
 scanner_errors.py::moved_fields 1 no single precision seen in the tests
@@ -74,10 +68,7 @@ scanner_flow.py::_factors 1 double precision
 scanner_flow.py::closed_changes 1 double precision
 scanner_flow.py::closed_changes.add 1 double precision
 scanner_lines.py::played_kspace 2 double precision
-scanner_running.py::_first 2 open: complex64
 scanner_running.py::_started 2 no single precision seen in the tests
-scanner_running.py::_steady 3 open: complex64
-scanner_running.py::_weighed 3 open: complex64
 scanner_running.py::_weights 1 no single precision seen in the tests
 scanner_steady.py::coherences 2 double precision
 scanner_tissue_check.py::echoes 1 double precision
