@@ -3,7 +3,7 @@ matter, and the draining veins at their surface.
 
 A node of :data:`NETWORKS` is a place in the MNI space of its source. It is put at the same share of
 the semi-axes of the patient's brain, an ASSUMPTION: the simulated head has no gyri of its own to
-match. A place outside the slices goes to the nearest cortex in them, and the record says how far.
+match, and it goes to the nearest cortex in the slices, of which the record says how far that is.
 From there a region grows through grey matter alone, so it follows the folds of the ribbon and goes
 on in the next slice, where a disc would jump a sulcus. SIMULATED data.
 """
@@ -22,7 +22,16 @@ from spectramr_io.functional_layout import heights
 from spectramr_io.functional_values import value
 from spectramr_io.tissue_ops import tissue_mask
 
-__all__ = ["NETWORKS", "Node", "Veins", "along_ribbon", "draw_networks", "draw_veins", "nodes_of"]
+__all__ = [
+    "NETWORKS",
+    "OUTSIDE",
+    "Node",
+    "Veins",
+    "along_ribbon",
+    "draw_networks",
+    "draw_veins",
+    "nodes_of",
+]
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,8 @@ NETWORKS: dict[str, tuple[Node, ...]] = {
 _CENTRE, _AXES = (0.0, -17.0, 12.0), (70.0, 87.0, 68.0)
 #: Standard deviation of a node between patients, mm, and of the radius of a region: ASSUMPTIONS.
 _SCATTER_MM, _RADIUS_SPREAD = 4.0, 0.15
+#: What becomes of a node that lies above or below the slices by more than half the reach of its region.
+OUTSIDE = ("refuse", "drop", "move")
 
 
 @dataclass(frozen=True)
@@ -154,11 +165,39 @@ def along_ribbon(
     return out
 
 
+def _outside(
+    maps: Sequence[Any], nodes: list, height: np.ndarray, allowed_mm: float, outside: str
+) -> np.ndarray:
+    """Which nodes lie more than ``allowed_mm`` above or below the slices, and are to be left out."""
+    if outside not in OUTSIDE:
+        raise ValueError(f"outside must be one of {list(OUTSIDE)}, got {outside!r}")
+    z, half = heights(maps), 0.5 * float(maps[0].slice_mm)
+    low, high = min(z) - half, max(z) + half
+    gap = np.maximum(low - height, height - high)
+    out = gap > allowed_mm
+    if outside == "move":
+        return np.zeros_like(out)
+    if out.any() and (outside == "refuse" or out.all()):
+        far = ", ".join(
+            f"{node.name} at {h:.0f} mm"
+            for (_, node), h, o in zip(nodes, height, out, strict=True)
+            if o
+        )
+        raise ValueError(
+            f"networks: the slices reach from {low:.0f} to {high:.0f} mm and do not hold {far}; take "
+            f"slices that do, or outside='drop' (if one is left) or 'move'"
+        )
+    return out
+
+
 def draw_networks(
-    maps: Sequence[Any], free: Any, names: Sequence[str], radius_mm: float, seed: int
-) -> tuple[Any, list[dict]]:
+    maps: Sequence[Any], free: Any, names: Sequence[str], radius_mm: float, seed: int,
+    outside: str = "refuse",
+) -> tuple[Any, list[dict]]:  # fmt: skip
     """Bool ``(region, slice, h, w)``, disjoint and within ``free``, of the networks ``names``, and
-    for each region its name, its place and how far it was moved to reach cortex."""
+    for each region its name, its place and how far it was moved to reach cortex. ``outside`` is one of
+    :data:`OUTSIDE`: ``drop`` leaves the region of a node outside the slices empty and says so in its
+    place, ``move`` puts it in the slices all the same."""
     import torch
 
     nodes = nodes_of(names)
@@ -168,7 +207,9 @@ def draw_networks(
     z = torch.randn((len(nodes), 4), generator=g, dtype=torch.float64).clamp(-2, 2).numpy()
     centre, axes = _axes(maps)
     share = (np.array([n.mni_mm for _, n in nodes]) - _CENTRE) / _AXES
-    want = centre + share * axes + _SCATTER_MM * z[:, :3]
+    want = centre + share * axes
+    dropped = _outside(maps, nodes, want[:, 2], 0.5 * radius_mm, outside)
+    want = want + _SCATTER_MM * z[:, :3]
     radii = radius_mm * (1.0 + _RADIUS_SPREAD * z[:, 3])
     cells = torch.stack(_places(maps))
 
@@ -182,6 +223,7 @@ def draw_networks(
     plane = [f / n for f, n in zip(maps[0].fov_mm, free.shape[1:], strict=True)]
     start = torch.linalg.vector_norm(cells[None] - seat[:, :, None, None, None], dim=1)
     start = torch.where(start <= 1.5 * max(plane), start, inf)
+    start[on(dropped).bool()] = inf
     length = along_ribbon(free, start, (float(maps[0].slice_mm), *plane), float(radii.max()))
     least, owner = (length / on(radii)[:, None, None, None]).min(0)
     index = torch.arange(len(nodes), device=free.device)[:, None, None, None]
@@ -190,7 +232,11 @@ def draw_networks(
             "network": names[i], "node": node.name, "mni_mm": node.mni_mm,
             "place_mm": place, "moved_mm": moved, "radius_mm": float(r),
         }
-        for (i, node), place, moved, r in zip(nodes, seat.tolist(), off.tolist(), radii, strict=True)
+        if not gone
+        else {"network": names[i], "node": node.name, "mni_mm": node.mni_mm, "dropped": True}
+        for (i, node), place, moved, r, gone in zip(
+            nodes, seat.tolist(), off.tolist(), radii, dropped, strict=True
+        )
     ]  # fmt: skip
     return (owner == index) & (least <= 1.0), places
 

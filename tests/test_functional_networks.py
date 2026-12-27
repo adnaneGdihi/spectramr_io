@@ -102,7 +102,7 @@ def test_a_region_follows_the_ribbon_and_does_not_jump_a_sulcus():
 @pytest.mark.parametrize("device", DEVICES)
 def test_networks_lie_in_cortex_apart_and_where_their_names_say(device):
     names = tuple(NETWORKS)
-    maps = head(9, device)
+    maps = head(22, device)
     spec = FunctionalSpec(tuple(blocks(on_s=4, off_s=4, count=1) for _ in names), 1, networks=names)
     masks, places = placed_regions(maps, spec)
     assert masks.device.type == device and len(masks) == len(places) == spec.region_count == 8
@@ -118,12 +118,32 @@ def test_networks_lie_in_cortex_apart_and_where_their_names_say(device):
     assert torch.equal(masks, placed_regions(maps, spec)[0])
     assert places != placed_regions(maps, dataclasses.replace(spec, seed=2))[1]
     if device != "cpu":
-        assert torch.equal(masks.cpu(), placed_regions(head(9), spec)[0])
+        assert torch.equal(masks.cpu(), placed_regions(head(22), spec)[0])
+
+
+def test_a_network_that_the_slices_do_not_hold_is_refused_dropped_or_moved():
+    maps = head(7)  # up to 17 mm; the motor nodes lie at some 40
+    spec = FunctionalSpec(
+        (blocks(on_s=4, off_s=4, count=1),) * 2, 1, networks=("motor", "visual"), hrf=SHARP
+    )
+    with pytest.raises(ValueError, match="do not hold left_motor at .* right_motor"):
+        placed_regions(maps, spec)
+    dropped = dataclasses.replace(spec, outside="drop")
+    masks, places = placed_regions(maps, dropped)
+    assert [p.get("dropped", False) for p in places] == [True, True, False, False]
+    assert masks.flatten(1).any(1).tolist() == [False, False, True, True]
+    moved, there = placed_regions(maps, dataclasses.replace(spec, outside="move"))
+    assert moved.flatten(1).any(1).all() and there[0]["moved_mm"] > 15
+    out = series(head(7, matrix=N), 2, dropped)
+    assert len(out.region_fraction) == 4 and not out.region_fraction[:2].any()
+    assert out.record["places"][0]["dropped"]
+    with pytest.raises(ValueError, match="do not hold"):
+        placed_regions(maps, dataclasses.replace(dropped, networks=("motor",)))
 
 
 def test_a_region_is_one_piece_within_its_reach():
     maps = head(5)
-    masks, places = draw_networks(maps, grey_of(maps), ("default_mode",), 12.0, 4)
+    masks, places = draw_networks(maps, grey_of(maps), ("default_mode",), 12.0, 4, "move")
     step = (5.0, *(f / n for f, n in zip(maps[0].fov_mm, masks.shape[2:], strict=True)))
     for mask, place in zip(masks.numpy(), places, strict=True):
         first = np.argwhere(mask)[0]
@@ -134,11 +154,11 @@ def test_a_region_is_one_piece_within_its_reach():
 
 def test_no_region_in_a_lesion_and_none_without_cortex():
     maps = head(3, pathology="tumour")
-    masks, _ = placed_regions(maps, FunctionalSpec(ALWAYS, 2, networks=("motor",)))
+    masks, _ = placed_regions(maps, FunctionalSpec(ALWAYS, 2, networks=("motor",), outside="move"))
     assert any(bool((m.lesion > 0).any()) for m in maps)
     assert not (masks.any(0) & torch.stack([m.lesion > 0 for m in maps])).any()
     with pytest.raises(ValueError, match="no cortical grey"):
-        draw_networks(maps, torch.zeros_like(masks[0]), ("motor",), 10.0, 1)
+        draw_networks(maps, torch.zeros_like(masks[0]), ("motor",), 10.0, 1, "move")
 
 
 def test_networks_at_rest_correlate_as_the_true_matrix():
@@ -152,7 +172,7 @@ def test_networks_at_rest_correlate_as_the_true_matrix():
         [np.corrcoef(region_courses(rest, HRF(), of, times, s), rowvar=False) for s in range(60)], 0
     )
     np.testing.assert_allclose(got, want, atol=0.05)
-    out = series(head(3, matrix=N), 4, FunctionalSpec(Rest(networks=2, between=-0.5), 1, networks=("default_mode", "motor")))  # fmt: skip
+    out = series(head(3, matrix=N), 4, FunctionalSpec(Rest(networks=2, between=-0.5), 1, networks=("default_mode", "motor"), outside="move"))  # fmt: skip
     assert out.correlation.shape == (6, 6)
     assert float(out.correlation[0, 5]) == pytest.approx(-0.35)
     assert float(out.correlation[0, 3]) == pytest.approx(0.7)
@@ -164,7 +184,7 @@ def test_veins_and_negative_responses_agree_with_a_full_play_of_the_cells(device
     maps = head(1, device, matrix=N)
     relative = (1.0, NEGATIVE_RATIO)
     spec = FunctionalSpec(
-        ALWAYS, 1, networks=("motor",), hrf=SHARP, radius_mm=20.0, relative_amplitudes=relative,
+        ALWAYS, 1, networks=("motor",), outside="move", hrf=SHARP, radius_mm=20.0, relative_amplitudes=relative,
         veins=Veins(ratio=5.0),
     )  # fmt: skip
     out = series(maps, 1, spec, method=method)
@@ -193,7 +213,7 @@ def test_veins_and_negative_responses_agree_with_a_full_play_of_the_cells(device
 def test_the_percent_change_is_the_sum_over_the_cells_of_a_voxel(device):
     maps = head(2, device, matrix=N)
     spec = FunctionalSpec(
-        blocks(on_s=8, off_s=8, count=2), 1, networks=("motor", "visual"), radius_mm=15.0,
+        blocks(on_s=8, off_s=8, count=2), 1, networks=("motor", "visual"), outside="move", radius_mm=15.0,
         relative_amplitudes=(1.0, 0.5, -0.5, 1.0), veins=Veins(ratio=4.0, share=0.3), hrf=SHARP,
     )  # fmt: skip
     out = series(maps, 3, spec)
@@ -233,7 +253,7 @@ def test_the_percent_change_is_the_sum_over_the_cells_of_a_voxel(device):
 def test_a_vein_rises_later_and_beside_csf():
     maps = head(1, matrix=N)
     spec = FunctionalSpec(
-        blocks(on_s=20, off_s=20, count=1), 1, networks=("motor",), hrf=SHARP, veins=Veins(ratio=3.0, delay_s=2.0),
+        blocks(on_s=20, off_s=20, count=1), 1, networks=("motor",), outside="move", hrf=SHARP, veins=Veins(ratio=3.0, delay_s=2.0),
     )  # fmt: skip
     out = series(maps, 25, spec)
     np.testing.assert_allclose(out.vein_courses[1:, 0], 3 * out.courses[:-1, 0], atol=1e-5)
@@ -259,6 +279,8 @@ def test_wrong_networks_are_refused_by_name():
         ({"networks": ("motor",), "regions": 2}, "conflicts"),
         ({"networks": ("motor",), "relative_amplitudes": (1.0,)}, "needs 2"),
         ({"veins": 0.1}, "veins"),
+        ({"networks": ("motor",), "outside": "ignore"}, "outside"),
+        ({"outside": "drop"}, "belongs to networks"),
         ({"paradigm": Rest(networks=3), "networks": ("motor",)}, "Rest has 3"),
         ({"paradigm": Rest(networks=1, regions_per_network=2), "networks": ("motor",)}, "regions_per_network"),
         ({"paradigm": Rest(), "relative_amplitudes": (1.0, -1.0, 1.0, 1.0)}, "between"),

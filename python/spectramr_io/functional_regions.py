@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.functional_networks import Veins, draw_networks, nodes_of
+from spectramr_io.functional_networks import OUTSIDE, Veins, draw_networks, nodes_of
 from spectramr_io.functional_noise import spread_factor
 from spectramr_io.functional_paradigm import HRF, Events, Rest
 from spectramr_io.functional_values import value
@@ -53,7 +53,9 @@ class FunctionalSpec:
     refused with ``masks``, and ``regions`` with a :class:`Rest`.
 
     ``networks`` names networks of ``functional_networks.NETWORKS`` whose nodes replace the drawn
-    discs; ``radius_mm`` (default 20, an ASSUMPTION) is then its reach along the cortex. Network ``i`` follows
+    discs; ``radius_mm`` (default 20, an ASSUMPTION) is then its reach along the cortex. A node that the
+    slices do not hold is refused by name; ``outside="drop"`` leaves its region empty, and ``"move"``
+    puts it into the nearest cortex of the slices. Network ``i`` follows
     condition ``i`` (modulo their number) or network ``i`` of the :class:`Rest`.
     ``relative_amplitudes``, one per region, multiplies the amplitude; below 0 the response of a task
     is negative (:data:`NEGATIVE_RATIO`). ``veins`` puts draining veins into the regions."""
@@ -67,6 +69,7 @@ class FunctionalSpec:
     masks: Any = None
     amplitude_spread: tuple[float, float] = (0.0, 0.0)
     networks: tuple[str, ...] | None = None
+    outside: str = "refuse"
     relative_amplitudes: tuple[float, ...] | None = None
     veins: Veins | None = None
 
@@ -118,6 +121,11 @@ class FunctionalSpec:
                 )
             if rest and self.paradigm.regions_per_network is not None:
                 raise ValueError("FunctionalSpec: networks sets the regions_per_network of Rest")
+        if self.outside not in OUTSIDE or (self.networks is None and self.outside != "refuse"):
+            raise ValueError(
+                f"FunctionalSpec: outside is one of {list(OUTSIDE)} and belongs to networks, got "
+                f"{self.outside!r}"
+            )
         if self.veins is not None and not isinstance(self.veins, Veins):
             raise ValueError(f"FunctionalSpec: veins must be a Veins, got {self.veins!r}")
         if self.relative_amplitudes is None:
@@ -195,7 +203,9 @@ def placed_regions(maps: Sequence[Any], spec: FunctionalSpec) -> tuple[Any, list
         return given & healthy, None
     grey = torch.stack([tissue_mask(m, "cortical_grey") for m in maps]) & healthy
     if spec.networks is not None:
-        return draw_networks(maps, grey, spec.networks, spec.radius_mm or 20.0, spec.seed)
+        return draw_networks(
+            maps, grey, spec.networks, spec.radius_mm or 20.0, spec.seed, spec.outside
+        )
     radius = 10.0 if spec.radius_mm is None else float(spec.radius_mm)
     out = torch.zeros(shape, dtype=torch.bool, device=first.pd.device)
     g = torch.Generator().manual_seed(int(spec.seed))

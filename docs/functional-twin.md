@@ -127,7 +127,7 @@ Slices sample it at their own time, so breath and heart alias as in a scan. `noi
 from spectramr_io.functional_networks import Veins
 from spectramr_io.functional_paradigm import Rest
 
-rest = FunctionalSpec(Rest(networks=2, between=-0.3), seed=1, networks=("default_mode", "motor"))
+rest = FunctionalSpec(Rest(networks=2, between=-0.3), seed=1, networks=("default_mode", "visual"))
 task = FunctionalSpec(blocks(on_s=20, off_s=20, count=5), seed=1, networks=("motor",),
                       relative_amplitudes=(1.0, -0.45), veins=Veins())
 ```
@@ -136,8 +136,10 @@ task = FunctionalSpec(blocks(on_s=20, off_s=20, count=5), seed=1, networks=("mot
 and `visual` (2), at published MNI places (arXiv 1603.01077, arXiv 2611.17211). A region holds the grey cells within
 `radius_mm` of its node **along the ribbon**, through grey matter alone and into the neighbouring slices, so it follows
 the folds and does not jump a sulcus. Regions do not overlap and leave lesions out. `record["places"]` names each
-region with its place, and `moved_mm`, how far it lies from the node: a node outside the slices goes to the nearest
-cortex in them, so take slices that hold the network. In the thin ribbon few voxels are more than half active;
+region with its place, and `moved_mm`, how far it lies from the node. Slices that do not hold a node (it lies more than
+half the reach above or below them) are refused by name: the motor nodes lie some 40 mm above the centre.
+`outside="drop"` leaves such a region empty, its row in the truth zero, and marks its place `dropped`; `outside="move"`
+puts it into the nearest cortex of the slices, which is then not motor cortex. In the thin ribbon few voxels are more than half active;
 `region_fraction` and `percent_change` keep the rest.
 
 A `Rest` gives each network a fluctuation of its own, `between` correlates them (below 0: opposed), and `correlation` in
