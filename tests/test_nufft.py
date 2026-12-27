@@ -102,10 +102,10 @@ def test_adjointness() -> None:
 
 @pytest.mark.parametrize("pattern", ["radial", "spiral"])
 def test_owner_trajectories_match_the_owner(pattern) -> None:
-    from spectramr.infrastructure.physics.trajectory_dispatch import get_trajectory
+    from spectramr.infrastructure.physics.trajectories import TrajectoryFactory
 
     kw = {"num_spokes": 16} if pattern == "radial" else {"num_arms": 6}
-    k, dcf = get_trajectory(pattern, (40, 36), **kw)
+    k, dcf = getattr(TrajectoryFactory, f"get_{pattern}_trajectory")((40, 36), **kw)
     k, dcf = k.numpy(), dcf.numpy()
     x = _image((2, 40, 36), 5)
     owner = tkbn.KbNufft(im_size=(40, 36))(torch.from_numpy(x)[None], torch.from_numpy(k))[0]

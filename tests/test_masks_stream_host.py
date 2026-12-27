@@ -51,12 +51,10 @@ def test_kt_refuses_what_the_owner_refuses():
 
 
 def test_the_line_density_is_the_owners_per_position():
-    from spectramr.infrastructure.physics.kt_sampling import kt_variable_density_mask
-
-    frames, n = 3000, 40
-    ours = dev.kt_batch((n,), 4.0, 0.1, 0.3, frames, seed=3, device="cpu", dtype=torch.bool).float().mean(0)
-    owner = kt_variable_density_mask((frames, n), 4.0, grid_ndim=1, center_fraction=0.1, sigma=0.3, generator=torch.Generator().manual_seed(0)).float().mean(0)  # fmt: skip
-    assert float((ours - owner).abs().max()) < 0.05
+    # Per-line sampling rate of the retired ``kt_sampling.kt_variable_density_mask``, 3000 frames.
+    owner = torch.tensor([0.002, 0.002, 0.009, 0.012, 0.022, 0.031, 0.045, 0.072, 0.086, 0.121, 0.160, 0.217, 0.255, 0.310, 0.375, 0.403, 0.435, 0.440, 1.000, 1.000, 1.000, 1.000, 0.461, 0.432, 0.406, 0.359, 0.316, 0.248, 0.201, 0.177, 0.126, 0.088, 0.072, 0.045, 0.028, 0.018, 0.010, 0.007, 0.005, 0.002])  # fmt: skip
+    ours = dev.kt_batch((40,), 4.0, 0.1, 0.3, 3000, seed=3, device="cpu", dtype=torch.bool)
+    assert float((ours.float().mean(0) - owner).abs().max()) < 0.05
 
 
 def test_cpu_sle_budget_is_exact_inside_allowed_deterministic_and_reports_a_bad_budget():

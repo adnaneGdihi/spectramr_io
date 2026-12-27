@@ -1,5 +1,5 @@
 """NUFFT trajectories, ``RadialDCF`` and the prefix Pipe-Menon density compensation against the
-owners (``trajectory_dispatch.get_trajectory``, ``gridding.RadialDCF``,
+owners (``trajectories.TrajectoryFactory``, ``gridding.RadialDCF``,
 ``noncartesian_spiral_process.pipe_menon_prefix_dcf``), plus the refusals each rule plants.
 
 The prefix DCF is the NUFFT-grid Pipe-Menon, not the owner's sample-distance iteration (owner
@@ -33,9 +33,11 @@ CASES = [
 
 
 def _owner(kind, im, params):
-    from spectramr.infrastructure.physics.trajectory_dispatch import get_trajectory
+    from spectramr.infrastructure.physics.trajectories import TrajectoryFactory
 
-    k, d = get_trajectory(kind, im, **params)
+    if kind == "golden_angle":
+        kind, params = "radial", {**params, "golden_angle": True}
+    k, d = getattr(TrajectoryFactory, f"get_{kind}_trajectory")(im, **params)
     return k.numpy(), d.numpy()
 
 
