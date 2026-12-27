@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a played sequence lost an eddy current that is slow against its TR whenever the lag came near 0 on a flat
+  part, again in every repetition. A term is now dropped 14 time constants after the last change of the gradient, and the
+  gradient is cut as finely as the terms that are left need. Scans with eddy currents change; without them every
+  sample is the same to the bit.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
