@@ -13,8 +13,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
   has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
   the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
-- `functional_series(method="shared")`: one play for all regions and head poses of a slice, many times
-  faster for a head that moves. The default is unchanged. See `docs/functional-twin.md`.
+- Changed default: `functional_series` plays all regions and head poses of a slice at once
+  (`method="shared"`), more than ten times faster for a head that moves, with and without a B0 field. The series
+  differs from that of `method="tissues"`, the default before, by the tolerance of its fit: 4e-5 of the
+  largest sample, 0.001 in a percent change of 1.4 and 0.07 % of a tSNR without a field, 2e-4 of the
+  largest sample with one.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.

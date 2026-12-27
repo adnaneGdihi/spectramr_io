@@ -191,17 +191,33 @@ distinct head pose. The part of a region's signal left out is at most `x^(M+1) /
 `x = max |c_q s|`; `record["taylor_bound"]` holds it (`order=M`, default 2, about 4e-5). The physiology
 outside the regions is taken to first order. A test compares a volume with the full simulation.
 
-On a Tesla V100, 4 slices of 64 x 64 with 4 coils: about 0.3 s for a run of 100 or 200 volumes with a
-still head; with `Nuisance.typical` (60 distinct poses in 100 volumes) 27 s, 0.27 s per volume.
-Motion costs one set of plays per pose: round poses coarser (`step_mm`, `step_deg`) to pay less.
+`method="shared"`, the default, plays the slice, its regions and up to 16 poses at once
+(`functional_play`). The states of a slice do not depend on its proton density, so its weighted copies
+share them; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
+within 1e-6. What the samples see is then found in the way that is faster (`scanner_tissue_direct.worth`):
 
-`method="shared"` plays the slice, its regions and up to 16 poses at once (`functional_play`). The states
-of a slice do not depend on its proton density, so its weighted copies share them, the fit and the
-transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
-within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
-off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
-On a Tesla P100, 4 slices of 64 x 64, 4 coils and 110 volumes with `Nuisance.typical` (69 poses) take 3.3 s and 0.9 GB,
-against 33 s and 0.3 GB with `"tissues"`; a still head takes 0.2 s. The plays of the poses are 97 % of the time.
+- With little B0 variation, as a few images that all poses share, each one transform. Their weights are
+  evaluated at 13 samples of a readout and interpolated to the others where they are smooth in time.
+- With a field, as a sum over the occupied cells, one matrix product per pose. A fit needs two images for every
+  turn by which the field drives the cells apart during the acquisition, and other ones in each pose; the
+  sum does not depend on the field and has no error of a fit.
+- With a field and more cells than the sum is worth, as a fit of each pose by itself.
+
+`method="tissues"`, the default before, plays every weight and pose on its own, and `method="cells"` follows
+every cell. All accept the same scanners. 4 slices of 64 x 64, 4 coils, 110 volumes, `Nuisance.typical`
+(69 poses) at 3 T, in one run on a Tesla V100, with the field of `volume_b0` (-116 to 393 Hz):
+
+| | `"shared"` | `"tissues"` | `"cells"` |
+|---|---|---|---|
+| Time without a field, s | 2.2 | 34 | 21 |
+| Time with the field, s | 3.6 | 57 | 20 |
+| Peak memory with the field, GB | 0.8 | 0.7 | 0.4 |
+| Off `"cells"` without a field, of the largest sample | 4e-5 | 2e-5 | - |
+| Off `"cells"` with the field, of the largest sample | 3e-6 | 2e-4 | - |
+
+A still head takes 0.1 to 0.3 s. Between `"shared"` and `"tissues"` the median tSNR is the same to 1e-4 and that
+of a voxel to 0.3 %; a percent change of 1.4 differs by 0.001 at most. The time grows with the number of
+poses, so rounding them coarser (`step_mm`, `step_deg`) pays.
 
 ## Result (`FunctionalSeries`)
 

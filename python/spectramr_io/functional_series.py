@@ -156,18 +156,17 @@ def functional_series(
     nuisance: Nuisance | None = None,
     r2_prime: str | bool = "published",
     order: int = 2,
-    method: str = "tissues",
+    method: str = "shared",
     threads: int | None = None,
 ) -> FunctionalSeries:
     """Run the experiment ``spec`` on the slices ``maps`` (a ``TissueMaps`` or a sequence, as
     ``render_volume`` gives) on ``scanner``. ``scanner.b0_hz`` and ``b1_scale`` are numbers,
     ``(h, w)`` or ``(slices, h, w)``; ``b0_spread_hz`` ``(3, h, w)`` or ``(3, slices, h, w)``.
-    ``noise_seed=None`` adds no noise. ``r2_prime`` is ``"published"``, from the
-    measured T2* of 0.5 to 7 T (``functional_tissue``), ``"assumed"``, the table that was the default
-    before it, or False for tissue without R2'. ``order`` is
-    the number of terms of ``functional_basis``; ``method`` that of ``play``, or ``shared``: one play
-    by tissue for all basis images and head poses (``functional_play``), many times faster for a head
-    that moves and equal within the error of the fit, not to the bit."""
+    ``noise_seed=None`` adds no noise. ``r2_prime`` is ``"published"``, from the measured T2* of 0.5
+    to 7 T (``functional_tissue``), ``"assumed"``, the table before it, or False. ``order`` is the
+    number of terms of ``functional_basis``. ``method="shared"`` is one play by tissue for all basis
+    images and poses (``functional_play``); the methods of ``play`` take one play each, many times
+    slower for a head that moves. ``"tissues"``, the default before, agrees within the error of its fit."""
     import torch
 
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]
