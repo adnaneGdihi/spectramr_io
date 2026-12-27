@@ -199,8 +199,10 @@ def play_slice(
     readouts: list[bool] | None,
     threads: int | None,
     method: str = "cells",
+    states: Sequence[Any] = (),
 ) -> Any:
-    """``play`` of one slice under ``scanner.errors``."""
+    """``play`` of one slice under ``scanner.errors``. ``states`` are played together in place of
+    ``maps``, the first of them (``scanner_states``)."""
     import numpy as np
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
@@ -240,9 +242,12 @@ def play_slice(
     b = [_layered(n, getattr(scanner, n), (1, *maps.pd.shape), maps.pd.device)[0]
          for n in ("b0_hz", "b1_scale")]  # fmt: skip
     flat = replace(scanner, b0_hz=b[0], b1_scale=b[1])
+    if states and one > 1:
+        raise ValueError("play: states of a slice whose profile is not symmetric are not in it")
+    more = {"states": True} if states else {}
     return _stack_player(method)(
         seq,
-        [maps] * one,
+        list(states) or [maps] * one,
         flat,
         matrix=matrix,
         z_mm=z,
@@ -259,6 +264,7 @@ def play_slice(
         coils=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
         readouts=readouts,
+        **more,
     )
 
 

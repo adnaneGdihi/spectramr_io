@@ -2316,7 +2316,7 @@ python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message recor
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
-python/spectramr_io/nufft_3d.py,175,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
+python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
@@ -2350,8 +2350,9 @@ python/spectramr_io/scanner_flow.py,280,py,impl,R-TWIN-016,What flowing blood ch
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
+python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
 python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
-python/spectramr_io/scanner_volume.py,430,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
+python/spectramr_io/scanner_volume.py,436,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
 python/spectramr_io/sequence_blocks.py,299,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
