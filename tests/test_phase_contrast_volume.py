@@ -112,15 +112,21 @@ def test_a_cine_has_a_phase_per_frame_and_its_own_noise():
     layers, flow = patient(heartbeat=Heartbeat(900.0))
     quiet = acquire_volume_phase_contrast(layers, SCANNER, flow=flow, axes=("z",), **SCAN)
     assert quiet.kspace.shape == (3, 2, 2, NZ, N, N)
-    noisy = acquire_volume_phase_contrast(
-        layers, SCANNER, flow=flow, axes=("z",), **(SCAN | {"noise_seed": 7})
+    noisy, following = (
+        acquire_volume_phase_contrast(
+            layers, SCANNER, flow=flow, axes=("z",), **(SCAN | {"noise_seed": seed})
+        )
+        for seed in (7, 8)
     )
     noise = (noisy.kspace - quiet.kspace).flatten(2)
     assert noisy.noise_std.shape == (3, 2, NZ, N)
     level = 2**0.5 * noisy.noise_std[0, 0, 0, 0]
     assert float(noise.abs().square().mean().sqrt()) == pytest.approx(level, rel=0.02)
-    flat = noise.flatten(0, 1)
-    assert all(not torch.equal(flat[i], flat[j]) for i in range(6) for j in range(i))
+    # No play has the noise of another, of this scan or of that with the next seed.
+    flat = torch.cat([noise, (following.kspace - quiet.kspace).flatten(2)]).flatten(0, 1)
+    assert len(flat) == 12
+    shared = (flat @ flat.mH).abs() / flat.abs().square().sum(1)
+    assert float((shared - torch.eye(12)).abs().max()) < 0.1
     one = acquire_volume_phase_contrast(
         layers, SCANNER, flow=replace(flow, frame=1), axes=("z",), **SCAN
     )

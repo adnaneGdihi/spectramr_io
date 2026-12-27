@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import _native
 from spectramr_io.phase_contrast import PhaseContrast, encoding_files, pooled_truth
 from spectramr_io.volume_flow import VolumeFlow
 
@@ -113,7 +114,9 @@ def acquire_volume_phase_contrast(
             full[:, at] = shot.signal.unflatten(1, (-1, nx))
             full = full.flatten(1)
             if noise_seed is not None:
-                full = noisy(full, level, (noise_seed + p * len(files) + e) % 2**64, threads)
+                # Derived, so that scans of consecutive seeds share no noise.
+                seed = _native.derive_seed(noise_seed, "phase_contrast_volume", [p, e])
+                full = noisy(full, level, seed, threads)
             whole = replace(
                 shot, signal=full, samples=[nx] * (nz * ny), noise_std=np.full(nz * ny, level)
             )
