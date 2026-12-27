@@ -34,6 +34,8 @@ the next pulse; blood stays on its streamline (no mixing, no turbulence).
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
@@ -52,6 +54,8 @@ _CHUNK = 64
 _PLACES = 8
 #: Phases whose enhancement a flow keeps, of 24 bytes a cell each.
 _KEPT = 32
+#: Bytes that the histories of an irregular rhythm may take when kept, and cells whose histories are made at once.
+_BEATS, _TOGETHER = 1 << 29, 1 << 16
 
 
 def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
@@ -101,6 +105,14 @@ def instants(
     ], which
 
 
+class Instants(NamedTuple):
+    """Many :class:`Instant` as arrays, for a flow that :meth:`VolumeFlow.many` made for them."""
+
+    frame: np.ndarray
+    beat: np.ndarray
+    pace: np.ndarray
+
+
 def _same(a: Any, b: Any) -> bool:
     import torch
 
@@ -124,7 +136,8 @@ class VolumeFlow:
     it begins. ``wall``, a ``vessel_wall.Wall``, are walls that move.
 
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
-    and with ``frame=None`` each readout takes the frame its excitation falls in. Without a
+    and with ``frame=None`` each readout takes the frame its excitation falls in, at the seconds ``clock_s`` of
+    each excitation of the sequence, or without them at the times of the file. Without a
     ``heartbeat`` the flow is steady at ``frame``, or with ``frame=None`` at the mean over the beat."""
 
     shape: tuple[int, int, int]
@@ -142,6 +155,7 @@ class VolumeFlow:
     spread: Any = None
     onset_cm_s: Any = None
     wall: Any = None
+    clock_s: Any = None
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
     # A ``wall_history.Drift``: what moving walls do to the way of the blood.
@@ -178,6 +192,14 @@ class VolumeFlow:
             raise ValueError(
                 "VolumeFlow: a frame is a phase of a regular beat; beats_ms needs frame=None"
             )
+        if self.clock_s is not None:
+            clock = np.array(self.clock_s, dtype=np.float64)
+            if self.heartbeat is None or self.frame is not None or clock.ndim != 1:
+                raise ValueError(
+                    "VolumeFlow: clock_s (excitation,) needs a heartbeat and frame=None"
+                )
+            clock.setflags(write=False)
+            object.__setattr__(self, "clock_s", clock)
         if self.wall is not None and self.wall.heartbeat != self.heartbeat:
             raise ValueError(
                 "VolumeFlow: the walls move with another heartbeat; call vessel_flow again"
@@ -217,8 +239,68 @@ class VolumeFlow:
             wall=None if self.wall is None else self.wall.only(own),
         )  # fmt: skip
 
-    def axis_cm_s(self, frame: int | Instant | None) -> np.ndarray:
+    def at_clock(self, clock_s: Any) -> VolumeFlow:
+        """The flow whose excitations happen at ``clock_s``. It keeps its histories with this one."""
+        out = replace(self, clock_s=clock_s)
+        object.__setattr__(out, "_last", self._last)
+        return out
+
+    def _but(self, **fields: Any) -> VolumeFlow:
+        """A copy with other ``fields`` for speeds and histories, unchecked."""
+        out = copy(self)
+        for name, value in {"_last": {}, "_drift": None, **fields}.items():
+            object.__setattr__(out, name, value)
+        return out
+
+    def many(self, states: Sequence[Instant]) -> tuple[VolumeFlow, Instants]:
+        """This flow once for each of ``S`` ``states``, as one of ``S n`` cells in ``S`` times the vessels, and what
+        to give it as ``frame``. It serves speeds and histories, not a scan."""
+        import torch
+
+        count, vessels = len(states), len(self.waves_cm_s)
+        n = len(self.cells)
+        shift = torch.arange(count, device=self.vessel.device).repeat_interleave(n) * vessels
+        rows = {
+            "vessel": self.vessel.repeat(count) + shift, "travel_mm": self.travel_mm.repeat(1, count),
+            "onward_mm": None if self.onward_mm is None else self.onward_mm.repeat(1, count),
+            "spread": None if self.spread is None else self.spread.repeat(count),
+            "onset_cm_s": None if self.spread is None else np.tile(self.onset_cm_s, count),
+            "wall": None if self.wall is None else self.wall.many(count),
+        }  # fmt: skip
+        return self._but(**rows), Instants(*(np.array(v) for v in zip(*states, strict=True)))
+
+    def histories(self, states: Sequence[Instant], *, tr_s: float, flip_rad: Any, t1_s: Any) -> Any:
+        """``(state, n)`` float32: :meth:`enhancement` of many ``states`` at once. They are kept while they
+        take less than ``_BEATS`` bytes: phases and encodings of a scan share most."""
+        import torch
+
+        n = len(self.cells)
+        code = np.array([(s.beat + self.heartbeat.before) * self.frames + s.frame for s in states])
+        last = self._last.get("beats")
+        if not last or last[0] != tr_s or not all(map(_same, last[1], (flip_rad, t1_s))):
+            last = tr_s, (flip_rad.clone(), t1_s.clone()), {}, []
+        _, _, place, blocks = last
+        new = [i for i, c in enumerate(code.tolist()) if c not in place]
+        # Moving walls need four times the memory.
+        step = max(1, (_TOGETHER if self.wall is None else _TOGETHER // 4) // max(n, 1))
+        for i in range(0, len(new), step):
+            some = new[i : i + step]
+            flow, at = self.many([states[j] for j in some])
+            own = [v.repeat(len(some)) for v in (flip_rad, t1_s)]
+            out = flow._enhancement(at, tr_s, *own).float().view(len(some), n)
+            place.update({int(code[j]): len(place) + k for k, j in enumerate(some)})
+            blocks.append(out)
+        blocks[:] = [torch.cat(blocks)] if len(blocks) > 1 else blocks
+        if blocks[0].nbytes <= _BEATS:
+            self._last["beats"] = last
+        else:
+            self._last.pop("beats", None)
+        return blocks[0][torch.tensor([place[c] for c in code.tolist()], device=self.vessel.device)]
+
+    def axis_cm_s(self, frame: int | Instant | Instants | None) -> np.ndarray:
         """``(vessel,)`` the speed on each axis at ``frame``; None: the mean over the beat."""
+        if isinstance(frame, Instants):
+            return (self.waves_cm_s[:, frame.frame] * frame.pace).T.ravel()
         if isinstance(frame, Instant):
             return self.waves_cm_s[:, frame.frame] * frame.pace
         return self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
@@ -243,6 +325,10 @@ class VolumeFlow:
 
     def taken(self) -> VolumeFlow:
         """The flow of the blood that moving walls let into the cells around the vessels, at this ``frame``."""
+        if self.clock_s is not None:
+            still = replace(self, clock_s=None)
+            object.__setattr__(still, "_last", self._last)
+            return still.taken().at_clock(self.clock_s)
         if "taken" not in self._last:  # kept, as it keeps its own history
             self._last["taken"] = replace(
                 self.wall.taken, waves_cm_s=self.waves_cm_s, heartbeat=self.heartbeat,
@@ -298,6 +384,15 @@ class VolumeFlow:
         back = np.arange(pulses + 1) * float(tr_s)
         if self.heartbeat is None or frame is None:
             return 10.0 * self.axis_cm_s(frame)[:, None] * back
+        if isinstance(frame, Instants):
+            clock = BeatClock(self.heartbeat, self.frames, frame.beat, frame.frame, back[-1])
+            speed = waves[:, None] * clock.pace
+            if scale is not None:
+                speed[:, clock.early :] *= scale[1] / scale[0][:, None]
+            ways = np.stack([10.0 * clock.way(v, back) for v in speed], 1)  # (state, vessel, pulse)
+            onward = (waves >= 0).all(1)
+            ways[:, onward] = np.maximum.accumulate(ways[:, onward], axis=2)
+            return ways.reshape(-1, len(back))
         if isinstance(frame, Instant):
             clock = BeatClock(self.heartbeat, self.frames, frame.beat, frame.frame, back[-1])
             speed = waves[:, None] * clock.pace
@@ -345,7 +440,10 @@ class VolumeFlow:
             return still._enhancement(frame, tr_s, flip_rad, t1_s)
         turning = np.flatnonzero((self.waves_cm_s < 0).any(axis=1))
         if len(turning):
-            own = torch.isin(self.vessel, torch.as_tensor(turning, device=self.vessel.device))
+            own = torch.isin(
+                self.vessel % len(self.waves_cm_s),
+                torch.as_tensor(turning, device=self.vessel.device),
+            )
             out = torch.ones_like(t1_s, dtype=torch.float64)
             for some, seen in ((~own, self._one_way), (own, self._back_and_forth)):
                 if bool(some.any()):
@@ -374,16 +472,26 @@ class VolumeFlow:
             moved = self.moved_mm(frame, tr_s, count)
         else:
             moved, reach = drift.bounds(reach)[0], reach * drift.widest
+        few = isinstance(frame, Instants) and drift is None
         over = np.flatnonzero((moved >= reach).all(0))
         count = min(count, int(over[0])) if len(over) else count
-        if drift is None:
-            edges = torch.as_tensor(moved[:, : count + 1], device=a.device)[vessel].T
+        rows = torch.as_tensor(moved[:, : count + 1], device=a.device)
+        if few:
+            edges = rows.T
+        elif drift is None:
+            edges = rows[vessel].T
         else:  # blood that left has gone
             face = torch.where(fresh, (near + far) / 2, 0.0)
             edges = drift(slice(0, count + 1), face).cummax(0)[0]
         excess = torch.zeros_like(a)
         for i in range(0, count, _CHUNK):
             at = edges[i : i + _CHUNK + 1]
+            if few:  # most cells are filled in a few pulses
+                own = torch.nonzero((far > at[0][vessel]) & (near < at[-1][vessel]))[:, 0]
+                n = torch.arange(i, i + len(at) - 1, device=a.device, dtype=torch.float64)
+                held = torch.minimum(far[own], at[:, vessel[own]]).clamp_min(near[own]).diff(dim=0)
+                excess[own] += (a[own] ** n[:, None] * held).sum(0)
+                continue
             n = torch.arange(i, i + len(at) - 1, device=a.device, dtype=torch.float64)
             held = torch.minimum(far, at).clamp_min(near).diff(dim=0)
             excess += (a ** n[:, None] * held).sum(0)

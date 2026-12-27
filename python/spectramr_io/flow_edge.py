@@ -38,14 +38,14 @@ class Edges:
     low: np.ndarray
     high: np.ndarray
 
-    def lost(self, j: int, where_m: Any, v_m_s: Any) -> Any:
-        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` has
-        carried out of the field of view by readout ``j``."""
+    def lost(self, j: int, where_m: Any, v_m_s: Any, times: Any = 1.0) -> Any:
+        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` ``times`` as fast,
+        a number or ``(..., n)``, has carried out of the field of view by readout ``j``."""
         import torch
 
         step = torch.as_tensor(self.step[j], device=v_m_s.device)
         at = step @ where_m.double()
-        then = at + step @ v_m_s.double() * float(self.t_s[j])
+        then = at + step @ v_m_s.double() * times * float(self.t_s[j])
         low, high = float(self.low[j]), float(self.high[j])
         return (at >= low) & (at <= high) & ((then < low) | (then > high))
 

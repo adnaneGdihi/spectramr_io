@@ -469,7 +469,7 @@ shorter, is higher than the paper's by that ratio (1.07 instead of 0.85 of a reg
 Two limits. In beats that are not gated, blood has one enhancement for each frame of the beat, that of the middle of the frame: with 8 frames 6 to 13 %
 rms per cell against the true time of each readout; more `frames` lower it. And flow that reverses in a steep vessel
 (60 degrees off z) is followed with 1.4 to 2.9 % rms per cell, its mean within 0.2 %. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
-beat to show and refuses such a rhythm.
+beat to show and refuses such a rhythm; a volume over real beats takes it with `views`.
 
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
@@ -678,7 +678,34 @@ at 3.5 ms), along the phase and partition directions by the velocity times the t
 1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
 
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
-and the history of the blood follows the beat. Not modelled: a scan whose heart rate varies, breathing.
+and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):
+
+```python
+beat = Heartbeat(900.0, beats_ms=(...))   # the RR intervals, at least one for each segment of lines
+flow = vessel_flow(layers, frames=8, heartbeat=beat)
+data = acquire_volume_phase_contrast(layers, scanner, flow=flow, views=6, ...)
+data.record["scan_s"]                     # how long it took
+```
+
+Between two R waves `views` lines, each with all its encodings, are read over and over; every phase then takes the readout
+of each line that is nearest to its middle (`cine.retrospective_plan`). So the lines of a phase come from many beats,
+each with its own stroke, systole and inflow history, and two phases of a short beat may share a readout with its noise. A
+heartbeat without `beats_ms` works too. `sampling` must then be one pattern `(nz, ny)`, and lines that are left out
+make the scan shorter. The truth of a phase is the flow at the mean speed on the axes, the mean area and the mean
+growth of its readouts, over all lines alike; the image weighs the beats of the central lines more, as a real one does. `ScannerErrors(motion=)`
+counts the excitations of the file, not the time of these beats. Not modelled: gating by the breath.
+
+| Checked | |
+| --- | --- |
+| each line of a plug along z in beats of 560 to 1250 ms against its own speed, worked out line by line | 1.3e-5 of what flow adds (the speed of a regular beat: 0.48 off) |
+| equal beats against the ideally gated scan, fixed and moving walls | 2e-6 of what a phase changes; equal to the bit without `beats_ms` |
+| histories of many beats at once against one by one, also with walls and reversal | 1e-6 |
+| volume flow of the truth against the mean over the readouts, strain 15 % | within 0.1 % |
+
+The histories and the sums of all beats are taken together: 48 x 48 x 8 voxels over 64 beats take 1 s on a CPU, as
+long as the ideally gated scan, where one state after the other took 20 s. Between moving walls every pulse of the history is
+followed, which costs more, and with motion, concomitant fields or gradient errors and in `method="played"` the
+states are summed one after the other.
 
 Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the decoded velocity is within
 0.1 cm/s (rms per axis) of the truth inside the lumen when only the blood gives signal. The ringing of the

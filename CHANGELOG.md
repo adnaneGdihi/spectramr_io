@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
   (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
+- `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective
+  gating (`gated_volume`); `beats_ms` was refused.
 - Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction

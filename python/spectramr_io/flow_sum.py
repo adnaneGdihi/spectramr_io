@@ -24,7 +24,17 @@ import numpy as np
 
 from spectramr_io.scanner_factor import skeleton
 
-__all__ = ["TOLERANCE", "AtRest", "Lines", "Motion", "by_line", "lines_of", "phasor", "summed"]
+__all__ = [
+    "TOLERANCE",
+    "AtRest",
+    "Beats",
+    "Lines",
+    "Motion",
+    "by_line",
+    "lines_of",
+    "phasor",
+    "summed",
+]
 
 #: Error the fit may leave in any cell, over its signal at rest, and to which its rows are chosen: at
 #: first and if that is not enough.
@@ -94,6 +104,20 @@ class Motion:
     def of(self, vessel: Any) -> Any:
         """The speeds of cells of the ``vessel`` ``(n,)``."""
         return self.speed[vessel] if self.each is None else self.each
+
+
+@dataclass(frozen=True, eq=False)
+class Beats:
+    """How ``n`` cells move in many states of an irregular rhythm, each of few lines. ``speed`` ``(state, vessel)``
+    m/s; ``row`` ``(m,)`` is the state of each of ``lines`` ``(m,)``, rising; ``cells(states)`` gives the speed of every
+    cell, ``held`` and ``sigma`` or None, all ``(state, n)`` as in :class:`Motion`, and ``sigma`` ``(n,)`` is
+    the largest."""
+
+    speed: Any
+    row: Any
+    lines: Any
+    cells: Callable[[Any], tuple[Any, Any, Any]]
+    sigma: Any = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -183,7 +207,7 @@ def _samples(
     a few cells may be far from all others."""
     import torch
 
-    speeds = torch.cat([speeds, torch.stack([s.speed for s in states])])
+    speeds = torch.cat([speeds, *(torch.atleast_2d(s.speed) for s in states)])
     ends = (speeds.amin(0)[vessel], speeds.amax(0)[vessel]) if reach is None else reach
     most = [unit * v for v in (ends[0].clamp_max(0), ends[1].clamp_min(0))]
     sigma = off.new_zeros((1, off.shape[1])) if widest is None else widest[None]
@@ -235,6 +259,43 @@ def _groups(pieces: list, most: int) -> Iterator[list]:
     yield held
 
 
+def _by_beat(
+    state: Beats, lines: Lines, x_rows: tuple, still: Any, where_m: Any, unit: Any, weights: Any, tiles: _Tiles,
+    to_x: Any,
+) -> Any:  # fmt: skip
+    """:func:`summed` for the lines of ``state``, each at its own speeds. ``x_rows`` are ``k_x`` and the moments of the
+    chosen samples, and the cells are in the order of ``tiles``."""
+    import torch
+
+    (kx, moment), coils = x_rows, weights.shape[1]
+    out = to_x.new_zeros((len(state.lines), coils, to_x.shape[-1]))
+    y, z = lines.y[lines.at_y[state.lines]], lines.z[lines.at_z[state.lines]]
+    by_x: dict[int, list] = {}
+    for a, b, x, _ in tiles.pieces:
+        by_x.setdefault(x, []).append(torch.arange(a, b, device=kx.device))
+    owns = [(x, torch.cat(parts)) for x, parts in by_x.items()]
+    amount = weights[:, :, 0].T
+    size = 8 * unit.shape[1] * max(len(kx) + coils, 1)
+    for some in torch.arange(len(state.lines), device=kx.device).split(max(1, _BYTES // size)):
+        rows, back = torch.unique(state.row[some], return_inverse=True)
+        speed, held, sigma = (None if v is None else v[:, tiles.order] for v in state.cells(rows))
+        # Each cell in the chosen samples (state, cell, sample), and in the middle of each line (line, cell).
+        turn = kx[:, None] * tiles.off[0] + moment[:, None] * (unit[0] * speed)[:, None]
+        read = phasor(turn) * still * held[:, None].float()
+        ky, my, kz, mz = (v[some, None] for v in (*y.T, *z.T))
+        turn = ky * where_m[1] + kz * where_m[2]
+        middle = phasor(turn + (my * unit[1] + mz * unit[2]) * speed[back])
+        if sigma is not None:
+            read *= (-2.0 * (math.pi * moment[:, None] * sigma[:, None]).square()).exp().float()
+            fade = (my.square() + mz.square()) * sigma[back].square()
+            middle *= (-2.0 * math.pi**2 * fade).exp().float()
+        read = read.mT
+        for x, own in owns:
+            left = middle[:, None, own] * amount[:, own]
+            out[some] += torch.bmm(left, read[:, own][back]) @ to_x[x]
+    return out
+
+
 def summed(
     lines: Lines, kx: Any, gained: Any, where_m: Any, unit: Any, vessel: Any, weights: Any,
     at_rest: AtRest, states: Sequence[Motion], speeds: Any, widest: Any = None,
@@ -272,6 +333,10 @@ def summed(
 
     still, coils, nz = at_rest.along(at_x, order, False), weights.shape[1], len(lines.z)
     for state in states:
+        if isinstance(state, Beats):
+            at = (kx[at_x], moment[at_x])
+            yield _by_beat(state, lines, at, still, where_m[:, order], unit, weights, tiles, to_x)
+            continue
         v = unit * (state.speed[vessel] if state.each is None else state.each[order])
         sigma = None if state.sigma is None else state.sigma[order]
         read = still * _factors(kx[at_x], off_x, moment[at_x], v[0], sigma)

@@ -144,6 +144,13 @@ class Wall:
         rows = {n: getattr(self, n)[own] for n in ("kind", "gain", "stored", "before", "room")}
         return replace(self, **rows, source=None if self.source is None else self.source[own])
 
+    def many(self, count: int) -> Wall:
+        """These walls ``count`` times, for ``VolumeFlow.many``."""
+        rows = {
+            n: getattr(self, n).repeat(count) for n in ("kind", "gain", "stored", "before", "room")
+        }
+        return replace(self, **rows)
+
     def _at(self, rows: np.ndarray, vessel: Any, frame: int | slice | list | None) -> Any:
         """``(n,)``, or ``(frame, n)`` of a slice or a list."""
         import torch
@@ -156,6 +163,8 @@ class Wall:
         if self.beats is None or frame is None:
             return self._at((self.area, self.rate)[which], vessel, frame)
         beat = frame.beat + self.heartbeat.before
+        if isinstance(beat, np.ndarray):  # (state, vessel)
+            return self._at(self.beats[which][:, beat, frame.frame].T.reshape(-1, 1), vessel, 0)
         return self._at(self.beats[which, :, beat], vessel, frame.frame)
 
     def share(self, vessel: Any, frame: Any) -> Any:
@@ -199,6 +208,10 @@ class Wall:
         """``(n,)`` what multiplies ``VolumeFlow.unit`` at ``frame``, for the waveforms ``waves_cm_s``."""
         if frame is None:
             return self._speeds(vessel, waves_cm_s, None)
+        if self.beats is not None and isinstance(frame.beat, np.ndarray):
+            axis = (waves_cm_s[:, frame.frame] * frame.pace).T.reshape(-1, 1)
+            axis = self._at(axis, vessel, 0) + self._curve(1, vessel, frame) * self.stored
+            return self.stretch(vessel, frame) * axis
         if self.beats is not None:
             return self._speeds(vessel, waves_cm_s * frame.pace, frame)
         return self._beat(vessel, waves_cm_s)[0][frame]
@@ -218,11 +231,9 @@ class Wall:
             for name in ("travel_mm", "onward_mm") if (way := getattr(flow, name)) is not None
         }  # fmt: skip
         if frame is None or flow.heartbeat is None:  # the mean over the beat, which stores nothing
-            return replace(flow, wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
-        out = replace(flow, wall=None, **ways)
+            return flow._but(wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
         sigma = torch.ones_like(gain) if self.plug else (2.0 * self.gain * gain).clamp(0.0, 2.0)
-        object.__setattr__(out, "_drift", Drift(self, sigma, self.stored))
-        return out
+        return flow._but(wall=None, _drift=Drift(self, sigma, self.stored), **ways)
 
     def area_back(self, frame: Any, back_s: np.ndarray) -> np.ndarray:
         """``(vessel, time)``: the area of each lumen ``back_s`` before ``frame``."""
@@ -232,7 +243,10 @@ class Wall:
         else:
             clock = BeatClock(h, frames, frame.beat, frame.frame, back_s[-1])
             share, stroke = clock.beats(back_s)
-        return (1.0 + self.strain[:, None] * stroke * distension(share)[0]) ** 2
+        # An axis of states in front goes with the vessels.
+        wide = stroke * distension(share)[0]
+        area = (1.0 + self.strain[:, None] * wide[..., None, :]) ** 2
+        return area.reshape(-1, len(back_s))
 
 
 def _areas(

@@ -39,9 +39,9 @@ def paces(h: Heartbeat, frames: int) -> np.ndarray:
 
 class BeatClock:
     """The real beats of an irregular rhythm for ``back_s`` seconds before the middle of ``frame`` in ``beat``;
-    before the list every beat was regular."""
+    before the list every beat was regular. Both may be arrays ``(state,)``, an axis in front of all that is given back."""
 
-    def __init__(self, h: Heartbeat, frames: int, beat: int, frame: int, back_s: float) -> None:
+    def __init__(self, h: Heartbeat, frames: int, beat: Any, frame: Any, back_s: float) -> None:
         b, usual = _beats(h), h.rr_ms * 1e-3
         n = len(b["rr"])
         self.early = early = math.ceil((back_s + usual) / usual)
@@ -56,7 +56,7 @@ class BeatClock:
         # The speed is constant between the edges of the frames, in time and so over a knot too.
         self.at = np.interp(self.edges, knots, clock)
         at_frame = (beat + early + h.before) * frames + frame
-        self.now = (self.at[at_frame] + self.at[at_frame + 1]) / 2
+        self.now = (self.at[at_frame] + self.at[at_frame + 1])[..., None] / 2
         self.pace = np.concatenate([np.ones((early, frames)), paces(h, frames)])
         self.stroke = np.concatenate([np.ones(early), b["stroke"]])
         self.first = -early - h.before
