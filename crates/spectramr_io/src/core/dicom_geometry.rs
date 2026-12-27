@@ -37,6 +37,9 @@ pub struct Volume {
     pub spacing: Option<Spacing>,
 }
 
+/// What a volume must state for its voxels to have a place in space, as refusals print it.
+pub const PLACE: &str = "position, orientation, pixel spacing or, for one slice, slice thickness";
+
 /// The RAS affine of the (x, y, z) = (column, row, slice) array whose (row, column, slice) voxels
 /// `a` places in LPS, and back again: the change is its own inverse.
 pub fn xyz_affine(a: &Affine) -> Affine {

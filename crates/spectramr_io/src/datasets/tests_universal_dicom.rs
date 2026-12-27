@@ -2,6 +2,7 @@
 //! as `(1, X, Y, Z)` in the plan's float dtype with its RAS affine; the map directories' `image` in
 //! the reader's order; and the refusals (missing, corrupt, no place in space).
 
+use super::super::core::dicom_geometry::PLACE;
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
 use super::super::sample::Array;
@@ -145,10 +146,7 @@ fn missing_corrupt_and_unpositioned_reads_raise() {
         let Err(Error::Unsupported(m)) = read(&one, k, &p) else {
             panic!("an unpositioned file must be refused")
         };
-        assert!(
-            m.contains("without the position") && m.contains("s1.dcm"),
-            "{m}"
-        );
+        assert!(m.contains(PLACE) && m.contains("s1.dcm"), "{m}");
     }
     std::fs::remove_dir_all(&d).unwrap();
 }

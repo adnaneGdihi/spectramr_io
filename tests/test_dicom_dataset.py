@@ -197,6 +197,14 @@ def test_the_files_to_stage_are_those_the_items_read(tmp_path):
     assert [str(f) for f in read.dicom_files(str(low))] == want[: SHAPE[2]]
 
 
+def test_the_map_folders_to_stage_are_listed_by_file_too(tmp_path):
+    t1, t2 = (write(tmp_path / n, phantom(), ras()) for n in ("t1", "t2"))
+    options = [("layout", "maps"), ("target_maps", ["T1"]), ("units", "physical")]
+    d = index("volume", [(t2, None, (("map:T1", t1),), [])], options)
+    want = [str(f) for s in (t1, t2) for f in sorted(s.iterdir())]
+    assert native.staged_first_use(d, [0]) == want
+
+
 def test_a_staged_folder_serves_its_copies(tmp_path):
     s = write(tmp_path / "s", phantom(), ras())
     time.sleep(2.1)

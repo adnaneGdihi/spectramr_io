@@ -87,11 +87,11 @@ fn parse_all(files: &[PathBuf]) -> Res<Vec<Header>> {
     let read = scoped_par::try_map(files, |f| {
         let src = Source::file(f);
         let h = src.open()?;
-        let (head, have) = h.head()?;
-        if is_part10(&head) {
-            header_in(&h, &head, have, false).map(Ok)
+        let head = h.head()?;
+        if is_part10(&head.bytes) {
+            header_in(&h, &head, false).map(Ok)
         } else {
-            Ok(Err(have))
+            Ok(Err(head.len))
         }
     })?;
     let named = files.iter().zip(&read);

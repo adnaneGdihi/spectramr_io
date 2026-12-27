@@ -1,7 +1,6 @@
 //! Node-local copies from Python (`core::staged`): register a finished copy, read the counters, and
 //! list the files a pass opens in the order it opens them.
 
-use super::super::datasets::specs_files::DICOM_SERIES;
 use super::core::dicom_series;
 use super::core::error::Error;
 use super::core::read_cache::FileId;
@@ -93,10 +92,7 @@ fn staged_first_use(
             }
         }
     }
-    if index.index().family == DICOM_SERIES.name {
-        return py.detach(|| in_folders(out)).map_err(err);
-    }
-    Ok(out)
+    py.detach(|| in_folders(out)).map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

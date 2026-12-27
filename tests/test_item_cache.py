@@ -165,6 +165,18 @@ def test_an_unknown_policy_and_a_changed_budget_raise():
     assert r.stdout.split() == ["policy", "budget"], r.stderr[-800:]
 
 
+def test_the_memo_budget_is_set_once_and_stated():
+    code = (
+        "import spectramr_io as n\n"
+        "n.reader_cache_configure_memo(456)\n"
+        "try:\n    n.reader_cache_configure_memo(457)\nexcept ValueError: print('budget')\n"
+        "print(n.reader_cache_provenance()['memo_budget_bytes'])\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       timeout=60, check=False)
+    assert r.stdout.split() == ["budget", "456"], r.stderr[-800:]
+
+
 def test_provenance_states_what_each_tier_was_configured_with():
     code = (
         "import json, spectramr_io as n\n"

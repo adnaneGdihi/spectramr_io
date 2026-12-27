@@ -15,7 +15,7 @@
 //! Equivalence: bitwise the reader's samples, permuted. Peak memory: the read selection plus
 //! one converted copy.
 
-use super::super::core::dicom_geometry::xyz_affine;
+use super::super::core::dicom_geometry::{PLACE, xyz_affine};
 use super::super::core::dicom_one;
 use super::super::core::dicom_plan::Plan;
 use super::super::core::error::Result;
@@ -42,11 +42,7 @@ fn decoded(src: Plan) -> Result<Array<'static>> {
 pub(super) fn volume(p: &Pick<'_>, plan: &PrecisionPlan) -> Result<(Array<'static>, Affine)> {
     let src = dicom_one::open(Path::new(p.path), p.volume, p.slice)?;
     let Some(affine) = src.affine else {
-        let what = format!(
-            "{:?}, a DICOM volume without the position, orientation, pixel spacing or, for one \
-             slice, slice thickness that place its voxels,",
-            p.path
-        );
+        let what = format!("{:?}, a DICOM volume without {PLACE},", p.path);
         return Err(Refusal::not_served(CLASS, &what, None).into());
     };
     let raw = decoded(src)?;

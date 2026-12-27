@@ -114,7 +114,7 @@ fn copy(src: &Source, to: &mut Obj) -> Res<()> {
         ));
     }
     let h = src.open()?;
-    let (head, _) = h.head()?;
+    let head = h.head()?.bytes;
     let from = first_framing(&h, &head, false, |f| parse(&h, f, true))?;
     let set = text(&from, tags::SPECIFIC_CHARACTER_SET);
     if let Some(s) = set.as_deref().filter(|s| !CHARSETS.contains(s)) {

@@ -37,9 +37,8 @@ fn a_slice_is_the_slice_of_the_volume_and_keeps_the_headers() {
     let d = series("one_slice");
     let whole = open(&d, None, None).unwrap();
     assert_eq!(whole.out_shape, [3, 2, 3]);
-    assert!(!kept(&d));
-    assert_eq!([first(&d, 0), first(&d, 2), first(&d, -1)], [100, 300, 300]);
     assert!(kept(&d));
+    assert_eq!([first(&d, 0), first(&d, 2), first(&d, -1)], [100, 300, 300]);
     assert!(open(&d, None, Some(3)).is_err());
     std::fs::remove_dir_all(&d).unwrap();
 }
@@ -52,6 +51,22 @@ fn a_rewritten_slice_file_is_read_again_under_its_new_header() {
     // In place, so the folder's own identity stays: only the file's tells.
     write(&d, "b.dcm", Some(9), NATIVE_SYNTAXES[1]);
     assert_eq!([first(&d, 1), first(&d, 2)], [300, 900]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The InstanceNumbers of the whole volume, in slice order.
+fn instances(d: &Path) -> Vec<Option<i64>> {
+    let p = open(d, None, None).unwrap();
+    p.picked.iter().map(|s| p.files[s.file].instance).collect()
+}
+
+#[test]
+fn a_whole_volume_checks_every_file_of_its_own() {
+    let d = series("one_whole");
+    assert_eq!(instances(&d), [Some(1), Some(2), Some(3)]);
+    assert!(kept(&d));
+    write(&d, "b.dcm", Some(9), NATIVE_SYNTAXES[1]);
+    assert_eq!(instances(&d), [Some(1), Some(3), Some(9)]);
     std::fs::remove_dir_all(&d).unwrap();
 }
 

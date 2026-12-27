@@ -65,13 +65,15 @@ fn describe(files: &[Header], g: &Group) -> Attrs {
 /// One volume: its own headers only, so that a series of many volumes is not copied per volume.
 pub struct Volume {
     pub name: String,
+    /// How many volumes its file or folder holds.
+    pub held: usize,
     pub files: Arc<Vec<Header>>,
     slices: Vec<Slice>,
     record: Attrs,
 }
 
 impl Volume {
-    pub(super) fn of(files: &[Header], g: &Group) -> Self {
+    fn of(files: &[Header], g: &Group, held: usize) -> Self {
         let mut used: Vec<usize> = g.slices.iter().map(|s| s.file).collect();
         used.sort_unstable();
         used.dedup();
@@ -81,6 +83,7 @@ impl Volume {
         };
         Volume {
             name: g.name.clone(),
+            held,
             slices: g.slices.iter().map(place).collect(),
             files: Arc::new(used.iter().map(|&f| files[f].clone()).collect()),
             record: describe(files, g),
@@ -184,14 +187,15 @@ pub fn one(src: &Source, name: Option<&str>) -> Res<Volume> {
             ));
         }
     };
-    Ok(Volume::of(&files, g))
+    Ok(Volume::of(&files, g, groups.len()))
 }
 
 /// Every volume of the folder `dir`; none when it holds no DICOM file.
 pub fn all(dir: &Path) -> Res<Vec<Volume>> {
     let files = any_headers(dir)?;
     let groups = split(&files)?;
-    Ok(groups.iter().map(|g| Volume::of(&files, g)).collect())
+    let of = |g| Volume::of(&files, g, groups.len());
+    Ok(groups.iter().map(of).collect())
 }
 
 /// The read plans of the volumes called `wanted`, in that order; `None` is all of them.
@@ -214,7 +218,7 @@ pub fn open(
         None => groups.iter().collect(),
     };
     let plan = |g: &Group| {
-        let p = Volume::of(&files, g).plan(src.label(), index, float, rescale)?;
+        let p = Volume::of(&files, g, groups.len()).plan(src.label(), index, float, rescale)?;
         Ok((g.name.clone(), p))
     };
     let mut plans = picked.into_iter().map(plan).collect::<Res<Vec<_>>>()?;
