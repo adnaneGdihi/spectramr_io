@@ -15,6 +15,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   reads one and `read.read_dicom_volumes` all. Siemens mosaics are cut into their slices.
 - DICOM pixels compressed with RLE, JPEG lossless, JPEG-LS lossless and JPEG 2000 lossless are read.
 - The minimum Rust version is 1.92 (was 1.89), which the new dependency `hayro-jpeg2000` needs.
+- Sequence families `radial` (uniform or golden angle, optional half spokes) and `spiral`
+  (time-optimal Archimedean interleaves), written with arbitrary gradient shapes. See
+  `docs/scanner-twin.md`.
 - Functional twin: BOLD task and resting-state experiments on the simulated brain
   (`functional_series`), with true activation maps, courses and design, nuisances and head motion;
   `functional_tissue.t2_prime_map` gives tissue an R2'. See `docs/functional-twin.md`.

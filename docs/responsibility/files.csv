@@ -2273,6 +2273,12 @@ python/spectramr_io/sequence_blocks.py,218,py,impl,R-TWIN-002,The blocks of a Ca
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,233,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_blocks.py,295,py,impl,R-TWIN-040,The blocks of a Pulseq file
+python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
+python/spectramr_io/sequence_entries.py,207,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
+python/spectramr_io/sequence_library.py,278,py,owner,R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
+python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
