@@ -91,6 +91,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   protocol reads nothing anew and reuses its plan on CUDA. The pulses `echo_moments` returns hold
   `excitation` and `refocusing` only.
 - `PhaseContrast.noise_std`: the noise level of every line, given without a `noise_seed` too.
+- Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
+  `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
+  Levenberg-Marquardt engine now holds up to 8 parameters.
 
 ## [0.1.0]
 

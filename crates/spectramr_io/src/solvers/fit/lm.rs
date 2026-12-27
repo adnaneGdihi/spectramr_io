@@ -7,12 +7,12 @@ use crate::solvers::space::{Norm, Op, Status, per};
 
 /// Why a voxel is not valid: 0 valid, 1 a zero or floored sample, 2 a parameter on a bound, 3 the
 /// model does not fit, 4 two frequency aliases fit alike, 5 `max_iter` reached.
-pub(super) const REASON: OutputSpec = map("reason", "arbitrary");
+pub(in crate::solvers) const REASON: OutputSpec = map("reason", "arbitrary");
 /// Trial steps the voxel's fit took.
-pub(super) const ITERATIONS: OutputSpec = map("iterations", "arbitrary");
+pub(in crate::solvers) const ITERATIONS: OutputSpec = map("iterations", "arbitrary");
 
 /// A variance map, returned with `variance=True`.
-pub(super) const fn var(name: &'static str, unit: &'static str) -> OutputSpec {
+pub(in crate::solvers) const fn var(name: &'static str, unit: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,
@@ -21,7 +21,7 @@ pub(super) const fn var(name: &'static str, unit: &'static str) -> OutputSpec {
     }
 }
 
-pub(super) const FLOOR: ParamSpec = ParamSpec {
+pub(in crate::solvers) const FLOOR: ParamSpec = ParamSpec {
     name: "eps",
     ty: Ty::Number,
     default: Default::Number(1e-6),
@@ -29,7 +29,7 @@ pub(super) const FLOOR: ParamSpec = ParamSpec {
     doc: "A voxel with a sample at most eps times its peak (a zero or floored echo) is invalid.",
 };
 
-pub(super) const VARIANCE: ParamSpec = ParamSpec {
+pub(in crate::solvers) const VARIANCE: ParamSpec = ParamSpec {
     name: "variance",
     ty: Ty::Bool,
     default: Default::Bool(false),
@@ -37,9 +37,9 @@ pub(super) const VARIANCE: ParamSpec = ParamSpec {
     doc: "Return the _var maps, |r|^2 / dof (J^T J)^-1; NaN without a degree of freedom.",
 };
 
-pub(super) const STOP: [ParamSpec; 3] = stop(50);
+pub(in crate::solvers) const STOP: [ParamSpec; 3] = stop(50);
 
-pub(super) const fn stop(max_iter: i64) -> [ParamSpec; 3] {
+pub(in crate::solvers) const fn stop(max_iter: i64) -> [ParamSpec; 3] {
     [
         ParamSpec {
             name: "max_iter",
@@ -66,7 +66,7 @@ pub(super) const fn stop(max_iter: i64) -> [ParamSpec; 3] {
 }
 
 /// `max_iter`, `gtol`, `xtol` of a row that iterates.
-pub(super) fn stopping(method: &str, p: &Params) -> Result<(u32, f64, f64)> {
+pub(in crate::solvers) fn stopping(method: &str, p: &Params) -> Result<(u32, f64, f64)> {
     let max_iter = p.count("max_iter")?;
     if max_iter > 1000 {
         return Err(Error::Value(format!(
@@ -79,7 +79,7 @@ pub(super) fn stopping(method: &str, p: &Params) -> Result<(u32, f64, f64)> {
 /// Runs `job` with `lower, upper` per parameter and the model's constants (`None` while
 /// measuring), deals its planes to `out` and records the item: its status is `max_iter` if any
 /// voxel ran out of iterations, its iterations the most a voxel took.
-pub(super) fn solve<S: Ops>(
+pub(in crate::solvers) fn solve<S: Ops>(
     s: &S,
     job: &Lm,
     bounds: &[(f64, f64)],
@@ -97,7 +97,7 @@ pub(super) fn solve<S: Ops>(
 }
 
 /// [`solve`] with the table already in one buffer, its `2 MAX_LM` slots of the bounds empty.
-pub(super) fn solve_built<S: Ops>(
+pub(in crate::solvers) fn solve_built<S: Ops>(
     s: &S,
     job: &Lm,
     bounds: &[(f64, f64)],
@@ -124,7 +124,7 @@ pub(super) fn solve_built<S: Ops>(
 }
 
 /// The item's status, iterations and valid share from its `valid`, `reason` and `iterations` maps.
-pub(super) fn status<S: Ops>(
+pub(in crate::solvers) fn status<S: Ops>(
     s: &S,
     plane: (usize, usize),
     (valid, why, iterations): (&S::Vector, &S::Vector, &S::Vector),

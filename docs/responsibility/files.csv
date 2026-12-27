@@ -1451,7 +1451,7 @@ crates/spectramr_io/src/solvers/algo/irgnm.rs,106,shared,impl,R-SOLVERS-004,Iter
 crates/spectramr_io/src/solvers/algo/mod.rs,60,shared,owner,R-SOLVERS-004,Algorithm modules
 crates/spectramr_io/src/solvers/algo/power.rs,92,shared,impl,R-SOLVERS-004,Operator norm: closed bound or power iteration
 crates/spectramr_io/src/solvers/algo/stop.rs,227,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
-crates/spectramr_io/src/solvers/check.rs,295,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
+crates/spectramr_io/src/solvers/check.rs,300,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,273,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/denoised/host.rs,105,cpu,impl,R-SOLVERS-004,A stepped solve on the host
 crates/spectramr_io/src/solvers/denoised/mod.rs,196,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
@@ -2299,3 +2299,18 @@ tests/test_solvers_krylov_cuda.py,138,py,test-support,R-SOLVERS-007,CUDA against
 tests/test_solvers_krylov_stops.py,115,py,test-support,R-SOLVERS-007,the residual the relaxed and split ADMM and spdhg_tv_sense report and a diverging vdamp against float64
 tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
+crates/spectramr_io/src/backend/cuda/solvers/contrast.cu,98,cuda,impl,R-SOLVERS-028,The closed forms on the device.
+crates/spectramr_io/src/backend/cuda/solvers/contrast.rs,71,cuda,impl,R-SOLVERS-028,Launches `ct_formula`.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm_contrast.cu,171,cuda,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models on the device.
+crates/spectramr_io/src/solvers/contrast/asl_buxton.rs,125,cpu,impl,R-SOLVERS-028,`asl_buxton`: the general kinetic model.
+crates/spectramr_io/src/solvers/contrast/asl_cbf.rs,191,cpu,impl,R-SOLVERS-028,`asl_cbf`: the consensus formula.
+crates/spectramr_io/src/solvers/contrast/cest_asym.rs,125,cpu,impl,R-SOLVERS-028,`cest_asym` and the split of offsets into references and spectrum.
+crates/spectramr_io/src/solvers/contrast/cest_lorentzian.rs,167,cpu,impl,R-SOLVERS-028,`cest_lorentzian` and the shared Lorentzian run.
+crates/spectramr_io/src/solvers/contrast/cpu.rs,137,cpu,impl,R-SOLVERS-028,The closed forms on the host.
+crates/spectramr_io/src/solvers/contrast/mod.rs,103,cpu,owner,R-SOLVERS-028,"The lane: `Ops::formula`, the job and the row list."
+crates/spectramr_io/src/solvers/contrast/mtr.rs,57,cpu,impl,R-SOLVERS-028,`mtr`.
+crates/spectramr_io/src/solvers/contrast/mtsat.rs,103,cpu,impl,R-SOLVERS-028,`mtsat` (Helms).
+crates/spectramr_io/src/solvers/contrast/prf_temperature.rs,87,cpu,impl,R-SOLVERS-028,`prf_temperature`.
+crates/spectramr_io/src/solvers/contrast/wassr.rs,68,cpu,impl,R-SOLVERS-028,`wassr`.
+crates/spectramr_io/src/solvers/fit/cpu_lm_contrast.rs,235,cpu,impl,R-SOLVERS-007;R-SOLVERS-028,The Buxton and Lorentzian models of the engine.
+python/spectramr_io/thermometry.py,40,py,owner,R-SOLVERS-029,Drift correction of temperature maps.
