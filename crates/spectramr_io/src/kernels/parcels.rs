@@ -33,8 +33,8 @@ pub struct Scan<'a> {
     /// The lower end of the slice and the thickness of a bin.
     pub low: f32,
     pub width: f32,
-    /// Turns per unit of height that the gradients leave in a repetition.
-    pub spoil: f32,
+    /// Turns per unit of height at the pulse before and at this one, that the gradients in between leave.
+    pub spoil: [f32; 2],
 }
 
 impl Scan<'_> {
@@ -62,7 +62,7 @@ impl Scan<'_> {
     /// Whether the pulses' phases or the gradients turn a parcel, beside what its kind does.
     pub fn turns(&self) -> bool {
         let last = 2 + self.ngroup();
-        self.spoil != 0.0 || self.train.chunks_exact(last + 1).any(|p| p[last] != 0.0)
+        self.spoil != [0.0; 2] || self.train.chunks_exact(last + 1).any(|p| p[last] != 0.0)
     }
 
     /// Values of the result `(kind, wanted, group, 4)`: the signal of the parcels and that of blood at rest (re, im
@@ -112,7 +112,7 @@ impl Scan<'_> {
         {
             return bad("a level lies outside the table");
         }
-        if !self.spoil.is_finite() || self.train.iter().any(|v| !v.is_finite()) {
+        if self.spoil.iter().any(|v| !v.is_finite()) || self.train.iter().any(|v| !v.is_finite()) {
             return bad("the turns must be finite");
         }
         if self.periodic && self.turns() {
@@ -271,7 +271,7 @@ pub fn follow(s: &Scan, threads: usize) -> Result<Vec<f32>> {
                 if turns && q > 0 {
                     let grown = s.train[q * (3 + s.ngroup()) + 2 + s.ngroup()];
                     for ((m, now), last) in m.iter_mut().zip(&at).zip(&before) {
-                        turn(m, grown + s.spoil * 0.5 * (now.3 + last.3));
+                        turn(m, grown + s.spoil[0] * last.3 + s.spoil[1] * now.3);
                     }
                 }
                 let mut sum = [[0f64; 4]; GROUPS];
@@ -315,7 +315,7 @@ mod tests {
             periodic: false,
             low: -1.0,
             width: 2.0,
-            spoil: 0.0,
+            spoil: [0.0; 2],
         }
     }
 
@@ -343,9 +343,14 @@ mod tests {
         assert!((m[1] + 1.0).abs() < 1e-6 && m[0].abs() < 1e-6, "{m:?}");
         // The heights are -0.5 and 0.5 before and after: their mean is 0 and only the phase turns.
         s.due = &[-1, 0];
-        s.spoil = 7.0;
+        s.spoil = [3.5; 2];
         let out = follow(&s, 1).unwrap();
         let y = -(std::f32::consts::TAU * 0.375).sin();
+        assert!((out[1] - y).abs() < 1e-5, "{out:?}");
+        // The height before counts by the first number and the height now by the second: a quarter turn less.
+        s.spoil = [3.75, 3.25];
+        let out = follow(&s, 1).unwrap();
+        let y = -(std::f32::consts::TAU * 0.125).sin();
         assert!((out[1] - y).abs() < 1e-5, "{out:?}");
     }
 
@@ -387,11 +392,11 @@ mod tests {
             Scan { width: 0.0, ..good },
             Scan { levels: 1, ..good },
             Scan {
-                spoil: f32::NAN,
+                spoil: [0.0, f32::NAN],
                 ..good
             },
             Scan {
-                spoil: 1.0,
+                spoil: [1.0; 2],
                 periodic: true,
                 ..good
             },

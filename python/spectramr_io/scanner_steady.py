@@ -39,13 +39,14 @@ _WATER = 3e-9
 class Repetition:
     """The pulses of a sequence: ``before`` the first readout (``flip``, ``phase``, ``dt_s`` each) and, once,
     the one that each line repeats. ``before`` is None where the pulses ahead leave another moment.
-    ``q`` is the moment it leaves, cycles/m along x, y and z, and ``k`` ``(line, sample, 3)`` that of the
+    ``q`` is the moment it leaves, cycles/m along x, y and z, ``m1`` the integral of the moment over it, cycles s/m, and ``k`` ``(line, sample, 3)`` that of the
     samples since their pulse at the times ``t_s``. ``turn`` is the phase of the first line's pulse over the one before, which grows by ``step`` turns a repetition;
     ``receive`` the phase of a pulse over that of its receiver. ``spoiled``: nothing transverse is left."""
 
     flip: float
     tr_s: float
     q: np.ndarray
+    m1: np.ndarray
     turn: float
     step: Fraction
     receive: float
@@ -129,7 +130,8 @@ def repetition(seq: Any, field_t: float, delay_s: tuple[float, float, float]) ->
     ):
         before = None
     return Repetition(
-        flip=math.radians(one["flip_deg"]), tr_s=float(one["dt_s"]), q=q[0], turn=float(turn),
+        flip=math.radians(one["flip_deg"]), tr_s=float(one["dt_s"]), q=q[0],
+        m1=np.mean([p["m1"] for p in body], 0), turn=float(turn),
         step=step, receive=2 * math.pi * float(receive[0]), spoiled=bool(one["spoiled"]), k=k,
         t_s=t[0], dwell_s=float(reads[0]["dwell_s"]), pulse=first, before=before,
         first_phase=float(phases[first]),

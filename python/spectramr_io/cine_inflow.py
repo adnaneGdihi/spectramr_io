@@ -39,9 +39,11 @@ _BEFORE = 6.0
 _TURN, _FLIP = 2e-3, 5e-3
 #: The part of the gains' change that their modes may leave out, and the modes looked for at first.
 _LEFT_OUT, _MODES = 5e-3, 24
-#: Phases that a repetition may leave in RF-spoiled blood, which are followed, and those between which cells are told
-#: apart: the gain is a smooth function of the phase.
-_PHASES, _FINE = 16, 64
+#: Phases that a repetition may leave in RF-spoiled blood, which are followed: of a spoiler of ``_SPREAD`` turns or more across
+#: the slice, and of a weaker one. Between ``_FINE`` cells are told apart.
+_PHASES, _SPREAD, _FINE = (16, 64), 3.0, 64
+#: Signal of a coherence other than the first, over that of the first, from which on a sample must not see it.
+_OTHER = 0.05
 
 
 class Blood(NamedTuple):
@@ -106,6 +108,10 @@ class Inflow:
         #: RF-spoiled: what is transverse is followed, and every cell has the phase its place gives it.
         self._cycled = not self._flat and s.rep.step != 0 and not s.rep.spoiled
         self._s, self._scanner, self._seq, self._threads = s, scanner, seq, threads
+        turns = abs(float(s.rep.q[2])) * float(rest.slice_mm) * 1e-3
+        self._phases = _PHASES[turns < _SPREAD]
+        if self._cycled:
+            self._one_coherence()
         high = [m.record["lv_centre_mm"][2] - m.record["slice_z_mm"] for m in (rest, low)]
         blood = rest.labels == rest.label_names.index("blood")
         self._t1, self._t2 = (float(getattr(rest, n)[blood][0]) * 1e-3 for n in ("t1_ms", "t2_ms"))
@@ -157,6 +163,17 @@ class Inflow:
         self._cells = [_blood(m) for m in self.render(self.states)]
         self._follow()
 
+    def _one_coherence(self) -> None:
+        """Refuses a sequence whose samples see more than the first coherence: the gain is that of the first."""
+        s, orders = self._s, np.array([-1, 1])
+        tips = np.sin(s.rep.flip * s.flips[:, -1])
+        size = [abs(complex((s.share(int(n)) * tips).sum())) for n in (0, *orders)]
+        if (s.seen(orders) & (np.asarray(size[1:]) > _OTHER * size[0])).any():
+            raise ValueError(
+                "inflow: the spoiler of this RF-spoiled sequence is too weak: the readout sees more than one coherence. "
+                "Give it a whole turn or more across the slice, or two or more cycles per pixel along the readout"
+            )
+
     def render(self, phases: Sequence[tuple[float, float]]) -> list[Any]:
         """The maps of ``phases``, each rendered once."""
         new = [p for p in dict.fromkeys(phases) if p not in self._maps]
@@ -185,8 +202,10 @@ class Inflow:
         self._size, modes = _modes(seen.flatten(1) - 1)
         many = seen.shape[2]
         if self._cycled:
-            many = many // _PHASES * _FINE
-            modes = self._over_cells(modes.view(len(modes), seen.shape[1], -1, _PHASES)).flatten(1)
+            many = many // self._phases * _FINE
+            modes = self._over_cells(
+                modes.view(len(modes), seen.shape[1], -1, self._phases)
+            ).flatten(1)
         #: What every mode makes of a kind in either ventricle, and of all else, nothing; of each state, which of
         #: these a cell of the grid is.
         self._modes = torch.cat([modes, modes.new_zeros((len(modes), 1))], 1)
@@ -211,14 +230,14 @@ class Inflow:
         """``modes`` ``(..., phase)`` at the finer phases, each the mean over the phases within one cell."""
         import torch
 
-        order = torch.fft.fftfreq(_PHASES, 1 / _PHASES, dtype=torch.float64)
+        order = torch.fft.fftfreq(self._phases, 1 / self._phases, dtype=torch.float64)
         # The phases in the middle of a cell are its own; the gradients spread it by q times its size.
         kept = np.prod([np.sinc(order.numpy() * float(q) * c)
                         for q, c in zip(self._s.rep.q, self._s.cell, strict=False)], 0)  # fmt: skip
-        kept[_PHASES // 2] = 0  # an order of either sign
+        kept[self._phases // 2] = 0  # an order of either sign
         at = torch.arange(_FINE, dtype=torch.float64) / _FINE
         back = torch.polar(
-            torch.from_numpy(kept)[:, None] / _PHASES, 2 * math.pi * order[:, None] * at
+            torch.from_numpy(kept)[:, None] / self._phases, 2 * math.pi * order[:, None] * at
         )
         with exact_products(modes):
             return torch.fft.fft(modes) @ back.to(modes)
@@ -250,8 +269,8 @@ class Inflow:
         if self._cycled:
             own, of = torch.unique(flip, return_inverse=True)
             of = of * _FINE + (turns * _FINE).round().long() % _FINE
-            phase = torch.arange(_PHASES, dtype=own.dtype, device=own.device) / _PHASES
-            rows = torch.stack([phase.repeat(len(own)), own.repeat_interleave(_PHASES)])
+            phase = torch.arange(self._phases, dtype=own.dtype, device=own.device) / self._phases
+            rows = torch.stack([phase.repeat(len(own)), own.repeat_interleave(self._phases)])
         else:
             rows, of = torch.unique(
                 torch.stack([(turns / _TURN).round() * _TURN, flip]), dim=1, return_inverse=True
@@ -264,11 +283,11 @@ class Inflow:
         profile[at] = s.flips[:, -1]
         flips = s.rep.flip * s.on(profile)[:, None] * rows[1]
         if self._cycled:
-            one = flips[:, ::_PHASES]
+            one = flips[:, :: self._phases]
             n = one.numel()
             same = t1[:1].expand(n), t2[:1].expand(n)
             still = coherences(s.rep, *same, one.flatten(), lambda order: order == 0)[1][0]
-            still = still.view_as(one).repeat_interleave(_PHASES, 1)
+            still = still.view_as(one).repeat_interleave(self._phases, 1)
         else:
             still = balanced(t1, t2, flips, rows[0], tr)  # (bin, kind)
         width = s.layer * 1e3
@@ -298,7 +317,9 @@ class Inflow:
             return {}
         rep, late = self._s.rep, np.arange(len(train.beat)) - train.first
         grown = np.asarray([float(rep.step * int(n) % 1) for n in late])
-        return {"grown": grown, "spoil": float(rep.q[2]) * 1e-3}
+        # The gradient acts at its own time, between the heights at the two pulses.
+        early = float(rep.m1[2]) / rep.tr_s
+        return {"grown": grown, "spoil": (early * 1e-3, (float(rep.q[2]) - early) * 1e-3)}
 
     def stepped(self, first: int, many: int, reads: Any) -> Blood:
         """What ``play_cine`` takes for ``many`` states from ``first`` on and their ``reads``."""

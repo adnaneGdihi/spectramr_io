@@ -46,7 +46,8 @@ pub fn follow((device, stream): (i32, u64), s: &Scan, b: &Buffers) -> Result<()>
         u(usize::from(s.periodic)),
         Arg::F(s.low),
         Arg::F(s.width),
-        Arg::F(s.spoil),
+        Arg::F(s.spoil[0]),
+        Arg::F(s.spoil[1]),
         u(usize::from(s.turns())),
     ];
     Launch::new(&MODULE, device, stream)?.run("pa_follow", (blocks, 1), 256, &mut args)

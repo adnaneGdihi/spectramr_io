@@ -51,7 +51,7 @@ def test_fresh_blood_takes_the_field_of_its_own_state(family):
     played = fresh.sequence(family, flip_deg=30.0, **echo)
     bare = fresh.painter()
     grid = bare([(0.0, 0.0)])[0].pd
-    across = torch.linspace(-60.0, 60.0, grid.shape[1], dtype=torch.float64).expand(grid.shape)
+    across = torch.linspace(-60.0, 60.0, grid.shape[1]).expand(grid.shape)
     # Hz of a state, and the scan whose magnet has that of one state for all.
     of = lambda p: (1.0 - 2.0 * p[1]) * across  # noqa: E731
     moving = lambda ps: [carry_b0(m, of(p)) for m, p in zip(bare(ps), ps, strict=True)]  # noqa: E731

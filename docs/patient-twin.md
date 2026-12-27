@@ -409,15 +409,18 @@ the spoiled one. Nor is there the jet through the valve, vortices and mixing. Th
 slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
 seen in, and gets no phase from its velocity.
 
-Blood is spoiled as the file says: the phase cycle of its pulses and its spoiler along the slice turn what is left of each parcel
-between two pulses, by the phase of the cell it is seen in, which spreads over the cell with the gradients in the plane. A file read with
-`ideal_spoiling=True` leaves nothing transverse, and so does a file without a phase cycle that is not balanced. 16 phases are followed. Against single
-isochromats in motion (TR 8 ms, flip 12 and 20 degrees, slices of 6 and 15 mm) the gain is 0.5 to 0.7 % off; taken as ideally spoiled it was 13 to 35 % off. Such a scan plays every pulse, also of a
-regular beat. On a V100, 200 frames, 36 states and 8 coils take 0.3 s without inflow and 1.9 s with it at 128, 0.6 and 2.7 s at 192 (9 and 13 ms per
+Blood is spoiled as the file says: the phase cycle of its pulses and its gradients along the slice, at the time that the file plays
+them, turn what is left of each parcel between two pulses, by the phase of the cell it is seen in, which spreads over the cell with the
+gradients in the plane. A file read with `ideal_spoiling=True` leaves nothing transverse, and so does a file without a phase cycle that is not balanced.
+Such a scan plays every pulse, also of a regular beat, and follows 16 phases, or 64 where the spoiler leaves less than three turns across the slice.
+Against particles in motion, a program of its own (TR 8 ms, flip 12 and 20 degrees, 8 mm, one patient, with breathing or irregular beats too), the gain is 0.3 to 0.8 % off
+(rms) and what the blood adds to k-space 2 to 3 %. With the spoiler along the readout, 2.6 and 4 cycles per pixel, these are 0.3 to 0.4 % and 5 to 7 %; about a cycle
+per pixel or less, where the samples see a second coherence, is refused by name.
+On a V100, 200 frames, 36 states and 8 coils take 0.3 s without inflow and 1.9 s with it at 128, 0.6 and 2.7 s at 192 (9 and 13 ms per
 frame), with 1.5 and 3.8 GiB instead of 0.45 and 1.2; ideally spoiled 0.8 and 0.9 s. The blood is played once for each of about 30 modes of its gain, and in
 each coherence that the samples see. With maps of B0 and B1, where every cell is a kind of matter, it is 3.1 and 4.9 s at 128, 6.7 and 9.5 s at 192, in 1.6 and 4.0 GiB.
-With eddy
-currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
+
+With eddy currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
 spread of the field within a voxel.
 
 **Noise** is drawn per readout. Two frames of a retrospective cine that take the same readout have the same noise in that line.

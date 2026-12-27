@@ -115,7 +115,7 @@ extern "C" __global__ void pa_follow(const double* kinds, const float* table, co
                                      unsigned int pulses, unsigned int parcels, unsigned int levels,
                                      unsigned int edges, unsigned int ngroup, unsigned int bins,
                                      unsigned int nkind, unsigned int wanted, unsigned int periodic,
-                                     float low, float width, float spoil,
+                                     float low, float width, float spoil_before, float spoil_now,
                                      unsigned int turning) {
     unsigned int k = blockIdx.x, t = threadIdx.x;
     if (k >= nkind) return;
@@ -153,7 +153,7 @@ extern "C" __global__ void pa_follow(const double* kinds, const float* table, co
             float length, height;
             int bin = pa_place(s, p[i], q, gone, length, height);
             if (turning) {
-                if (q > 0) pa_turn(m[i], grown + spoil * 0.5f * (height + last[i]));
+                if (q > 0) pa_turn(m[i], grown + spoil_before * last[i] + spoil_now * height);
                 last[i] = height;
             }
             pa_step<float>(m[i], kind, bin, gone, 1.0f);

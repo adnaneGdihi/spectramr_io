@@ -11,11 +11,12 @@ from spectramr_io.cine import acquire_cine
 from spectramr_io.cine_pulses import pulses_of
 from spectramr_io.heart_function import HeartFunction
 from spectramr_io.patient_twin import PatientSpec, render_phases, render_slices
-from spectramr_io.pulseq import read_pulseq
+from spectramr_io.pulseq import GAMMA_HZ_PER_T, read_pulseq
 from spectramr_io.scanner_errors import ScannerErrors, profile_scales
 from spectramr_io.scanner_running import play_running
-from spectramr_io.scanner_steady import balanced
+from spectramr_io.scanner_steady import balanced, repetition
 from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.sequence_blocks import Writer
 from spectramr_io.sequence_library import write_sequence
 from test_scanner_closed import devices
 
@@ -78,7 +79,7 @@ def test_blood_of_one_speed_is_that_of_the_closed_form(crossing, t2, device):
     assert abs(complex(got[0, 0, 0]) - float(want)) < 1e-4 * float(want)
 
 
-def plain(tracks, level, lift, wanted, k, low, width, laps, grown=None, spoil=0.0):
+def plain(tracks, level, lift, wanted, k, low, width, laps, grown=None, spoil=(0.0, 0.0)):
     """``over_rest`` parcel by parcel and pulse by pulse in double precision, ``laps`` times over."""
     k = {n: v.cpu().numpy() for n, v in k.items()}
     out = np.ones((len(wanted), len(tracks), len(k["e1"])), complex)
@@ -94,7 +95,12 @@ def plain(tracks, level, lift, wanted, k, low, width, laps, grown=None, spoil=0.
             m, z = m * fall, 1 + (z - 1) * k["e1"]
             height = 0.5 * (at[1:] + at[:-1])
             if grown is not None and i:
-                m = m * np.exp(-2j * np.pi * (grown[q] + 0.5 * spoil * (height + last)))[:, None]
+                m = (
+                    m
+                    * np.exp(-2j * np.pi * (grown[q] + spoil[0] * last + spoil[1] * height))[
+                        :, None
+                    ]
+                )
             last = height
             gone = middle > t.held[q]
             m[gone], z[gone] = 0, 1
@@ -139,7 +145,7 @@ def test_the_kernel_turns_the_blood_by_the_phase_of_the_pulses_and_the_spoiler(d
     tracks = [c.track(beat, lift, (-6.0, 6.0), 20) for c in both.values()]
     k = kinds(device, 0.2, [[0.3, 0.2], [0.9, 0.6], [0.3, 0.2]], [0.5, 0.31])
     k["still"] = k["still"].clone() + 0.1
-    more = {"grown": np.arange(90) * 13 / 40 % 1, "spoil": 0.755}
+    more = {"grown": np.arange(90) * 13 / 40 % 1, "spoil": (0.28, 0.475)}
     level, wanted = both["left"].level(beat), [0, 7, 61, 89]
     got = over_rest(tracks, level, lift, wanted, **k, low=-6.0, width=4.0, periodic=False, **more)
     want = plain(tracks, level, lift, wanted, k, -6.0, 4.0, 1, **more)
@@ -212,6 +218,39 @@ def test_blood_is_spoiled_as_the_file_says(device):
     )
     change = [f - r for f, r in zip(fresh, rest, strict=True)]
     assert 0.02 < float((change[0] - change[1]).norm() / change[1].norm()) < 0.5
+
+
+def test_the_spoiler_acts_when_the_file_plays_it():
+    """The moment of a repetition over it, against the gradients on a raster."""
+    seq = sequence("gradient_echo", flip_deg=20.0, te_ms=2.0)
+    rep, dt = repetition(seq, 1.5, (0.0, 0.0, 0.0)), 1e-6
+    start = seq.timeline()[0].t_excitation_s
+    wave = np.asarray(seq.gradients(dt, start_s=start, duration_s=rep.tr_s))[:, 2]
+    wave, at = wave * GAMMA_HZ_PER_T, (np.arange(len(wave)) + 0.5) * dt
+    assert abs(wave.sum() * dt - rep.q[2]) < 1e-3 * abs(rep.q[2])
+    late = (wave * at).sum() / wave.sum() / rep.tr_s
+    assert abs(1 - rep.m1[2] / (rep.q[2] * rep.tr_s) - late) < 2e-3
+    assert late > 0.55
+
+
+@pytest.mark.parametrize("cycles", [1.0, 3.0])
+def test_a_spoiler_along_the_readout_must_leave_one_coherence(cycles, monkeypatch):
+    moments = [0.0, 0.0]
+
+    def spoiler(self, turns, us=3000, y=0.0, z=0.0, most=0.0):
+        self.move(us, "the spoiler", x=moments[0], y=float(y), z=moments[1] + float(z))
+
+    monkeypatch.setattr(Writer, "spoiler", spoiler)
+    options = {"flip_deg": 20.0, "te_ms": 3.0, "tr_ms": 9.0}
+    left = repetition(sequence("gradient_echo", **options), 1.5, (0.0, 0.0, 0.0)).q
+    moments[:] = [cycles * N / (FOV * 1e-3) - float(left[0]), -float(left[2])]
+    seq = sequence("gradient_echo", **options)
+    if cycles < 2:
+        with pytest.raises(ValueError, match="more than one coherence"):
+            cine(seq)
+        assert cine(seq, inflow=False).kspace.abs().max() > 0
+    else:
+        assert max(cine(seq).record["inflow_gain"]) > 1.05
 
 
 @pytest.mark.parametrize("mode", ["real_time", "prospective"])
