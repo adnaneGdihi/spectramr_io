@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `tissue_pools` serves knees, hearts, abdomens and prostates: bound pools of cartilage, meniscus, muscle,
+  liver, spleen, kidney, myocardium, blood and prostate and their lesions, with paper, field and model of each,
+  and spreads between patients. New solutes `hydroxyl` and `phosphocreatine`. `record["assumptions"]` names what
+  was not measured, `measured=` refuses it. Brain values are the same to the bit. See `docs/saturation-twin.md`.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

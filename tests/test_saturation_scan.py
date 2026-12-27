@@ -57,6 +57,8 @@ def test_each_solute_dips_on_its_own_side(device, solute):
     maps = patient(device=device)
     ppm = SOLUTES[solute].ppm
     none = {n: {"bound_ratio": 0.0} for n in maps.label_names}
+    if solute in ("hydroxyl", "phosphocreatine"):  # little and none of it in the brain
+        none = {n: row | {f"{solute}_ratio": 0.002} for n, row in none.items()}
     z = spectrum(maps, tissue_pools(maps, solutes=[solute], values=none), [ppm, -ppm])
     assert float(z[1] - z[0]) > 0.001
 
@@ -264,10 +266,9 @@ def test_every_value_says_where_it_is_from():
 
 def test_unknown_tissue_field_and_names_are_refused():
     maps = patient()
-    leg = pt.render_patient(pt.PatientSpec("abdomen", "healthy", 1), matrix=N, fov_mm=320.0,
-                            field_t=3.0)  # fmt: skip
-    with pytest.raises(ValueError, match="no exchange values are known for .*liver"):
-        tissue_pools(leg)
+    names = ("somewhere", *maps.label_names[1:])
+    with pytest.raises(ValueError, match="no exchange values are known for .*somewhere"):
+        tissue_pools(replace(maps, label_names=names, pd=maps.pd + 1.0))
     low = patient(field_t=0.3)
     with pytest.raises(ValueError, match="extrapolate"):
         tissue_pools(low)

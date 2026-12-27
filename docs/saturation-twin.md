@@ -132,8 +132,11 @@ number as an assumption. The pulseq-cest white-matter file has -3 ppm, which it 
 | `noe` | -1.75, -2.25, -2.75, -3.25, -3.75 | 100 in each | 16 | 5 |
 
 These are grey-matter values of van Zijl 2018. `noe` is one pool to the user: `noe_ratio` counts all five
-lines, which share it equally. The hydroxyl pool of that table (0.9 ppm, 45 mM, 2000 1/s) is left out. Other
-tissues have the same solutes, an assumption, except:
+lines, which share it equally. Two more can be asked for by name: `hydroxyl` at 0.9 ppm (that of myo-inositol in
+the same table, 45 mM, 2000 1/s, T2 55 ms; glycosaminoglycan and glycogen outside the brain) and
+`phosphocreatine` at 2.6 ppm, which is empty in the brain. The kernel takes eight lines: the three default
+solutes have seven, so one more fits, not two. Other tissues of the brain have the same solutes, an
+assumption, except:
 
 * tumour: amide x 1.3 and `noe` x 0.62, the fitted fractions of tumour over normal tissue in **rats** with
   9L tumours at **9.4 T**, 0.13 over 0.10 % and 0.95 over 1.53 %
@@ -148,10 +151,68 @@ Human data do not agree on the amide of tumours. It was higher in rat glioma
 T1 of the bound pool, 1 s, is the value van Zijl 2018 simulates with (caption of Fig. 4). T1 of the solutes
 (1.3 s) is an assumption.
 
-Every other tissue (muscle, liver, cartilage, blood, ...) is **unknown and refused by name**; give
-`tissue_pools(values={"muscle": {"bound_ratio": ...}})` for it. The values serve 1.5 to 7 T; other
-fields need `extrapolate=True`, which the record then says. Line positions scale with the field, pool
-sizes and exchange rates do not.
+The values serve 1.5 to 7 T; other fields need `extrapolate=True`, which the record then says. Line
+positions scale with the field, pool sizes and exchange rates do not. That holds for all tissues.
+
+### Outside the brain
+
+| Tissue | Bound fraction, % | Rate, 1/s | T2, us | Measured in |
+|---|---|---|---|---|
+| cartilage | 12.5 | 50.7 | 6.5 | patella of 20 people, 3 T: [Sritanyaratana 2014](https://doi.org/10.1016/j.joca.2014.06.004) |
+| damaged cartilage | 12.8 | 41.8 | 6.8 | 11 people with osteoarthritis, the same paper |
+| meniscus | 11.5 | *50.7* | *6.5* | 20 people, 3 T, ultrashort echo: [Athertya 2022](https://doi.org/10.3390/s22197459) |
+| muscle | 8.0 | 50.9 | 5.9 | calf of 10 people, 3 T: [Sinclair 2010](https://doi.org/10.1002/mrm.22562) |
+| liver | 5.7 | 55 | 8.3 | one person, 3 T: [Yarnykh 2015](https://doi.org/10.1002/nbm.3437) |
+| spleen | 3.9 | *55* | *8.3* | two patients, the same paper |
+| renal cortex, medulla | 6.4, 4.7 | *55* | 10.7, 10.5 | 10 **pigs**, 3 T: [Jiang 2022](https://doi.org/10.1097/RLI.0000000000000843) |
+| myocardium | 4.1 | *50.9* | *5.9* | 10 people: [Lopez 2021](https://doi.org/10.1002/mrm.28577), abstract only read |
+| infarct | 2.8 | *50.9* | *5.9* | ratio of fibrotic to remote myocardium, 3.12/4.68, the same abstract |
+| blood | 1.0 | 10.3 | 93 | **ex vivo**, 7 T, six pools with Lorentzian lines: [Shah 2018](https://doi.org/10.1016/j.neuroimage.2017.10.053) |
+| prostate, peripheral and transition zone, cancer | 2.9, 5.4, 4.9 | *55* | *8.3* | see below |
+| *liver lesion, infarct oedema, fatty liver* | *3.5, 3.3, 5.7* | *55, 51, 55* | *8.3, 5.9, 8.3* | not measured |
+| *lung, bowel* | *2.9, 3.8* | *50.9* | *5.9* | not measured |
+| fat, marrow, fluid, urine | none | | | taken to have none |
+
+Numbers in italics are assumptions; `pool_table()` has the ratio, status and reference of each. All fits are in
+vivo at body temperature with two pools and a super-Lorentzian line, unless the table says otherwise.
+**Fractions of different models are not interchangeable**: blood is the case here, its Lorentzian T2 is used
+with whatever `lineshape` the pools have.
+
+No fitted bound pool of the prostate was found. The three values are those that give the transfer ratios
+measured in patients at 3 T, 20.0, 26.9 and 25.0 %
+([Barrett 2018](https://doi.org/10.1007/s00330-017-5169-1)), with the pulse of that paper, the T1 and T2 of the
+twin and the rate and bound T2 of liver. A rate of 40 1/s instead changes them by 3 %, a bound T2 of 6 or
+10.5 us by 17 and 10 %, another shape of the pulse by up to 20 %.
+
+The solutes were measured for few of these tissues:
+
+| Tissue | Solutes of its own |
+|---|---|
+| muscle | `guanidinium` 80 mM (10 mM creatine, 39.6 mM phosphocreatine: [Ju 2024](https://doi.org/10.1002/mrm.29907)) at 648 1/s ([Henriet 2026](https://doi.org/10.1002/nbm.70352)); `phosphocreatine` 79 mM of protons at *200* 1/s; `hydroxyl` *300 mM, glycogen* |
+| myocardium, infarct | *`guanidinium` 76 mM, `phosphocreatine` 24 mM*; both x 10/26 in an infarct ([Bottomley 1998](https://doi.org/10.1016/s0140-6736(97)06402-7)) |
+| cartilage, damaged, meniscus | *`hydroxyl` 0.27 % at 1000 1/s ([Brinkhof 2018](https://doi.org/10.1007/s00330-017-5277-y)), 0.12 %, 0.07 %* |
+| liver | *`hydroxyl` 600 mM, glycogen of a fed liver* |
+| blood | amide 0.78 % at 33 1/s, `guanidinium` 0.39 % at 339 1/s, `noe` 3.2 % at 5.7 1/s, all of Shah 2018 |
+| prostate cancer | *amide x 1.3* |
+
+The glycosaminoglycan of cartilage is the pool that Brinkhof 2018 simulate with, not a fit. With their train at 7 T
+the twin shows an effect of 4.1 % where they measured 2.6 to 12.4 % in healthy cartilage; the 2 % at 1500 1/s of
+[Clark 2016](https://doi.org/10.1002/mrm.25987) would show 19 %.
+
+The rate of creatine is disputed: 151 1/s in mice (Ju 2024), 648 or 1161 1/s in human leg with and without
+a correction of the background (Henriet 2026). Where nothing was measured, the solutes hold the **numbers of
+grey matter, marked as an assumption**. T2 and place of a solute are the same in all tissues; the amide line
+of blood was fitted 70 times broader.
+
+```python
+pools = tissue_pools(maps, measured=("bound_ratio", "bound_rate"))  # raises where one of these is assumed
+pools.record["assumptions"]                       # {"spleen": ["bound_rate", ...], ...}
+tissue_pools(maps, measured=("bound_rate",), values={"spleen": {"bound_rate": 40.0}})   # your own number
+```
+
+Joint fluid where cartilage is lost and the fat of a fatty liver carry the label of the lesion but get no
+pools: the first is told by a T2 above 200 ms, the second by its place on the frequency axis. The pancreas is
+in no anatomy of the patient twin and has no values.
 
 ## Spread between patients and within a tissue
 
@@ -195,6 +256,9 @@ The values of `"table"` (rows `*_cv` and `*_spatial_cv` of `pool_table()`):
 | `noe` ratio, white and grey matter | 0.027, 0.039 | assumption, likewise, from 3.4 and 4.2 % |
 | bound rate, other solutes, rates of solutes | 0.10 | assumption |
 | lesions, bound ratio; all else | 0.20; 0.10 | assumption |
+| bound ratio of cartilage, meniscus, muscle | 0.08, 0.23, 0.14 | from the deviations between people of the papers above |
+| of liver, myocardium, renal cortex and medulla | 0.05, 0.15, 0.15, 0.25 | likewise; kidneys of pigs. Repeats of a scan are not separated |
+| of the other organs; all else outside the brain | 0.10 | assumption |
 | within a tissue, all quantities | 0.05, lesions 0.10 | assumption |
 | `pool_length_mm` | 15 | assumption |
 
