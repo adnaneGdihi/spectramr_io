@@ -36,7 +36,7 @@ class Volume(NamedTuple):
 _READERS: dict[str, tuple[str, str | None]] = {
     "npy": ("read_npy", "key"),
     "nifti": ("read_nifti", None),
-    "dicom": ("read_dicom", None),
+    "dicom": ("read_dicom", "volume"),
     "hdf5": ("read_hdf5", "dataset"),
     "ismrmrd": ("read_ismrmrd", "group"),
     "mat": ("read_mat", "key"),
@@ -81,10 +81,11 @@ _WRITE_SUFFIXES: dict[str, str] = {
     ".npz": "npz",
     ".png": "png",
     ".webp": "webp",
+    ".dcm": "dicom",
 }
 
 FORMATS_READ: tuple[str, ...] = tuple(_READERS)
-FORMATS_WRITE: tuple[str, ...] = ("nifti", "npy", "npz", "png", "webp")
+FORMATS_WRITE: tuple[str, ...] = ("nifti", "npy", "npz", "png", "webp", "dicom")
 
 
 def detect_format(path: str | os.PathLike[str], *, writing: bool = False) -> str:
@@ -115,7 +116,9 @@ def load(
 
     ``format`` overrides the suffix (one of :data:`FORMATS_READ`). ``key`` names the member of a
     container: an ``.npz`` array, an HDF5 dataset, an ISMRMRD group, a ``.mat`` variable, a
-    ``.pt`` entry or a TWIX measurement; formats without members raise on it. ``selector`` is a
+    ``.pt`` entry, a TWIX measurement, or one volume of a DICOM folder that holds several
+    (:func:`spectramr_io.read.list_dicom` names them); formats without members raise on it.
+    ``selector`` is a
     NumPy basic index applied while reading, so a slice reads only its bytes. ``options`` go to
     the per-format reader unchanged (``dtype`` for NIfTI, ``float_dtype`` for DICOM, ...).
     """
@@ -148,6 +151,10 @@ def save(
     :func:`spectramr_io.write.write_image`). ``npz`` takes a mapping of names to arrays and
     ``compressed=``. ``nifti`` needs ``affine=`` (4x4) and also takes ``zooms``, ``units``,
     ``recipe``, ``vector``, ``threads`` and ``pair``; ``.nii.gz`` is gzipped (``gzip_level``, default 1).
+    ``dicom`` writes a new folder of MR images, or one slice to a ``.dcm`` file; it needs
+    ``affine=`` in the convention ``load`` returns for DICOM and takes the options of
+    :func:`spectramr_io.write.write_dicom`, which also reports the quantisation error. Name it with
+    ``format="dicom"`` for a folder.
     """
     p = os.fspath(path)
     fmt = format if format is not None else detect_format(p, writing=True)
@@ -171,6 +178,10 @@ def save(
         elif not zipped and options.get("gzip_level") is not None:
             raise ValueError(f"gzip_level contradicts the suffix of {p!r}; use .nii.gz")
         _native.write_nifti(p, array, **options)
+    elif fmt == "dicom":
+        if "affine" not in options:
+            raise ValueError("dicom needs affine= (a 4x4 (row, column, slice) to LPS matrix)")
+        _native.write_dicom(p, array, **options)
     else:
         from spectramr_io.write import write_image
 
