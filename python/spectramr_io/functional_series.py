@@ -33,6 +33,7 @@ from spectramr_io.functional_paradigm import Rest, hrf_kernel, region_courses, t
 from spectramr_io.functional_play import shared_basis
 from spectramr_io.functional_regions import FunctionalSpec, draw_regions, truth_maps
 from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, published_r2_prime, t2_prime_map
+from spectramr_io.functional_values import FIELDS_T
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 __all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
@@ -140,7 +141,7 @@ def functional_series(
     *,
     noise_seed: int | None,
     nuisance: Nuisance | None = None,
-    r2_prime: bool | str = True,
+    r2_prime: str | bool = "published",
     order: int = 2,
     method: str = "tissues",
     threads: int | None = None,
@@ -148,8 +149,9 @@ def functional_series(
     """Run the experiment ``spec`` on the slices ``maps`` (a ``TissueMaps`` or a sequence, as
     ``render_volume`` gives) on ``scanner``. ``scanner.b0_hz`` and ``b1_scale`` are numbers,
     ``(h, w)`` or ``(slices, h, w)``; ``b0_spread_hz`` ``(3, h, w)`` or ``(3, slices, h, w)``.
-    ``noise_seed=None`` adds no noise. ``r2_prime=False`` leaves tissue without R2', ``"published"``
-    takes it from the measured T2* (``functional_tissue``). ``order`` is
+    ``noise_seed=None`` adds no noise. ``r2_prime`` is ``"published"``, from the
+    measured T2* of 0.5 to 7 T (``functional_tissue``), ``"assumed"``, the table that was the default
+    before it, or False for tissue without R2'. ``order`` is
     the number of terms of ``functional_basis``; ``method`` that of ``play``, or ``shared``: one play
     by tissue for all basis images and head poses (``functional_play``), many times faster for a head
     that moves and equal within the error of the fit, not to the bit."""
@@ -158,6 +160,7 @@ def functional_series(
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]
     nuisance = Nuisance() if nuisance is None else nuisance
     checked(maps, scanner, protocol, order)
+    _check_r2_prime(r2_prime, float(maps[0].field_t))
     device, slices = maps[0].pd.device, len(maps)
     thick = float(maps[0].slice_mm)
     seq = protocol.sequence(thick)
@@ -276,10 +279,20 @@ def functional_series(
     )
 
 
+def _check_r2_prime(r2_prime: Any, field_t: float) -> None:
+    if r2_prime is not False and r2_prime not in ("published", "assumed"):
+        raise ValueError(f"r2_prime is 'published', 'assumed' or False, got {r2_prime!r}")
+    if r2_prime == "published" and not FIELDS_T[0] <= field_t <= FIELDS_T[1]:
+        raise ValueError(
+            f"r2_prime='published': no T2* was measured at {field_t} T, only from {FIELDS_T[0]} to "
+            f"{FIELDS_T[1]} T; 'assumed' takes R2' in proportion to the field"
+        )
+
+
 def _t2_prime(maps: Any, r2_prime: Any) -> Any:
-    if isinstance(r2_prime, str):
-        return t2_prime_map(maps, table=r2_prime)
-    return t2_prime_map(maps) if r2_prime else None
+    if r2_prime is False:
+        return None
+    return t2_prime_map(maps, table=None if r2_prime == "assumed" else r2_prime)
 
 
 def _published(maps: Any) -> list[dict]:
@@ -315,6 +328,8 @@ def _record(
         "functional": given,
         "paradigm_kind": "rest" if isinstance(spec.paradigm, Rest) else "task",
         "nuisance": asdict(nuisance),
+        "r2_prime": r2_prime,
+        # Of "published", for the tissues whose T2* was not measured.
         "r2_prime_per_s_3t": {**R2_PRIME_3T, "other": OTHER_3T} if r2_prime else None,
         "physio_weight": PHYSIO_WEIGHT,
         "taylor_order": order,

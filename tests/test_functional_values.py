@@ -214,9 +214,10 @@ def test_published_nuisances():
         Nuisance.published(0.047, 300.0)
     maps = head()
     out = series(maps, 3, FunctionalSpec(ALWAYS, 1, amplitude_per_s="published"), nuisance=n,
-                 r2_prime="published", noise_seed=1)  # fmt: skip
+                 noise_seed=1)  # fmt: skip
     assert torch.isfinite(out.kspace.abs()).all()
     assert out.record["physiological_noise"]["status"] == "measured"
+    assert out.record["r2_prime"] == "published"
     grey = out.record["r2_prime_published"][0]["cortical_grey"]
     assert grey["t2_star"]["value"] == 59.7 and grey["r2_prime_per_s"] > 0
 
@@ -244,3 +245,40 @@ def test_the_noise_is_the_same_on_cuda():
     for method in ("tissues", "shared"):
         a, b = (series(head(device=d), 4, spec, nuisance=nuisance, method=method) for d in DEVICES)
         assert (a.kspace - b.kspace.cpu()).abs().amax() < 1e-3 * a.kspace.abs().amax()
+
+
+@pytest.mark.parametrize("field,cortex", [(1.5, 89.3), (3.0, 59.7), (7.0, 32.7)])
+def test_a_series_decays_with_the_measured_t2_star(field, cortex):
+    """Two echo times of a scan: the decay of voxels of cortex alone, without a field."""
+    maps = render_volume(pt.PatientSpec("brain", "healthy", 3), matrix=64, fov_mm=192, slices=1,
+                         slice_mm=3.0, field_t=field)  # fmt: skip
+    scanner = ScannerCondition(field, n_coils=2, coil_seed=1)
+    images = [
+        functional_series(
+            maps, scanner,
+            FunctionalProtocol(1, fov_mm=(192.0, 192.0), dwell_us=4.0, tr_s=6.0, te_ms=te),
+            FunctionalSpec(ALWAYS, 1, regions=0), noise_seed=None,
+        ).magnitude()[0, 0]
+        for te in (35.0, 55.0)
+    ]  # fmt: skip
+    # Deep in a tissue: the decay of its neighbours blurs into thin cortex.
+    white, grey = (
+        torch.nn.functional.avg_pool2d(tissue_mask(maps[0], t).float()[None], 2)[0] == 1
+        for t in ("white_matter", "cortical_grey")
+    )
+    star = 20.0 / (images[0] / images[1]).log()
+    core = -torch.nn.functional.max_pool2d(-white.float()[None], 5, 1, 2)[0] == 1
+    want = value("t2_star_white_matter", field).value
+    assert int(core.sum()) > 30
+    assert float(star[core].median()) == pytest.approx(want, rel=0.04)
+    assert float(star[grey].median()) == pytest.approx(cortex, rel=0.15)
+
+
+def test_a_field_without_a_measured_t2_star_is_refused_by_name():
+    maps = head(0.3)
+    with pytest.raises(ValueError, match="'assumed'"):
+        series(maps, 1, FunctionalSpec(ALWAYS, 1))
+    assert (
+        series(maps, 1, FunctionalSpec(ALWAYS, 1), r2_prime="assumed").record["r2_prime"]
+        == "assumed"
+    )

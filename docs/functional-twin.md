@@ -31,7 +31,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 
 | Part | Default (ASSUMPTION) |
 |---|---|
-| R2' of tissue (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cortical grey 4, deep grey 7, cerebellum 4, white 3, CSF 0.2, others 3 |
+| R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
 | Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread between patients and regions |
 | Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
@@ -58,24 +58,61 @@ relaxation as a rate) or `extrapolated`; below 0.5 T and above 7 T nothing was m
 | T2* grey / white / deep grey, ms | 86 / 72 / 71 (extrapolated) | 89 / 72 / 59 | 60 / 55 / 46 | 33 / 29 / 23 | 10.1148/radiol.2019190452; 10.1016/j.mri.2007.02.014 |
 | Physiological noise over signal, grey | 0.0113 (extrapolated) | 0.0113 (extrapolated) | 0.0113 | 0.0111 | 10.1002/mrm.1240; 10.1016/j.neuroimage.2005.01.007 |
 
-They are options, and the defaults stay as they were:
+The T2* is the default. The others are options whose defaults stay as they were:
 
 | Option | Default | Measured |
 |---|---|---|
 | `FunctionalSpec(amplitude_per_s="published")` | 0.27 `field_t` 1/s: 0.15, 0.4, 0.8, 1.9 | 0.26, 0.51, 0.98, 2.55 at 0.55, 1.5, 3, 7 T (activated voxels; 0.5 at 3 T over a wider region, ISMRM 2007 report 3324) |
 | `amplitude_spread=(PATIENT_SPREAD, region)` | none | 0.2 between patients, from a published +- that does not say what it is |
-| `functional_series(r2_prime="published")` | grey 4, white 3, deep grey 7 1/s at 3 T, so a T2* of 77, 64, 64 ms | a T2* of 60, 55, 46 ms at 3 T |
 | `Nuisance.published(field_t, run_s, seed)` | `Nuisance.typical` | below |
-
-`r2_prime="published"` sets R2' to 1/T2* less 1/T2 of the tissue in the maps, at least 0. The T2* that the default
-gives at 3 T is 17 to 40 % longer than measured. It is kept because existing data were made with it.
 
 `Nuisance.published` holds `PhysiologicalNoise`, a frequency drift of 0.36 Hz per minute at 3 T
 (10.1016/j.neuroimage.2021.118430) and a field change of 0.01 ppm over a breath (1.3 Hz at 3 T; 1.45 to 4 Hz at
 7 T, 10.1002/mrm.10145). The random walk of `HeadMotion` already gives the mean framewise displacement of adults
 who lie still, 0.114 mm (10.2463/mrms.mp.2020-0081). The gain drift (1 %) and the jerks stay ASSUMPTIONS.
 
-**Physiological noise** (`functional_noise`) is a fluctuation in proportion to the signal, `lambda` of it, so the
+### T2* of tissue
+
+`r2_prime="published"`, the default, sets R2' of cortex, white matter and deep grey matter to 1/T2* less 1/T2 of the
+tissue in the maps, at least 0. `r2_prime="assumed"` is the way back to the default before it: R2' of 4, 3 and 7 1/s
+at 3 T, linear in the field, with the same bits. `False` leaves R2' out. Below 0.5 T nothing was measured: the default is
+refused there by name.
+
+T2* in ms, "effective" with the simulated air field (shim of order 2) in a voxel of 3 x 3 x 3 mm: the fit of 24 echoes
+from 5 to 44 ms in voxels of at least 99 % one tissue, median (quartiles) over four patients and three heights:
+
+| | Tissue, assumed | Effective, assumed | Effective, published | Measured, corrected / not corrected for dephasing through the slice |
+|---|---|---|---|---|
+| Cortex 1.5 T | 81 | 80 (79-81) | 89 (88-89) | 89 / 85 |
+| Cortex 3 T | 78 | 75 (73-76) | 59 (58-59) | 60 / 47 |
+| Cortex 7 T | 31 | 29 (28-30) | 31 (30-32) | 33 / 27 |
+| White matter 1.5 T | 64 | 64 (62-65) | 71 (68-71) | 72 / 71 |
+| White matter 3 T | 63 | 63 (61-63) | 54 (53-54) | 55 / 44 |
+| White matter 7 T | 29 | 28 (27-28) | 28 (27-28) | 29 / 24 |
+| Deep grey 1.5 T | 71 | 71 (70-73) | 58 | 59 / - |
+| Deep grey 3 T | 62 | 62 (61-63) | 45 | 46 / - |
+| Deep grey 7 T | 25 | 25 | 23 | 23 / - |
+
+The measured values rest on one source, 10.1016/j.mri.2007.02.014 (six people, 2.1 x 2.1 x 8 mm, cortex also at 3 mm; read
+in the table of its conference report, ISMRM 2006 number 926), which prints no spread. A second one confirms the
+direction at 3 T: 42 to 52 ms in cortex and 45 to 48 ms in white matter, not corrected
+(10.1002/(sici)1522-2586(199904)9:4<531::aid-jmri4>3.0.co;2-l, abstract).
+
+The change in a 3 T scan at TE 35 ms (64 x 64, 224 mm, one 5 mm slice, `snr0` 12), before and after: signal of cortex
+0.492 and 0.440, white matter 0.393 and 0.360, deep grey 0.445 and 0.372; image SNR 46 and 41, 36 and 33, 38 and 31;
+temporal SNR with physiological noise 41 and 38, 34 and 31, 35 and 29. The percent change of an activation is unchanged.
+
+Only `functional_series` gives tissue an R2'. Every other gradient echo or echo-planar play decays with the T2 of the
+maps and the field it is given, unless its caller passes `t2_prime_map` as `t2_prime_ms`: the tissue table has no R2'
+or T2*. So one patient has a shorter T2* in a functional series than in a gradient echo of another path.
+
+The simulated air field takes only 1 to 3 ms off T2* at 3 T, where the measurement lost 11 to 13 ms. The shim of order 2 is
+fitted to each patient without error and the head has no sinuses or ear canals of real shape, so the twin's field is
+smoother than a real one.
+
+### Physiological noise
+
+The noise (`functional_noise`) is a fluctuation in proportion to the signal, `lambda` of it, so the
 temporal SNR saturates: `tSNR = SNR0 / sqrt(1 + (lambda SNR0)^2)` (10.1002/mrm.1240), at 88 in cortex however good
 the images. White matter has 0.79 and CSF 1.42 times the `lambda` of grey matter (10.1016/j.neuroimage.2010.11.020).
 A test compares image and temporal SNR of a series with the relation. ASSUMPTIONS: the shares of slow, respiratory

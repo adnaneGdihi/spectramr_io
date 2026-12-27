@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
+  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
+  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
 - `functional_series(method="shared")`: one play for all regions and head poses of a slice, many times
   faster for a head that moves. The default is unchanged. See `docs/functional-twin.md`.
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the

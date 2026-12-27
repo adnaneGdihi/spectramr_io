@@ -2,6 +2,7 @@
 from basis plays against the full simulation, and the options that must change nothing. SIMULATED."""
 
 import dataclasses
+import itertools
 import math
 
 import numpy as np
@@ -67,7 +68,7 @@ def test_the_volume_is_the_play_of_the_scanner():
     out = run(maps, 1, FunctionalSpec(ALWAYS, 1, regions=0), proto=proto, method="cells")
     direct = play(
         proto.sequence(5.0), maps[0], SCANNER, matrix=(N, N), noise_seed=None,
-        t2_prime_ms=t2_prime_map(maps[0]),
+        t2_prime_ms=t2_prime_map(maps[0], table="published"),
     )  # fmt: skip
     assert torch.equal(
         out.kspace.abs().flatten().sort().values, direct.signal.abs().flatten().sort().values
@@ -84,7 +85,7 @@ def test_the_basis_agrees_with_the_full_simulation_within_its_bound():
     rest = run(maps, 1, dataclasses.replace(spec, amplitude_per_s=0.0), proto=proto, method="cells")
     fall = float(fast.courses[0, 0, 0])
     assert abs(fall - 2.5) < 1e-3
-    rate = 1000.0 / t2_prime_map(maps[0]) - fall * mask[0, 0]
+    rate = 1000.0 / t2_prime_map(maps[0], table="published") - fall * mask[0, 0]
     full = play(
         proto.sequence(5.0), maps[0], SCANNER, matrix=(N, N), noise_seed=None,
         t2_prime_ms=(1000.0 / rate).float(),
@@ -162,7 +163,10 @@ def test_the_same_seeds_give_the_same_series_and_options_off_change_nothing():
     still = Nuisance(motion=HeadMotion(walk_mm=0, walk_deg=0, jerk_mm=0, jerk_deg=0))
     assert same(clean, run(maps, 3, spec, nuisance=Nuisance()))
     assert same(clean, run(maps, 3, spec, nuisance=still))
-    assert not same(clean, run(maps, 3, spec, r2_prime=False))
+    kinds = [clean, *(run(maps, 3, spec, r2_prime=v) for v in ("assumed", False))]
+    assert not any(same(a, b) for a, b in itertools.combinations(kinds, 2))
+    with pytest.raises(ValueError, match="'published'"):
+        run(maps, 3, spec, r2_prime=True)
     assert clean.design.shape == (3, 1, 2) and clean.courses.shape == (3, 1, 4)
 
 
