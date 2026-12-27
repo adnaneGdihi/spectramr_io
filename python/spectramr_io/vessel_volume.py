@@ -45,6 +45,7 @@ from spectramr_io.vessel_flow import (
     _regions,
     _wall_share,
     speed_table,
+    top_speed,
     turning,
     waveform,
 )  # fmt: skip
@@ -305,11 +306,13 @@ def vessel_flow(
         vessel, own = table[name], jet if jet is not None and jet.vessel == name else None
         waves.append([waveform(vessel, (i + 0.5) / frames) for i in range(frames)])
         if name in nets:
-            from spectramr_io.net_volume import net_tube
+            from spectramr_io.net_volume import net_tube, part_speeds
 
             tube, carries[name] = net_tube(
                 path, layers, name, profile=profile, onward=turns, walls=walls is not None
             )
+            fastest = part_speeds(path, carries[name]["carries"], top_speed(vessel))
+            carries[name]["systolic_cm_s"] = fastest
             found.append(tube)
         elif path is not None:
             faces = (z[0] - _cell(ref)[2] / 2, z[-1] + _cell(ref)[2] / 2)

@@ -13,6 +13,20 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   their bits. `seed` is gone from both functions and from `PowerIterMaps`, since nothing is random; `num_iter=0` is
   refused, and so are more than 128 coils on CUDA. `csm_power_start` and `rng::torch_normal`, which drew the start, are removed. With 16 coils the
   maps take three to six times as long as before, with 4 coils the same.
+- Fixed: a surgery in a tumour `course` that finds no tissue of the density it removes (0.8; at the default growth, most tumours
+  a year after their seed) did nothing in silence. It warns now, and `record["course"]["surgery"]` holds the area or volume that each surgery took out.
+  The maps keep their bits.
+- Fixed: `scan` of a `Slab` made of layers as `render_volume` gives them, each with its own `slice_mm`, had the noise of one thin
+  layer (25 times too much for 25 layers of 1 mm), and a `course` on it took the wrong spacing. Both are refused now, with the
+  way to make the slab. Volume scans take such layers as before.
+- Fixed: the refusal of a sequence that leaves transverse magnetisation named `ideal_spoiling=True`, which `scan` does not have.
+  A sequence read with `read_pulseq(..., ideal_spoiling=True)` is served by `scan` and `scan_volume` now, and the message says so.
+- `object_from_labels` and `class_values` know the labels that the patient twin gives a tumour, its oedema, an MS lesion and the
+  cerebellum with the brainstem, which were refused at every field.
+- Changed: the middle cerebral arteries of the circle of Willis are 3.1 +- 0.4 mm wide (Rai 2013) instead of an assumed 2.8 +- 0.3, so
+  their blood is 18 % slower. Scans of `add_circle_of_willis` change; other nets keep their bits.
+- The record of a net has `systolic_cm_s`, the peak speed on the axis of every part. The patient guide compares them with
+  measured ones: the renal arteries of `add_aortic_branches` are about 4 times too fast.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.

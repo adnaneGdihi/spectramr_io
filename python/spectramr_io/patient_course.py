@@ -7,6 +7,7 @@ source are assumptions. Runs on the device of the maps.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from functools import partial
@@ -121,6 +122,15 @@ def _tumour(
     cell = math.prod(spacing(maps))  # an area on a slice, a volume on a stack
     start = initial if initial is not None else grow(base, site, [0.0])[0]
     cells0 = float(start.sum()) * cell
+    measure = "area_mm2" if len(spacing(maps)) == 2 else "volume_mm3"
+    removed_of = [(when, float(removed.sum()) * cell) for when, removed in cavities]
+    for when, size in removed_of:
+        if not size:
+            warnings.warn(
+                f"course: the surgery of day {when:g} removes nothing, as no tissue has reached the density "
+                f"{rim:g} of the enhancing rim; the record says removed_{measure} 0",
+                stacklevel=4,
+            )
     out = []
     for day, u in zip(days, densities, strict=True):
         v = u if growth is None else tissue_density(u, growth)
@@ -132,8 +142,9 @@ def _tumour(
                 state = replace(state, lesion=state.lesion.masked_fill(removed, 0.0))
         added = EXPANSION * (float(u.sum()) * cell - cells0)
         state = displace(state, centre, added)
-        measure = "added_area_mm2" if u.ndim == 2 else "added_volume_mm3"
-        extra = {"site": list(centre), measure: added}
+        extra = {"site": list(centre), f"added_{measure}": added}
+        if done := [(when, size) for when, size in removed_of if when <= day]:
+            extra["surgery"] = [{"day": when, f"removed_{measure}": size} for when, size in done]
         if growth is not None:
             extra["redraws"] = draw - first
         out.append(replace(state, record={**maps.record, "course": extra}))
@@ -265,7 +276,8 @@ def course(
     as the same type, and on the last two the lesion is one body that grows through the slices.
 
     ``treatment`` (tumour only) is a name of :data:`patient_treatments.TREATMENTS`, one of its
-    classes, or a sequence of them. ``growth`` (tumour only) grows it with
+    classes, or a sequence of them. What a surgery took out is in ``record["course"]["surgery"]``; one that
+    finds no tissue dense enough takes nothing, and warns. ``growth`` (tumour only) grows it with
     :func:`grow_heterogeneous`, its fields drawn from ``seed``. ``law`` and ``params`` (tumour
     only) are those of :func:`grow_tumour`.
     """

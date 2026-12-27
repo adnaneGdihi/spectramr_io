@@ -155,6 +155,15 @@ def behind_throat(
     return tuple(torch.cat(v) for v in zip(*rows, strict=True))
 
 
+def part_speeds(net: VesselNet, carries: Mapping[str, float], top_cm_s: float) -> dict[str, float]:
+    """The systolic speed in cm/s on the axis of every part, away from forks and stenoses, when that of the reference
+    part is ``top_cm_s``: what a part ``carries`` over its share of the area."""
+    first = net.parts[net.reference].radius_mm
+    return {
+        n: abs(carries[n]) * top_cm_s * (first / p.radius_mm) ** 2 for n, p in net.parts.items()
+    }
+
+
 def net_tube(
     net: VesselNet,
     layers: Sequence[Any],
@@ -186,9 +195,9 @@ def net_tube(
     ]
     carries, wakes = flow.carried(), []
     for jet in net.jets:
-        path, share = net.parts[jet.vessel], carries[jet.vessel]
+        path = net.parts[jet.vessel]
         own, behind = behind_throat(net, jet, carries, flow.cells, here)
-        axis = abs(share) * (net.parts[net.reference].radius_mm / path.radius_mm) ** 2
+        axis = part_speeds(net, carries, 1.0)[jet.vessel]
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
         wakes.append(Wake(*about, jet.narrowing, axis, mean))

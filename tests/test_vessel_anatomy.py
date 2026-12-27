@@ -64,6 +64,10 @@ def test_the_aorta_gives_the_kidneys_and_the_legs_their_shares(device):
     # Below the renal arteries and above the fork, and below the fork, 13 of 36 parts.
     assert np.allclose(got[z < -5], -full * 13 / 36, rtol=1e-5)
     assert flow.record["nets"]["aorta"]["carries"]["renal_left"] == pytest.approx(11.5 / 36)
+    # On the axes: 100 cm/s in 18 mm, and what a share of that flow makes in 5.5 and 11.9 mm.
+    top = flow.record["nets"]["aorta"]["systolic_cm_s"]
+    assert top["aorta"] == 100.0 and top["iliac_left"] == pytest.approx(41.3, abs=0.1)
+    assert top["renal_left"] == pytest.approx(100 * (18 / 5.5) ** 2 * 11.5 / 36)
     assert flow.record["at_rest"] == ["liver_vein"]
 
 
@@ -97,8 +101,10 @@ def test_the_circle_of_willis_feeds_every_artery(device):
     flow = vv.vessel_flow(layers, frames=4)
     carries = flow.record["nets"]["circle_of_willis"]["carries"]
     unit = 36 * 82 / 92  # what the first carotid takes in
+    top = flow.record["nets"]["circle_of_willis"]["systolic_cm_s"]
     for side in ("left", "right"):
         assert carries[f"middle_{side}"] == pytest.approx(21 / unit)
+        assert top[f"middle_{side}"] == pytest.approx(79 * (4.8 / 3.1) ** 2 * 21 / unit)
         assert carries[f"anterior_{side}"] == pytest.approx(12 / unit)
         # What enters a carotid and does not leave by its arteries crosses to the back or the front.
         spare = carries[f"carotid_{side}"] - (21 + 12) / unit

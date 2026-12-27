@@ -8,7 +8,8 @@ follow one waveform, so the shares do not change over the beat.
 * **Circle of Willis.** Diameters in 867 people: internal carotid 5.1 and 4.8 mm (right, left), first part of the
   anterior cerebral 2.2 and 2.3, anterior communicating 1.5, basilar 3.1, first part of the posterior cerebral 2.1,
   posterior communicating 1.6 and 1.5 (Sci. Rep. 2022, doi:10.1038/s41598-022-21833-w, table 4). Middle cerebral
-  2.8 +- 0.3 mm: ASSUMPTION. Of the flow to the brain each middle cerebral artery takes 21 %, each anterior 12 %, each posterior
+  3.1 +- 0.4 mm at its origin in CT angiography (Rai 2013, doi:10.1136/neurintsurg-2012-010314). Of the flow
+  to the brain each middle cerebral artery takes 21 %, each anterior 12 %, each posterior
   8 %; the basilar brings 20 % and the carotids 72 % (Zarrinkoob 2015, doi:10.1038/jcbfm.2014.241). Speeds:
   275 ml/min in a carotid with a peak of 1.66 times the mean (Ford 2005, doi:10.1088/0967-3334/26/4/013).
 * **Aorta.** Common iliac arteries of 11.9 +- 1.8 mm in men, 10.3 +- 1.5 mm in women (Joh 2013,
@@ -16,7 +17,9 @@ follow one waveform, so the shares do not change over the beat.
   59; doi:10.3390/jcm13061705); 126 +- 18 mm from the coeliac trunk to the bifurcation
   (doi:10.1007/s00276-024-03502-x), of which the renal arteries leave 30 mm below the trunk (ASSUMPTION, from
   distances in doi:10.21037/qims-2025-aw-2304). Flow: 23 % of the cardiac output to the kidneys, 13 % to the iliac
-  arteries (doi:10.1038/s41526-024-00348-w, table 1). Renal arteries of 5.5 +- 0.6 mm: ASSUMPTION.
+  arteries (doi:10.1038/s41526-024-00348-w, table 1). Renal arteries of 5.5 +- 0.6 mm: ASSUMPTION. The coeliac and
+  mesenteric arteries are missing, and what they would take goes to the kidneys as well. With the waveform of the aorta the blood in
+  a renal artery is about 4 times too fast: 340 cm/s on the axis, against 85 measured (docs/patient-twin.md).
 * **Carotid bifurcation.** Common carotid 6.1 +- 0.8 mm in women, 6.5 +- 1.0 mm in men (Krejza 2006,
   doi:10.1161/01.STR.0000206440.48756.f7); both branches 0.81 +- 0.06 of it, 48.5 +- 6.3 degrees apart, the internal one
   21.6 +- 6.7 degrees off the axis (young adults, Thomas 2005, doi:10.1161/01.STR.0000185679.62634.0a). Flow 51 to 49
@@ -104,7 +107,7 @@ def willis_net(
         )
         parts[f"middle_{name}"] = _bent(
             [[sign * side, -7.0, -2.0], [sign * 0.45 * ax, -9.0, 0.0], [sign * (0.68 * ax + 2.5), -7.0, 0.0]],
-            of(2.8, 0.3) / 2,
+            of(3.1, 0.4) / 2,
         )  # fmt: skip
         parts[f"anterior_{name}"] = _bent(
             [[sign * side, -7.0, -2.0], [sign * 7.0, -15.0, 0.0], [sign * 2.4, -21.0, 1.0],
