@@ -87,6 +87,21 @@ def _heart_at(rest: Mapping, full: Mapping, beat: float) -> dict[str, Any]:
     return {**full, "now": now | {"half_lengths_mm": (1 / _between(*ends, beat)).tolist()}}
 
 
+def _beside(size: Any, long: Any, hub: Any, walls: Any, angle: Any, z: Any) -> Any:
+    """``(beat, height)`` mm^2: the part outside the left ventricle, whose outer radii are ``walls`` ``(beat, ray,
+    height)``, of ellipsoids with the radii ``size`` ``(beat, 2)`` and the half-lengths ``long``."""
+    import torch
+
+    cos, sin = torch.cos(angle)[:, None], torch.sin(angle)[:, None]
+    a, b, long = (v[:, None, None] for v in (*size.T, long))
+    p = (cos / a) ** 2 + (sin / b) ** 2
+    q = cos * hub[0] / a**2 + sin * hub[1] / b**2
+    left = 1 - (z / long) ** 2 - (hub[0] / a) ** 2 - (hub[1] / b) ** 2
+    root = (q**2 + p * left).clamp_min(0).sqrt()
+    near, far = (torch.maximum((q + sign * root) / p, walls) for sign in (-1, 1))
+    return (far**2 - near**2).mean(1) * math.pi
+
+
 def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
     """``{"left", "right"}`` of a heart from its maps at end-diastole and end-systole, for contractions up to
     ``strongest``."""
@@ -97,24 +112,27 @@ def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
     heart, end = rest.record["heart"], full.record["heart"]
     beats = np.linspace(0.0, max(1.0, strongest), _BEATS)
     angle = (torch.arange(_RAYS, dtype=torch.float64) + 0.5) * 2 * math.pi / _RAYS
-    right, squeezed = heart["right"], end["right"]
+    right = heart["right"]
     high = 1.01 * max(float(v) for v in (*heart["now"]["half_lengths_mm"], right["rest_mm"][2]))
     z = torch.linspace(-high, high, _HEIGHTS, dtype=torch.float64)
-    left_mm2, right_mm2 = [], []
+    states = [_heart_at(heart, end, beat) for beat in beats.tolist()]
+    radii = [wall_radii(h, "now", angle[:, None], z[None]) for h in states]
+    left = Chamber(z, beats, torch.stack([(v**2).mean(0) * math.pi for v, _ in radii]).numpy())
+    # The right ventricle ejects what the left one does and shortens as it does (``patient/right.rs``).
+    held = left.below[:, -1]
+    want = np.maximum(right["end_diastolic_ml"] - (held[0] - held), right["least_ml"])
+    lengths = np.asarray([h["now"]["half_lengths_mm"][0] for h in states])
+    long = torch.from_numpy(right["rest_mm"][2] * lengths / lengths[0])
     hub = np.asarray(right["centre_mm"]) - np.asarray(rest.record["lv_centre_mm"])
-    cos, sin = torch.cos(angle)[:, None], torch.sin(angle)[:, None]
-    for beat in beats.tolist():
-        inner, outer = wall_radii(_heart_at(heart, end, beat), "now", angle[:, None], z[None])
-        left_mm2.append((inner**2).mean(0) * math.pi)
-        # The part of the right ventricle's ellipse outside the left one, ray by ray from the left one's centre.
-        a, b, long = _between(right["now_mm"], squeezed["now_mm"], beat)
-        p = (cos / a) ** 2 + (sin / b) ** 2
-        q = cos * hub[0] / a**2 + sin * hub[1] / b**2
-        left = 1 - (z / long) ** 2 - (hub[0] / a) ** 2 - (hub[1] / b) ** 2
-        root = (q**2 + p * left).clamp_min(0).sqrt()
-        near, far = (torch.maximum((q + sign * root) / p, outer) for sign in (-1, 1))
-        right_mm2.append((far**2 - near**2).mean(0) * math.pi)
-    return {
-        "left": Chamber(z, beats, torch.stack(left_mm2).numpy()),
-        "right": Chamber(z, beats, torch.stack(right_mm2).numpy()),
-    }
+    walls = torch.stack([outer for _, outer in radii])
+    size = torch.tensor(right["rest_mm"][:2], dtype=torch.float64)
+    low = torch.zeros(len(beats), dtype=torch.float64)
+    top = low + 1.5
+    few = z[::8]
+    for _ in range(14):
+        k = 0.5 * (low + top)
+        area = _beside(k[:, None] * size, long, hub, walls[..., ::8], angle, few)
+        small = torch.trapezoid(area, few) * 1e-3 < torch.from_numpy(want)
+        low, top = torch.where(small, k, low), torch.where(small, top, k)
+    area = _beside(0.5 * (low + top)[:, None] * size, long, hub, walls, angle, z)
+    return {"left": left, "right": Chamber(z, beats, area.numpy())}

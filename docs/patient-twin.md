@@ -254,12 +254,20 @@ move differently and the wall is not kept exactly: at severity 0.8 it loses 1 to
 region is dyskinetic (3.7 at severity 1). Blood fills what the wall leaves:
 its volume changes with the beat, as it does through the valves, which are not drawn. Nothing else of the body gives way.
 
+**Both ventricles eject the same volume**, at every contraction, so in every beat of any rhythm: without a shunt or a leaking
+valve, which the library does not have, they must. In health the right one's ejection fraction is 0.585 (0.485 to 0.685, by its drawn size): published
+0.57 +- 0.08 in men and 0.60 +- 0.07 in women, papillary muscle counted as volume [Kawel-Boehm 2020, table 10]. Its volume
+at end-diastole follows from that and the stroke volume; a heart that ejects more than 0.74 of it, the upper reference limit in women, gets a wider one, and one that ejects less than in health
+keeps its size. It shortens along its axis as much as the left one, an assumption. The image of the right ventricle, and the myocardium around it, therefore
+differ from those of a heart without the option, whose right ventricle ejects 0.36 of its volume on average.
+
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
 volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
 against the same angle at rest. They are engineering strains, `length / length at rest - 1`. The circumferential one is that of
 the line of tissue around the ventricle, `sqrt(r^2 + (dr/dtheta)^2)` over the same at rest: on the border of a region that does not
 move that line runs inwards too, and is stretched where the radius alone would call it shortened. `area_mm2` is of the slice,
-`volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. The right ventricle has no such truth.
+`volume_ml` of the whole ventricle in this phase, `ejection_fraction` of a regular beat. `record["heart"]["right"]` has the
+right ventricle's `end_diastolic_ml`, `end_systolic_ml`, `ejection_fraction` and `volume_ml`, without masks.
 
 `lesion_carry` follows the same motion, so a lesion drawn at rest moves with an infarcted wall.
 
@@ -383,7 +391,7 @@ What it leaves out: the speed is the same over each section (`inflow_profile="pl
 profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
 the spoiled one. Nor is there the jet through the valve, vortices and mixing. The blood of the ventricles alone moves; that of the aorta in the
 slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
-seen in, and gets no phase from its velocity. The right ventricle of the twin ejects less than the left one, so its inflow is too small. With eddy
+seen in, and gets no phase from its velocity. With eddy
 currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
 spread of the field within a voxel.
 

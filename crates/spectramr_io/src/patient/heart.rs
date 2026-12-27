@@ -5,6 +5,7 @@
 
 use super::body::*;
 use super::draw::{Draws, Rec, Record, floats, put};
+use super::right::{HUB, RADII, Right, STAYS};
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
 use super::ventricle::{Beating, Region};
@@ -107,13 +108,21 @@ pub fn build(
             Some((b, b.at(phase.beat)))
         }
     };
-    let gain = ventricle.map_or(1.0, |(b, _)| b.gain);
-    let squeeze = 1.0 - 0.25 * gain * phase.beat;
-    let rv = [34.0 * right * squeeze, 33.0 * squeeze, LENGTH];
-    let thick = 3.5 / squeeze;
+    let beside = ventricle.map(|(b, _)| (b, Right::new(&b, right)));
+    let (rv, thick) = match &beside {
+        None => {
+            let squeeze = 1.0 - 0.25 * phase.beat;
+            let rv = [RADII[0] * right * squeeze, RADII[1] * squeeze, LENGTH];
+            (rv, 3.5 / squeeze)
+        }
+        Some((b, r)) => {
+            let rv = r.at(b, phase.beat);
+            (rv, 3.5 * r.rest_mm[1] / rv[1])
+        }
+    };
     let soft = mask(&[FAT, LUNG, LIVER]);
     let shell = [rv[0] + thick, rv[1] + thick, rv[2] + thick];
-    let hub = at(-28.0, -4.0);
+    let hub = at(HUB[0], HUB[1]);
     scene.paint(MYOCARDIUM, soft, vec![solid(hub, shell)]);
     scene.paint(BLOOD, mask(&[MYOCARDIUM]), vec![solid(hub, rv)]);
     let dz = slice_z - c[2];
@@ -143,13 +152,19 @@ pub fn build(
     put(record, "lv_centre_mm", floats(&c));
     put(record, "lv_radii_mm", floats(&[endo, epi]));
     let mut region = [endo, epi];
-    if let Some((b, v)) = &ventricle {
+    if let (Some((b, v)), Some((_, r))) = (&ventricle, &beside) {
         region = v.radii(true);
         let mut heart = b.record(phase.beat, dz);
         let mut of = Record::new();
         put(&mut of, "centre_mm", floats(&hub));
-        put(&mut of, "rest_mm", floats(&[34.0 * right, 33.0, LENGTH]));
+        put(&mut of, "rest_mm", floats(&r.rest_mm));
         put(&mut of, "now_mm", floats(&rv));
+        let [full, empty] = [0.0, 1.0].map(|beat| r.volume(b, beat));
+        put(&mut of, "end_diastolic_ml", Rec::F(full));
+        put(&mut of, "end_systolic_ml", Rec::F(empty));
+        put(&mut of, "ejection_fraction", Rec::F(1.0 - empty / full));
+        put(&mut of, "least_ml", Rec::F(STAYS * full));
+        put(&mut of, "volume_ml", Rec::F(r.volume(b, phase.beat)));
         put(&mut heart, "right", Rec::M(of));
         put(record, "heart", Rec::M(heart));
     }
