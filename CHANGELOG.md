@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   way to make the slab. Volume scans take such layers as before.
 - Fixed: the refusal of a sequence that leaves transverse magnetisation named `ideal_spoiling=True`, which `scan` does not have.
   A sequence read with `read_pulseq(..., ideal_spoiling=True)` is served by `scan` and `scan_volume` now, and the message says so.
+- `object_from_labels` and `class_values` know the labels that the patient twin gives a tumour, its oedema, an MS lesion and the
+  cerebellum with the brainstem, which were refused at every field.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.
