@@ -2288,7 +2288,7 @@ python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue
 python/spectramr_io/dispatch.py,347,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/elastography.py,181,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
-python/spectramr_io/fat_pulse.py,207,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
+python/spectramr_io/fat_pulse.py,211,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/flow_pose.py,159,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
@@ -2348,14 +2348,14 @@ python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server an
 python/spectramr_io/net_volume.py,202,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
-python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
+python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
-python/spectramr_io/patient_susceptibility.py,307,py,owner,R-TWIN-008,Field of the gas in a patient
+python/spectramr_io/patient_susceptibility.py,311,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,276,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices

@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["Check", "accepted", "echoes", "refuse"]
 
 #: The most the fit may put a checked sample off, over the largest sample.
@@ -135,7 +137,8 @@ class Check:
         """``(coherence, sample, cell)``: what a sample takes of a coherence, with its phase."""
         import torch
 
-        turns = torch.einsum("ars,ax->rsx", self.at[:, some][:, :, times], place)
+        with exact_products(place):
+            turns = torch.einsum("ars,ax->rsx", self.at[:, some][:, :, times], place)
         angle = -2.0 * math.pi * (turns - turns.round())
         return torch.polar(torch.ones_like(angle), angle) * self.share[some][:, times][..., None]
 
@@ -152,7 +155,8 @@ class Check:
         total = 0.0
         for part in self._parts(some, times, self._wide(), len(self.cells.pd)):
             true, wave = self._true(part, times, self.cells), self._wave(part, times, self.place)
-            total = total + torch.einsum("rscx,rsx->scx", true, wave)
+            with exact_products(wave):
+                total = total + torch.einsum("rscx,rsx->scx", true, wave)
         if self.coils is not None:
             total = total * self.seen.fields(None, self.cells)[1][0]
         return float(total.sum(2).abs().amax())
@@ -166,7 +170,8 @@ class Check:
         size = self._readouts(
             self.some, self.times, self.cells, self.place, self.of_readout, weights, images
         )
-        bound = (size.sum(3) if self.coils is None else size[:, :, 0] @ self.coils.mT).amax()
+        with exact_products(size):
+            bound = (size.sum(3) if self.coils is None else size[:, :, 0] @ self.coils.mT).amax()
         by_cell = size.amax(2).sum((0, 1))
         worst = by_cell.topk(min(_WORST, len(by_cell))).indices
         # What the random cells hold stands for all: ``share`` is how many each stands for.
@@ -204,12 +209,14 @@ class Check:
                 each.append(miss.abs().sum(3).amax((1, 2)))
             miss = miss * self._wave(part, times, place)[:, :, None]
             now = adds[:, first : first + len(part)]
-            total = total + (now @ miss.flatten(1)).unflatten(1, miss.shape[1:])
+            with exact_products(miss):
+                total = total + (now @ miss.flatten(1)).unflatten(1, miss.shape[1:])
             first += len(part)
         return total.abs()
 
     def _miss(self, some: Any, times: Any, cells: Any, weights: Any, images: Any) -> Any:
         import torch
 
-        fit = torch.einsum("rsn,ncx->rscx", weights[some][:, times], images)
+        with exact_products(images):
+            fit = torch.einsum("rsn,ncx->rscx", weights[some][:, times], images)
         return self._true(some, times, cells) - fit
