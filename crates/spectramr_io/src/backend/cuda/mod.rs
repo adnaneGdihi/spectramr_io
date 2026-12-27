@@ -26,6 +26,7 @@ pub mod patient;
 pub mod power_iter;
 pub mod reorient;
 pub mod runtime;
+pub mod saturation;
 pub mod scanner_twin;
 pub mod sequence;
 pub mod solvers;
@@ -72,6 +73,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &sequence::MODULE,
     &patient::MODULE,
     &patient::growth::MODULE,
+    &saturation::MODULE,
 ];
 
 /// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.

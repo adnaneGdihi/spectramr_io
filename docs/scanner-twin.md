@@ -39,7 +39,8 @@ Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modell
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
 refuses them by name. Not modelled by either:
-magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
+perfusion, anisotropic diffusion, flow, coil coupling. Magnetisation transfer and exchange are in the
+saturation scans alone ([saturation-twin.md](saturation-twin.md)).
 
 ## Thick slices
 
@@ -102,8 +103,8 @@ Limits:
   electromagnetic solver there, or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, coil
-  coupling. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)).
+* Not modelled: perfusion, anisotropic diffusion, coil coupling. Magnetisation transfer and exchange
+  are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
@@ -421,6 +422,7 @@ kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 ## Functional experiments
 
 Repeated scans of an activating brain (BOLD): [functional-twin.md](functional-twin.md).
+Magnetisation transfer and CEST scans: [saturation-twin.md](saturation-twin.md).
 
 ## Sources
 

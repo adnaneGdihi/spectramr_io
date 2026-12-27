@@ -102,6 +102,9 @@ mod resample_cuda;
 mod rng;
 mod runtime;
 mod sample;
+mod saturation;
+#[cfg(feature = "cuda")]
+mod saturation_cuda;
 mod scanner_twin;
 #[cfg(feature = "cuda")]
 mod scanner_twin_cuda;
@@ -291,6 +294,9 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade_twin_cuda::register(m)?;
     collate::register(m)?;
     pulseq::register(m)?;
+    saturation::register(m)?;
+    #[cfg(feature = "cuda")]
+    saturation_cuda::register(m)?;
     scanner_twin::register(m)?;
     sequence::register(m)?;
     sequence_lines::register(m)?;
