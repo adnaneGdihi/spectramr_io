@@ -24,10 +24,18 @@ __device__ __forceinline__ float2 decompress(float2 v, float eps, float ceil) {
     return make_float2(__fmul_rn(v.x, q), __fmul_rn(v.y, q));
 }
 
+// The Hann weight of bin `i` in [a, b), 1 at the window's DC (coils/csm_rss.rs::hann).
+__device__ __forceinline__ float hann(u32 i, u32 a, u32 b) {
+    int n = (int)(b - a);
+    return (float)(0.5 + 0.5 * cospi(2.0 * ((int)(i - a) - n / 2) / n));
+}
+
 // z = ifftshift(k) per (H, W) plane, the input of the unnormalised inverse FFT; bins outside the
-// kept block [r0, r1) x [c0, c1) are zero (confine_to_acs), kept bins decompressed when `logd`.
+// kept block [r0, r1) x [c0, c1) are zero (confine_to_acs), kept bins decompressed when `logd` and
+// under the block's Hann window when `taper`.
 extern "C" __global__ void pi_load(const float2* k, float2* z, u32 h, u32 w, u64 total, u32 r0,
-                                   u32 r1, u32 c0, u32 c1, u32 logd, float eps, float ceil) {
+                                   u32 r1, u32 c0, u32 c1, u32 logd, u32 taper, float eps,
+                                   float ceil) {
     u64 hw = (u64)h * w;
     FOR(i, total) {
         u64 pl = i / hw;
@@ -36,6 +44,10 @@ extern "C" __global__ void pi_load(const float2* k, float2* z, u32 h, u32 w, u64
         if (sy >= r0 && sy < r1 && sx >= c0 && sx < c1) {
             v = k[pl * hw + (u64)sy * w + sx];
             if (logd) v = decompress(v, eps, ceil);
+            if (taper) {
+                float f = __fmul_rn(hann(sy, r0, r1), hann(sx, c0, c1));
+                v = make_float2(__fmul_rn(v.x, f), __fmul_rn(v.y, f));
+            }
         }
         z[i] = v;
     }
@@ -103,20 +115,20 @@ extern "C" __global__ void pi_unit_rss(float2* out, u32 b, u32 c, u64 hw, float 
     FOR(i, (u64)b * hw) unit_rss(out, (i / hw) * c * hw + i % hw, hw, c, eps);
 }
 
-// estimate_csm_rss (coils/csm_rss.rs): the crop [r0, r0 + ch) x [c0, c0 + cw) of the coil images,
-// each over its coil RSS (groups of 16, as reduce::rss_threads) plus eps, into crop (B, C, ch, cw).
-extern "C" __global__ void rss_crop(const float2* z, float2* crop, u32 b, u32 c, u32 h, u32 w, u32 r0,
-                                    u32 c0, u32 ch, u32 cw, float s, float eps) {
-    u64 n = (u64)ch * cw, hw = (u64)h * w;
-    FOR(i, (u64)b * n) {
-        u64 bi = i / n, p = i % n;
-        u32 y = r0 + (u32)(p / cw), x = c0 + (u32)(p % cw);
-        const float2* q = xfirst(z, bi, c, y, x, h, w);
+// estimate_csm_rss (coils/csm_rss.rs): the coil images over their coil RSS (groups of 16, as
+// reduce::rss_threads) plus eps, then unit_coil_rss with `unit_eps`, one thread per pixel.
+extern "C" __global__ void rss_maps(const float2* z, float2* out, u32 b, u32 c, u32 h, u32 w, float s,
+                                    float eps, float unit_eps) {
+    u64 hw = (u64)h * w;
+    FOR(i, (u64)b * hw) {
+        u64 bi = i / hw, p = i % hw, at = bi * c * hw + p;
+        const float2* q = xfirst(z, bi, c, (u32)(p / w), (u32)(p % w), h, w);
         float acc = 0.0f;
         for (u32 g = 0; g < c; g += 16) {
             float part = 0.0f;
             for (u32 ci = g; ci < c && ci < g + 16; ++ci) {
                 float2 v = xat(q + ci * hw, s);
+                out[at + ci * hw] = v;
                 float m = hypot_cr(v.x, v.y);
                 part = __fadd_rn(part, __fmul_rn(m, m));
             }
@@ -124,26 +136,9 @@ extern "C" __global__ void rss_crop(const float2* z, float2* crop, u32 b, u32 c,
         }
         float r = __fdiv_rn(1.0f, __fadd_rn(__fsqrt_rn(acc), eps));
         for (u32 ci = 0; ci < c; ++ci) {
-            float2 v = xat(q + ci * hw, s);
-            crop[(bi * c + ci) * n + p] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
+            float2 v = out[at + ci * hw];
+            out[at + ci * hw] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
         }
-    }
-}
-
-// The crop maps (planes, ch, cw) resized onto (planes, h, w), real and imaginary parts apart.
-extern "C" __global__ void rss_up(const float2* crop, float2* out, u32 planes, u32 ch, u32 cw, u32 h,
-                                  u32 w) {
-    u64 hw = (u64)h * w;
-    bool small = h + w <= 128;
-    FOR(i, (u64)planes * hw) {
-        u64 pl = i / hw;
-        u32 y = (u32)((i % hw) / w), x = (u32)(i % w), y0, y1, x0, x1;
-        float a0, a1, b0, b1;
-        ip_lin_tap<float>(y, ch, h, false, &y0, &y1, &a0, &a1);
-        ip_lin_tap<float>(x, cw, w, false, &x0, &x1, &b0, &b1);
-        const float2* q = crop + pl * ch * cw;
-        float2 v00 = q[y0 * cw + x0], v01 = q[y0 * cw + x1], v10 = q[y1 * cw + x0], v11 = q[y1 * cw + x1];
-        out[i] = make_float2(ip_lerp2<float>(v00.x, v01.x, v10.x, v11.x, a0, a1, b0, b1, small),
-                             ip_lerp2<float>(v00.y, v01.y, v10.y, v11.y, a0, a1, b0, b1, small));
+        unit_rss(out, at, hw, c, unit_eps);
     }
 }

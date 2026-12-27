@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the root-sum-of-squares coil maps (`csm_calibrated.estimate_smaps_calibrated(method="rss")`) were the central 28 pixels
+  of the coil images stretched over the whole field of view, so each map had the wrong geometry: on a simulated head the coil
+  vectors were off by 33 degrees (RMS). They are now the coil images of the central `acs_size` square of k-space under a Hann window,
+  over their root sum of squares, on the grid of the image (1.3 degrees). **All maps of this method change**, on the CPU and on
+  CUDA alike. `acs_size`, which had no effect on them, sets their resolution now. Grids narrower than 4 pixels are served.
 - Fixed: the power-iteration coil maps (`csm.estimate_csm_power_iter`, `power_iter_maps` and
   `csm_calibrated.estimate_smaps_calibrated(method="power_iter")`) were the coil images over their RSS with a phase from a
   random start: `kernel_size` and `num_iter` had no effect on them but in the phase, which turned by whole circles around points

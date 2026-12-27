@@ -5,8 +5,9 @@
 ``estimate_smaps`` dispatch, through one table (:data:`METHODS`):
 
 * ``power_iter``, ``espirit``, ``rss``: computed by the core (``coils::calibrated``): the k-space
-  decompressed first when ``log_scaled``, confined to the centred ``acs_size`` block for the power
-  iteration only, estimated (``kernel_size`` default 6, ``eigen_threshold`` 0.95, the power
+  decompressed first when ``log_scaled``, confined to the centred ``acs_size`` block (at most the
+  grid; under a Hann window for ``rss``, which uses neither ``kernel_size`` nor
+  ``eigen_threshold``), estimated (``kernel_size`` default 6, ``eigen_threshold`` 0.95, the power
   iteration's ``num_iter=10``), then normalised to unit coil RSS. The device picks the
   backend through ``dispatch.op`` (``coils:calibrated_maps``; ``coils:espirit`` for ESPIRiT); on
   CUDA (complex64) all three run as device kernels with no host copy; ESPIRiT runs the stage's

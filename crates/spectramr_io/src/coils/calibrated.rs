@@ -1,5 +1,5 @@
 //! `coil_sensitivity.estimate_smaps_calibrated(kspace, log_scaled=..., method=m, ...)` for the
-//! methods this crate computes ([`METHODS`]): decompress, confine (power iteration only),
+//! methods this crate computes ([`METHODS`]): decompress, confine (all but ESPIRiT),
 //! estimate, normalise to unit coil RSS. `spectramr_io.csm_calibrated` adds the owner's `none` and
 //! `file` and refuses `pinn` (a fitted network, which stays in torch). The device path for the
 //! power iteration and rss is `backend::cuda::power_iter`.
@@ -7,13 +7,13 @@
 //! The owner's steps and what runs them here (nothing is re-implemented):
 //! 1. `decompress_kspace_log` when `log_scaled`: `kernels::norm::map::log_rescale` (interleaved
 //!    complex: `k expm1(min(|k|, 30)) / max(|k|, 1e-8)`), the library's one log rescale.
-//! 2. `confine_to_acs(kspace, acs_size)` for `power_iter`: every bin outside the centred block
+//! 2. `confine_to_acs(kspace, acs_size)` for `power_iter` and `rss`: every bin outside the centred block
 //!    zeroed, the block `kernels::math::axis::centred` (`[n//2 - a//2, + a)`, `a = min(acs, n)`), the
 //!    window of `espirit_acs_window` too. Decompressing first and confining after is the same per bin
 //!    as decompressing the kept block only, which is what runs.
 //! 3. `estimate_smaps(method=...)`: `power_iter::power_iter_threads` (`num_iter = 10`),
 //!    `espirit::espirit_threads` on the `centred` window (complex64, as ported), or
-//!    `csm_rss::rss_maps_threads`.
+//!    `csm_rss::taper` over the kept block and `csm_rss::rss_maps_threads`.
 //! 4. `maps / sqrt(sum_c |s_c|^2 + eps)`: `combine::unit_coil_rss_threads` (bitwise torch), after the
 //!    owner's resize when the maps are not `out_size` ([`finish_threads`], `file` maps only: every
 //!    computed method returns the input's size, so a different `out_size` is refused).
@@ -23,14 +23,14 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
-use super::super::kernels::interp::bilinear::Lerp;
+use super::super::kernels::interp::bilinear::{Lerp, bilinear};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::axis::centred;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::norm::map::log_rescale;
 use super::super::transforms::project::normalize::{pairs_of, pairs_of_mut};
 use super::combine::unit_coil_rss_threads;
-use super::csm_rss::{bilinear_complex, rss_maps_threads};
+use super::csm_rss::{rss_maps_threads, taper};
 use super::espirit::{Espirit, espirit_threads};
 use super::power_iter::{PowerIter, power_iter_threads};
 use num_complex::Complex;
@@ -186,19 +186,22 @@ where
             "kspace and maps must hold {n} elements for {shape:?}"
         )));
     }
-    // only the power iteration is confined, so only its kept block needs the linear values
+    // ESPIRiT windows for itself; the others need the linear values of the kept block only
     let keep = match cal.method {
-        Method::PowerIter => win.clone(),
-        Method::Espirit | Method::Rss => (0..h, 0..w),
+        Method::PowerIter | Method::Rss => win.clone(),
+        Method::Espirit => (0..h, 0..w),
     };
-    let lin = linear(kspace, shape, keep, cal.log_scaled)?;
+    let mut lin = linear(kspace, shape, keep, cal.log_scaled)?;
     let zero = Complex::new(T::ZERO, T::ZERO);
     let mut maps = vec![zero; n];
     match cal.method {
         Method::PowerIter => {
             power_iter_threads(&lin, shape, &cal.power_iter(), &mut maps, threads)?
         }
-        Method::Rss => rss_maps_threads(&lin, shape, &mut maps, threads)?,
+        Method::Rss => {
+            taper(&mut lin, [h, w], &win);
+            rss_maps_threads(&lin, shape, &mut maps, threads)?
+        }
         Method::Espirit => {
             let e = cal.espirit();
             for (k, m) in lin
@@ -244,6 +247,26 @@ fn linear<T: FftReal>(
     Ok(out)
 }
 
+/// `interpolate(maps.real) + i interpolate(maps.imag)` of `(planes, h, w)` complex maps onto
+/// `(planes, ho, wo)`, bilinear, `align_corners=False`.
+fn bilinear_complex<T: Lerp>(
+    maps: &[Complex<T>],
+    dims: [usize; 3],
+    [ho, wo]: [usize; 2],
+    threads: usize,
+) -> Result<Vec<Complex<T>>> {
+    let n = dims[0] * ho * wo;
+    let (re, im): (Vec<T>, Vec<T>) = maps.iter().map(|z| (z.re, z.im)).unzip();
+    let (mut ro, mut io) = (vec![T::ZERO; n], vec![T::ZERO; n]);
+    bilinear(&re, dims, [ho, wo], &mut ro, false, threads)?;
+    bilinear(&im, dims, [ho, wo], &mut io, false, threads)?;
+    Ok(ro
+        .into_iter()
+        .zip(io)
+        .map(|(r, i)| Complex::new(r, i))
+        .collect())
+}
+
 /// The owner's last two steps on `(B, C, H, W)` maps: bilinear onto `out_hw` when it differs from
 /// `(H, W)` (real and imaginary parts separately, `align_corners=False`), then
 /// `maps / sqrt(sum_c |s_c|^2 + eps)` into `out` `(B, C, Ho, Wo)`.
@@ -265,7 +288,6 @@ where
     if (ho, wo) == (h, w) {
         return unit_coil_rss_threads(maps, (b, c, h * w), e, out, threads);
     }
-    let mut resized = vec![Complex::new(T::ZERO, T::ZERO); b * c * ho * wo];
-    bilinear_complex(maps, [b * c, h, w], [ho, wo], &mut resized, threads)?;
+    let resized = bilinear_complex(maps, [b * c, h, w], [ho, wo], threads)?;
     unit_coil_rss_threads(&resized, (b, c, ho * wo), e, out, threads)
 }
