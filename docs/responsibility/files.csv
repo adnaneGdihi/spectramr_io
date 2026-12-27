@@ -594,8 +594,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,241,shared,glue,R-CORE-101,Core module declarations
-crates/spectramr_io/src/core/mod.rs,242,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,258,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -1241,14 +1240,12 @@ crates/spectramr_io/src/pulseq/events.rs,223,cpu,impl,R-TWIN-009,The event table
 crates/spectramr_io/src/pulseq/ext.rs,89,cpu,impl,R-TWIN-009,[EXTENSIONS]
 crates/spectramr_io/src/pulseq/lines.rs,90,cpu,impl,R-TWIN-009,"The file as numbered, non-comment lines grouped by section"
 crates/spectramr_io/src/pulseq/md5.rs,39,cpu,impl,R-TWIN-009,MD5 (RFC 1321) of a byte string as lowercase hex
-crates/spectramr_io/src/pulseq/mod.rs,40,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
 crates/spectramr_io/src/pulseq/mod.rs,42,cpu,owner,R-TWIN-009,"Pulseq .seq text files (format 1.4.x and 1.5.x, spec CC BY 4.0, M. Zaitsev et al.)"
 crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
 crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
 crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
 crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
-crates/spectramr_io/src/pulseq/rf_query.rs,100,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
 crates/spectramr_io/src/pulseq/sampled.rs,34,cpu,impl,R-TWIN-009,The gradients of a sequence on a uniform raster
 crates/spectramr_io/src/pulseq/shapes.rs,81,cpu,impl,R-TWIN-009,[SHAPES]
 crates/spectramr_io/src/pulseq/tests.rs,74,cpu,test-support,R-TWIN-009,Unit tests
@@ -1366,8 +1363,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,317,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
-crates/spectramr_io/src/py/mod.rs,313,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,325,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -2216,7 +2212,6 @@ python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/blood_flow.py,269,py,owner,R-TWIN-016,Flowing blood
-python/spectramr_io/blood_flow.py,253,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
 python/spectramr_io/cleanup/bspline.py,32,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
 python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
@@ -2284,7 +2279,6 @@ python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation tra
 python/spectramr_io/saturation_scan.py,180,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
 python/spectramr_io/scanner_closed.py,298,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/rf_design.py,292,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
-python/spectramr_io/scanner_closed.py,297,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
@@ -2297,17 +2291,12 @@ python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed f
 python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,397,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
-python/spectramr_io/sequence_blocks.py,218,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,297,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,233,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
-python/spectramr_io/sequence_blocks.py,295,py,impl,R-TWIN-040,The blocks of a Pulseq file
-python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
-python/spectramr_io/sequence_entries.py,207,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,278,py,owner,R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,308,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
 python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
-python/spectramr_io/sequence_library.py,278,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/sequence_safety.py,175,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
@@ -2318,21 +2307,16 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
-python/spectramr_io/spatial/__init__.py,44,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
-python/spectramr_io/spatial/brain.py,225,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
-python/spectramr_io/spatial/deformable.py,133,py,owner,R-SPATIAL-004,"Demons displacement, intensity matching and Jacobian"
 python/spectramr_io/spatial/__init__.py,58,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
-python/spectramr_io/spatial/brain.py,192,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
+python/spectramr_io/spatial/brain.py,225,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
 python/spectramr_io/spatial/deformable.py,203,py,owner,R-SPATIAL-004,"Demons and local-correlation displacement, its inverse, intensity matching and Jacobian"
 python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
 python/spectramr_io/spatial/labels.py,139,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
 python/spectramr_io/spatial/local_correlation.py,41,py,impl,R-SPATIAL-004,Local correlation of two volumes and its slope
-python/spectramr_io/spatial/mask_tools.py,167,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/mask_tools.py,173,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
-python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
+python/spectramr_io/spatial/register.py,272,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
 python/spectramr_io/spatial/normalise.py,149,py,owner,R-SPATIAL-007,to_template and the result that maps both ways
-python/spectramr_io/spatial/register.py,282,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
 python/spectramr_io/spatial/resample.py,62,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
 python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
@@ -2402,9 +2386,7 @@ python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message recor
 python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
-python/spectramr_io/fmri/__init__.py,36,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
-python/spectramr_io/fmri/__init__.py,40,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
-python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
+python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,The public names of spectramr_io.fmri
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
 python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
 python/spectramr_io/fmri/group.py,124,py,owner,R-FMRI-008,"Mixed-effects group model with a between-subject variance"

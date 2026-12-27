@@ -141,13 +141,9 @@ def load(
 
     ``format`` overrides the suffix (one of :data:`FORMATS_READ`). ``key`` names the member of a
     container: an ``.npz`` array, an HDF5 dataset, an ISMRMRD group, a ``.mat`` variable, a
-    ``.pt`` entry, a TWIX measurement, or one volume of a DICOM folder that holds several
-    (:func:`spectramr_io.read.list_dicom` names them); formats without members raise on it.
-    ``selector`` is a
-    ``.pt`` entry, a TWIX measurement or a raw file of a Bruker experiment;
-    formats without members raise on it. ``selector`` is a
-    ``.pt`` entry, a TWIX measurement, a raw file of a Bruker experiment or a Philips vector
-    type; formats without members raise on it. ``selector`` is a
+    ``.pt`` entry, a TWIX measurement, a raw file of a Bruker experiment, a Philips vector type, or
+    one volume of a DICOM folder that holds several (:func:`spectramr_io.read.list_dicom` names
+    them); formats without members raise on it. ``selector`` is a
     NumPy basic index applied while reading, so a slice reads only its bytes. ``options`` go to
     the per-format reader unchanged (``dtype`` for NIfTI, ``float_dtype`` for DICOM, ...).
     """

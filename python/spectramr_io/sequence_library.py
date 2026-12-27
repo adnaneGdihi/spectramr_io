@@ -21,8 +21,6 @@ from typing import Any
 
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.pulseq import PulseqSequence, SpinEchoProtocol, read_pulseq, write_spin_echo
-from spectramr_io.sequence_blocks import Geometry, Writer, raster
-from spectramr_io.pulseq import SpinEchoProtocol, write_spin_echo
 from spectramr_io.sequence_blocks import Geometry, Writer, dummy_count, flip_angle, raster, until
 from spectramr_io.sequence_noncartesian import radial, spiral
 

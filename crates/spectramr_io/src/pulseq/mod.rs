@@ -34,7 +34,6 @@ pub use parse::{Sequence, Signature, read};
 pub use program::{Period, Program, Readout, Segment, program, program_with};
 pub use protocol::{Axis, SpinEchoProtocol};
 pub use rf_query::{PulseShape, pulses, roles};
-pub use rf_query::{PulseShape, pulses};
 pub use sampled::gradients;
 pub use timeline::{AdcEvent, Excitation, Timeline, timeline};
 pub use write::write_spin_echo;

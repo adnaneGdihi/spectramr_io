@@ -117,9 +117,9 @@ mod metaimage_header;
 #[cfg(test)]
 mod metaimage_tests;
 
-mod jpeg_markers;
 mod jcampdx;
 mod jcampdx_values;
+mod jpeg_markers;
 pub mod jpeg_read;
 mod le;
 pub mod limits;
