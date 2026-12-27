@@ -7,7 +7,7 @@
 * ``power_iter``, ``espirit``, ``rss``: computed by the core (``coils::calibrated``): the k-space
   decompressed first when ``log_scaled``, confined to the centred ``acs_size`` block for the power
   iteration only, estimated (``kernel_size`` default 6, ``eigen_threshold`` 0.95, the power
-  iteration's ``num_iter=10``, ``seed=0``), then normalised to unit coil RSS. The device picks the
+  iteration's ``num_iter=10``), then normalised to unit coil RSS. The device picks the
   backend through ``dispatch.op`` (``coils:calibrated_maps``; ``coils:espirit`` for ESPIRiT); on
   CUDA (complex64) all three run as device kernels with no host copy; ESPIRiT runs the stage's
   kernels and reports its data checks through ``gpu.check()``. ESPIRiT is complex64 on the host
@@ -37,13 +37,12 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, dispatch
-from spectramr_io.csm import _DTYPES, _host_start
+from spectramr_io.csm import _DTYPES
 from spectramr_io.csm_file import read_maps
 
 __all__ = ["METHODS", "CalibratedMaps", "calibrated_maps", "estimate_smaps_calibrated"]
 
 _KEYS = frozenset({"kernel_size", "acs_size", "eigen_threshold", "maps_path"})
-_SEED = 0
 
 
 @dataclass(frozen=True)
@@ -161,9 +160,8 @@ def _host(k: np.ndarray, req: _Request) -> np.ndarray:
         raise TypeError(f"calibrated maps take complex64 or complex128 k-space, got {k.dtype}")
     k = np.ascontiguousarray(k)
     out = np.empty_like(k)
-    start = _host_start(_SEED, tuple(k.shape), k.dtype.name) if req.method == "power_iter" else None
     _native.csm_calibrated_into(
-        k, start, out, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
+        k, out, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
         req.eigen_threshold, req.eps, threads=req.threads,
     )  # fmt: skip
     return out

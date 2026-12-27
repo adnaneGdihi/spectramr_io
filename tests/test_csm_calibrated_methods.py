@@ -59,7 +59,7 @@ def test_rss_matches_the_owner(shape, log_scaled):
     want = owner_cal(k, "rss", log_scaled)
     made = cc.calibrated_maps(k, log_scaled=log_scaled, method="rss")
     assert made.backend == "cpu" and made.method == "rss"
-    r, _ = report(f"rss/cpu/{'x'.join(map(str, shape))}/{log_scaled}", made.maps, want)
+    r = report(f"rss/cpu/{'x'.join(map(str, shape))}/{log_scaled}", made.maps, want)
     assert r < TOL_RSS
 
 
@@ -83,7 +83,7 @@ def test_espirit_matches_the_owner(shape, acs, log_scaled):
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_real_scans_match_the_owner(path):
     k = _real(path)
-    r, _ = report(
+    r = report(
         f"rss/real/{path[1]}",
         cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss"),
         owner_cal(k, "rss"),
@@ -117,7 +117,7 @@ def test_file_matches_the_owner(tmp_path, suffix):
         )
         assert not got.is_cuda and got.dtype == want.dtype and got.shape == want.shape
         if size == (48, 36):
-            r, _ = report(f"file/{suffix}/resize", got, want)
+            r = report(f"file/{suffix}/resize", got, want)
             assert r < TOL_RSS
         else:
             r = relerr(got, want)
@@ -183,9 +183,9 @@ def test_cuda_rss_matches_host_and_the_owner(shape, log_scaled):
     made = cc.calibrated_maps(k.cuda(), log_scaled=log_scaled, method="rss")
     assert made.backend == "cuda" and made.maps.is_cuda
     tag = f"{'x'.join(map(str, shape))}/{log_scaled}"
-    r, _ = report(f"rss/cuda_vs_host/{tag}", made.maps, host)
+    r = report(f"rss/cuda_vs_host/{tag}", made.maps, host)
     assert r < TOL_DEVICE
-    r, _ = report(f"rss/cuda_vs_owner/{tag}", made.maps, owner_cal(k, "rss", log_scaled))
+    r = report(f"rss/cuda_vs_owner/{tag}", made.maps, owner_cal(k, "rss", log_scaled))
     assert r < TOL_RSS
 
 
@@ -208,7 +208,7 @@ def test_cuda_rss_never_synchronises():
 def test_cuda_rss_real_scans(path):
     kr = _real(path)
     host = cc.estimate_smaps_calibrated(kr, log_scaled=False, method="rss")
-    r, _ = report(
+    r = report(
         f"rss/cuda_vs_host/real/{path[1]}",
         cc.estimate_smaps_calibrated(kr.cuda(), log_scaled=False, method="rss"),
         host,

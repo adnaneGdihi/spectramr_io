@@ -1,41 +1,32 @@
-"""Power-iteration coil maps against their Python owner, on synthetic and real M4Raw k-space.
+"""Power-iteration coil maps: known sensitivities, the exact eigenvector, and the steps in float64.
 
-Owner: spectraMR's original ``coil_sensitivity.estimate_csm_power_iter``, transcribed in
-``_csm_truth`` because spectraMR itself now calls this library. The start vector is torch's seeded
-CPU ``randn``, reproduced bitwise; everything after it is allclose, not bitwise: the FFTs differ
-(rustfft/cuFFT against torch's) and the box sums in float64 where the owner's ``conv2d`` sums
-float32 products. The owner fixes no phase, so its maps carry a per-pixel phase that is
-ill-conditioned where the smoothed inner product nearly cancels: a 1e-7 relative change of its own
-input moves them by up to ~4e-3. CPU parity is therefore judged against the same loop in float64
-(``_csm_truth.check``): the maps may be at most twice as far from it as the owner's own float32
-maps. ``TOL_DEVICE`` remains for the device-only checks.
-Every ``PARITY`` line is a measured maximum, so the tolerances can be re-derived.
+``Head`` (``_csm_truth``) gives the true sensitivities, so the first tests hold whatever formula the
+estimator uses. The rest compare with the method's definition in complex128, on synthetic and real
+M4Raw k-space. Every ``PARITY`` line is a measured maximum.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_io")
+pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
 from _csm_truth import (  # noqa: F401
-    FACTOR,
-    FLOOR_GAUGE,
+    Head,
     _np,
     check,
-    check_f64,
+    coil_images_over_rss,
     confine_to_acs,
     fft2c,
-    gauge,
-    owner_power_iter,
-    power_iter_truth,
+    largest_eigenvector,
+    power_steps,
     relerr,
+    sine,
 )
 from _data_roots import DB
 from spectramr_io import csm, gpu
@@ -49,34 +40,37 @@ REAL = [
     ("multicoil_val", "2022061203_T201.h5"),
     ("multicoil_val", "2022061203_FLAIR01.h5"),
 ]
+DEVICES = ["cpu", pytest.param("cuda", marks=needs_cuda)]
 
+#: complex64 maps against the complex128 steps, relative to the largest map value.
+TOL = 1e-4
 #: The CUDA maps against the host maps (cuFFT against rustfft, same arithmetic after it).
-TOL_DEVICE = 1e-3
+TOL_DEVICE = 1e-4
 
-#: (shape, kernel_size, num_iter, seed): even/odd windows, odd and rectangular grids, k = 1.
+#: (shape, kernel_size, num_iter): even/odd windows, odd and rectangular grids, k = 1, and one
+#: coil count per device kernel.
 CASES = [
-    ((2, 4, 64, 48), 6, 10, 0),
-    ((1, 3, 33, 47), 7, 10, 0),
-    ((2, 4, 32, 32), 2, 3, 5),
-    ((1, 4, 24, 20), 1, 4, 0),
-    ((3, 8, 40, 36), 6, 1, 0),
-    ((1, 4, 16, 16), 6, 0, 0),
-    ((1, 12, 28, 20), 6, 3, 0),  # the device step holds up to 16 coils in registers
-    ((1, 20, 24, 28), 5, 3, 0),  # and reads more than 16 twice
+    ((2, 4, 64, 48), 6, 10),
+    ((1, 3, 33, 47), 7, 10),
+    ((2, 4, 32, 32), 2, 3),
+    ((1, 4, 24, 20), 1, 4),
+    ((3, 8, 40, 36), 6, 1),
+    ((1, 12, 28, 20), 12, 3),
+    ((1, 20, 24, 28), 5, 3),
+    ((1, 40, 16, 18), 5, 2),
+    ((1, 70, 12, 14), 4, 2),
 ]
-IDS = [f"{'x'.join(map(str, s))}_k{k}_it{n}_s{sd}" for s, k, n, sd in CASES]
+IDS = [f"{'x'.join(map(str, s))}_k{k}_it{n}" for s, k, n in CASES]
 
 
-def report(tag, got, want) -> tuple[float, float]:
-    r, gg = relerr(got, want), gauge(got, want)
-    print(f"PARITY {tag} rel={r:.3e} gauge={gg:.3e}")
-    return r, gg
+def report(tag, got, want) -> float:
+    r = relerr(got, want)
+    print(f"PARITY {tag} rel={r:.3e}")
+    return r
 
 
-#: Object level outside the ellipse for the parity cases. A map is ``x / |x|`` up to a phase, so its
-#: error is the FFT rounding over the pixel's own ``|x|``: with an empty background the noisiest
-#: pixels (``|x|`` near 1e-3 of the maximum) decide the check, and 6e-8 of the input moves it past
-#: its bound. The real scans keep the empty background.
+#: Object level outside the ellipse for the parity cases: with an empty background the noisiest
+#: pixels decide the check.
 BACKGROUND = 0.4
 
 
@@ -106,162 +100,176 @@ def _real(path):
         return torch.from_numpy(np.ascontiguousarray(f["kspace"][lo : lo + 2]))
 
 
+@pytest.fixture(scope="module")
+def head():
+    return Head()
+
+
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize(
-    ("shape", "dtype"),
-    [((2, 4, 64, 48), "complex64"), ((1, 3, 5, 7), "complex64"), ((4, 4, 256, 256), "complex64"),
-     ((2, 4, 33, 21), "complex128"), ((1, 1, 2, 4), "complex64")],
-)  # fmt: skip
-def test_start_is_the_owners_normalised_draw(shape, dtype):
-    b, c, h, w = shape
-    tdt = getattr(torch, dtype)
-    v = torch.randn(b, 1, h, w, c, dtype=tdt, generator=torch.Generator().manual_seed(3))[:, 0]
-    want = (v / (torch.norm(v, dim=-1, keepdim=True) + 1e-8)).numpy()
-    got = native.csm_power_start(3, shape, dtype)
-    assert got.shape == (b, h, w, c) and got.dtype == np.dtype(dtype)
-    err = np.abs(got - want).max()
-    print(f"PARITY start/{dtype}/{'x'.join(map(str, shape))} max={err:.3e}")
-    assert err < (1e-6 if dtype == "complex64" else 1e-14)
+    ("acs", "ks", "bound"), [(None, 7, 0.065), (None, 12, 0.035), (24, 7, 0.03), (24, 12, 0.032)]
+)
+def test_the_maps_are_the_known_sensitivities(head, device, acs, ks, bound):
+    k = head.kspace if acs is None else confine_to_acs(head.kspace, acs)
+    maps = csm.estimate_csm_power_iter(k.to(device), 8, ks)
+    err, plain = head.error(maps), head.error(coil_images_over_rss(k))
+    print(f"PARITY known/{device}/{acs}/{ks} error={err:.4f} coil_images={plain:.4f}")
+    assert err < bound < 0.45 * plain
+    assert head.whirls(maps) == 0
 
 
-@pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
-def test_cpu_matches_the_owner(shape, ks, iters, seed):
+def test_whirls_are_counted(head):
+    """The maps that this estimator once gave: the coil images with a phase from a random start."""
+    x = coil_images_over_rss(head.kspace)
+    g = torch.Generator().manual_seed(0)
+    start = torch.randn(x.shape, dtype=x.dtype, generator=g)
+    inner = (x.conj() * start).sum(1, keepdim=True)
+    box = torch.ones(1, 1, 7, 7) / 49
+    re, im = (torch.nn.functional.conv2d(p, box, padding=3) for p in (inner.real, inner.imag))
+    assert head.whirls(x * torch.polar(torch.ones_like(re), torch.atan2(im, re))) > 5
+    assert head.whirls(head.maps) == 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("ks", [5, 12])
+def test_many_steps_reach_the_largest_eigenvector(head, device, ks):
+    k = head.kspace.to(device)
+    exact = largest_eigenvector(k, ks)
+    off = [
+        sine(csm.estimate_csm_power_iter(k, 8, ks, n), exact)[0][head.inside] for n in (1, 10, 200)
+    ]
+    print("PARITY eigenvector " + " ".join(f"{o.max():.2e}" for o in off))
+    assert off[2].max() < 2e-3
+    assert off[2].mean() < 0.1 * off[1].mean() < 0.05 * off[0].mean()  # num_iter counts
+    other = csm.estimate_csm_power_iter(k, 8, ks - 1, 200)
+    assert sine(other, exact)[0][head.inside].mean() > 0.005  # and so does kernel_size
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_there_is_no_seed_and_two_runs_agree(head, device):
+    k = head.kspace.to(device)
+    a, b = csm.estimate_csm_power_iter(k, 8), csm.estimate_csm_power_iter(k, 8)
+    assert torch.equal(a, b)
+    with pytest.raises(TypeError):
+        csm.estimate_csm_power_iter(k, 8, seed=1)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(("shape", "ks", "iters"), CASES, ids=IDS)
+def test_the_steps_match_float64(shape, ks, iters, device):
     k = phantom(shape, background=BACKGROUND)
-    want = owner_power_iter(k, ks, iters, seed)
-    got = csm.power_iter_maps(k, shape[1], ks, iters, seed)
-    assert got.backend == "cpu" and got.maps.dtype == torch.complex64 and got.maps.shape == k.shape
-    truth = power_iter_truth(k, ks, iters, seed)
-    check(f"cpu/{'x'.join(map(str, shape))}_k{ks}_it{iters}", got.maps, want, truth)
-    from_numpy = csm.estimate_csm_power_iter(k.numpy(), shape[1], ks, iters, seed)
-    assert isinstance(from_numpy, np.ndarray)
-    assert np.array_equal(from_numpy.view(np.uint64), got.maps.numpy().view(np.uint64))
+    got = csm.power_iter_maps(k.to(device), shape[1], ks, iters)
+    assert got.backend == device == got.maps.device.type
+    assert got.maps.dtype == torch.complex64 and got.maps.shape == k.shape
+    check(f"{device}/{shape}_k{ks}_it{iters}", got.maps, power_steps(k, ks, iters), TOL)
+    if device == "cuda":
+        host = csm.estimate_csm_power_iter(k, shape[1], ks, iters)
+        assert report(f"cuda_vs_host/{shape}", got.maps, host) < TOL_DEVICE
+    else:
+        from_numpy = csm.estimate_csm_power_iter(k.numpy(), shape[1], ks, iters)
+        assert isinstance(from_numpy, np.ndarray) and np.array_equal(from_numpy, got.maps.numpy())
 
 
-@pytest.mark.parametrize("case", ["acs", "small_scale", "complex128", "5d"])
-def test_cpu_matches_the_owner_on_the_callers_inputs(case):
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("case", ["acs", "tiny", "5d"])
+def test_the_callers_inputs(case, device):
     k = phantom((2, 4, 64, 64), background=BACKGROUND)
     if case == "acs":  # estimate_smaps_calibrated's input
         k = confine_to_acs(k, 24)
-    elif case == "small_scale":  # ||x s|| far below the 1e-8 floor: the maps shrink with the data
-        k = k * 1e-4
-    elif case == "complex128":
-        k = k.to(torch.complex128)
-        got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
-        assert got.dtype == torch.complex128
-        check_f64("cpu/complex128", got, power_iter_truth(k, 6))
-        return
+    elif case == "tiny":  # |x|^4 is far below the smallest float32
+        k = k * 1e-13
     else:
         k = phantom((1, 4, 32, 24), background=BACKGROUND).unsqueeze(-1)
         k = k.repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
-    want = owner_power_iter(k, 6)
-    got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
-    assert got.dtype == want.dtype and got.shape == want.shape
-    check(f"cpu/{case}", got, want, power_iter_truth(k, 6))
+    got = csm.estimate_csm_power_iter(k.to(device), 4, 6)
+    assert got.shape == k.shape
+    check(f"{device}/{case}", got, power_steps(k, 6), TOL)
 
 
-def test_bitwise_across_thread_counts():
-    k = phantom((6, 4, 96, 80)).numpy()
-    one = csm.estimate_csm_power_iter(k, 4, 6, threads=1)
-    for t in (2, 5):
-        assert np.array_equal(
-            one.view(np.uint64), csm.estimate_csm_power_iter(k, 4, 6, threads=t).view(np.uint64)
-        )
+def test_complex128():
+    k = phantom((2, 4, 64, 64), background=BACKGROUND, dtype=torch.complex128)
+    got = csm.estimate_csm_power_iter(k, 4, 6)
+    assert got.dtype == torch.complex128
+    check("cpu/complex128", got, power_steps(k, 6), 1e-10)
 
 
-def test_nonfinite_positions_match_the_owner():
-    k = phantom((4, 4, 32, 32))
-    k[0, 1, 5, 7] = complex(float("nan"), 0.0)
-    k[1, 2, 16, 16] = complex(float("inf"), 0.0)
-    k[2, 0, 3, 3] = complex(0.0, float("-inf"))
-    want = owner_power_iter(k, 6)
-    got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
-    for part in ("real", "imag"):
-        gw, ww = getattr(got, part).numpy(), getattr(want, part).numpy()
-        assert np.array_equal(np.isnan(gw), np.isnan(ww)), part
-        assert np.array_equal(np.isposinf(gw), np.isposinf(ww)), part
-        assert np.array_equal(np.isneginf(gw), np.isneginf(ww)), part
-    print(f"PARITY nonfinite nan_fraction={float(torch.isnan(got).float().mean()):.3f}")
-    check("cpu/finite_slice", got[3:], want[3:], power_iter_truth(k[3:], 6))
-
-
-@needs_m4raw
-@pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
-@pytest.mark.parametrize("acs", [False, True], ids=["full", "acs24"])
-def test_real_scans_match_the_owner(path, acs):
-    k = _real(path)
-    if acs:
-        k = confine_to_acs(k, 24)
-    want = owner_power_iter(k, 6)
-    got = csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6)
-    check(f"cpu/real/{path[1]}/{'acs24' if acs else 'full'}", got, want, power_iter_truth(k, 6))
-
-
-def test_planted_violations_fail_the_checks():
+def test_planted_violations_fail_the_check():
     k = phantom((2, 4, 48, 40), background=BACKGROUND)
-    want = owner_power_iter(k, 6)
-    truth = power_iter_truth(k, 6)
-    check("planted/none", csm.estimate_csm_power_iter(k, 4, kernel_size=6), want, truth)
+    truth = power_steps(k, 6)
+    want = csm.estimate_csm_power_iter(k, 4, 6)
+    check("planted/none", want, truth, TOL)
     planted = {
-        "other_seed": csm.estimate_csm_power_iter(k, 4, kernel_size=6, seed=1),
         "conj": want.conj(),
-        "nine_iterations": csm.estimate_csm_power_iter(k, 4, kernel_size=6, num_iter=9),
         "coils_reversed": want.flip(1),
-        "kernel_5": csm.estimate_csm_power_iter(k, 4, kernel_size=5),
+        "kernel_5": csm.estimate_csm_power_iter(k, 4, 5),
+        "coil_images": coil_images_over_rss(k),
     }
     for name, bad in planted.items():
         with pytest.raises(AssertionError):
-            check(f"planted/{name}", bad, want, truth)
+            check(f"planted/{name}", bad, truth, TOL)
+
+
+def test_bitwise_across_thread_counts():
+    k = phantom((3, 4, 96, 80)).numpy()
+    one = csm.estimate_csm_power_iter(k, 4, 6, threads=1)
+    for t in (2, 5):
+        assert np.array_equal(one, csm.estimate_csm_power_iter(k, 4, 6, threads=t))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_no_signal_is_zero_and_a_bad_slice_stays_alone(device):
+    k = phantom((4, 4, 32, 32))
+    k[0] = 0
+    k[1, 1, 5, 7] = complex(float("nan"), 0.0)
+    k[2, 2, 16, 16] = complex(float("inf"), 0.0)
+    got = csm.estimate_csm_power_iter(k.to(device), 4, 6).cpu()
+    assert (got[0] == 0).all() and torch.isnan(got[1:3].real).all()
+    check(f"{device}/finite_slice", got[3:], power_steps(k[3:], 6), TOL)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_part_that_the_reference_does_not_see(device):
+    """Two coils that see one half each: the reference is the stronger one alone."""
+    x = torch.zeros(1, 2, 32, 24, dtype=torch.complex64)
+    x[0, 0, :16], x[0, 1, 16:] = 1.0, 0.3j
+    got = csm.estimate_csm_power_iter(fft2c(x).to(device), 2, 3).abs().cpu()[0]
+    assert (got[0, :14] > 0.999).all() and (got[1, 19:] > 0.999).all()
+
+
+@needs_m4raw
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
+@pytest.mark.parametrize("acs", [False, True], ids=["full", "acs24"])
+def test_real_scans(path, acs, device):
+    k = _real(path)
+    if acs:
+        k = confine_to_acs(k, 24)
+    got = csm.estimate_csm_power_iter(k.to(device), k.shape[1], 6)
+    check(f"{device}/real/{path[1]}/{acs}", got, power_steps(k, 6), 10 * TOL)
 
 
 def test_refusals():
     k = phantom((1, 4, 16, 16))
+    meta = torch.empty(1, 4, 8, 8, dtype=torch.complex64, device="meta")
     for bad, exc in [
         (lambda: csm.estimate_csm_power_iter(k, 3), ValueError),
         (lambda: csm.estimate_csm_power_iter(k, 4, kernel_size=0), ValueError),
-        (lambda: csm.estimate_csm_power_iter(k, 4, num_iter=-1), ValueError),
+        (lambda: csm.estimate_csm_power_iter(k, 4, num_iter=0), ValueError),
         (lambda: csm.estimate_csm_power_iter(k[0], 4), ValueError),
         (lambda: csm.estimate_csm_power_iter(k.real, 4), TypeError),
-        (lambda: csm.estimate_csm_power_iter(k.numpy().astype(np.complex64).real, 4), TypeError),
+        (lambda: csm.estimate_csm_power_iter(k.numpy().real, 4), TypeError),
         (lambda: csm.estimate_csm_power_iter(k.clone().requires_grad_(True), 4), ValueError),
-        (lambda: csm.estimate_csm_power_iter(phantom((1, 1, 2, 3)), 1), ValueError),
         (lambda: csm.estimate_csm_power_iter(k.tolist(), 4), TypeError),
-        (lambda: csm.estimate_csm_power_iter(torch.empty(1, 4, 8, 8, dtype=torch.complex64, device="meta"), 4),
-         NotImplementedError),
-    ]:  # fmt: skip
+        (lambda: csm.estimate_csm_power_iter(meta, 4), NotImplementedError),
+    ]:
         with pytest.raises(exc):
             bad()
-
-
-def test_the_start_is_cached_per_shape():
-    k = phantom((1, 4, 20, 24))
-    csm.estimate_csm_power_iter(k, 4, 6)
-    hits = csm._host_start.cache_info().hits
-    csm.estimate_csm_power_iter(k * 2, 4, 6)
-    assert csm._host_start.cache_info().hits == hits + 1
-    assert not csm._host_start(0, (1, 4, 20, 24), "complex64").flags.writeable
-
-
-@needs_cuda
-@pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
-def test_cuda_matches_host_and_the_owner(shape, ks, iters, seed):
-    k = phantom(shape, background=BACKGROUND)
-    host = csm.estimate_csm_power_iter(k, shape[1], ks, iters, seed)
-    got = csm.power_iter_maps(k.cuda(), shape[1], ks, iters, seed)
-    assert got.backend == "cuda" and got.maps.is_cuda and got.maps.shape == k.shape
-    tag = f"{'x'.join(map(str, shape))}_k{ks}_it{iters}"
-    report(f"cuda_vs_host/{tag}", got.maps, host)
-    want_cpu = owner_power_iter(k, ks, iters, seed)
-    check(f"cuda/{tag}", got.maps, want_cpu, power_iter_truth(k, ks, iters, seed))
-    if iters > 0:  # the owner on CUDA starts elsewhere; |s| survives the gauge, so judge by its own
-        want_cuda = owner_power_iter(k.cuda(), ks, iters, seed)
-        _, g = report(f"cuda_vs_owner_cuda/{tag}", got.maps, want_cuda)
-        _, g_owner = report(f"owner_cuda_vs_owner_cpu/{tag}", want_cuda, want_cpu)
-        assert g <= FACTOR * g_owner + FLOOR_GAUGE
 
 
 @needs_cuda
 def test_cuda_never_synchronises_the_host():
     k = phantom((4, 4, 64, 64)).cuda()
-    csm.estimate_csm_power_iter(k, 4, 6)  # opens the libraries and caches the start
+    csm.estimate_csm_power_iter(k, 4, 6)  # opens the libraries
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
     try:
@@ -272,65 +280,21 @@ def test_cuda_never_synchronises_the_host():
 
 
 @needs_cuda
-def test_cuda_callers_inputs_and_nonfinite():
-    k = confine_to_acs(phantom((2, 4, 64, 64)), 24)
-    report(
-        "cuda_vs_host/acs",
-        csm.estimate_csm_power_iter(k.cuda(), 4, 6),
-        csm.estimate_csm_power_iter(k, 4, 6),
-    )
-    k5 = phantom((1, 4, 32, 24)).unsqueeze(-1).repeat(1, 1, 1, 1, 3)
-    r, _ = report(
-        "cuda_vs_host/5d",
-        csm.estimate_csm_power_iter(k5.cuda(), 4, 6),
-        csm.estimate_csm_power_iter(k5, 4, 6),
-    )
-    assert r < TOL_DEVICE
-    kn = phantom((3, 4, 32, 32))
-    kn[0, 1, 5, 7] = complex(float("nan"), 0.0)
-    kn[1, 2, 16, 16] = complex(float("inf"), 0.0)
-    got, host = (
-        csm.estimate_csm_power_iter(kn.cuda(), 4, 6).cpu(),
-        csm.estimate_csm_power_iter(kn, 4, 6),
-    )
-    assert torch.equal(torch.isnan(got), torch.isnan(host)) and torch.equal(
-        torch.isinf(got), torch.isinf(host)
+def test_cuda_bands_of_one_slice_match_the_host():
+    """Twenty coils over 320 x 320 do not fit the planes' budget, so a slice takes two bands."""
+    k = phantom((2, 20, 320, 320), background=BACKGROUND)
+    host = csm.estimate_csm_power_iter(k, 20, 12, 3)
+    assert report("cuda_vs_host/bands", csm.estimate_csm_power_iter(k.cuda(), 20, 12, 3), host) < (
+        TOL_DEVICE
     )
 
 
 @needs_cuda
-def test_cuda_refusals_and_planted_violation():
+def test_cuda_refusals():
     k = phantom((1, 4, 32, 32))
     with pytest.raises(NotImplementedError, match="complex64"):
         csm.estimate_csm_power_iter(k.to(torch.complex128).cuda(), 4)
-    host = csm.estimate_csm_power_iter(k, 4, 6)
-    assert relerr(csm.estimate_csm_power_iter(k.cuda(), 4, 6, seed=1), host) > 30 * TOL_DEVICE
-    assert relerr(csm.estimate_csm_power_iter(k.cuda(), 4, 7), host) > TOL_DEVICE
-
-
-@needs_cuda
-def test_cuda_randn_depends_on_the_device():
-    """Evidence for the pinned difference: the owner's CUDA start is not its CPU start."""
-    g = torch.Generator(device="cuda").manual_seed(0)
-    v = torch.randn(8, 1, 256, 256, 4, dtype=torch.complex64, device="cuda", generator=g)
-    digest = hashlib.sha256(v.cpu().numpy().tobytes()).hexdigest()[:16]
-    print(f"PARITY cuda_randn_digest {torch.cuda.get_device_name()} {digest}")
-    cpu = torch.randn(
-        8, 1, 256, 256, 4, dtype=torch.complex64, generator=torch.Generator().manual_seed(0)
-    )
-    assert not torch.equal(v.cpu(), cpu)
-
-
-@needs_cuda
-@needs_m4raw
-@pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
-def test_cuda_real_scans(path):
-    k = confine_to_acs(_real(path), 24)
-    got = csm.estimate_csm_power_iter(k.cuda(), k.shape[1], kernel_size=6)
-    report(
-        f"cuda_vs_host/real/{path[1]}",
-        got,
-        csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6),
-    )
-    want = owner_power_iter(k, 6)
-    check(f"cuda/real/{path[1]}", got, want, power_iter_truth(k, 6))
+    many = torch.zeros(1, 129, 4, 4, dtype=torch.complex64)
+    assert csm.estimate_csm_power_iter(many, 129, 3).shape == many.shape
+    with pytest.raises(Exception, match="at most 128 coils"):
+        csm.estimate_csm_power_iter(many.cuda(), 129, 3)

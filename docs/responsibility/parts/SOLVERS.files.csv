@@ -461,14 +461,15 @@ crates/spectramr_io/src/solvers/splitting/tv.rs,113,shared,impl,R-SOLVERS-003,To
 crates/spectramr_io/src/solvers/splitting/tv_common.rs,39,shared,impl,R-SOLVERS-005,Parameters and quality checks the TV rows share
 crates/spectramr_io/src/solvers/splitting/tv_sense_admm.rs,66,shared,impl,R-SOLVERS-005,tv_sense_admm
 crates/spectramr_io/src/solvers/splitting/tv_sense_pdhg.rs,62,shared,impl,R-SOLVERS-005,tv_sense_pdhg
-crates/spectramr_io/src/solvers/tests.rs,222,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
+crates/spectramr_io/src/solvers/tests.rs,224,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
 crates/spectramr_io/src/solvers/tests_certificate.rs,236,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/solvers/tests_certificate_splitting.rs,245,shared,test-support,R-SOLVERS-004,"Certificates of the splitting rows, computed outside the solver"
 crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
-crates/spectramr_io/src/solvers/tests_honest.rs,271,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_honest.rs,202,shared,test-support,R-SOLVERS-004,"True residuals, empty items and step sizes"
 crates/spectramr_io/src/solvers/tests_inputs.rs,227,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
+crates/spectramr_io/src/solvers/tests_norm.rs,167,shared,test-support,R-SOLVERS-004,The estimated norm against operators of a given spectrum
 crates/spectramr_io/src/solvers/tests_ops.rs,248,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
 crates/spectramr_io/src/solvers/tests_refusals.rs,317,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,199,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run

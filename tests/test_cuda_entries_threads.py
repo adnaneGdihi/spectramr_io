@@ -18,7 +18,7 @@ CASES = {
     "nex_average": ((X,), {"registration": "none"}),
     "linalg:eigh": ((torch.zeros(1, 2, 2, dtype=torch.complex64),), {}),
     "select:percentile": ((X.reshape(-1),), {"percentiles": (50.0,)}),
-    "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1, "seed": 0}),
+    "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1}),
     "coils:calibrated_maps": ((X,), {"req": REQ}),
     "coils:espirit": ((X,), {"req": REQ}),
     "coils:unit_rss": ((X,), {"coil_axis": 1, "eps": 1e-8}),

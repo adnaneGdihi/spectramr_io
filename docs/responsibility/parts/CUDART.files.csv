@@ -51,9 +51,11 @@ crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,209,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
-crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
-crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,262,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Power-iteration coil maps (load, start, box smoothing, step, final unit-RSS maps) and the RSS maps of the centred crop"
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,202,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,149,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Coil maps: loading the k-space, the box filter, unit RSS, and the RSS maps of the centred crop"
+crates/spectramr_io/src/backend/cuda/power_iter/power_steps.cu,233,cuda,impl,R-MASKCOIL-021,"Power-iteration coil maps: slice covariance and reference, coil products, power steps"
 crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,113,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/power_iter/steps.rs,189,cuda,impl,R-MASKCOIL-021,"The bands of the power steps, their memory and their launches"
 crates/spectramr_io/src/backend/cuda/reorient.cu,29,cuda,impl,R-CORE-022,Reorient-to-RAS as one strided gather per element width
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"Device acos: float64 as the host's libm port, float32 by CUDA's acosf"

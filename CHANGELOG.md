@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the power-iteration coil maps (`csm.estimate_csm_power_iter`, `power_iter_maps` and
+  `csm_calibrated.estimate_smaps_calibrated(method="power_iter")`) were the coil images over their RSS with a phase from a
+  random start: `kernel_size` and `num_iter` had no effect on them but in the phase, which turned by whole circles around points
+  inside the object. They are now what the name says, the largest eigenvector of the coil covariance averaged over
+  `kernel_size` x `kernel_size` pixels (the adaptive combination of Walsh et al., Magn Reson Med 2000;43:682), with the phase
+  against one virtual coil per slice. **All maps of this method change**, in every phase and in the coil weights; those of `espirit`, `rss` and files keep
+  their bits. `seed` is gone from both functions and from `PowerIterMaps`, since nothing is random; `num_iter=0` is
+  refused, and so are more than 128 coils on CUDA. `csm_power_start` and `rng::torch_normal`, which drew the start, are removed. With 16 coils the
+  maps take three to six times as long as before, with 4 coils the same.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.

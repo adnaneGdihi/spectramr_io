@@ -26,7 +26,7 @@ fn cal(method: Method, acs: usize) -> Calibrated {
 
 fn run(k: &[C32], shape: [usize; 4], c: &Calibrated) -> Vec<C32> {
     let mut out = vec![C32::default(); k.len()];
-    calibrated_threads(k, shape, &[], c, &mut out, 3).unwrap();
+    calibrated_threads(k, shape, c, &mut out, 3).unwrap();
     out
 }
 
@@ -144,14 +144,7 @@ fn espirit_refuses_complex128() {
         .map(|z| C64::new(z.re as f64, z.im as f64))
         .collect();
     let mut out = vec![C64::default(); k.len()];
-    let r = calibrated_threads(
-        &k,
-        [1, 2, 16, 16],
-        &[],
-        &cal(Method::Espirit, 8),
-        &mut out,
-        1,
-    );
+    let r = calibrated_threads(&k, [1, 2, 16, 16], &cal(Method::Espirit, 8), &mut out, 1);
     assert!(r.unwrap_err().to_string().contains("complex64"));
 }
 

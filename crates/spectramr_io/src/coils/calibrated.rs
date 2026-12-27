@@ -11,7 +11,7 @@
 //!    zeroed, the block `kernels::math::axis::centred` (`[n//2 - a//2, + a)`, `a = min(acs, n)`), the
 //!    window of `espirit_acs_window` too. Decompressing first and confining after is the same per bin
 //!    as decompressing the kept block only, which is what runs.
-//! 3. `estimate_smaps(method=...)`: `power_iter::power_iter_threads` (`num_iter = 10`, `seed = 0`),
+//! 3. `estimate_smaps(method=...)`: `power_iter::power_iter_threads` (`num_iter = 10`),
 //!    `espirit::espirit_threads` on the `centred` window (complex64, as ported), or
 //!    `csm_rss::rss_maps_threads`.
 //! 4. `maps / sqrt(sum_c |s_c|^2 + eps)`: `combine::unit_coil_rss_threads` (bitwise torch), after the
@@ -166,13 +166,11 @@ impl Calibrated {
     }
 }
 
-/// The calibrated maps of `kspace` `(B, C, H, W)` into `out`; `v0` is the power iteration's start
-/// `(B, H, W, C)` (`power_iter::start` of seed 0), unused by the other methods. Bitwise
-/// independent of the thread count.
+/// The calibrated maps of `kspace` `(B, C, H, W)` into `out`. Bitwise independent of the thread
+/// count.
 pub fn calibrated_threads<T: CalReal>(
     kspace: &[Complex<T>],
     shape: [usize; 4],
-    v0: &[Complex<T>],
     cal: &Calibrated,
     out: &mut [Complex<T>],
     threads: usize,
@@ -198,7 +196,7 @@ where
     let mut maps = vec![zero; n];
     match cal.method {
         Method::PowerIter => {
-            power_iter_threads(&lin, shape, v0, &cal.power_iter(), &mut maps, threads)?
+            power_iter_threads(&lin, shape, &cal.power_iter(), &mut maps, threads)?
         }
         Method::Rss => rss_maps_threads(&lin, shape, &mut maps, threads)?,
         Method::Espirit => {
