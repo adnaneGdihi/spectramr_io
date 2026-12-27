@@ -2305,6 +2305,7 @@ python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and in
 python/spectramr_io/spatial/labels.py,139,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
 python/spectramr_io/spatial/local_correlation.py,41,py,impl,R-SPATIAL-004,Local correlation of two volumes and its slope
 python/spectramr_io/spatial/mask_tools.py,167,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
+python/spectramr_io/spatial/mask_tools.py,173,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
 python/spectramr_io/spatial/register.py,263,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
 python/spectramr_io/spatial/normalise.py,149,py,owner,R-SPATIAL-007,to_template and the result that maps both ways
@@ -2377,9 +2378,13 @@ python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server an
 python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
 python/spectramr_io/fmri/__init__.py,36,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
 python/spectramr_io/fmri/__init__.py,40,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
+python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
-python/spectramr_io/fmri/glm.py,197,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
+python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
+python/spectramr_io/fmri/group.py,124,py,owner,R-FMRI-008,"Mixed-effects group model with a between-subject variance"
 python/spectramr_io/fmri/motion.py,103,py,owner,R-FMRI-006,"Rigid motion of a series, its parameters and the covered voxels"
+python/spectramr_io/fmri/permutation.py,132,py,owner,R-FMRI-009,"Sign-flip test, family-wise p of voxels and clusters"
 python/spectramr_io/fmri/quality.py,95,py,owner,R-FMRI-005,"tSNR, displacement, DVARS, signal change, seed correlation"
 python/spectramr_io/fmri/slice_timing.py,101,py,owner,R-FMRI-001,"Header slice times and the phase-shift correction"
-python/spectramr_io/fmri/thresholds.py,110,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"
+python/spectramr_io/fmri/smoothing.py,46,py,owner,R-FMRI-007,"Smoothing by full width at half maximum, inside a mask"
+python/spectramr_io/fmri/thresholds.py,120,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"

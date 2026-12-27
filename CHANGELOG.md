@@ -139,6 +139,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `mrd_stream`: the ISMRMRD (MRD) streaming session protocol, with a TCP server and client, decoding
   under length and time limits, and 2-D Cartesian gridding. No authentication or encryption; loopback
   unless `allow_remote=True`. Not tested against a scanner. See `docs/mrd-streaming.md`.
+- `spectramr_io.fmri`: `smooth` (by FWHM, inside a mask), F contrasts, a mixed-effects group model
+  (`fit_group`) and a sign-flip test with family-wise p values of voxels and clusters
+  (`sign_flip_test`). CPU and CUDA. See `docs/fmri.md`.
+- `spatial.mask_tools.components`: same labels, faster (18 times on sparse masks, about 2 on solid ones).
 
 ## [0.1.0]
 

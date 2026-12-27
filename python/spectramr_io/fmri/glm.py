@@ -15,9 +15,9 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.fmri.design import Design
-from spectramr_io.fmri.thresholds import p_to_z, t_to_p
+from spectramr_io.fmri.thresholds import _TINY, f_to_p, p_to_z, t_to_p
 
-__all__ = ["Contrast", "GLMFit", "fit_glm"]
+__all__ = ["Contrast", "FContrast", "GLMFit", "fit_glm"]
 
 _NOISE = ("ar1", "ols")
 _RHO = 0.99
@@ -38,6 +38,70 @@ class Contrast:
 
 
 @dataclass(frozen=True)
+class FContrast:
+    """Maps of several contrasts tested together: ``f``, its upper tail ``p`` and the normal deviate
+    ``z`` of that tail, negative where ``p`` exceeds one half. ``dof`` is (rows, residual). Zero
+    (``p`` one) wherever a :class:`Contrast` is."""
+
+    f: Any
+    z: Any
+    p: Any
+    dof: tuple[int, int]
+
+
+def contrast_weights(weights: Any, names: tuple[str, ...], device: Any) -> Any:
+    """``weights``, a mapping of column name to weight or one number per column, as a vector."""
+    import torch
+
+    if isinstance(weights, Mapping):
+        unknown = [k for k in weights if k not in names]
+        if unknown:
+            raise ValueError(f"unknown columns {unknown}; known: {list(names)}")
+        weights = [weights.get(name, 0.0) for name in names]
+    c = torch.as_tensor(weights, dtype=torch.float64, device=device)
+    if c.shape != (len(names),) or not bool(c.any()) or not bool(c.isfinite().all()):
+        raise ValueError(f"a contrast needs {len(names)} finite weights, not all zero")
+    return c
+
+
+def contrast_rows(rows: Any, names: tuple[str, ...], device: Any) -> Any:
+    """The rows of an F contrast as a matrix of full row rank."""
+    import torch
+
+    c = torch.stack([contrast_weights(row, names, device) for row in rows])
+    if int(torch.linalg.matrix_rank(c)) < len(c):
+        raise ValueError(f"the {len(c)} rows of the F contrast are not independent")
+    return c
+
+
+def _t(effect: Any, variance: Any) -> Any:
+    import torch
+
+    return torch.where(variance > 0, effect / variance.sqrt(), 0.0)
+
+
+def t_contrast(effect: Any, variance: Any, dof: int) -> Contrast:
+    t = _t(effect, variance)
+    p = t_to_p(t, dof)
+    return Contrast(effect, variance, t, p_to_z(p, t), p, dof)
+
+
+def f_contrast(effects: Any, covariance: Any, dof: int) -> FContrast:
+    """F of ``effects (..., Q)`` under their ``covariance (..., Q, Q)``, zero where it is zero."""
+    import torch
+
+    q = effects.shape[-1]
+    known = covariance.diagonal(dim1=-2, dim2=-1).amin(-1) > 0
+    eye = torch.eye(q, dtype=covariance.dtype, device=covariance.device)
+    safe = torch.where(known[..., None, None], covariance, eye)
+    scaled = torch.linalg.solve(safe, effects[..., None])[..., 0]
+    f = torch.where(known, (effects * scaled).sum(-1) / q, 0.0)
+    p = f_to_p(f, (q, dof))
+    z = torch.where(known, -torch.special.ndtri(p.clamp(min=_TINY, max=1 - 1e-16)), 0.0)
+    return FContrast(f, z, p, (q, dof))
+
+
+@dataclass(frozen=True)
 class GLMFit:
     """``beta (..., P)``, the residual variance ``sigma2`` and the AR(1) coefficient ``rho``."""
 
@@ -48,37 +112,41 @@ class GLMFit:
     dof: int
     grams: tuple[Any, Any, Any]
 
-    def _weights(self, weights: Any) -> Any:
+    def _spread(self, rows: Any) -> Any:
+        """``C (X*' X*)^-1 C'`` per voxel for the ``rows (Q, P)`` of ``C``: ``(..., Q, Q)``."""
         import torch
 
-        if isinstance(weights, Mapping):
-            unknown = [k for k in weights if k not in self.names]
-            if unknown:
-                raise ValueError(f"unknown columns {unknown}; known: {list(self.names)}")
-            weights = [weights.get(name, 0.0) for name in self.names]
-        c = torch.as_tensor(weights, dtype=torch.float64, device=self.beta.device)
-        if c.shape != (len(self.names),) or not bool(c.any()) or not bool(c.isfinite().all()):
-            raise ValueError(f"a contrast needs {len(self.names)} finite weights, not all zero")
-        return c
+        rho, q = self.rho.reshape(-1), len(rows)
+        if not bool(rho.any()):  # least squares: one factor serves every voxel
+            rho = rho[:1]
+        spread = rho.new_empty((rho.numel(), q, q))
+        for i in range(0, rho.numel(), _CHUNK):
+            chol = _cholesky(self.grams, rho[i : i + _CHUNK])
+            half = torch.linalg.solve_triangular(
+                chol, rows.T.expand(len(chol), -1, -1), upper=False
+            )
+            spread[i : i + _CHUNK] = half.mT @ half
+        return spread.expand(self.rho.numel(), q, q).reshape(*self.rho.shape, q, q)
 
     def contrast(self, weights: Mapping[str, float] | Any) -> Contrast:
         """The effect, its variance and the statistics of ``weights``: a mapping of column name to
         weight, or one number per column."""
-        import torch
+        effect, variance, _ = self.statistic(weights)
+        return t_contrast(effect, variance, self.dof)
 
-        c = self._weights(weights)
-        rho = self.rho.reshape(-1)
-        spread = torch.empty_like(rho)
-        for i in range(0, rho.numel(), _CHUNK):
-            chol = _cholesky(self.grams, rho[i : i + _CHUNK])
-            rhs = c.expand(len(chol), -1)[..., None]
-            half = torch.linalg.solve_triangular(chol, rhs, upper=False)
-            spread[i : i + _CHUNK] = half[..., 0].square().sum(-1)
+    def statistic(self, weights: Mapping[str, float] | Any) -> tuple[Any, Any, Any]:
+        """The effect, its variance and ``t`` of :meth:`contrast` without the tail probabilities,
+        which take most of its time."""
+        c = contrast_weights(weights, self.names, self.beta.device)
+        variance = self.sigma2 * self._spread(c[None])[..., 0, 0]
         effect = (self.beta * c).sum(-1)
-        variance = self.sigma2 * spread.reshape(self.rho.shape)
-        t = torch.where(variance > 0, effect / variance.sqrt(), 0.0)
-        p = t_to_p(t, self.dof)
-        return Contrast(effect, variance, t, p_to_z(p, t), p, self.dof)
+        return effect, variance, _t(effect, variance)
+
+    def f_contrast(self, rows: Any) -> FContrast:
+        """Whether any of ``rows``, each as :meth:`contrast` takes it, differs from zero."""
+        c = contrast_rows(rows, self.names, self.beta.device)
+        covariance = self.sigma2[..., None, None] * self._spread(c)
+        return f_contrast(self.beta @ c.T, covariance, self.dof)
 
 
 def _cholesky(grams: tuple[Any, Any, Any], rho: Any) -> Any:
@@ -122,6 +190,31 @@ def _estimate_rho(curve: tuple[Any, Any], residuals: Any) -> Any:
     return torch.where(lag0 > 0, rho[k - 1] + w * (rho[k] - rho[k - 1]), 0.0)
 
 
+def design_columns(design: Design | Any, n: int) -> tuple[np.ndarray, tuple[str, ...]]:
+    """The matrix ``(n, P)`` of ``design`` and its column names, refused if it cannot be fitted."""
+    if isinstance(design, Design):
+        matrix, names = design.matrix, tuple(design.names)
+    else:
+        matrix = np.asarray(design, dtype=np.float64)
+        names = tuple(f"column{i}" for i in range(matrix.shape[-1]))
+    if matrix.ndim != 2 or len(matrix) != n or not np.isfinite(matrix).all():
+        raise ValueError(f"the design must be a finite ({n}, P) matrix")
+    if n <= len(names) or np.linalg.matrix_rank(matrix) < len(names):
+        raise ValueError(f"the design of {len(names)} columns and {n} rows is rank deficient")
+    return matrix, names
+
+
+def voxels(mask: Any, space: Any, device: Any) -> Any:
+    """``mask`` as a flat boolean vector over the voxels of ``space``; all of them without one."""
+    import torch
+
+    if mask is None:
+        return torch.ones(space, dtype=torch.bool, device=device).reshape(-1)
+    if mask.dtype != torch.bool or mask.shape != space:
+        raise ValueError(f"mask must be boolean of shape {tuple(space)}")
+    return mask.reshape(-1)
+
+
 def fit_glm(
     series: Any,
     design: Design | Any,
@@ -137,25 +230,12 @@ def fit_glm(
         raise ValueError(f"unknown noise {noise!r}; known: {list(_NOISE)}")
     if not series.is_floating_point():
         raise ValueError("series must be a real floating-point tensor (..., T)")
-    if isinstance(design, Design):
-        matrix, names = design.matrix, design.names
-    else:
-        matrix = np.asarray(design, dtype=np.float64)
-        names = tuple(f"column{i}" for i in range(matrix.shape[-1]))
     n = series.shape[-1]
-    if matrix.ndim != 2 or len(matrix) != n or not np.isfinite(matrix).all():
-        raise ValueError(f"the design must be a finite ({n}, P) matrix")
-    p = matrix.shape[1]
-    if n - p < 1 or np.linalg.matrix_rank(matrix) < p:
-        raise ValueError(f"the design of {p} columns and {n} volumes is rank deficient")
+    matrix, names = design_columns(design, n)
+    p = len(names)
     space = series.shape[:-1]
     y = series.reshape(-1, n)
-    if mask is None:
-        rows = torch.arange(len(y), device=series.device)
-    else:
-        if mask.dtype != torch.bool or mask.shape != space:
-            raise ValueError(f"mask must be boolean of shape {tuple(space)}")
-        rows = mask.reshape(-1).nonzero()[:, 0]
+    rows = voxels(mask, space, series.device).nonzero()[:, 0]
     x = torch.as_tensor(matrix, dtype=torch.float64, device=series.device)
     pinv = torch.linalg.pinv(x)
     grams = (x.T @ x, x[1:].T @ x[:-1] + x[:-1].T @ x[1:], x[1:-1].T @ x[1:-1])
@@ -191,7 +271,7 @@ def fit_glm(
         beta.reshape(*space, p),
         sigma2.reshape(space),
         rhos.reshape(space),
-        tuple(names),
+        names,
         n - p,
         grams,
     )

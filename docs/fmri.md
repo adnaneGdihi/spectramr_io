@@ -1,6 +1,6 @@
 # Analysis of functional series (`spectramr_io.fmri`)
 
-Head motion, slice timing, a first-level general linear model and quality measures. A series is a floating-point
+Head motion, slice timing, smoothing, a first-level and a group model, and quality measures. A series is a floating-point
 tensor `(..., T)`, time last as NIfTI stores it; every function runs on the tensor's device (CPU or
 CUDA). Research calculations, **not a clinical tool**.
 
@@ -78,9 +78,10 @@ covariance rather than its first lag. The model is whitened with it and fitted a
 smoothing of the coefficient, one pass, no higher orders. `noise="ols"` skips it.
 
 `contrast` returns the effect, its variance, `t` with `T - P` degrees of freedom, the two-sided `p`
-and the `z` of the same tail. `fdr_threshold` is Benjamini-Hochberg, `bonferroni_threshold` the
-family-wise bound; both take the tested voxels as `mask`. There is no cluster or random-field
-correction and no F contrast.
+and the `z` of the same tail. `f_contrast` tests several contrasts together, with the upper tail of
+`F` and its `z`. `fdr_threshold` is Benjamini-Hochberg, `bonferroni_threshold` the
+family-wise bound; both take the tested voxels as `mask`. There is no random-field
+correction; for clusters over a group see the sign-flip test below.
 
 False positive rate at `p < 0.05` on simulated null AR(1) noise, 40000 voxels, TR 2 s, the design
 of the tests (two conditions, cosine drift at 128 s):
@@ -100,6 +101,52 @@ at 0.05 found all 64 voxels and 1 % of the others, and the median change inside 
 region, such as the cortex alone, reads lower: the point spread of the readout moves part of its
 change into the neighbours.
 
+## Smoothing
+
+`smooth(x, grid, fwhm_mm, mask=...)` is a Gaussian of that full width at half maximum, for a series
+or one map. With a mask each voxel is the weighted mean of the voxels inside it alone, so nothing
+from outside leaks in and the edge is not dimmed; outside becomes 0.
+
+## Group model
+
+```python
+# effects, variances: (X, Y, Z, subjects), first-level contrasts resampled to one template
+group = fmri.fit_group(effects, variances, mask=brain)
+result = group.contrast({"mean": 1})
+test = fmri.sign_flip_test(effects, mask=brain, cluster_t=3.1, permutations=5000)
+```
+
+Bring the subjects to one grid first, with `spatial.register`, `spatial.register_deformable` and
+`spatial.resample_to`.
+
+`fit_group` weights each subject by one over its own first-level variance plus a between-subject
+variance per voxel (Paule-Mandel). `t` has subjects minus columns degrees of freedom. Pass a
+`design` for groups or covariates. A voxel where any subject has no effect or no variance is left at
+0, `p` one. Without `variances` it is the ordinary least-squares model.
+
+Simulated subjects, 40000 voxels, first-level variance 0.2 to 1 and six times that in every third
+subject, share of voxels with `p < 0.05`; the true effect is 0.9:
+
+| subjects | between-subject SD | no effect: mixed | least squares | effect: mixed | least squares |
+|---|---|---|---|---|---|
+| 8 | 0 | 0.012 | 0.038 | 0.60 | 0.45 |
+| 8 | 0.5 | 0.029 | 0.041 | 0.50 | 0.39 |
+| 8 | 3 | 0.056 | 0.053 | 0.11 | 0.11 |
+| 14 | 0.5 | 0.045 | 0.046 | 0.82 | 0.64 |
+| 30 | 0.5 | 0.049 | 0.049 | 0.99 | 0.93 |
+
+The mixed model finds fewer false positives than asked for where subjects hardly differ. These
+runs used the true first-level variances; an estimate from a short run is less certain.
+
+`sign_flip_test` tests a group mean without a noise model, assuming errors symmetric about it. It
+returns family-wise p values, two-sided, per voxel and per cluster of face neighbours beyond
+`cluster_t`. Choose that threshold before looking at the data. Few subjects limit it: `n` subjects
+have `2^(n-1)` sign choices, so five cannot go below 0.0625. In 300 null studies of 12 subjects with
+smooth noise, a level of 0.05 named a voxel in 4.3 % and a cluster in 4.3 %. 5000 permutations of
+20 subjects over 59000 voxels take about 8 s on one CPU thread, 75 s with clusters.
+
+No real group of subjects has been tested.
+
 ## Quality measures
 
 - `tsnr`: temporal mean over standard deviation (drift included).
@@ -108,12 +155,17 @@ change into the neighbours.
 
 ## Not included
 
-No smoothing, normalisation to a template, or group-level model.
+No random-field theory, threshold-free cluster enhancement, permutation test of designs other than one
+group mean, or combination of several runs of one subject.
 
 ## References
 
 - K. J. Worsley et al., "A general statistical analysis for fMRI data", NeuroImage 15, 2002.
 - Y. Benjamini and Y. Hochberg, J. R. Stat. Soc. B 57, 1995.
+- R. C. Paule and J. Mandel, J. Res. Natl. Bur. Stand. 87, 1982.
+- G. Knapp and J. Hartung, Stat. Med. 22, 2003.
+- T. E. Nichols and A. P. Holmes, "Nonparametric permutation tests for functional neuroimaging",
+  Hum. Brain Mapp. 15, 2002.
 - J. D. Power et al., "Spurious but systematic correlations in functional connectivity MRI networks
   arise from subject motion", NeuroImage 59, 2012.
 - NIfTI-1 specification, `nifti1.h` (`slice_code`, `slice_start`, `slice_duration`).
