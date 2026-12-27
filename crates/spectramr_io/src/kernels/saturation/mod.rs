@@ -1,7 +1,8 @@
 //! Longitudinal magnetisation of tissue water under off-resonance saturation: the Bloch-McConnell
 //! equations of water, up to [`MAX_SOLUTES`] exchanging solute pools (three components each) and
-//! one bound pool (longitudinal, RF absorption by a [`Lineshape`]), piecewise constant in time and
-//! propagated by matrix exponentials.
+//! one bound pool (longitudinal, RF absorption by a [`Lineshape`]), piecewise constant in time. A
+//! train of shaped pulses acts on the state (`series`, `action`); others are matrix exponentials
+//! (`cell`, `matrix`).
 //!
 //! One cycle of an image is excitation, recovery, saturation train, spoiler, delay. The transverse
 //! magnetisation is taken as spoiled before every train and before every excitation. The result
@@ -16,16 +17,21 @@
 //! Not modelled: a dipolar reservoir, exchange between solutes, saturation of the bound pool by the
 //! excitation pulse.
 
+mod action;
 mod cell;
 mod lineshape;
 mod matrix;
+mod series;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_action;
 #[cfg(test)]
 mod tests_lineshape;
 
 pub use cell::Cell;
 pub use lineshape::{CUT_HZ, Lineshape, TABLE};
+pub use series::ORDERS;
 
 use crate::core::error::{Error, Result, positive};
 use crate::core::scoped_par;
@@ -88,6 +94,13 @@ impl Spec {
     /// Whether the pulse of more than one step reads the same backwards.
     pub fn mirrored(&self) -> bool {
         self.pulse.len() > 1 && self.pulse.iter().eq(self.pulse.iter().rev())
+    }
+
+    /// Whether the train acts on states (`action`) rather than being one matrix. The first grows with
+    /// the pulses and, in the steady state, with the cycles that `steady` runs; the matrix hardly does.
+    pub fn acts(&self, most: usize) -> bool {
+        let cycles = if self.steady { 4 } else { 1 };
+        self.pulse.len() > 1 && self.pulses * cycles <= most
     }
 
     pub fn rows(&self) -> usize {
@@ -202,12 +215,14 @@ pub fn prepare(spec: &Spec, maps: &Maps<'_>, threads: usize) -> Result<Vec<f32>>
             spec.rows()
         )));
     }
-    let e = spec.images.len();
+    // Measured: from there on the matrices, whose cost grows with the cube of the lines, are faster.
+    let most = if spec.solutes.len() < 4 { 4 } else { 16 };
+    let (e, acts) = (spec.images.len(), spec.acts(most));
     let mut by_cell = vec![1f32; n * e];
     scoped_par::try_for_each_run(&mut by_cell, e, threads, |first, run| {
         for (i, out) in run.chunks_mut(e).enumerate() {
             match Cell::new(spec, maps, first + i) {
-                Ok(Some(cell)) => cell.run(spec, out),
+                Ok(Some(cell)) => cell.run(spec, acts, out),
                 Ok(None) => {}
                 Err(flags) => return Err(refusal(flags)),
             }

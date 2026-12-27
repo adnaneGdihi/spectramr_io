@@ -27,15 +27,16 @@ cest = acquire_cest(maps, pools, scanner, offsets_ppm=[-300, -4, -3.5, -3, 0, 3,
 series, offsets = cest.kspace, cest.offsets_ppm   # (offset, coil, ny, nx)
 ```
 
-`weight` of the result is the noise-free truth: water magnetisation before the excitation over the
-steady state of a single pool without saturation (gradient echo) or over equilibrium (echo planar). `bound_fraction` is the bound pool's share of the protons. B0, B1+,
-coils, noise, T2' (`t2_prime_ms=`), gradient delay, eddy currents and nonlinear gradients are those of
-[the scanner twin](scanner-twin.md); `Readout.lines` undersamples. The noise of image `e` is
-drawn from a seed derived from `noise_seed` and `e`, so scans of consecutive seeds share none. The maps' device chooses the backend.
+`weight` of the result is the noise-free truth: water magnetisation before the excitation over the steady
+state of a single pool without saturation (gradient echo) or over equilibrium (echo planar).
+`bound_fraction` is the bound pool's share of the protons. B0, B1+, coils, noise, T2' (`t2_prime_ms=`),
+gradient delay, eddy currents and nonlinear gradients are those of [the scanner twin](scanner-twin.md);
+`Readout.lines` undersamples. The noise of image `e` is drawn from a seed derived from `noise_seed` and `e`,
+so scans of consecutive seeds share none. The maps' device chooses the backend.
 
-Offsets are in ppm from the nominal water line, positive downfield: amide at +3.5, the Overhauser pool
-from -1.75 to -3.75 with its mean, `SOLUTES["noe"].ppm`, at -2.75. A positive `b0_hz` moves every line up. Saturation amplitudes are in microtesla, root mean
-square over one pulse, times the local `b1_scale`.
+Offsets are in ppm from the nominal water line, positive downfield: amide at +3.5, the Overhauser pool from
+-1.75 to -3.75 with its mean, `SOLUTES["noe"].ppm`, at -2.75. A positive `b0_hz` moves every line up.
+Saturation amplitudes are in microtesla, root mean square over one pulse, times the local `b1_scale`.
 
 `noise_std` `(image, ny)` is the noise level of each line, per real and imaginary part, with or without a
 seed: add `noise_std * randn` to a scan of `noise_seed=None` for a noisy version without solving again.
@@ -47,7 +48,7 @@ playing. `maps=` and `pools=` add those that depend on them; both acquisitions c
 ## Model
 
 The Bloch-McConnell equations of each cell: `x, y, z` of water and of every solute, `z` of the bound
-pool, exchange of first order between water and each pool, matrix exponentials over steps of constant
+pool, exchange of first order between water and each pool, solved over steps of constant
 RF (`kernels/saturation`, float64). The bound pool absorbs RF at the rate `pi w1^2 g(offset)`,
 the offset taken from the centre of its own line
 ([Henkelman 1993](https://doi.org/10.1002/mrm.1910290607)) with a super-Lorentzian `g`
@@ -125,11 +126,11 @@ sizes and exchange rates do not.
 | the same, 0.7 uT rms of the train | -3.2 | -2.0 | -1.3 |
 | measured with that train, [Paech 2014](https://doi.org/10.1371/journal.pone.0104181) | -8.4 | -3.6 | -2.0 |
 
-The last row is of normal-appearing white matter, peritumoral hyperintensity and enhancing tumour. The
-twin has their order and sign at 7 T and 38, 55 and 66 % of their size with the stronger reading of the
-amplitude (the paper gives the average over the train). No value was changed to come closer. What may explain the rest is not established: the
-parabola near water (below), sizes and rates of grey matter used for the solutes of white matter, the
-T1 and B1 of the subjects, and a readout that is not that of the paper.
+The last row is of normal-appearing white matter, peritumoral hyperintensity and enhancing tumour. The twin
+has their order and sign at 7 T and 38, 55 and 66 % of their size with the stronger reading of the amplitude
+(the paper gives the average over the train). No value was changed to come closer. What may explain the rest
+is not established: the parabola near water (below), sizes and rates of grey matter used for the solutes of
+white matter, the T1 and B1 of the subjects, and a readout that is not that of the paper.
 
 Most of the asymmetry of white matter is the shift of the bound line: with `bound_ppm` 0 the third row
 would be -0.6, -0.8 and -0.4. At 3 T the tumour lies above white matter for its solutes; with those
@@ -137,10 +138,27 @@ of white matter it would lie below (-2.7). Oedema lies below white matter at 3 T
 bound pool leaves more of the Overhauser effect visible. That is a result of the assumptions, not a
 finding.
 
-## Cost
+## Cost and accuracy of the solution
 
-Every line adds three components to the state, and the matrix work grows with the cube of their number:
-the seven lines of the default cost far more than one. Leave out solutes that a study does not need.
+A train of shaped pulses acts on the magnetisation itself: a Chebyshev series of the generator, whose cost
+grows with the number of lines, not with its cube, because the pools meet in water alone. The steady state
+of a gradient echo is found by conjugate residuals, a few cycles instead of one per pool. The series
+leaves out less than 1e-9 of the equilibrium magnetisation per train, and the residual of a cycle is below
+1e-10. Block pulses, and trains of so many shaped pulses that it is cheaper, are solved by matrix
+exponentials. Both agree within 1e-6 with an independent matrix-exponential solution at 1.5, 3 and 7 T, on
+and off resonance, from 0.3 to 12 uT with eight lines, on the CPU and CUDA
+(`tests/test_saturation_prepare.py`), and with each other within 2e-7
+(`kernels/saturation/tests_action.rs`).
+
+Seconds for a brain slice at 3 T with the default seven lines, twofold oversampled, the readout not
+included. The first call on CUDA in a process also compiles the kernel (about 12 s).
+
+| | P100, matrix 64 | P100, matrix 128 | 8 CPU cores, matrix 64 |
+|---|---|---|---|
+| MT pair, one Gaussian pulse of 10 ms, steady state | 0.04 | 0.10 | 0.3 |
+| 10 offsets, 5 Gaussian pulses, echo planar | 0.5 | 1.3 | 4.4 |
+| 10 offsets, 5 Gaussian pulses, gradient echo | 1.3 | 3.4 | 18 |
+| 10 offsets, 20 blocks of 100 ms, echo planar | 1.7 | 5.3 | 2.3 |
 
 ## Limits
 

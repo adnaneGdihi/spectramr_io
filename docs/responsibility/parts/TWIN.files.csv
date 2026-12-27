@@ -3,17 +3,22 @@ crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
 crates/spectramr_io/src/backend/cuda/patient/mod.rs,56,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
-crates/spectramr_io/src/backend/cuda/saturation.cu,374,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
-crates/spectramr_io/src/backend/cuda/saturation.rs,68,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
+crates/spectramr_io/src/backend/cuda/saturation.cu,107,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
+crates/spectramr_io/src/backend/cuda/saturation.rs,79,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
+crates/spectramr_io/src/backend/cuda/saturation_action.cu,275,cuda,impl,R-TWIN-021,Shaped trains acting on a state on CUDA
+crates/spectramr_io/src/backend/cuda/saturation_matrix.cu,319,cuda,impl,R-TWIN-021,Cells and matrices and lineshapes of the saturation kernel
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,128,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,172,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
 crates/spectramr_io/src/backend/cuda/sequence.cu,334,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
 crates/spectramr_io/src/backend/cuda/sequence.rs,486,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
-crates/spectramr_io/src/kernels/saturation/cell.rs,243,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
+crates/spectramr_io/src/kernels/saturation/action.rs,105,cpu,impl,R-TWIN-021,Gaps and trains and the steady state by acting on states
+crates/spectramr_io/src/kernels/saturation/cell.rs,257,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
 crates/spectramr_io/src/kernels/saturation/lineshape.rs,116,cpu,impl,R-TWIN-021,Absorption lineshapes of a bound pool
 crates/spectramr_io/src/kernels/saturation/matrix.rs,173,cpu,impl,R-TWIN-021,Exponential and powers and fixed point of small matrices
-crates/spectramr_io/src/kernels/saturation/mod.rs,224,cpu,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools
+crates/spectramr_io/src/kernels/saturation/mod.rs,239,cpu,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools
+crates/spectramr_io/src/kernels/saturation/series.rs,287,cpu,impl,R-TWIN-021,Chebyshev series of a pulse step acting on a state
 crates/spectramr_io/src/kernels/saturation/tests.rs,277,cpu,test-support,R-TWIN-021,Tests of the saturation kernel
+crates/spectramr_io/src/kernels/saturation/tests_action.rs,113,cpu,test-support,R-TWIN-021,Acting on states against the matrices
 crates/spectramr_io/src/kernels/saturation/tests_lineshape.rs,36,cpu,test-support,R-TWIN-021,Tests of the bound pool lineshapes
 crates/spectramr_io/src/kernels/scanner_twin/coils.rs,61,cpu,impl,R-TWIN-001,Coil sensitivities of the scanner
 crates/spectramr_io/src/kernels/scanner_twin/kspace.rs,147,cpu,impl,R-TWIN-001,The k-space sums

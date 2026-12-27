@@ -4,22 +4,32 @@
 use crate::backend::cuda::runtime::common::{BLOCK, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
-use crate::kernels::saturation::Spec;
+use crate::kernels::saturation::{ORDERS, Spec};
 
 pub(crate) static MODULE: Module = Module {
     name: "saturation.cu",
-    source: include_str!("saturation.cu"),
+    source: concat!(
+        include_str!("saturation_matrix.cu"),
+        include_str!("saturation_action.cu"),
+        include_str!("saturation.cu")
+    ),
     kernels: &["sa_prepare"],
 };
 
+/// The largest [`Spec::acts`] here, where matrices wait for memory.
+const MOST_ACTS: usize = 128;
 /// Bytes the matrices of one launch may take.
 const SCRATCH: usize = 256 << 20;
 
 /// `(cells per launch, float64 values of the scratch)`.
 pub fn chunk(spec: &Spec, cells: usize) -> (usize, usize) {
     let s = spec.solutes.len();
-    // The ten full and twelve longitudinal matrices of `sa_prepare`.
-    let each = 10 * (3 * s + 5) * (3 * s + 5) + 12 * (s + 3) * (s + 3);
+    // The matrices of `sa_prepare` and, where the train acts on states, the orders of its series.
+    let full = match spec.acts(MOST_ACTS) {
+        true => 6 * (2 * s + 2) * (2 * s + 2) + ORDERS,
+        false => 10 * (3 * s + 5) * (3 * s + 5),
+    };
+    let each = full + 12 * (s + 3) * (s + 3);
     let block = BLOCK as usize;
     let most = SCRATCH / (8 * each) / block * block;
     let width = cells.div_ceil(block).saturating_mul(block).min(most);
@@ -61,6 +71,7 @@ pub fn prepare((device, stream): (i32, u64), spec: &Spec, cells: usize, b: &Buff
             u(cells),
             u(first),
             u(width),
+            u(usize::from(spec.acts(MOST_ACTS))),
         ];
         l.run("sa_prepare", grid_checked(width)?, BLOCK, &mut args)?;
     }

@@ -3,32 +3,34 @@
 //! Full state: `x, y, z` of water, `x, y, z` of every solute, `z` of the bound pool, the constant 1.
 //! Longitudinal state: `z` of water, of every solute, of the bound pool, the constant 1.
 
+use super::action::{Gap, State, steady, train};
 use super::matrix::{MAX_N, Mat};
+use super::series::Series;
 use super::{BOUND_ROWS, GAMMA, MAX_SOLUTES, Maps, Spec};
 use std::f64::consts::{PI, TAU};
 
 /// `ratio`, `rate` (pool to water, 1/s) and `R1` of a pool.
 #[derive(Clone, Copy, Default)]
-struct Pool {
-    ratio: f64,
-    rate: f64,
-    r1: f64,
+pub(super) struct Pool {
+    pub(super) ratio: f64,
+    pub(super) rate: f64,
+    pub(super) r1: f64,
 }
 
 pub struct Cell {
     /// The solutes, then the bound pool.
-    pools: [Pool; MAX_SOLUTES + 1],
-    solutes: usize,
-    r1: f64,
-    r2: f64,
+    pub(super) pools: [Pool; MAX_SOLUTES + 1],
+    pub(super) solutes: usize,
+    pub(super) r1: f64,
+    pub(super) r2: f64,
     /// Observed R1.
-    seen_r1: f64,
-    bound_t2_s: f64,
+    pub(super) seen_r1: f64,
+    pub(super) bound_t2_s: f64,
     /// Centre of the bound pool's line from that of water, Hz.
-    bound_hz: f64,
+    pub(super) bound_hz: f64,
     /// Frequency of the water line, Hz.
-    line_hz: f64,
-    b1: f64,
+    pub(super) line_hz: f64,
+    pub(super) b1: f64,
 }
 
 impl Cell {
@@ -205,8 +207,8 @@ impl Cell {
         out
     }
 
-    /// The weight of every image.
-    pub fn run(&self, spec: &Spec, out: &mut [f32]) {
+    /// The weight of every image, by `acts` ([`Spec::acts`]) or by matrices.
+    pub fn run(&self, spec: &Spec, acts: bool, out: &mut [f32]) {
         let free = self.free();
         let (delay, recovery) = (free.exp(spec.delay_s), free.exp(spec.recovery_s()));
         let c = (spec.flip_deg * self.b1).to_radians().cos();
@@ -227,14 +229,26 @@ impl Cell {
             *v = p.ratio;
         }
         state[n - 1] = 1.0;
+        let gap = (acts && spec.pulses > 1).then(|| Gap::new(self, spec, &free));
         for (e, (o, image)) in out.iter_mut().zip(&spec.images).enumerate() {
+            if e > 0 && !spec.steady {
+                state = before.on(&state);
+            }
+            if acts && image[1] > 0.0 {
+                let series = Series::new(self, spec, *image);
+                let ready =
+                    |v: &State| delay.on(&train(&series, gap.as_ref(), spec, self.solutes, v));
+                state = match spec.steady {
+                    true => steady(|v| ready(&before.on(v)), n - 1, state),
+                    false => ready(&state),
+                };
+                *o = (state[0] / reference) as f32;
+                continue;
+            }
             let ready = delay.times(&self.train(spec, &free, *image));
             if spec.steady {
                 state = ready.times(&before).fixed_point();
             } else {
-                if e > 0 {
-                    state = before.on(&state);
-                }
                 state = ready.on(&state);
             }
             *o = (state[0] / reference) as f32;

@@ -141,13 +141,35 @@ def test_the_kernel_agrees_with_the_reference(device, steady, lineshape):
         assert float((got[:, i] - want).abs().max()) < 1e-6, (i, got[:, i], want)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("field_t", [1.5, 3.0, 7.0])
+@pytest.mark.parametrize("steady", [True, False])
+def test_shaped_trains_agree_with_the_reference_over_field_offset_and_power(
+    device, field_t, steady
+):
+    # Few enough pulses that every device lets them act on states and forms no matrix.
+    given = {
+        "field_t": field_t, "solutes": [list(s) for s in SOLUTES], "bound_t1_s": 1.0,
+        "lineshape": "super_lorentzian", "pulse": [0.3, 1.0, 1.7, 1.0, 0.3], "step_s": 0.004,
+        "pulses": 2, "gap_s": 0.03, "delay_s": 0.002, "tr_s": 0.5, "flip_deg": 25.0,
+        "steady": steady,
+        "images": [[o, a] for a in (0.3, 2.0, 12.0) for o in (0.0, 0.4, -2.75, 3.5, -20.0)],
+    }  # fmt: skip
+    maps = cells(3, device)
+    got = dispatch.op(PREPARE, *maps, spec=_native.SaturationSpec(**given)).cpu()
+    host = [m.cpu() for m in maps]
+    for i in (1, 2):
+        want = torch.tensor(reference(host, i, given), dtype=torch.float32)
+        assert float((got[:, i] - want).abs().max()) < 1e-6, (i, got[:, i], want)
+
+
 @pytest.mark.skipif("cuda" not in DEVICES, reason="needs a GPU")
 @pytest.mark.parametrize("solutes", [0, 1, 8])
 @pytest.mark.parametrize("steady", [True, False])
 def test_the_device_agrees_with_the_host(solutes, steady):
     spec = spec_of(solutes=[list(s) for s in SOLUTES[:solutes]], steady=steady)
     # More cells than one launch holds with eight lines.
-    n = 5_000
+    n = 12_000
     maps = cells(n, solutes=solutes)
     host = dispatch.op(PREPARE, *maps, spec=spec)
     there = dispatch.op(PREPARE, *(m.cuda() for m in maps), spec=spec).cpu()
