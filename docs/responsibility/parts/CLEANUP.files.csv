@@ -1,0 +1,5 @@
+path,loc,backend,role,ids,summary
+python/spectramr_io/cleanup/__init__.py,10,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
+python/spectramr_io/cleanup/bspline.py,32,py,impl,R-CLEANUP-001,Cubic B-spline basis matrices and their separable product
+python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift unringing of two k-space shares
+python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit

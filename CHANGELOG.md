@@ -78,6 +78,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
+  (`unring`), CPU and CUDA. See `docs/cleanup.md`.
 
 - The plan of a play is built 2 to 5 times faster, bit for bit as before: 60 ms instead of 224 to 305 for
   a spin echo of 128 lines at TR 487 ms. Counting excitations no longer samples every pulse, and threads that prepare different
