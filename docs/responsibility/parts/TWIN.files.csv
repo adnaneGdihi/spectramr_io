@@ -116,6 +116,8 @@ python/spectramr_io/saturation_entries.py,55,py,glue,R-TWIN-021,Entries of the s
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
 python/spectramr_io/saturation_scan.py,180,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
 python/spectramr_io/scanner_closed.py,298,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
+python/spectramr_io/rf_design.py,292,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
+python/spectramr_io/scanner_closed.py,297,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,84,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
