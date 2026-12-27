@@ -526,8 +526,9 @@ aorta stores about 15 ml/s over 5 cm. Blood keeps its place between axis and wal
 phase-contrast cine is that of each phase: `blood_fraction`, `vessel_mask` and `magnitude` get a phase axis in front, and
 `velocity_cm_s` and `spread_cm_s` are means over the widened lumen. Without walls they keep their shapes.
 `volume_flow_ml_s` `(phase, vessel, partition)`, given for every volume, is the blood that crosses each partition.
-It works in slabs with a regular beat; other
-rhythms are refused, and `vessel_velocity` of a slice has no such option. ASSUMPTIONS: the curve over the beat, veins and
+It works in slabs, and `vessel_velocity` of a slice
+has no such option. With `beats_ms` the wall follows the systole and diastole of each real beat, and widens in proportion to
+its stroke. ASSUMPTIONS: the curve over the beat, its size in a weak or strong beat, veins and
 heart chambers without strain, tissue that gives way instead of moving aside.
 
 | Checked | |
@@ -535,6 +536,7 @@ heart chambers without strain, tissue that gives way instead of moving aside.
 | volume of blood in each phase, strains of 2 to 30 %, drawn, painted and net vessels | to 1e-9 |
 | fall of the volume flow along the vessel against the growth of the lumen | within 6 % of the largest |
 | inflow history against points carried along a widening tube, strain 20 % | within 0.4 % |
+| the same history in beats of 520 to 1300 ms with strokes of 0.5 to 1.2 | within 0.2 % |
 | the scan against that of a lumen drawn wider by 20 %, change of the image | 0.96 alike, 8 % smaller |
 | truth of each phase against the scan, strain 20 %: change of the image at low spatial frequencies | 0.998 alike, size 1.01 |
 | volume flow of the truth against that read from the phase of the scan | within 0.01 ml/s of 46 to 184 |

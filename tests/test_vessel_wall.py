@@ -16,7 +16,7 @@ from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
 from spectramr_io.net_volume import paint_nets
-from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.patient_motion import Heartbeat, heart_state
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
 from spectramr_io.scanner_closed import scan_volume
@@ -28,7 +28,7 @@ from spectramr_io.turbulence import Turbulence
 from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_wall import LUMEN, STRAIN, TISSUE, Walls, distension
-from spectramr_io.volume_flow import mz_after
+from spectramr_io.volume_flow import instants, mz_after
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 N, NZ, FOV, SLAB = 32, 4, 320.0, 24.0
@@ -381,3 +381,121 @@ def test_refusals():
         vv.vessel_flow(layers, heartbeat=BEAT, walls=Walls({"aorta": 0.0}), **kw)
     with pytest.raises(TypeError, match="must be a Walls"):
         vv.vessel_flow(layers, heartbeat=BEAT, walls=0.1, **kw)
+
+
+BEATS = Heartbeat(
+    900.0, start=0.3, beats_ms=(900.0, 520.0, 1300.0, 700.0, 900.0, 640.0, 1100.0) * 60, before=2,
+    strengths=(1.0, 0.5, 1.0, 1.0, 0.8, 1.0, 1.0) * 60,
+)  # fmt: skip
+
+
+def irregular(flow, times):
+    """The state of the walls at real ``times``: the Instants met and which one each has."""
+    return instants(times, flow.heartbeat, flow.frames, 0.01)
+
+
+def test_the_walls_follow_the_real_beats_of_an_irregular_rhythm():
+    layers = stack("cpu", 8, 6.0, 64)
+    kw = {"frames": 160, "speeds": {"aorta": vf.Vessel(60.0, 15.0, (0, 0, -1))}, "heartbeat": BEATS}
+    flow = vv.vessel_flow(layers, walls=Walls({"aorta": 0.2}), **kw)
+    row = list(flow.record["vessels"]).index("aorta")
+    times = np.arange(6000) * 1e-3
+    states, which = irregular(flow, times)
+    beat, frame = np.array([(s.beat + BEATS.before, s.frame) for s in states]).T
+    area, rate = flow.wall.beats[:, row, beat, frame][:, which]
+    # The slope is that of the area in real time, and no beat begins with a jump.
+    met = heart_state(times, BEATS, 0.01)
+    want = (1 + 0.2 * np.asarray(met.stroke) * distension(met.cycle)[0]) ** 2
+    print(
+        "area", np.abs(area - want).max(), "strokes", sorted({round(s.stroke, 2) for s in states})
+    )
+    assert np.abs(area - want).max() < 0.012 and np.abs(np.diff(want)).max() < 0.01
+    grown = np.cumsum(rate) * 1e-3
+    assert np.abs(grown - grown[0] - (want - want[0])).max() < 0.012
+    # Blood and tissue share the cells of the rings in every beat, and the blood is the growth.
+    lumen = int(((flow.wall.kind == LUMEN) & (flow.vessel == row)).sum())
+    taken = flow.taken()
+    for i in range(0, len(states), 17):
+        blood = taken.wall.share(taken.vessel, states[i])
+        tissue = flow.wall.share(flow.vessel, states[i])[flow.wall.kind == TISSUE]
+        assert torch.allclose(blood + tissue, torch.ones_like(blood), atol=1e-12)
+        own = flow.wall.beats[0, row, beat[i], frame[i]]
+        assert float(blood.sum()) == pytest.approx(lumen * (own - 1), rel=1e-9, abs=1e-9)
+
+
+def test_the_history_follows_walls_of_irregular_beats():
+    """Points carried along the widening tube through the real beats, back in time."""
+    layers = stack("cpu", 8, 6.0, 64)
+    flow = vv.vessel_flow(
+        layers, frames=8, heartbeat=BEATS, walls=Walls({"aorta": 0.2}),
+        speeds={"aorta": vf.Vessel(60.0, 15.0, (0, 0, -1))},
+    )  # fmt: skip
+    tr, flip, t1, n, step = 0.01, math.radians(20.0), 1.6, len(flow.cells), 1e-4
+    given = {
+        "tr_s": tr,
+        "flip_rad": torch.full((n,), flip).double(),
+        "t1_s": torch.full((n,), t1).double(),
+    }
+    own = ((flow.vessel == 0) & (flow.wall.kind == LUMEN)).nonzero()[:, 0]
+    layer = (flow.cells // math.prod(flow.shape[1:])).numpy()
+    carry, steady = stiff_axis(flow, own, layer), mz_after(10**6, flip_rad=flip, tr_s=tr, t1_s=t1)
+    every, seen = np.arange(0.0, 9.0, step), 0.0
+    met = heart_state(every, BEATS, tr)
+    frame = np.floor(np.asarray(met.cycle) % 1 * 8).astype(int)
+    area = flow.wall.beats[0, 0, met.beat + BEATS.before, frame]
+    axis = flow.waves_cm_s[0][frame] * np.asarray(met.stroke) / area * 10.0 * step
+    for now in (4.1, 5.3, 6.9):
+        inside = irregular(flow, np.array([now]))[0][0]
+        same = (np.floor(np.asarray(met.beat)) == inside.beat) & (frame == inside.frame)
+        i = int(np.flatnonzero(same).mean())  # the middle of the frame
+        got = flow.enhancement(inside, **given)
+        way = np.concatenate([[0.0], np.cumsum(axis[: i + 1][::-1])])
+        for j in own[:: max(1, len(own) // 12)].tolist():
+            speed = (1 - (1 - float(flow.wall.gain[j])) / area[i]) * carry[layer[j]]
+            ends = (7 - layer[j] + (np.arange(40) + 0.5) / 40) * 6.0
+            pulses = np.floor(np.searchsorted(way * speed, ends) * step / tr)
+            want = mz_after(pulses, flip_rad=flip, tr_s=tr, t1_s=t1).mean() / steady
+            seen = max(seen, abs(float(got[j]) / want - 1))
+    print("largest difference", seen)
+    assert seen < 0.03
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_irregular_beats_in_the_closed_form_and_the_engine(device):
+    layers = stack(device)
+    seq = parsed_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), partitions=NZ, slice_mm=SLAB, tr_ms=300.0,
+        te_ms=5.0, flip_deg=40.0, dummies=60,
+    )  # fmt: skip
+    kw = {
+        "matrix": (NZ, N, N),
+        "slab_mm": SLAB,
+        "noise_seed": None,
+        "lines": list(range(0, NZ * N, 7)),
+    }
+    speeds = {"aorta": vf.Vessel(30.0, 8.0, (0, 0, -1))}
+    made = lambda h, w: vv.vessel_flow(layers, frames=4, speeds=speeds, heartbeat=h, walls=w)  # noqa: E731
+    walls = Walls({"aorta": 0.15})
+    flows = [made(BEATS, w) for w in (None, walls)]
+    closed = [scan_volume(seq, layers, SCANNER, flow=f, **kw).signal for f in flows]
+    engine = [
+        play_volume(seq, layers, SCANNER, flow=f, min_amplitude=1e-5, **kw).signal for f in flows
+    ]
+    change = engine[1] - engine[0]
+    error = float((closed[1] - closed[0] - change).norm() / change.norm())
+    # A list of regular beats is a regular rhythm.
+    alike = [
+        scan_volume(seq, layers, SCANNER, flow=made(h, walls), **kw).signal
+        for h in (Heartbeat(900.0), Heartbeat(900.0, beats_ms=(900.0,) * 300))
+    ]
+    same = float((alike[0] - alike[1]).norm() / (closed[1] - closed[0]).norm())
+    print(
+        f"closed against played {error:.1e}, listed against regular beats {same:.1e} of the change"
+    )
+    assert error < 1e-3 and same < 1e-3
+
+
+def test_walls_keep_their_heartbeat():
+    flow = made("drawn")[1]
+    with pytest.raises(ValueError, match="another heartbeat"):
+        replace(flow, heartbeat=Heartbeat(1000.0))

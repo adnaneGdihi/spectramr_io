@@ -12,6 +12,9 @@ stays; the blood that an artery takes up lies in the cells around it, ring by ri
   the wall takes up on the way, ``d(area)/dt`` times the way;
 * blood keeps its place between axis and wall while the wall moves, and its history follows that.
 
+In an irregular rhythm the curve follows the systole and diastole of the real beat, and the strain is that of a
+regular beat times the stroke (ASSUMPTION), so that a weak beat widens the artery less.
+
 The radial speed of the wall, below 1 cm/s, gives no velocity phase.
 
 **Strains** of the diameter (:data:`STRAIN`). Abdominal aorta: 6.2 % (doi:10.1016/j.ijcrp.2026.200685; 8.7 %
@@ -30,6 +33,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
+
+from spectramr_io.heart_rhythm import END_SYSTOLE, _beats
 
 __all__ = ["STRAIN", "Wall", "Walls", "distension", "filled", "with_walls"]
 
@@ -74,7 +79,8 @@ class Walls:
 class Wall:
     """What moving walls change in the ``n`` cells of a ``VolumeFlow``.
 
-    ``area`` ``(vessel, frame)`` is that of a lumen over the drawn one and ``rate`` its slope in 1/s.
+    ``area`` ``(vessel, frame)`` is that of a lumen over the drawn one in a regular beat and ``rate`` its slope in
+    1/s; ``beats`` holds both ``(2, vessel, beat, frame)`` for the beats of an irregular ``heartbeat``.
     ``kind`` ``(n,)`` says what a cell is, ``gain`` is the profile of a lumen cell at diastole and ``stored``
     what 1/s of growth adds to the speed on its axis, cm/s. A cell of a ring fills while the growth of
     its vessel runs from ``before`` over ``room``. ``taken`` is the flow of the blood in the rings; its maps
@@ -88,6 +94,8 @@ class Wall:
     stored: Any
     before: Any
     room: Any
+    heartbeat: Any
+    beats: np.ndarray | None = None
     taken: Any = None
     source: Any = None
     # The speeds of the last waveforms: every phase and encoding of a cine asks for them.
@@ -104,20 +112,27 @@ class Wall:
         row = rows.mean(1) if frame is None else rows[:, frame].T
         return torch.tensor(row, device=vessel.device)[..., vessel]
 
-    def share(self, vessel: Any, frame: int | list | None) -> Any:
+    def _curve(self, which: int, vessel: Any, frame: Any) -> Any:
+        """:meth:`_at` of the area (0) or its slope (1), of an ``Instant`` that of its own beat."""
+        if self.beats is None or frame is None:
+            return self._at((self.area, self.rate)[which], vessel, frame)
+        beat = frame.beat + self.heartbeat.before
+        return self._at(self.beats[which, :, beat], vessel, frame.frame)
+
+    def share(self, vessel: Any, frame: Any) -> Any:
         """``(n,)``, or ``(frame, n)`` of a list: how much of its signal at rest each cell has at ``frame``."""
         import torch
 
-        blood = (self._at(self.area, vessel, frame) - 1.0 - self.before) / self.room
+        blood = (self._curve(0, vessel, frame) - 1.0 - self.before) / self.room
         blood = blood.clamp(0.0, 1.0)
         out = torch.where(self.kind == TAKEN, blood, 1.0 - blood)
         return torch.where(self.kind == LUMEN, 1.0, out)
 
-    def stretch(self, vessel: Any, frame: int | slice | None) -> Any:
+    def stretch(self, vessel: Any, frame: Any) -> Any:
         """``(n,)`` the speed of each cell over that with the drawn lumen."""
         import torch
 
-        area = self._at(self.area, vessel, frame)
+        area = self._curve(0, vessel, frame)
         if self.plug:
             return 1.0 / area
         inner = (1.0 / area + (1.0 - 1.0 / area) / self.gain) / area
@@ -126,8 +141,11 @@ class Wall:
         return torch.where(self.kind == TAKEN, (1.0 - middle / area) / area, inner)
 
     def _speeds(self, vessel: Any, waves_cm_s: np.ndarray, frame: slice | None) -> Any:
-        grown = self._at(self.rate, vessel, frame) * self.stored
-        return self.stretch(vessel, frame) * (self._at(waves_cm_s, vessel, frame) + grown)
+        grown = self._curve(1, vessel, frame) * self.stored
+        axis = self._at(
+            waves_cm_s, vessel, frame if self.beats is None or frame is None else frame.frame
+        )
+        return self.stretch(vessel, frame) * (axis + grown)
 
     def _beat(self, vessel: Any, waves_cm_s: np.ndarray) -> tuple[Any, Any]:
         """The speeds ``(frame, n)`` of a beat and the least and the most of each cell ``(2, n)``."""
@@ -138,26 +156,43 @@ class Wall:
             self._last[:] = waves_cm_s, (rows, torch.stack([rows.amin(0), rows.amax(0)]))
         return self._last[1]
 
-    def speed_cm_s(self, vessel: Any, waves_cm_s: np.ndarray, frame: int | None) -> Any:
+    def speed_cm_s(self, vessel: Any, waves_cm_s: np.ndarray, frame: Any) -> Any:
         """``(n,)`` what multiplies ``VolumeFlow.unit`` at ``frame``, for the waveforms ``waves_cm_s``."""
         if frame is None:
             return self._speeds(vessel, waves_cm_s, None)
+        if self.beats is not None:
+            return self._speeds(vessel, waves_cm_s * frame.stroke, frame)
         return self._beat(vessel, waves_cm_s)[0][frame]
 
     def reach_cm_s(self, vessel: Any, waves_cm_s: np.ndarray) -> Any:
-        """``(2, n)`` the least and the most of :meth:`speed_cm_s` in any frame."""
+        """``(2, n)`` the least and the most of :meth:`speed_cm_s` in any frame of a regular beat."""
         return self._beat(vessel, waves_cm_s)[1]
 
-    def history(self, flow: Any, frame: int | None) -> Any:
+    def history(self, flow: Any, frame: Any) -> Any:
         """``flow`` with fixed walls whose blood has seen the same pulses as with these at ``frame``."""
         import torch
 
-        gain = self.stretch(flow.vessel, frame) * self._at(self.area, flow.vessel, frame)
+        gain = self.stretch(flow.vessel, frame) * self._curve(0, flow.vessel, frame)
         ways = {
             name: torch.where(gain > 1e-9, way / gain.clamp_min(1e-9), math.inf)
             for name in ("travel_mm", "onward_mm") if (way := getattr(flow, name)) is not None
         }  # fmt: skip
-        return replace(flow, wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
+        out = replace(flow, wall=None, waves_cm_s=flow.waves_cm_s / self.area, **ways)
+        if self.beats is not None:  # the beats before the list are regular, the others of their own
+            own = self.area[:, None] / self.beats[0]
+            object.__setattr__(out, "_narrow", own.reshape(len(own), -1))
+        return out
+
+
+def _areas(
+    strain: np.ndarray, frames: int, stroke: Any, per_s: Any
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(vessel, ..., frame)``: the area of each lumen over the drawn one and its slope in 1/s, in beats of
+    ``stroke`` that pass ``per_s`` shares of a regular beat in a second."""
+    h, slope = distension((np.arange(frames) + 0.5) / frames)
+    more = strain.reshape(-1, *[1] * max(1, np.ndim(stroke))) * stroke
+    wide = 1.0 + more * h
+    return wide**2, 2.0 * wide * more * slope * per_s
 
 
 def filled(layers: Sequence[Any], flow: Any) -> list[Any]:
@@ -245,18 +280,25 @@ def with_walls(
         raise TypeError(f"vessel_flow: walls must be a Walls, got {type(walls).__name__}")
     if unknown := sorted(set(walls.strain) - set(names)):
         raise ValueError(f"vessel_flow: walls of {unknown}; there are {sorted(names)}")
-    if flow.heartbeat is None or not flow.heartbeat.regular:
-        raise ValueError("vessel_flow: moving walls need a heartbeat with a regular beat")
+    if (heartbeat := flow.heartbeat) is None:
+        raise ValueError("vessel_flow: moving walls need a heartbeat")
     strain = np.array([{**STRAIN, **walls.strain}.get(n, 0.0) for n in names])
     if not strain.any():
         raise ValueError(f"vessel_flow: none of {sorted(names)} has a wall that moves")
-    h, slope = distension((np.arange(flow.frames) + 0.5) / flow.frames)
-    wide = 1.0 + strain[:, None] * h
-    area, rate = wide**2, 2.0 * wide * strain[:, None] * slope / (flow.heartbeat.rr_ms * 1e-3)
+    area, rate = _areas(strain, flow.frames, 1.0, 1e3 / heartbeat.rr_ms)
+    beats, widest = None, area.max(1)
+    if not heartbeat.regular:
+        b, early = _beats(heartbeat), (np.arange(flow.frames) + 0.5) / flow.frames < END_SYSTOLE
+        faster = np.where(
+            early, END_SYSTOLE / b["systole"][:, None],
+            (1.0 - END_SYSTOLE) / (b["rr"] - b["systole"])[:, None],
+        )  # fmt: skip
+        beats = np.stack(_areas(strain, flow.frames, b["stroke"][:, None], faster))
+        widest = np.maximum(widest, beats[0].max((1, 2)))
 
     device, n = flow.cells.device, len(flow.cells)
     part, count = _numbered(tubes, flow.vessel)
-    growth = torch.tensor(area.max(1) - 1.0, device=device)
+    growth = torch.tensor(widest - 1.0, device=device)
     cells, of, before, room, short = _rings(flow, part, count, growth, blood)
     if bool(short.any()):
         own = torch.unique(flow.vessel[short[part]]).tolist()
@@ -268,7 +310,9 @@ def with_walls(
     code = lambda k, i: torch.full((i,), k, dtype=torch.int64, device=device)  # noqa: E731
     join = lambda a, b: torch.cat([a, b.to(a.dtype)], -1)  # noqa: E731
     ones, rest = torch.ones_like(before), torch.full((2, m), math.inf, device=device).double()
-    curves = {"area": area, "rate": rate, "plug": plug}
+    curves = {
+        "area": area, "rate": rate, "plug": plug, "heartbeat": heartbeat, "beats": beats
+    }  # fmt: skip
     ways = {
         name: way[:, of] * gain[of] for name in ("travel_mm", "onward_mm")
         if (way := getattr(flow, name)) is not None

@@ -189,7 +189,11 @@ def closed_changes(
         each = [None] * len(frames)
         if f.wall is not None:
             each = [f.cell_cm_s(frame) * (1e-2 * f.velocity_phase) for frame in frames]
-            reach = f.wall.reach_cm_s(f.vessel, f.waves_cm_s) * (1e-2 * f.velocity_phase)
+            if f.wall.beats is None:
+                reach = f.wall.reach_cm_s(f.vessel, f.waves_cm_s) * (1e-2 * f.velocity_phase)
+            else:  # one scan of an irregular rhythm, whose states are all here
+                rows = torch.stack(each)
+                reach = torch.stack([rows.amin(0), rows.amax(0)])
         for i, speed in enumerate(speeds * f.velocity_phase):
             v = unit * (speed[vessel] if each[i] is None else each[i])
             held = torch.where(of.lost(line, cells.where, v), 0.0, more[i])

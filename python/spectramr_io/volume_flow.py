@@ -142,6 +142,8 @@ class VolumeFlow:
     wall: Any = None
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
+    # What the speed on each axis is times in the beats of an irregular rhythm, ``(vessel, beat * frame)``.
+    _narrow: Any = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         import torch
@@ -173,6 +175,10 @@ class VolumeFlow:
         if self.heartbeat is not None and not self.heartbeat.regular and self.frame is not None:
             raise ValueError(
                 "VolumeFlow: a frame is a phase of a regular beat; beats_ms needs frame=None"
+            )
+        if self.wall is not None and self.wall.heartbeat != self.heartbeat:
+            raise ValueError(
+                "VolumeFlow: the walls move with another heartbeat; call vessel_flow again"
             )
         if (waves < 0).any() and self.onward_mm is None:
             raise ValueError("VolumeFlow: a flow that reverses (a negative speed) needs onward_mm")
@@ -320,8 +326,11 @@ class VolumeFlow:
         at_frame = (now.beat + early + h.before) * frames + now.frame
         time = (at[at_frame] + at[at_frame + 1]) / 2
         out = []
-        for w in self.waves_cm_s:
-            total = np.concatenate([[0.0], np.cumsum(np.tile(w, n + early) * stroke * np.diff(at))])
+        for i, w in enumerate(self.waves_cm_s):
+            speed = np.tile(w, n + early) * stroke
+            if self._narrow is not None:
+                speed[early * frames :] *= self._narrow[i]
+            total = np.concatenate([[0.0], np.cumsum(speed * np.diff(at))])
             way = 10.0 * (np.interp(time, at, total) - np.interp(time - back, at, total))
             out.append(way if (w < 0).any() else np.maximum.accumulate(way))
         return np.stack(out)
