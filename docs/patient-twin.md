@@ -521,7 +521,9 @@ communicating artery turns round between systole and diastole.
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
 named in `record["vessel_nets_left_out"]`, as in people who lack one; any other part needs a diameter of `sqrt(3)`
-cells along every axis, or the net is refused. For a circle of Willis cells and layers of at most 0.86 mm serve every seed. Also refused: a net
+cells along every axis, or the net is refused. `vessel_anatomy.COARSEST_MM` names the longest cell side and thickest layer that
+serve every seed: 0.86 mm for the circle of Willis, 2.65 mm for the aorta, 2.03 mm for the carotid bifurcation; `coarsest_mm(name, jets=)`
+with a stenosis. Also refused: a net
 whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
 follow the breath, the ends of the renal arteries do not.
 
@@ -703,9 +705,9 @@ counts the excitations of the file, not the time of these beats. Not modelled: g
 | volume flow of the truth against the mean over the readouts, strain 15 % | within 0.1 % |
 
 The histories and the sums of all beats are taken together: 48 x 48 x 8 voxels over 64 beats take 1 s on a CPU, as
-long as the ideally gated scan, where one state after the other took 20 s. Between moving walls every pulse of the history is
-followed, which costs more, and with motion, concomitant fields or gradient errors and in `method="played"` the
-states are summed one after the other.
+long as the ideally gated scan. Motion, concomitant fields and gradient errors are summed line by line, each line with
+its own beat, in the time of the ideally gated scan with them (4.7 s). Between moving walls every pulse of the history is
+followed, which costs more: 10.7 s in place of 6.7 s with motion. In `method="played"` the states are played one after the other.
 
 Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the decoded velocity is within
 0.1 cm/s (rms per axis) of the truth inside the lumen when only the blood gives signal. The ringing of the

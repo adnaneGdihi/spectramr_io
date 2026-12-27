@@ -20,7 +20,16 @@ from spectramr_io.net_volume import paint_nets, stack_grid
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.vessel_flow import Jet
-from spectramr_io.vessel_net import Grid, Lumen, VesselNet, _sources, lumen, solve
+from spectramr_io.vessel_net import (
+    Grid,
+    Lumen,
+    VesselNet,
+    _sources,
+    check,
+    largest_cell_mm,
+    lumen,
+    solve,
+)
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 
@@ -290,6 +299,39 @@ def test_the_history_follows_the_net():
     assert means[-1] < 2.5 * 3.0 and all(a > b for a, b in pairwise(means))
 
 
+def test_the_named_cells_hold_every_net():
+    """The bound of each net against 400 patients of each sex, and against the least dimensions themselves."""
+
+    def nets(name, seed):
+        if name == "circle_of_willis":
+            whole = va.willis_net((64.0, 80.0, 60.0), seed).least_mm()
+            return [{n: d for n, d in whole.items() if not n.startswith("communicating")}]
+        make = (
+            va.aortic_net if name == "aorta" else lambda s, **k: va.carotid_net((0, 0, 0), s, **k)
+        )
+        size = (1.0,) if name == "aorta" else ()
+        return [make(*size, seed, sex=s).least_mm() for s in ("male", "female")]
+
+    for name, bound in va.COARSEST_MM.items():
+        drawn = [d for seed in range(400) for net in nets(name, seed) for d in net.values()]
+        least = min(d for net in nets(name, va._LEAST) for d in net.values())
+        assert least <= min(drawn) < 1.05 * least
+        assert bound == va.coarsest_mm(name) == largest_cell_mm([least])
+        assert 0 <= least / math.sqrt(3) - bound < 0.01
+
+
+def test_a_stenosis_needs_finer_cells():
+    half = Jet("basilar", 0.5)
+    assert va.coarsest_mm("circle_of_willis", jets=(half,)) == largest_cell_mm([2.35 / 2])
+    assert va.coarsest_mm("aorta", jets=(Jet("aorta", 0.5),)) == 2.65  # 9 mm are left
+    cell, axes = va.coarsest_mm("circle_of_willis", jets=(half,)), (64.0, 80.0, 60.0)
+    net = va.willis_net(axes, va._LEAST, left_out=("communicating", "communicating_left", "communicating_right"),
+                        jets=(half,))  # fmt: skip
+    check(net, Grid((1, 1, 1), (0.0, 0.0, 0.0), (cell,) * 3), "circle")
+    with pytest.raises(ValueError, match=f"at most {cell} mm"):
+        check(net, Grid((1, 1, 1), (0.0, 0.0, 0.0), (cell, cell, cell + 0.02)), "circle")
+
+
 def test_refusals():
     brain, body = stack("brain", n=100, slices=4, dz=0.75), stack("abdomen", slices=4)
     aorta = va.add_aortic_branches(body)
@@ -300,6 +342,8 @@ def test_refusals():
         (lambda: va.add_aortic_branches(brain), "needs an abdomen"),
         (lambda: va.willis_net((60, 80, 60), left_out=("basilar",)), "can be left out"),
         (lambda: va.aortic_net(sex="x"), "sex"),
+        (lambda: va.coarsest_mm("x"), "is not one of"),
+        (lambda: va.coarsest_mm("aorta", jets=(Jet("x", 0.5),)), "x"),
         (lambda: va.carotid_net((0, 0, 0), internal=0.0), "internal"),
         (lambda: paint_nets(aorta, {"aorta": net}), "in the layers already"),
         (lambda: paint_nets(body, {"b": beside}), "runs into another vessel"),

@@ -106,7 +106,7 @@ python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protoc
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,127,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
-python/spectramr_io/flow_pose.py,112,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
+python/spectramr_io/flow_pose.py,116,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,401,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
 python/spectramr_io/flow_trace.py,116,py,impl,R-TWIN-016,Way of the blood of a vessel net through its slab, followed from face to face
 python/spectramr_io/gated_volume.py,107,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
@@ -153,7 +153,7 @@ python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the
 python/spectramr_io/scanner_errors.py,313,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,178,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
 python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
-python/spectramr_io/scanner_flow.py,450,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
+python/spectramr_io/scanner_flow.py,453,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_running.py,214,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
@@ -177,8 +177,8 @@ python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue m
 python/spectramr_io/tissue_pools.py,314,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/turbulence.py,167,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
-python/spectramr_io/vessel_anatomy.py,247,py,impl,R-TWIN-016,Circle of Willis, branching aorta and carotid bifurcation from published calibres
-python/spectramr_io/vessel_net.py,533,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_anatomy.py,276,py,impl,R-TWIN-016,Circle of Willis, branching aorta and carotid bifurcation from published calibres
+python/spectramr_io/vessel_net.py,539,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,350,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_volume.py,422,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/vessel_wall.py,408,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up

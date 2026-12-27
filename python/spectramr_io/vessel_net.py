@@ -25,7 +25,7 @@ A stenosis in ``jets`` narrows the lumen itself, by ``Jet.scale`` along its part
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,7 +34,7 @@ import numpy as np
 from spectramr_io.vessel_flow import Jet
 from spectramr_io.vessel_path import Path
 
-__all__ = ["Grid", "Lumen", "NetFlow", "VesselNet", "check", "lumen", "solve"]
+__all__ = ["Grid", "Lumen", "NetFlow", "VesselNet", "check", "largest_cell_mm", "lumen", "solve"]
 
 #: Relative residual at which the flow is solved.
 _TOLERANCE = 1e-10
@@ -422,14 +422,20 @@ def solve(
     return NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
 
 
+def largest_cell_mm(diameters_mm: Iterable[float]) -> float:
+    """The longest side of a cell that holds tubes of ``diameters_mm`` in one piece, down to 0.01 mm: a tube of a
+    diameter of ``sqrt(3)`` cells is joined face to face however it lies."""
+    return math.floor(min(diameters_mm) / math.sqrt(3) * 100 + 1e-9) / 100
+
+
 def check(net: VesselNet, grid: Grid, name: str) -> None:
-    """Refuses a ``net`` that ``grid`` cannot hold in one piece: a tube of a diameter of ``sqrt(3)`` cells is
-    joined face to face however it lies."""
+    """Refuses a ``net`` that ``grid`` cannot hold in one piece."""
     side = max(grid.size_mm)
-    thin = {n: round(d, 2) for n, d in net.least_mm().items() if d < math.sqrt(3) * side}
+    thin = {n: d for n, d in net.least_mm().items() if d < math.sqrt(3) * side}
     if thin:
+        shown = {n: round(d, 2) for n, d in thin.items()}
         raise ValueError(
-            f"{name!r}: the diameters {thin} mm need cells of at most {min(thin.values()) / 3**0.5:.2f} mm "
+            f"{name!r}: the diameters {shown} mm need cells of at most {largest_cell_mm(thin.values()):.2f} mm "
             f"along every axis, got {[round(v, 2) for v in grid.size_mm]}; take a finer matrix or thinner "
             "layers (several to a partition)"
         )

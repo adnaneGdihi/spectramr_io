@@ -33,24 +33,35 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io.net_volume import erase, paint_nets, stack_grid
 from spectramr_io.vessel_flow import Jet, _name, _positions, _regions
-from spectramr_io.vessel_net import VesselNet
+from spectramr_io.vessel_net import VesselNet, largest_cell_mm
 from spectramr_io.vessel_path import Path, cerebral_paths, near_path
 from spectramr_io.vessel_volume import _cell, _checked, _heights, paint_vessels
 
 __all__ = [
-    "SPREAD", "add_aortic_branches", "add_circle_of_willis", "aortic_net", "carotid_net", "willis_net",
+    "COARSEST_MM", "SPREAD", "add_aortic_branches", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
+    "willis_net",
 ]  # fmt: skip
 
 #: Standard deviations at which a drawn dimension is cut.
 SPREAD = 1.5
 
+#: The longest side of a cell, and the thickest layer, that holds each net for every seed and sex, mm: its least
+#: diameter over the square root of 3 (``vessel_net.largest_cell_mm``). Communicating arteries, left out where
+#: they are finer, do not count.
+COARSEST_MM = {"circle_of_willis": 0.86, "aorta": 2.65, "carotid": 2.03}
 
-def _draw(seed: int | None, what: str) -> Any:
+#: In place of a seed: every dimension at the low end of its spread.
+_LEAST: Any = object()
+
+
+def _draw(seed: Any, what: str) -> Any:
     """``of(mean, sd)``: successive values about ``mean``; the means without a seed."""
     import torch
 
     if seed is None:
         return lambda mean, sd: mean
+    if seed is _LEAST:
+        return lambda mean, sd: mean - SPREAD * sd
     g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "vessel_anatomy", [what]))
 
     def of(mean: float, sd: float) -> float:
@@ -245,3 +256,21 @@ def carotid_net(
             [fork, fork + 20.0 * side, fork + 20.0 * side + [0.0, 0.0, 40.0]], share * common
         )
     return VesselNet(parts, outflow={"internal": 51.0, "external": 49.0}, jets=jets)
+
+
+def coarsest_mm(name: str, *, jets: tuple[Jet, ...] = ()) -> float:
+    """The longest side of a cell, and the thickest layer, that holds the net ``name`` of ``COARSEST_MM`` for every
+    seed and sex, with ``jets`` at the largest narrowing that they may have."""
+    if name not in COARSEST_MM:
+        raise ValueError(f"coarsest_mm: {name!r} is not one of {sorted(COARSEST_MM)}")
+    if not jets:
+        return COARSEST_MM[name]
+    nets = {
+        "circle_of_willis": lambda: [willis_net((64.0, 80.0, 60.0), _LEAST, jets=jets)],
+        "aorta": lambda: [aortic_net(1.0, _LEAST, sex=s, jets=jets) for s in ("male", "female")],
+        "carotid": lambda: [
+            carotid_net((0.0, 0.0, 0.0), _LEAST, sex=s, jets=jets) for s in ("male", "female")
+        ],
+    }[name]()
+    narrowed = [n.least_mm()[j.vessel] for n in nets for j in jets]
+    return min(COARSEST_MM[name], largest_cell_mm(narrowed))

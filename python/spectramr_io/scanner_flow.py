@@ -31,13 +31,13 @@ import numpy as np
 from spectramr_io import scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
-from spectramr_io.flow_pose import pose_changes, poses_of
+from spectramr_io.flow_pose import line_changes, poses_of
 from spectramr_io.flow_sum import AtRest, Beats, Lines, Motion, by_line, lines_of, summed
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.sequence_read import read_roles
 from spectramr_io.turbulence import spread_loss
 from spectramr_io.vessel_wall import TISSUE, filled
-from spectramr_io.volume_flow import Instant, VolumeFlow, instants, stack_identity
+from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
 
@@ -112,7 +112,7 @@ def _times(flow: VolumeFlow, events: Sequence[Any]) -> np.ndarray:
 def _by_frame(
     flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray
 ) -> tuple[np.ndarray, Any, Any, list]:
-    """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s, frame of
+    """For a regular beat: ``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s, frame of
     each state)``."""
     import torch
 
@@ -129,8 +129,6 @@ def _by_frame(
     blood = {"tr_s": tr, "flip_rad": flips, "t1_s": t1_s}
     if not flow.inflow or len(events) < 2:
         more = [torch.ones_like(t1_s)] * len(frames)
-    elif len(frames) > 1 and isinstance(frames[0], Instant):
-        more = list(flow.histories(frames, **blood).to(t1_s.dtype))
     else:
         more = [flow.enhancement(f, **blood) for f in frames]
     if flow.wall is not None:
@@ -140,12 +138,17 @@ def _by_frame(
     return state, torch.stack(more), torch.as_tensor(speed, device=t1_s.device), frames
 
 
+def _taken(speed: Any, held: Any, sigma: Any, states: Any) -> tuple[Any, Any, Any]:
+    return speed[states], held[states], None if sigma is None else sigma[states]
+
+
 def _of_beats(
-    flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray, lost: Callable,
+    flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray, lost: Any,
     unit: Any,
 ) -> tuple[Beats, Any]:  # fmt: skip
     """The lines of a scan over many real beats, and the least and the most speed ``(2, n)`` of each cell between
-    moving walls."""
+    moving walls. Without ``lost``, for lines read each on its own, the edge and
+    these speeds are left to who reads them."""
     import torch
 
     on = lambda v: torch.as_tensor(v, device=t1_s.device)  # noqa: E731
@@ -163,14 +166,15 @@ def _of_beats(
         speed, held = many.cell_cm_s(at).view(-1, n) * turns, seen[states]
         if flow.wall is not None:
             held = held * many.wall.share(many.vessel, at).view(-1, n)
-        held = torch.where(lost(unit, speed), 0.0, held)
+        if lost is not None:
+            held = torch.where(lost(unit, speed), 0.0, held)
         wide = flow.spread is not None and flow.velocity_phase
         return speed, held, many.spread_cm_s(at).view(-1, n) * 1e-2 if wide else None
 
     axis = np.stack([flow.axis_cm_s(state) for state in found])
     widest = flow._spread_at(axis.max(0)) * 1e-2 if flow.spread is not None else None
     reach = None
-    if flow.wall is not None:
+    if flow.wall is not None and lost is not None:
         ends = [
             torch.stack([v.amin(0), v.amax(0)])
             for rows in torch.arange(len(found), device=t1_s.device).split(64)
@@ -247,15 +251,18 @@ def closed_changes(
     states, totals, widest, reach, posed = [], [], None, None, []
     rows = None if per_line else lines_of(a["ky"], a["kz"], moments, device)
     beats = flow.frame is None and flow.heartbeat is not None and not flow.heartbeat.regular
-    beats = beats and rows is not None and poses is None
+    alone = poses is not None or (beats and rows is None)  # each line with its own cells
     for f, total in zip(flows, out, strict=True):
         f = f.only(own)
         if beats:  # a state for every few lines
-            lost = partial(of.lost, line, cells.where)
+            lost = None if alone else partial(of.lost, line, cells.where)
             some, ends = _of_beats(f, a["events"], flips, t1_s, a["readouts"], lost, unit)
             if ends is not None:
                 ends = ends if reach is None else torch.cat([ends, reach])
                 reach = torch.stack([ends[::2].amin(0), ends[1::2].amax(0)])
+            if alone:
+                posed.append((some.row[torch.argsort(some.lines)], some.cells))
+                continue
             states.append(some)
             totals.append(total)
             continue
@@ -267,15 +274,11 @@ def closed_changes(
         each = [None] * len(frames)
         if f.wall is not None:
             each = [f.cell_cm_s(frame) * (1e-2 * f.velocity_phase) for frame in frames]
-            if f.wall.beats is None:
-                reach = f.wall.reach_cm_s(f.vessel, f.waves_cm_s) * (1e-2 * f.velocity_phase)
-            else:  # the states of the beats of an irregular rhythm
-                rows = torch.stack(each if reach is None else [*each, *reach])
-                reach = torch.stack([rows.amin(0), rows.amax(0)])
-        if poses is not None:
+            reach = f.wall.reach_cm_s(f.vessel, f.waves_cm_s) * (1e-2 * f.velocity_phase)
+        if alone:
             axis = speeds[:, vessel] * f.velocity_phase if each[0] is None else torch.stack(each)
             sigma = None if wide[0] is None else torch.stack(wide)
-            posed.append((on(state), axis, more, sigma))
+            posed.append((on(state), partial(_taken, axis, more, sigma)))
             continue
         for i, speed in enumerate(speeds * f.velocity_phase):
             v = unit * (speed[vessel] if each[i] is None else each[i])
@@ -284,10 +287,10 @@ def closed_changes(
             some = None if len(more) == 1 else on(np.flatnonzero(state == i))
             states.append(Motion(speed, held.float(), some, wide[i], each[i]))
             totals.append(total)
-    if poses is not None:
+    if alone:
         lost = lambda where, v: of.lost(line, where, v)  # noqa: E731
         gained = since_centre(k, on(a["t"]))
-        pose_changes(factor, cells, k, on(moments), gained, unit, lost, posed, out, base)
+        line_changes(factor, cells, weights, k, on(moments), gained, unit, lost, posed, out, base)
     elif rows is None:
         place = lambda lines: _phasor(k[lines] @ cells.where)  # noqa: E731
         by_line(lambda lines: seen(lines, every) * place(lines), on(moments),

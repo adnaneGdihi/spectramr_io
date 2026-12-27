@@ -7,7 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
   (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
 - `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective
-  gating (`gated_volume`); `beats_ms` was refused.
+  gating (`gated_volume`); `beats_ms` was refused. Motion, concomitant fields and gradient errors take no more time in it
+  than in an ideally gated scan.
 - Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
   `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
   the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
@@ -21,7 +22,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   costs in slices and volumes, its truth in `PhaseContrast.spread_cm_s`, and the pressure drop over every stenosis.
 - Vessels that branch and join: `vessel_net.VesselNet` (smooth lumen, conserved flow, loops, stenoses that narrow the
   lumen) in slices and volumes, with `vessel_anatomy.add_circle_of_willis`, `add_aortic_branches` and `carotid_net` from published
-  calibres and shares that differ between patients by a seed.
+  calibres and shares that differ between patients by a seed. `vessel_anatomy.COARSEST_MM` and `coarsest_mm` give the
+  coarsest cells that hold each net.
 - The heart phases of a phase-contrast volume keep the inflow history for all their encodings.
 - Flowing blood in the closed form of a volume is summed in tiles of cells at a few lines and samples
   (`flow_sum`), nine times faster. The k-space of a scan with flow differs from before by at most 5e-7 of its

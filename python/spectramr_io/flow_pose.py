@@ -21,7 +21,7 @@ from spectramr_io.flow_sum import phasor
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_read import read_periods
 
-__all__ = ["Carried", "Poses", "carried", "pose_changes", "poses_of"]
+__all__ = ["Carried", "Poses", "carried", "line_changes", "poses_of"]
 
 #: Bytes the factors of one chunk of lines may take.
 _BYTES = 1 << 28
@@ -81,32 +81,36 @@ def poses_of(scanner: Any, seq: Any, field_t: float) -> Poses | None:
     return Poses(rot, shift * 1e-3, of_readout)
 
 
-def pose_changes(
-    factor: Any, cells: Any, k: Any, moments: Any, gained: Any, unit: Any, lost: Callable[..., Any],
-    flows: Sequence[tuple], totals: Sequence[Any], base: float,
+def line_changes(
+    factor: Any, cells: Any, weights: Any, k: Any, moments: Any, gained: Any, unit: Any,
+    lost: Callable[..., Any], flows: Sequence[tuple], totals: Sequence[Any], base: float,
 ) -> None:  # fmt: skip
     """Into the ``(line, coil, sample)`` of ``totals`` what each of ``flows`` adds to ``base`` times the ``cells``
-    at rest, line by line. ``factor`` has the poses; ``k`` ``(line, sample, 3)``, ``moments`` ``(line, 3)`` and
-    ``gained`` ``(line, sample, 3)`` are along the axes of the scanner. A flow is ``(state (line,), speed (state, n)
-    m/s over unit, held (state, n), sigma (state, n) or None)``, and ``lost(where, v)`` the cells beyond the edge."""
+    at rest, line by line. ``factor`` has the poses, or None and the cells have the coils ``weights`` ``(coil, n)``;
+    ``k`` ``(line, sample, 3)``, ``moments`` ``(line, 3)`` and ``gained`` ``(line, sample, 3)`` are along the axes of
+    the scanner. A flow is the state ``(line,)`` and ``of(states)``, which gives ``(states, n)`` each of the speed in m/s
+    over ``unit``, what is held, and sigma or None; ``lost(where, v)`` are the cells beyond the edge."""
     import torch
 
     count, nx, _ = gained.shape
-    rot, shift, pose, _ = factor.poses
     every = torch.arange(nx, device=k.device)
     size = 64 * unit.shape[1] * nx
     for lines in torch.arange(count, device=k.device).split(max(1, _BYTES // size)):
-        turn = rot[pose[lines]]
-        where = turn @ cells.where + shift[pose[lines]][:, :, None]
+        where, along = cells.where[None], unit[None]
+        if factor.poses is not None:
+            rot, shift, pose, _ = factor.poses
+            turn = rot[pose[lines]]
+            where, along = turn @ where[0] + shift[pose[lines]][:, :, None], turn @ unit
         still, coils = factor.at(lines, every, cells, apart=True)
+        coils = weights if coils is None else coils
         still = still * phasor(k[lines] @ where)
-        moment, along = moments[lines][:, None] + gained[lines], turn @ unit
-        for (state, speed, held, sigma), total in zip(flows, totals, strict=True):
-            own = state[lines]
-            v = along * speed[own][:, None]
-            left = torch.where(lost(where, v), 0.0, held[own])[:, None]
+        moment = moments[lines][:, None] + gained[lines]
+        for (state, of), total in zip(flows, totals, strict=True):
+            speed, held, sigma = of(state[lines])
+            v = along * speed[:, None]
+            left = torch.where(lost(where, v), 0.0, held)[:, None]
             if sigma is not None:
                 square = moment.square().sum(-1)[..., None]
-                left = left * torch.exp(-2.0 * math.pi**2 * square * sigma[own][:, None].square())
+                left = left * torch.exp(-2.0 * math.pi**2 * square * sigma[:, None].square())
             change = still * (phasor(moment @ v) * left.float() - base)
             total[lines] = coils @ change.mT

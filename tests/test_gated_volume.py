@@ -20,6 +20,7 @@ from spectramr_io.heart_rhythm import END_SYSTOLE, Heartbeat, _beats
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast import encoding_files
 from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.vessel_wall import Walls
 from spectramr_io.volume_flow import instants
@@ -227,10 +228,24 @@ def test_many_instants_at_once_are_each_alone(speeds, walls, device):
     assert torch.allclose(many.cell_cm_s(at).view_as(speed), speed, rtol=1e-12)
 
 
+@pytest.mark.parametrize("walls", [None, Walls({"p": 0.1})])
+def test_a_gradient_error_too_small_to_see_leaves_the_flow(walls):
+    """It takes the way of a scan whose lines are each read on their own."""
+    layers, flow = patient(heartbeat=RHYTHM, walls=walls)
+    wrong = replace(SCANNER, errors=ScannerErrors(gradient_delay_us=(1e-6, 0.0, 0.0)))
+    still = replace(flow, waves_cm_s=0 * flow.waves_cm_s)
+    one, other = (
+        acquire_volume_phase_contrast(layers, s, flow=flow, views=VIEWS, **SCAN).kspace
+        - acquire_volume_phase_contrast(layers, s, flow=still, views=VIEWS, **SCAN).kspace
+        for s in (SCANNER, wrong)
+    )
+    assert relative(other, one) < 2e-5
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_lines_of_many_beats_together_are_those_beat_by_beat(device):
-    """With walls and turbulence. A patient that moves by 1e-7 mm is summed state after state."""
-    from spectramr_io.scanner_errors import Motion, ScannerErrors
+    """With walls and turbulence. A patient that moves by 1e-7 mm is summed line by line."""
+    from spectramr_io.scanner_errors import Motion
     from spectramr_io.turbulence import Turbulence
 
     layers, _ = patient(device)
