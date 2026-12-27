@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `PatientSpec(head_height_cv=...)` draws the height of a head, which was the same in every patient;
+  `patient_twin.HEAD_HEIGHT_CV` is a published spread. Without it every render is the same to the bit.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the

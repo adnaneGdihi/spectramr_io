@@ -16,6 +16,7 @@ from spectramr_io.heart_function import HeartFunction
 from spectramr_io.tissue_maps import TissueMaps, slab
 
 __all__ = [
+    "HEAD_HEIGHT_CV",
     "Disease",
     "HeartFunction",
     "PatientSpec",
@@ -29,6 +30,10 @@ __all__ = [
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 RENDER = "patient_twin:render"
+#: The standard deviation of the height of a brain over its mean, from MRI of 35 men in each of two
+#: cohorts (110.7 +- 4.5 mm and 106.3 +- 6.1 mm), pooled: Tang et al. 2010,
+#: doi:10.1016/j.neuroimage.2010.01.111.
+HEAD_HEIGHT_CV = 0.05
 #: The labels of the lesion of each pathology.
 LESION_LABELS = {
     "multiple_sclerosis": ("ms_lesion", "ms_enhancing"),
@@ -76,6 +81,9 @@ class PatientSpec:
     #: How a heart works (ejection fraction, wall motion of an infarct); None is a healthy one whose
     #: infarct moves like the rest.
     heart: HeartFunction | None = None
+    #: Between-patient coefficient of variation of the height of a head, such as
+    #: :data:`HEAD_HEIGHT_CV`; None gives every head the same height.
+    head_height_cv: float | None = None
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -213,6 +221,7 @@ def render_slices(
             one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
+            head_height_cv=spec.head_height_cv,
         ))  # fmt: skip
         if z_mm is not None and "fat_table" in built[-1]:
             raise ValueError(
