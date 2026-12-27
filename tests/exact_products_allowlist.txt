@@ -45,14 +45,11 @@ fmri/group.py::_weighted 3 no single precision seen in the tests
 fmri/motion.py::motion_parameters 2 NumPy
 fmri/permutation.py::sign_flip_test.statistic 1 double precision
 fmri/quality.py::seed_correlation 3 double precision
-functional_basis.py::frames 2 open: complex64
 functional_components.py::voxel_truth 1 double precision
 functional_motion.py::_wander 1 NumPy
-functional_noise.py::NoiseDraw.ratio_map 1 open: float32
 functional_noise.py::_course 1 NumPy
 functional_noise.py::_patterns 1 double precision
 functional_paradigm.py::region_courses 1 NumPy
-functional_regions.py::truth_maps 1 open: float32
 gated_volume.py::Readouts.truth 2 NumPy
 growth_grid.py::cell_average 2 no single precision seen in the tests
 measured_fit.py::fit_contrasts 1 no single precision seen in the tests

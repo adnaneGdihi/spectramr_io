@@ -28,8 +28,8 @@ from spectramr_io import _native, dispatch
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.pulseq import PulseqSequence
-from spectramr_io.scanner_errors import ScannerErrors, fat_suppressed
-from spectramr_io.tissue_maps import Slab, t2_prime_of
+from spectramr_io.scanner_errors import ScannerErrors, as_played
+from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
@@ -136,7 +136,7 @@ def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
     pd = _map("pd", maps.pd, None)
     shape = pd.shape
     tensors = [_map(n, getattr(maps, n), shape) for n in ("t1_ms", "t2_ms")] + [pd]
-    tensors += [_map(n, getattr(maps, n), shape) for n in ("adc", "ppm")]
+    tensors += [_map("adc", maps.adc, shape), _map("ppm", total_ppm(maps), shape)]
     for name, value in (("b0_hz", scanner.b0_hz), ("b1_scale", scanner.b1_scale)):
         if isinstance(value, torch.Tensor):
             tensors.append(_map(name, value, shape))
@@ -238,7 +238,7 @@ def scan(
     if scanner.errors is not None:
         if names := scanner.errors.beyond_scan():
             raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")
-        maps = fat_suppressed(maps, scanner.errors.fat_suppression)
+        maps = as_played(maps, scanner.errors.fat_suppression)
     tensors = _object(maps, scanner)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(

@@ -134,7 +134,7 @@ def play_stack_tissues(
         raise ValueError(
             f"play: scanner.field_t {scanner.field_t} is not maps.field_t {first.field_t}"
         )
-    layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
+    layers = [scanner_errors.as_played(m, errors.fat_suppression) for m in layers]
     device = first.pd.device
     if states and (noise_seed is not None or len(z_mm) != 1):
         raise ValueError("play: states are those of one layer, and take no noise")

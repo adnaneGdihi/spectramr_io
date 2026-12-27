@@ -83,17 +83,26 @@ def patient_b0(
     shim: int = 2,
     cell_mm: float = 5.0,
     offset_mm: float = 0.0,
+    shim_phase: tuple[float, float] | None = None,
+    parts: bool = False,
 ) -> Any:
     """The off-resonance in Hz of the slice ``offset_mm`` from the reference one of ``spec``, float32
     on the object grid of ``render_patient`` with the same arguments: the ``b0_hz`` of a
     ``ScannerCondition``.
 
     ``shim`` is the order of the polynomial in x and y taken out over the tissue of the reference
-    slice that gives signal: 0 the mean, 1 the slopes, 2 the curvatures too.
+    slice that gives signal: 0 the mean, 1 the slopes, 2 the curvatures too. It is fitted to the patient
+    in ``shim_phase``, None for ``phase`` itself: a scanner is shimmed once, so the phases of a breath
+    need one ``shim_phase``.
+
+    ``parts=True`` returns ``(tissue, shim)`` instead, whose sum is that field: the tissue takes its
+    part along when it moves (``patient_field.carry_b0``), the shim stays with the scanner.
     """
-    return _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm)(
-        offset_mm
+    at = _patient_field(
+        spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm, shim_phase
     )
+    tissue, made = at(offset_mm)
+    return (tissue, made) if parts else tissue + made
 
 
 def patient_b0_spread(
@@ -115,8 +124,8 @@ def patient_b0_spread(
     if not slice_mm > 0:
         raise ValueError(f"slice_mm must be positive, got {slice_mm}")
     at = _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm)
-    through = at(offset_mm + slice_mm / 2) - at(offset_mm - slice_mm / 2)
-    return at(offset_mm), through.abs()
+    b0 = lambda z: sum(at(z))  # noqa: E731
+    return b0(offset_mm), (b0(offset_mm + slice_mm / 2) - b0(offset_mm - slice_mm / 2)).abs()
 
 
 def intravoxel_spread(b0_hz: Any, through_hz: Any = 0.0) -> Any:
@@ -143,8 +152,10 @@ def _patient_field(
     phase: tuple[float, float],
     shim: int,
     cell_mm: float,
+    shim_phase: tuple[float, float] | None = None,
 ) -> Any:
-    """``at(offset_mm)``, the shimmed field of any slice of the stack; linear between its slices."""
+    """``at(offset_mm)``, the field of the tissue in any slice of the stack, linear between its slices,
+    and that of the shim."""
     import torch
 
     shift, stack, n, count = _coarse_shift(
@@ -154,9 +165,12 @@ def _patient_field(
     where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
                       offset_mm=0.0, device=shift.device)  # fmt: skip
     coarse = positions((n, n), (n, n), (fov_mm, fov_mm), offset_mm=0.0, device=shift.device)
-    solid = _signals(stack[count // 2])
+    given, whole = _shimmed(
+        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, shim_phase
+    )
+    solid = _signals(whole[count // 2])
     basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
-    fit = torch.linalg.lstsq(basis, shift[count // 2][solid].double()[:, None]).solution[:, 0]
+    fit = torch.linalg.lstsq(basis, given[count // 2][solid].double()[:, None]).solution[:, 0]
     with exact_products(shift):
         trend = torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
 
@@ -167,7 +181,7 @@ def _patient_field(
         low = min(int(plane), count - 2)
         share = plane - low
         slab = shift[low] if share == 0 else torch.lerp(shift[low], shift[low + 1], share)
-        return _on_object_grid(slab, matrix, fov_mm, oversample) - trend
+        return _on_object_grid(slab, matrix, fov_mm, oversample), -trend
 
     return at
 
@@ -185,10 +199,12 @@ def volume_b0(
     phase: tuple[float, float] = (0.0, 0.0),
     shim: int = 2,
     cell_mm: float = 5.0,
+    shim_phase: tuple[float, float] | None = None,
+    parts: bool = False,
 ) -> Any:
     """``patient_b0`` of every slice of ``render_volume`` with the same arguments, ``(slices, h, w)``
     Hz: linear between the coarse layers, and with one shim for the slab, whose terms of order
-    ``shim`` include z, xz, yz and z^2."""
+    ``shim`` include z, xz, yz and z^2. ``shim_phase`` and ``parts`` as there."""
     import torch
 
     shift, stack, n, count = _coarse_shift(
@@ -204,8 +220,11 @@ def volume_b0(
         )
     low = at.floor().long().clamp(max=count - 2)
     share = (at - low)[:, None, None]
-    layers = shift[low] * (1.0 - share) + shift[low + 1] * share
-    solid = torch.stack([_signals(stack[i]) for i in at.round().long().tolist()])
+    between = lambda s: s[low] * (1.0 - share) + s[low + 1] * share  # noqa: E731
+    given, whole = _shimmed(
+        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, shim_phase
+    )
+    solid = torch.stack([_signals(whole[i]) for i in at.round().long().tolist()])
     coarse = positions((n, n), (n, n), (fov_mm, fov_mm), device=shift.device)
     where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
                       device=shift.device)  # fmt: skip
@@ -214,14 +233,24 @@ def volume_b0(
     basis = basis[:, solid].double()
     # A slab of one or two slices leaves the terms in z dependent.
     normal = torch.linalg.pinv(basis @ basis.T, rtol=1e-10, hermitian=True)
-    fit = (normal @ (basis @ layers[solid].double())).float()
+    fit = (normal @ (basis @ between(given)[solid].double())).float()
+    tissue = torch.stack(
+        [_on_object_grid(layer, matrix, fov_mm, oversample) for layer in between(shift)]
+    )
     with exact_products(shift):
-        out = [
-            _on_object_grid(layer, matrix, fov_mm, oversample)
-            - torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v))
-            for layer, v in zip(layers, z, strict=True)
-        ]
-    return torch.stack(out)
+        made = [-torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v)) for v in z]
+    made = torch.stack(made)
+    return (tissue, made) if parts else tissue + made
+
+
+def _shimmed(
+    shift: Any, stack: Any, spec: PatientSpec, matrix: int, fov_mm: float, field_t: float, device: Any,
+    phase: Any, shim: int, cell_mm: float, shim_phase: Any,
+) -> tuple[Any, Any]:  # fmt: skip
+    """``(shift, stack)`` of the patient as it lay when the scanner was shimmed."""
+    if shim_phase is None or tuple(shim_phase) == tuple(phase):
+        return shift, stack
+    return _coarse_shift(spec, matrix, fov_mm, field_t, device, shim_phase, shim, cell_mm)[:2]
 
 
 def _coarse_shift(

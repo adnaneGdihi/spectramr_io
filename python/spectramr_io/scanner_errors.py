@@ -17,12 +17,13 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.scanner_gradients import GradientNonlinearity
+from spectramr_io.tissue_maps import fat_cells, total_ppm
 
 __all__ = [
-    "FAT_PPM",
     "SLICE_PROFILES",
     "Motion",
     "ScannerErrors",
+    "as_played",
     "excitations",
     "field_at",
     "held_at",
@@ -31,9 +32,6 @@ __all__ = [
 ]
 
 _EXCITATIONS = Kept(8)
-
-#: Cells whose chemical shift is below this are fat to the suppression.
-FAT_PPM = -1.0
 
 
 @dataclass(frozen=True)
@@ -188,14 +186,17 @@ def turns(motion: Motion | None) -> str | None:
     return "any" if x or y else "in_plane" if z else None
 
 
-def fat_suppressed(maps: Any, share: float) -> Any:
-    """``maps`` with the proton density of fat cells reduced by ``share``. An ideal spectral
-    saturation: its pulse, its recovery and water it may also touch are not modelled."""
+def as_played(maps: Any, share: float) -> Any:
+    """``maps`` as a scan takes them: the proton density of fat reduced by ``share``, then the field of
+    the tissue added to the chemical shift. The suppression is an ideal spectral one: its pulse, its recovery and
+    water it may also touch are not modelled."""
     import torch
 
-    if share == 0.0:
-        return maps
-    return replace(maps, pd=maps.pd * torch.where(maps.ppm < FAT_PPM, 1.0 - share, 1.0))
+    if share != 0.0:
+        maps = replace(maps, pd=maps.pd * torch.where(fat_cells(maps), 1.0 - share, 1.0))
+    if getattr(maps, "b0_hz", None) is not None:
+        maps = replace(maps, ppm=total_ppm(maps), b0_hz=None)
+    return maps
 
 
 def _signed(x: Any, on: Any) -> Any:

@@ -60,7 +60,8 @@ still = acquire_mt(maps, pools, scanner, ...)                            # the r
 moved.motion                                                             # (2, 3): register with these
 ```
 
-B0, B1+ and the coils stay with the scanner: the train and the readout act with the field where the
+B0, B1+ and the coils stay with the scanner (the field of the head itself goes along by
+[`carry_b0`](scanner-twin.md#what-moves-with-the-patient)): the train and the readout act with the field where the
 head lies, between cells by linear interpolation. The noise does not depend on the poses. `weight` and
 `bound_fraction` stay on the grid of the maps, the head at rest. With all poses 0 the scan is that
 without them, to the bit. With uniform B0 and B1+ the magnetisation is that of the still series.
