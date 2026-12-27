@@ -44,11 +44,13 @@ from spectramr_io.vessel_flow import (
     _wall_share,
     waveform,
 )  # fmt: skip
-from spectramr_io.vessel_path import Path, Tube, along, near_path, profile_gain
+from spectramr_io.vessel_path import Path, Tube, along, cells_across, near_path, profile_gain
 from spectramr_io.volume_flow import VolumeFlow
 
 __all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "vessel_flow"]
 
+#: Cells per diameter below which a painted vessel loses too much of its flow in a bend.
+_CELLS = 2.0
 #: Drawn vessels that run through the layers.
 THROUGH = ("anterior_cerebral", "aorta", "sagittal_sinus", "vena_cava")
 
@@ -266,6 +268,12 @@ def vessel_flow(
         if vessel.shape != "pulse" or min(vessel.systolic_cm_s, vessel.diastolic_cm_s) < 0:
             raise ValueError(f"vessel_flow: {name!r} reverses; a slab takes flow in one direction")
         if path is not None:
+            faces = (z[0] - _cell(ref)[2] / 2, z[-1] + _cell(ref)[2] / 2)
+            if (across := cells_across(path, faces, _cell(ref))) < _CELLS:
+                raise ValueError(
+                    f"vessel_flow: {name!r} has {across:.1f} cells per diameter, at least {_CELLS:g} "
+                    "are needed; take a finer matrix or thinner layers (several to a partition)"
+                )
             found.append(along(path, y, x, z, _cell(ref), profile=profile, jet=own))
         elif vessel.direction[0] or vessel.direction[1] or not vessel.direction[2]:
             raise ValueError(f"vessel_flow: {name!r} must run along z, or along a path")

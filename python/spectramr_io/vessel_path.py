@@ -9,7 +9,12 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["Path", "Tube", "along", "near_path", "profile_gain"]
+__all__ = ["Path", "Tube", "along", "cells_across", "near_path", "profile_gain"]
+
+#: Heights closer than this to a face of the slab are on it, mm.
+_GRAZE = 1e-6
+#: Points of streamlines held at once.
+_POINTS = 1 << 22
 
 
 @dataclass(frozen=True, eq=False)
@@ -95,51 +100,108 @@ def near_path(path: Path, y: Any, x: Any, z: np.ndarray, size: tuple) -> tuple[A
     return cells, place, off.T, t.T
 
 
-def _entries(z: np.ndarray, low: float, high: float) -> tuple[np.ndarray, np.ndarray]:
-    """For every point of a path at heights ``z`` the point where it last came into the slab, and
-    whether it came from outside. A point beyond the slab belongs to the nearest stretch within."""
-    inside = (z >= low) & (z <= high)
-    if not inside.any():
-        return np.zeros(len(z), int), np.zeros(len(z), bool)
-    within = np.flatnonzero(inside)
-    begins = within[np.concatenate([[True], np.diff(within) > 1])]
-    at = np.arange(len(z))
-    right = np.clip(np.searchsorted(within, at), 0, len(within) - 1)
-    left = np.maximum(right - 1, 0)
-    near = np.where(np.abs(within[left] - at) < np.abs(within[right] - at), left, right)
-    start = begins[np.searchsorted(begins, within[near], side="right") - 1]
-    return start, start > 0
+def _frame(tangent: np.ndarray) -> np.ndarray:
+    """``(2, n, 3)``: two unit vectors across the path that turn with it and not about it, so that a
+    streamline keeps its place between them."""
+    first = np.cross(tangent[0], np.eye(3)[np.abs(tangent[0]).argmin()])
+    rows = [first / np.linalg.norm(first)]
+    for t in tangent[1:]:
+        v = rows[-1] - (rows[-1] @ t) * t
+        rows.append(v / np.linalg.norm(v))
+    return np.stack([np.stack(rows), np.cross(tangent, np.stack(rows))])
 
 
 def _held(
-    at: np.ndarray, tangent: np.ndarray, reach: np.ndarray, z: tuple[float, float], profile: str
+    at: np.ndarray, frame: np.ndarray, reach: np.ndarray, box: np.ndarray, profile: str
 ) -> np.ndarray:
     """The share of the flow through the section at every point ``at`` of the axis that lies in the
-    slab ``z``: the slab cuts a tilted section in part. ``reach`` is the radius of the core there."""
+    grid ``box`` ``(low, high)``: a face or a side may cut a section in part. ``reach`` is the radius
+    of the core there."""
     r = (np.arange(16) + 0.5) / 16
     weight = r * (1.0 if profile == "plug" else 1.0 - r**2)
-    turn = np.cos(2 * math.pi * (np.arange(32) + 0.5) / 32)
-    lean = np.sqrt(np.clip(1.0 - tangent[:, 2] ** 2, 0.0, 1.0)) * reach
-    height = at[:, 2, None, None] + lean[:, None, None] * r[:, None] * turn
-    inside = ((height >= z[0]) & (height <= z[1])).mean(axis=2)
+    turn = 2 * math.pi * (np.arange(32) + 0.5) / 32
+    circle = np.cos(turn)[:, None] * frame[0][:, None] + np.sin(turn)[:, None] * frame[1][:, None]
+    points = at[:, None, None] + (reach[:, None] * r)[:, :, None, None] * circle[:, None]
+    inside = ((points >= box[0]) & (points <= box[1])).all(axis=3).mean(axis=2)
     return inside @ weight / weight.sum()
 
 
 def _carried(s: Any, flow: Any, line: np.ndarray, held: np.ndarray, width: float) -> Any:
     """What the speeds at ``s`` are scaled by so that every section carries the flow of the vessel.
-    ``flow`` is each cell's share of it times its length, ``held`` what the slab holds of the section
+    ``flow`` is each cell's share of it times its length, ``held`` what the grid holds of the section
     at every point of ``line``; sections are hats of half width ``width``."""
     import torch
 
     step = width / 4
     node = np.arange(0.0, line[-1] + step, step)
+    # Where the path itself ends in the grid the first cell may begin off its end by half a cell, so
+    # the ends take the value one width away from them.
+    low, high = width * (held[0] > 0), line[-1] - width * (held[-1] > 0)
+    node = np.clip(node, low, high) if low < high else np.full_like(node, line[-1] / 2)
     at, there, held = (torch.as_tensor(v, device=s.device) for v in (node, line, held))
     hat = lambda v: (1.0 - (at[:, None] - v).abs() / width).clamp_min(0.0)  # noqa: E731
     have, want = hat(s) @ flow, hat(there) @ held * (line[1] - line[0])
     ratio = torch.where((have > 0) & (want > 0), want / have.clamp_min(1e-12), 1.0)
-    low = (s / step).long().clamp(0, len(node) - 2)
-    part = s / step - low
-    return ratio[low] * (1 - part) + ratio[low + 1] * part
+    below = (s / step).long().clamp(0, len(node) - 2)
+    part = s / step - below
+    return ratio[below] * (1 - part) + ratio[below + 1] * part
+
+
+@dataclass(frozen=True)
+class _Ways:
+    """The streamlines of a tube: a cell keeps its place ``a`` ``(2, n)``, in units of the scale of
+    the section, between the vectors of ``_frame``. All over the points of ``line``: ``height`` of the
+    axis, ``up`` ``(2, points)`` the height of the vectors times the scale, ``passed`` the way of the
+    axis times the area."""
+
+    line: Any
+    height: Any
+    up: Any
+    passed: Any
+    faces: tuple[float, float]
+
+    def since(self, s: Any, a: Any) -> tuple[Any, Any]:
+        """What has passed since the streamline at ``s`` came into the slab, infinite where it never
+        was outside, and whether it had been in the slab before that."""
+        import torch
+
+        size = max(1, _POINTS // len(self.line))
+        rows = [self._since(*v) for v in zip(s.split(size), a.split(size, 1), strict=True)]
+        way, again = (torch.cat(v) for v in zip(*rows, strict=True))
+        return way, again
+
+    def _since(self, s: Any, a: Any) -> tuple[Any, Any]:
+        import torch
+
+        low, high = self.faces
+        height = self.height + a.T @ self.up
+        outside = (height < low - _GRAZE) | (height > high + _GRAZE)
+        index = torch.arange(len(self.line), device=s.device)
+        here = (torch.searchsorted(self.line, s, right=True) - 1).clamp(0, len(index) - 2)
+        behind = index <= here[:, None]
+        last = torch.where(outside & behind, index, -1).amax(1)
+        from_ = last.clamp_min(0)
+        again = (behind & ~outside & (index < last[:, None])).any(1)
+        # Where the height passes the face between two points of the path.
+        one, two = (height.gather(1, (from_ + i)[:, None])[:, 0] for i in (0, 1))
+        rise = two - one
+        rise = torch.where(rise.abs() < _GRAZE, _GRAZE, rise)
+        share = ((torch.where(one < low, low, high) - one) / rise).clamp(0.0, 1.0)
+        entry = torch.lerp(self.passed[from_], self.passed[from_ + 1], share)
+        part = (s - self.line[here]) / (self.line[here + 1] - self.line[here])
+        way = torch.lerp(self.passed[here], self.passed[here + 1], part) - entry
+        return torch.where(last >= 0, way.clamp_min(0.0), math.inf), again
+
+
+def cells_across(path: Path, z: tuple[float, float], size: tuple) -> float:
+    """The least number of cells of ``size`` per diameter of ``path`` between the heights ``z``: the
+    root of the cells of a section times 4 / pi."""
+    _, at, tangent = path.dense(min(size) / 2)
+    seen = (at[:, 2] >= z[0]) & (at[:, 2] <= z[1])
+    if not seen.any():
+        return math.inf
+    face = math.prod(size) / (np.abs(tangent[seen]) @ np.asarray(size))
+    return float(2 * path.radius_mm / math.sqrt(face.max()))
 
 
 def along(
@@ -152,31 +214,68 @@ def along(
     cells, s, off, tangent = near_path(path, y, x, z, size)
     if not len(cells):
         return Tube(cells, off.float(), off[:2])
+
+    def on(v: Any) -> Any:
+        return torch.as_tensor(v, device=s.device)
+
     line, at, directions = path.dense(min(size) / 2)
+    frame = _frame(directions)
     throat = line[-1] / 2 if jet is None or jet.centre_mm is None else jet.centre_mm
     host = s.cpu().numpy()
-    rho, slope = np.ones_like(host), np.zeros_like(host)
-    area = np.ones_like(line)
+    rho, slope, wide = np.ones_like(host), np.zeros_like(host), np.ones_like(line)
     if jet is not None:
         rho, slope = jet.scale(host - throat)
-        area = jet.scale(line - throat)[0] ** 2
-    rho, slope = (torch.as_tensor(v, device=s.device) for v in (rho, slope))
+        wide = jet.scale(line - throat)[0]
+    rho, slope = on(rho), on(slope)
     gain = profile_gain(off.norm(dim=0) / path.radius_mm, rho, profile)
     speed = gain / rho**2
     faces = (float(z[0]) - size[2] / 2, float(z[-1]) + size[2] / 2)
+    ends = [
+        [float(v.min()) - d / 2, float(v.max()) + d / 2] for v, d in ((x, size[0]), (y, size[1]))
+    ]
+    box = np.array([*ends, faces]).T
     full = math.pi * path.radius_mm**2 * (1.0 if profile == "plug" else 0.5)
-    held = _held(at, directions, path.radius_mm * np.sqrt(area), faces, profile)
+    held = _held(at, frame, path.radius_mm * wide, box, profile)
     width = max(4 * max(size), path.radius_mm)
     speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
-    unit = speed * (tangent + off * (slope / rho))
-    # The way of the blood: the area it passed since it came in, over its share of the speed.
-    passed = np.concatenate([[0.0], np.cumsum((area[1:] + area[:-1]) / 2 * np.diff(line))])
-    start, fresh = _entries(at[:, 2], *faces)
-    here = np.clip(np.searchsorted(line, host), 0, len(line) - 1)
-    half = (tangent.abs() * tangent.new_tensor(size)[:, None]).sum(0).cpu().numpy() / 2
-    way = np.stack([np.interp(host + v, line, passed) for v in (-half, half)]) - passed[start[here]]
-    way = np.maximum(way, 0.0)
-    way[1] = np.maximum(way[1], way[0] + 1e-3 * min(size))
-    way = torch.as_tensor(np.where(fresh[here], way, np.inf), device=s.device)
     moving = gain > 0
-    return Tube(cells[moving], unit[:, moving].float(), way[:, moving] / gain[moving])
+    unit = (speed * (tangent + off * (slope / rho)))[:, moving].float()
+    s, off, t, rho = s[moving], off[:, moving], tangent[:, moving], rho[moving]
+    # The way of the blood: the area it passed since it came in, over its share of the speed.
+    passed = np.concatenate(
+        [[0.0], np.cumsum((wide[1:] ** 2 + wide[:-1] ** 2) / 2 * np.diff(line))]
+    )
+    up = wide * frame[:, :, 2]
+    before = _before(at[0, 2], directions[0, 2], path.radius_mm + max(size), faces)
+    if before > 0:  # the vessel goes straight on beyond its first point, until all of it is outside
+        line, passed = np.concatenate([[-before], line]), np.concatenate([[-before], passed])
+        at = np.vstack([at[0] - before * directions[0], at])
+        up, frame = np.hstack([up[:, :1], up]), np.concatenate([frame[:, :1], frame], 1)
+    ways = _Ways(on(line), on(at[:, 2]), on(up), on(passed), faces)
+    nearest = torch.searchsorted(ways.line, s).clamp_max(len(line) - 1)
+    across = on(frame)[:, nearest]  # (2, n, 3)
+    place = (across * off.T).sum(2) / rho
+    way, again = ways.since(s, place)
+    if bool(again.any()):
+        raise ValueError(
+            "a path leaves the slab and comes back, with blood that partly recovered outside; end it "
+            "where it leaves and give the part that returns as a path of its own (fresh blood)"
+        )
+    # A cell holds the ways between its faces along x, y and z.
+    half = torch.zeros_like(way)
+    for axis, d in enumerate(size):
+        ds, da = t[axis] * d / 2, across[:, :, axis] * d / 2 / rho
+        span = (ways.since(s + ds, place + da)[0] - ways.since(s - ds, place - da)[0]).abs() / 2
+        half += torch.where(span.isfinite(), span, ds.abs())
+    near = (way - half).clamp_min(0.0)
+    far = torch.maximum(way + half, near + 1e-3 * min(size))
+    return Tube(cells[moving], unit, torch.stack([near, far]) / gain[moving])
+
+
+def _before(z: float, up: float, radius: float, faces: tuple[float, float]) -> float:
+    """How far a path that begins at ``z`` outside the slab goes on backwards until its whole section
+    is outside; 0 where it runs along the face or begins inside."""
+    beyond = faces[0] - z if up > 0 else z - faces[1]
+    if beyond < 0 or abs(up) < 1e-6:
+        return 0.0
+    return max(0.0, 1.01 * radius * math.sqrt(max(0.0, 1 - up * up)) - beyond) / abs(up)

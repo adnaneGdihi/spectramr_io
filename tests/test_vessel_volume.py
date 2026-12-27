@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from _flow_reference import way_on_a_circle
 
 torch = pytest.importorskip("torch")
 
@@ -155,6 +156,86 @@ def test_a_path_that_begins_in_the_slab_has_old_blood():
     path = Path([[-20, 0, 0], [40, 0, 0]], 8.0)
     layers = vv.paint_vessels(stack("brain"), {"p": path})
     assert not vv.vessel_flow(layers, frames=1, speeds=TUBE).travel_mm.isfinite().any()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        Path([[-150, -10, -1.5], [150, -10, -1.5]], 9.0),
+        Path([[60, -10, -41.5], [129, -10, -1.5]], 9.0),
+    ],
+    ids=["through both sides", "in by the face, out by the side"],
+)
+def test_a_vessel_that_leaves_by_the_side_keeps_its_speed(path):
+    layers = vv.paint_vessels(stack("brain"), {"p": path})
+    flow = vv.vessel_flow(layers, frames=1, profile="plug", speeds=TUBE)
+    speed = flow.unit.norm(dim=0)
+    assert float(speed.max()) < 1.1 and float(speed.min()) > 0.9
+
+
+@pytest.mark.parametrize("degrees", [0, 30, 60, 75])
+def test_every_streamline_of_a_tilted_vessel_enters_at_its_own_place(degrees):
+    a = math.radians(degrees)
+    way = np.array([math.sin(a), 0.0, math.cos(a)])
+    middle, reach = np.array([0.0, -10.0, -1.5]), min(33 / way[2], 95 / max(way[0], 1e-9))
+    path = Path([middle - reach * way, middle + reach * way], 9.0)
+    layers = vv.paint_vessels(stack("brain"), {"p": path})
+    flow = vv.vessel_flow(layers, frames=1, profile="plug", speeds=TUBE)
+    height = (flow.cells // layers[0].pd.numel()).double() * DZ
+    want = torch.stack([height, height + DZ]) / way[2]
+    assert float((flow.travel_mm - want).abs().max()) < 1e-6
+
+
+def test_the_way_through_a_bend_is_that_of_streamlines_walked_back():
+    """Over the top of a circle that ends in the slab, against each streamline by itself."""
+    a = np.linspace(math.pi * 1.02, 0.35 * math.pi, 90)
+    top, radius = 20.0, 38.0
+    points = np.stack([radius * np.cos(a), 0 * a - 10, radius * np.sin(a) + top - radius - 9.5], 1)
+    layers = vv.paint_vessels(stack("brain"), {"p": Path(points, 8.0)})
+    flow = vv.vessel_flow(layers, frames=1, profile="plug", speeds=TUBE)
+    y, x = vf._positions(layers[0])
+    layer, row, col = np.unravel_index(flow.cells.numpy(), flow.shape)
+    centres = np.stack([x.numpy()[row, col], y.numpy()[row, col], (layer - NZ // 2) * DZ], 1)
+    low, checked = -(NZ // 2) * DZ - DZ / 2, 0
+    got = flow.travel_mm.mean(0).numpy()
+    for i in range(0, len(got), 11):
+        want = way_on_a_circle(centres[i], (0.0, top - radius - 9.5), radius, low, 0.02)
+        assert np.abs(got[i] - want) < 1.2, (centres[i], got[i], want)
+        checked += 1
+    assert checked > 40
+
+
+def test_blood_that_comes_back_into_the_slab_is_refused():
+    a = np.linspace(-1.35, 1.35, 200)
+    top = (NZ // 2 - 0.5) * DZ
+    for over in (-4.0, -0.2, 0.2, 3.0):  # the axis stays in or leaves; some of the blood leaves
+        arch = np.stack([30 * np.sin(a), 0 * a - 10, 30 * np.cos(a) - 30 + top + over], 1)
+        legs = [[[arch[0, 0] - 0.01, -10, -40]], arch, [[arch[-1, 0] + 0.01, -10, -40]]]
+        layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack(legs), 6.0)})
+        with pytest.raises(ValueError, match="leaves the slab and comes back"):
+            vv.vessel_flow(layers, frames=1, speeds=TUBE)
+    arch[:, 2] -= 11.0  # all of it stays in
+    layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack([legs[0], arch]), 6.0)})
+    assert bool(vv.vessel_flow(layers, frames=1, speeds=TUBE).travel_mm.isfinite().all())
+
+
+def test_thin_vessels_carry_their_flow_or_are_refused():
+    for matrix in (64, 96):
+        layers = render_volume(
+            pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=matrix, fov_mm=220.0,
+            slices=NZ, slice_mm=DZ, field_t=3.0,
+        )  # fmt: skip
+        flow = vv.vessel_flow(vv.add_cerebral_paths(layers), frames=1)
+        names = list(flow.record["vessels"])
+        q = flow_of_layers(flow, names.index("anterior_cerebral"), (110.0 / matrix) ** 2)
+        # Its path begins inside the slab, in the second layer.
+        assert q[0] == 0 and np.abs(q[1:] / (2 * math.pi) - 1).max() < 0.04
+    coarse = render_volume(
+        pt.PatientSpec("brain", "healthy", 1), matrix=32, fov_mm=200.0, slices=8, slice_mm=6.0,
+        field_t=3.0,
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="cells per diameter"):
+        vv.vessel_flow(vv.add_cerebral_paths(coarse), frames=1)
 
 
 def test_painting_changes_the_tube_only():

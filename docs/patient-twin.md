@@ -221,14 +221,23 @@ section. `Jet(vessel, narrowing, centre_mm=None, length_mm=30)` is a stenosis wi
 cos^2` over `length_mm` about `centre_mm` along the path (default its middle); its speed follows from the
 flow, so `peak_cm_s` is refused.
 
+A path may leave the slab through a face or the field of view through a side; every streamline enters at
+its own place, so a tilted vessel is equally bright across its lumen at one height. Blood of a path that
+begins inside the slab is in the steady state. The flow belongs to its layers (`record["stack"]`), and a
+scan of others refuses it.
+
 Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
-liver. Refused: flow that reverses, tubes that meet. Not modelled: branches, moving walls, the longer way
+liver. Refused: flow that reverses, tubes that meet, a path of which some blood leaves the slab and comes
+back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
+4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
 round the outside of a bend, secondary flow.
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
 | --- | --- |
 | volume flow per layer, drawn vessels, also through a stenosis of 0.5 | constant to 1e-6 |
 | the same, painted vessels, 12 mm radius, tilted or curved | within 5 % of the lumen's, 8 % through a stenosis of 0.4 |
+| the cerebral vessels, 1.7 and 1.1 mm cells, 3 mm layers (2.2 to 5 cells per diameter) | within 4 % |
+| the middle cerebral arteries below their bend, 3.1 mm cells, 6 mm layers (1.2 cells; refused) | 22 % too low |
 | rms divergence x radius / speed: tilted, curved, stenosis of 0.3 | below 0.02, 0.08, 0.12 |
 
 ## Phase contrast
