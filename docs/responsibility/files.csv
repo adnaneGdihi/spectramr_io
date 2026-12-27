@@ -1068,8 +1068,10 @@ crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
 crates/spectramr_io/src/kernels/select/tests_extrema.rs,132,cpu,test-support,R-KERN-034,The one extremum rule (min_max_by_threads) against the rules it replaced
 crates/spectramr_io/src/kernels/select/tests_radix.rs,99,cpu,test-support,R-KERN-034,"The radix stats_at and the read-only stats_of against a full sort, on arrays past its 4096-element cut-off"
+crates/spectramr_io/src/kernels/sequence/amps.rs,118,cpu,impl,R-TWIN-002,The amplitudes of the states over the reference tissues while the graph is built
 crates/spectramr_io/src/kernels/sequence/field.rs,43,cpu,impl,R-TWIN-002,The field magnitude under a gradient
-crates/spectramr_io/src/kernels/sequence/graph.rs,328,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph.rs,330,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph/tests.rs,250,cpu,test-support,R-TWIN-002,The state graph against a plain builder to the bit
 crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
 crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
@@ -1206,7 +1208,7 @@ crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
 crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
 crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
-crates/spectramr_io/src/pulseq/rf_query.rs,100,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
+crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
 crates/spectramr_io/src/pulseq/shapes.rs,81,cpu,impl,R-TWIN-009,[SHAPES]
 crates/spectramr_io/src/pulseq/tests.rs,74,cpu,test-support,R-TWIN-009,Unit tests
 crates/spectramr_io/src/pulseq/timeline.rs,209,cpu,impl,R-TWIN-009,"The played sequence, one entry per excitation and per ADC. k starts at 0 at the RF centre of the excitation and chang..."
@@ -1358,7 +1360,7 @@ crates/spectramr_io/src/py/saturation.rs,138,cpu,glue,R-TWIN-021,Python bindings
 crates/spectramr_io/src/py/saturation_cuda.rs,69,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,462,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence.rs,470,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
 crates/spectramr_io/src/py/sequence_cuda.rs,203,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
@@ -2165,9 +2167,9 @@ profile/writers_bench.py,193,py,test-support,R-PYAPI-090,"Owner (``WriterService
 profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writers: checkpoint (sync vs its existing async path), OutputWriter, snapshot PNG."
 pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
-python/spectramr_io/_kept.py,45,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
+python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/blood_flow.py,259,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/blood_flow.py,269,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,163,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
@@ -2242,7 +2244,7 @@ python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th
 python/spectramr_io/sequence_blocks.py,218,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,233,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,291,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log

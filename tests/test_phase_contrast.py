@@ -9,14 +9,14 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import blood_flow, gpu, sequence_entries, sequence_library
 from spectramr_io import patient_twin as pt
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.phase_contrast import acquire_phase_contrast, reconstruct_velocity
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import ScannerErrors
-from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import write_sequence
 from spectramr_io.velocity_field import VelocityField
 
@@ -131,6 +131,52 @@ def test_a_cine_has_one_phase_per_frame_and_background_stays():
     bright = (bent.magnitude > 0.5 * bent.magnitude.max()) & ~bent.vessel_mask
     background = reconstruct_velocity(bent)[0, 0][bright]
     assert float(background.abs().max()) > 0.1, "eddy currents leave a velocity in static tissue"
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_second_scan_reads_no_file_again_and_returns_the_same(monkeypatch, device):
+    maps, _ = vessel((30.0, -20.0, 50.0), device)
+    kw = SCAN | {"venc_cm_s": 110.0, "axes": ("x", "y", "z"), "te_ms": 9.0, "noise_seed": 3}
+    first = acquire_phase_contrast(maps, SCANNER, **kw)
+    moments = first.record["first_moments_cycles_s_per_m"]
+    with monkeypatch.context() as m:
+        m.setattr(sequence_library, "write_sequence", None)
+        m.setattr(blood_flow, "_echo_moments", None)
+        if device == "cuda":  # the CPU player keeps no plan
+            m.setattr(sequence_entries, "_plan", None)
+        again = acquire_phase_contrast(maps, SCANNER, **kw)
+        with pytest.raises(TypeError):  # another venc is another file
+            acquire_phase_contrast(maps, SCANNER, **(kw | {"venc_cm_s": 120.0}))
+    assert torch.equal(first.kspace, again.kspace) and first.venc_cm_s == again.venc_cm_s
+    assert again.record["first_moments_cycles_s_per_m"] == moments
+    # The kept moments are those of a file read anew, and a caller has its own copy.
+    seq = sequence_library.parsed_sequence("gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV),
+        slice_mm=8.0, tr_ms=25.0, te_ms=8.0, flip_deg=20.0, dummies=2)  # fmt: skip
+    got, pulses = echo_moments(seq, 3.0)
+    want = got.copy()
+    got[:] = 0.0
+    pulses[0]["excitation"] = None
+    again, pulses = echo_moments(seq, 3.0)
+    assert np.array_equal(again, want) and pulses[0]["excitation"] is True
+    fresh, roles = blood_flow._echo_moments(seq, 3.0)
+    assert np.array_equal(fresh, want) and len(roles) == len(pulses)
+
+
+def test_the_noise_level_is_that_of_the_play():
+    maps, _ = vessel()
+    kw = SCAN | {"venc_cm_s": 100.0}
+    clean = acquire_phase_contrast(maps, SCANNER, **kw)
+    noisy = acquire_phase_contrast(maps, SCANNER, **(kw | {"noise_seed": 5}))
+    assert noisy.noise_std.shape == (1, 2, N) and noisy.noise_std.dtype == np.float64
+    assert np.array_equal(clean.noise_std, noisy.noise_std)
+    seq = sequence_library.parsed_sequence(
+        "phase_contrast", matrix=(N, N), fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm),
+        tr_ms=25.0, te_ms=8.0, flip_deg=20.0, venc_cm_s=100.0, dummies=100, venc_state="reference",
+    )  # fmt: skip
+    out = play(seq, replace(maps, flow=None), SCANNER, matrix=(N, N), noise_seed=None)
+    assert np.array_equal(noisy.noise_std[0, 0], out.noise_std)
+    drawn = (noisy.kspace - clean.kspace)[0] / torch.as_tensor(noisy.noise_std[0])[:, None, :, None]
+    assert float(torch.view_as_real(drawn).std()) == pytest.approx(1.0, abs=0.03)
 
 
 @pytest.mark.parametrize(

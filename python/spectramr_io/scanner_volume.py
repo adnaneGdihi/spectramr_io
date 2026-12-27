@@ -218,7 +218,7 @@ def play_slice(
     scales = None
     if errors.slice_profile != "uniform":
         scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
-        excite = [p["excitation"] for p in _native.sequence_pulses(seq.native)]
+        excite = [excites for excites, _ in _native.sequence_pulse_roles(seq.native)]
         keep = (np.abs(scales[:, excite]) > 1e-4).any(axis=1)
         rel, scales = rel[keep], scales[keep]
     z = [float(offset_mm + v) for v in rel]

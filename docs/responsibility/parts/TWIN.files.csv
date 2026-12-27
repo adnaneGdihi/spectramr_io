@@ -27,8 +27,10 @@ crates/spectramr_io/src/kernels/scanner_twin/noise.rs,31,cpu,impl,R-TWIN-001,Rec
 crates/spectramr_io/src/kernels/scanner_twin/plan.rs,213,cpu,impl,R-TWIN-001,The host-side reading of a timeline
 crates/spectramr_io/src/kernels/scanner_twin/signal.rs,115,cpu,impl,R-TWIN-001,S_l per object cell
 crates/spectramr_io/src/kernels/scanner_twin/tests.rs,106,cpu,test-support,R-TWIN-001,Unit tests
+crates/spectramr_io/src/kernels/sequence/amps.rs,118,cpu,impl,R-TWIN-002,The amplitudes of the states over the reference tissues while the graph is built
 crates/spectramr_io/src/kernels/sequence/field.rs,43,cpu,impl,R-TWIN-002,The field magnitude under a gradient
-crates/spectramr_io/src/kernels/sequence/graph.rs,328,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph.rs,330,cpu,impl,R-TWIN-002,"The states of a program, common to every cell"
+crates/spectramr_io/src/kernels/sequence/graph/tests.rs,250,cpu,test-support,R-TWIN-002,The state graph against a plain builder to the bit
 crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
 crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
@@ -67,7 +69,7 @@ crates/spectramr_io/src/pulseq/parse.rs,256,cpu,impl,R-TWIN-009,The reader
 crates/spectramr_io/src/pulseq/played.rs,168,cpu,impl,R-TWIN-009,The blocks as played
 crates/spectramr_io/src/pulseq/program.rs,240,cpu,impl,R-TWIN-009,"The sequence as a list of periods, each an RF rotation followed by free precession up to the next RF centre"
 crates/spectramr_io/src/pulseq/protocol.rs,106,cpu,impl,R-TWIN-009,"The writer's protocol, its option checks and refusals"
-crates/spectramr_io/src/pulseq/rf_query.rs,100,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
+crates/spectramr_io/src/pulseq/rf_query.rs,107,cpu,impl,R-TWIN-009,"The RF pulses of a sequence as sampled waveforms with the z gradient played under them, for a computation of the slic..."
 crates/spectramr_io/src/pulseq/shapes.rs,81,cpu,impl,R-TWIN-009,[SHAPES]
 crates/spectramr_io/src/pulseq/tests.rs,74,cpu,test-support,R-TWIN-009,Unit tests
 crates/spectramr_io/src/pulseq/timeline.rs,209,cpu,impl,R-TWIN-009,"The played sequence, one entry per excitation and per ADC. k starts at 0 at the RF centre of the excitation and chang..."
@@ -81,11 +83,11 @@ crates/spectramr_io/src/py/saturation.rs,138,cpu,glue,R-TWIN-021,Python bindings
 crates/spectramr_io/src/py/saturation_cuda.rs,69,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,462,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence.rs,470,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
 crates/spectramr_io/src/py/sequence_cuda.rs,203,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
-python/spectramr_io/_kept.py,45,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
-python/spectramr_io/blood_flow.py,259,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
+python/spectramr_io/blood_flow.py,269,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
@@ -128,7 +130,7 @@ python/spectramr_io/scanner_volume.py,397,py,impl,R-TWIN-001,"A sequence played 
 python/spectramr_io/sequence_blocks.py,218,py,impl,R-TWIN-002,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,233,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_library.py,291,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_library.py,309,py,impl,R-TWIN-002,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values

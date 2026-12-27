@@ -229,7 +229,8 @@ velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.
 
 `data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
 follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel,
-unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density) and `record` come with it.
+unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density), `record` and `noise_std`, the
+noise level of every line `(phase, encoding, ny)`, come with it.
 With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
 their background phase in the data; `reconstruct_velocity(..., background_order=, static=)` fits and
