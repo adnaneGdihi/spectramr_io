@@ -1087,7 +1087,7 @@ crates/spectramr_io/src/kernels/nufft/toeplitz.rs,177,cpu,owner,R-KERN-041,The n
 crates/spectramr_io/src/kernels/nufft/toeplitz_mix.rs,70,cpu,impl,R-KERN-041,"The products of the Toeplitz tiles: phases, and the kernels of every pair of copies"
 crates/spectramr_io/src/kernels/nufft/toeplitz_tiles.rs,276,cpu,impl,R-KERN-041,"The Toeplitz convolution in tiles of lines, one or many kernels at once"
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
-crates/spectramr_io/src/kernels/parcels.rs,327,cpu,impl,R-TWIN-007,Blood parcels through an excited slice pulse by pulse
+crates/spectramr_io/src/kernels/parcels.rs,337,cpu,impl,R-TWIN-007,Blood parcels through an excited slice pulse by pulse
 crates/spectramr_io/src/kernels/philox.rs,146,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
 crates/spectramr_io/src/kernels/repetition/combine.rs,251,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."
 crates/spectramr_io/src/kernels/repetition/mod.rs,158,cpu,owner,R-KERN-042,Reductions over k-space repetitions (infrastructure/physics/m4raw_pseudo_gt.py)

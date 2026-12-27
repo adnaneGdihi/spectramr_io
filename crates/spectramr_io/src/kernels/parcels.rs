@@ -40,7 +40,12 @@ impl Scan<'_> {
     }
 
     pub fn parcels(&self) -> usize {
-        self.groups.chunks_exact(3).map(|g| g[0] as usize).sum()
+        self.groups
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|g| g[0] as usize)
+            .sum()
     }
 
     pub fn edges(&self) -> usize {
@@ -65,7 +70,9 @@ impl Scan<'_> {
         }
         if self
             .groups
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .any(|g| !(g[0] >= 1.0 && g[0] <= PARCELS as f32))
         {
             return bad("every group needs parcels");
@@ -79,7 +86,10 @@ impl Scan<'_> {
         if self.levels < 2 || self.table.len() != self.levels * self.edges() {
             return bad("the table must hold (level, edge) heights of two levels or more");
         }
-        if self.bins == 0 || self.kinds.is_empty() || !self.kinds.len().is_multiple_of(3 + 4 * self.bins) {
+        if self.bins == 0
+            || self.kinds.is_empty()
+            || !self.kinds.len().is_multiple_of(3 + 4 * self.bins)
+        {
             return bad("kinds must hold (kind, 3 + 4 bins) values");
         }
         if self.train.len() != pulses * (2 + self.ngroup()) {
@@ -115,7 +125,7 @@ struct Parcel {
 
 fn parcels(s: &Scan) -> Vec<Parcel> {
     let mut out = Vec::with_capacity(s.parcels());
-    for (group, g) in s.groups.chunks_exact(3).enumerate() {
+    for (group, g) in s.groups.as_chunks::<3>().0.iter().enumerate() {
         for i in 0..g[0] as usize {
             let middle = g[1] + (i as f32 + 0.5) * g[2];
             out.push(Parcel {
