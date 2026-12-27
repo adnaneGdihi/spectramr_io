@@ -16,12 +16,11 @@ fn gpu_patient_render(
     device: i32,
     stream: u64,
     rows: &Bound<'_, PyAny>,
-    warp: [f64; 6],
+    heads: &Bound<'_, PyAny>,
     table: &Bound<'_, PyAny>,
     cells: (usize, usize),
     step: (f64, f64),
     origin: (f64, f64),
-    z: f64,
     maps: &Bound<'_, PyAny>,
     labels: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
@@ -29,11 +28,14 @@ fn gpu_patient_render(
         cells,
         step,
         origin,
-        z,
+        z: 0.0,
     };
     let [f64s, f32s, u8s] = ["float64", "float32", "uint8"].map(typestr_of);
     let f32s = f32s?;
-    let rows = buf(rows, "rows", device, Some(&f64s?))?;
+    let f64s = f64s?;
+    let rows = buf(rows, "rows", device, Some(&f64s))?;
+    let heads = buf(heads, "heads", device, Some(&f64s))?;
+    let scenes = heads.bytes / (8 * 7);
     let table = buf(table, "table", device, Some(&f32s))?;
     let maps = buf(maps, "maps", device, Some(&f32s))?;
     let labels = buf(labels, "labels", device, Some(&u8s?))?;
@@ -43,8 +45,9 @@ fn gpu_patient_render(
             table.bytes,
             4 * tissue::N_STATE * tissue::N_TISSUE * values::COLS,
         ),
-        ("maps", maps.bytes, 4 * 6 * grid.len()),
-        ("labels", labels.bytes, grid.len()),
+        ("heads", heads.bytes, 8 * 7 * scenes.max(1)),
+        ("maps", maps.bytes, 4 * 6 * grid.len() * scenes),
+        ("labels", labels.bytes, grid.len() * scenes),
     ];
     for (name, got, need) in want {
         if got != need {
@@ -53,19 +56,20 @@ fn gpu_patient_render(
             )));
         }
     }
-    if rows.bytes % (8 * ROW) != 0 {
+    if !rows.bytes.is_multiple_of(8 * ROW * scenes) {
         return Err(PyValueError::new_err(
-            "rows: not a whole number of scene rows",
+            "rows: not a whole number of rows for every scene",
         ));
     }
-    let nrow = rows.bytes / (8 * ROW);
+    let nrow = rows.bytes / (8 * ROW * scenes);
     let b = Buffers {
         rows: rows.ptr,
+        heads: heads.ptr,
         table: table.ptr,
         maps: maps.ptr,
         labels: labels.ptr,
     };
-    py.detach(|| cuda::render((device, stream), nrow, warp, &grid, &b))
+    py.detach(|| cuda::render((device, stream), (scenes, nrow), &grid, &b))
         .map_err(err)
 }
 

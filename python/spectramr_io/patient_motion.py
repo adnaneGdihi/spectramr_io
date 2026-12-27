@@ -14,7 +14,6 @@ shape of the contraction are assumptions. The breathing trace is that of ``respi
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -22,22 +21,35 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.heart_rhythm import (
+    END_SYSTOLE,
+    FILLED,
+    Heartbeat,
+    HeartState,
+    contraction,
+    heart_state,
+    real_times,
+)
 from spectramr_io.pulseq import PulseqSequence
 
 __all__ = [
+    "END_SYSTOLE",
+    "FILLED",
     "Breathing",
+    "HeartState",
     "Heartbeat",
     "Physiology",
     "blood_outflow",
+    "breathing_state",
+    "contraction",
     "draw_physiology",
+    "heart_state",
     "in_systole",
     "phases",
     "play_moving",
+    "real_times",
     "scan_moving_volume",
 ]
-
-#: Shares of the RR interval: end-systole, and the end of the early filling after it.
-END_SYSTOLE, FILLED = 0.35, 0.60
 
 
 @dataclass(frozen=True)
@@ -46,18 +58,6 @@ class Breathing:
 
     period_s: float
     start: float = 0.0
-
-
-@dataclass(frozen=True)
-class Heartbeat:
-    """A beat takes ``rr_ms``; the scan starts at the share ``start`` of one. With ``gate_ms`` the
-    scan is gated: ``shots_per_beat`` excitations follow each R wave after that delay. The wait
-    for the next R wave is not played, so the repetition time stays the sequence's."""
-
-    rr_ms: float
-    start: float = 0.0
-    gate_ms: float | None = None
-    shots_per_beat: int = 1
 
 
 @dataclass(frozen=True)
@@ -71,13 +71,9 @@ class Physiology:
     levels: int = 6
 
     def __post_init__(self) -> None:
-        b, h = self.breathing, self.heartbeat
+        b = self.breathing
         if b is not None and not (b.period_s > 0 and 0 <= b.start <= 1):
             raise ValueError(f"breathing needs period_s > 0 and start in [0, 1], got {b}")
-        if h is not None and not (h.rr_ms > 0 and 0 <= h.start <= 1 and h.shots_per_beat >= 1):
-            raise ValueError(f"heartbeat needs rr_ms > 0, start in [0, 1] and shots, got {h}")
-        if h is not None and h.gate_ms is not None and not 0 <= h.gate_ms < h.rr_ms:
-            raise ValueError(f"gate_ms must lie within the beat of {h.rr_ms} ms, got {h.gate_ms}")
         if not isinstance(self.levels, int) or self.levels < 2:
             raise ValueError(f"levels must be an int of at least 2, got {self.levels!r}")
 
@@ -87,9 +83,10 @@ class Physiology:
         h = self.heartbeat
         if h is None or h.gate_ms is None:
             return 0.0, 0.0
-        return 0.0, float(self._rounded(contraction([h.gate_ms / h.rr_ms]))[0])
+        return 0.0, float(self.rounded(contraction([h.gate_ms / h.rr_ms]))[0])
 
-    def _rounded(self, state: Any) -> Any:
+    def rounded(self, state: Any) -> Any:
+        """``state`` at the nearest of the steps that are played."""
         return np.rint(np.asarray(state) * (self.levels - 1)) / (self.levels - 1)
 
 
@@ -111,13 +108,14 @@ def draw_physiology(
     )
 
 
-def contraction(share: Any) -> Any:
-    """How contracted the ventricle is at the shares ``share`` of the RR interval: a cosine to 1 at
-    end-systole and back to 0, then rest."""
-    s = np.asarray(share, dtype=np.float64) % 1.0
-    rise = 0.5 * (1 - np.cos(math.pi * s / END_SYSTOLE))
-    fall = 0.5 * (1 + np.cos(math.pi * (s - END_SYSTOLE) / (FILLED - END_SYSTOLE)))
-    return np.where(s < END_SYSTOLE, rise, np.where(s < FILLED, fall, 0.0))
+def breathing_state(times_s: Any, breathing: Breathing | None) -> Any:
+    """The breath at real times: 0 end-expiration, 1 end-inspiration."""
+    times = np.asarray(times_s, dtype=np.float64)
+    if breathing is None:
+        return np.zeros(len(times))
+    return np.asarray(
+        _native.patient_breathing(times.tolist(), breathing.period_s, breathing.start)
+    )
 
 
 def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
@@ -125,24 +123,20 @@ def phases(times_s: Any, physiology: Physiology, tr_s: float) -> Any:
     times = np.asarray(times_s, dtype=np.float64)
     out = np.zeros((len(times), 2))
     if (b := physiology.breathing) is not None:
-        out[:, 0] = _native.patient_breathing(times.tolist(), b.period_s, b.start)
+        out[:, 0] = breathing_state(real_times(times, physiology.heartbeat, tr_s), b)
     if (h := physiology.heartbeat) is not None:
-        out[:, 1] = contraction(_shares(times, h, tr_s))
-    return physiology._rounded(out)
+        out[:, 1] = heart_state(times, h, tr_s).contraction
+    return physiology.rounded(out)
 
 
 def in_systole(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> Any:
     """Whether the excitations at ``times_s`` fall before end-systole (:data:`END_SYSTOLE`)."""
-    return _shares(np.asarray(times_s, dtype=np.float64), heartbeat, tr_s) % 1.0 < END_SYSTOLE
+    return heart_state(times_s, heartbeat, tr_s).cycle % 1.0 < END_SYSTOLE
 
 
 def _shares(times: Any, h: Heartbeat, tr_s: float) -> Any:
-    """The share of its beat at which each excitation lies."""
-    rr = h.rr_ms * 1e-3
-    if h.gate_ms is None:
-        return times / rr + h.start
-    shot = np.arange(len(times)) % h.shots_per_beat
-    return (h.gate_ms * 1e-3 + shot * tr_s) / rr
+    """The beats and the share of a regular beat at which each excitation lies."""
+    return heart_state(times, h, tr_s).cycle
 
 
 def play_moving(
@@ -267,12 +261,13 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
 
     Plug flow through the slice keeps the share ``1 - v span / thickness``, or nothing. The velocity,
     one for all blood, is drawn from the patient's seed between 10 and 30 cm/s unless given (an
-    assumption; ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled
-    here: inflow of fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and
-    the share.
+    assumption), and scales with what the heart ejects (``heart_function.stroke_share``;
+    ``blood_flow.BloodFlow.velocity`` gives that of a flow description). Not modelled here: inflow of
+    fresh blood (``blood_flow``), flow in the slice. The record holds the velocity and the share.
     """
     import torch
 
+    from spectramr_io.heart_function import stroke_share
     from spectramr_io.tissue_maps import Slab, slab
 
     if not span_ms >= 0 or (velocity_cm_s is not None and not velocity_cm_s >= 0):
@@ -285,6 +280,7 @@ def blood_outflow(maps: Any, span_ms: float, *, velocity_cm_s: float | None = No
     if velocity_cm_s is None:
         g = torch.Generator().manual_seed(int(maps.record["seed"]))
         velocity_cm_s = 10.0 + 20.0 * float(torch.rand(1, generator=g, dtype=torch.float64))
+        velocity_cm_s *= stroke_share(maps)
     kept = max(0.0, 1.0 - velocity_cm_s * 1e-2 * span_ms / float(maps.slice_mm))
     blood = maps.labels == maps.label_names.index("blood")
     flow = {"velocity_cm_s": velocity_cm_s, "kept": kept}

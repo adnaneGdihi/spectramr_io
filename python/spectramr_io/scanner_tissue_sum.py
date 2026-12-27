@@ -8,9 +8,10 @@ themselves (``scanner_factor.skeleton``), each a weighted image; the last is the
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
-from spectramr_io.nufft_3d import points_of
+from spectramr_io.nufft_3d import phasor, points_of
 from spectramr_io.scanner_tissue_check import Check, accepted
 from spectramr_io.scanner_tissue_fit import Cells, Rows, Seen, expansion
 
@@ -26,18 +27,24 @@ _WEAK = 1e-5
 
 def add(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
-    centre: Any, shape: tuple[int, int, int], readouts: Any,
+    centre: Any, shape: tuple[int, int, int], readouts: Any, members: Sequence[Any] = (),
+    densities: Any = None,
 ) -> float:  # fmt: skip
     """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``, zeros.
     ``times`` ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y
-    and x. Returns by how much a checked sample may be off over the largest one."""
+    and x. Returns by how much a checked sample may be off over the largest one. With ``members`` each of
+    them, places in ``cells``, is an object of its own: ``out`` holds the coils of the first, then
+    those of the next; the check is that of all together. With ``densities`` ``(density, cell)`` within
+    [-1, 1] instead, ``out`` is ``(density * coil, readout, sample)``, the object with its proton density
+    times each of them; the check adds the sizes over all cells and so holds for each."""
     import numpy as np
 
     readout = got["readout"]
     keep = np.ones(len(readout), bool) if readouts is None else np.asarray(readouts)[readout]
     if not keep.any():
         return 0.0
-    together = min(_TOGETHER, max(1, _HELD // (len(out) * out.shape[2])))
+    coils = len(out) // max(len(members), 1)
+    together = min(_TOGETHER, max(1, _HELD // (coils * out.shape[2])))
     # Readouts apart, which see fewer poses each.
     parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / together))
     fov = [step[2 - i] * shape[2 - i] for i in range(3)]
@@ -48,7 +55,9 @@ def add(
     for some in sorted(parts, key=lambda v: -size[v].max()):
         part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
         part["q"] = got["q"]
-        left, peak, images = _part(out, part, times, pose, seen, cells, step, centre, shape, peak)
+        left, peak, images = _part(
+            out, part, times, pose, seen, cells, step, centre, shape, peak, members, densities
+        )
         off[np.unique(part["readout"])] += left  # the parts of one readout add up
         most = max(most, images)
     return accepted(float(off.max()), float(out.abs().amax()), most)
@@ -56,7 +65,8 @@ def add(
 
 def _part(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
-    centre: Any, shape: tuple[int, int, int], peak: float,
+    centre: Any, shape: tuple[int, int, int], peak: float, members: Sequence[Any] = (),
+    densities: Any = None,
 ) -> tuple[float, float, int]:  # fmt: skip
     """``add`` of coherences that are fitted together. Returns by how much a checked sample may be
     off, a sample they reach at least, or ``peak``, and the number of images."""
@@ -110,6 +120,18 @@ def _part(
     if seen.poses is None:
         images = images * seen.fields(None, cells)[1][0]
     weights = weights * share[..., None]
+    if members:
+        straight = _straight(at - whole)
+        sums = (_Folded if straight and shape[0] == 1 else _Lines)(
+            at - whole, shape, centre, weights, readout
+        )
+        coils = len(out) // len(members)
+        for i, own in enumerate(members):
+            volume = out.new_zeros((len(images), coils, math.prod(shape)))
+            volume[:, :, cells.index[own]] = images[:, :, own]
+            mine = sums.samples(volume.unflatten(2, shape))
+            _add_up(out[i * coils : (i + 1) * coils], mine, sums.readout, _HELD)
+        return left * check.peak, check.peak, len(images)
     points = points_of(at - whole, shape, centre)
     many = torch.arange(len(images), device=device).split(max(1, _VOLUMES // len(out)))
     size = torch.stack([weights[:, :, some].abs().square().sum(-1).amax(1) for some in many])
@@ -120,12 +142,70 @@ def _part(
         if not len(mine):
             continue
         volume = out.new_zeros((len(some), len(out), math.prod(shape)))
-        volume[:, :, cells.index] = images[some]
+        held = images[some]
+        if densities is not None:
+            held = (held[:, None] * densities[:, None]).flatten(1, 2)
+        volume[:, :, cells.index] = held
         terms = points.lines(mine).forward(volume.flatten(0, 1).unflatten(1, shape))
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
         samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
     _add_up(out, samples, readout, _HELD)
     return left * check.peak, check.peak, len(images)
+
+
+def _straight(k: Any) -> bool:
+    """Whether every line of ``k`` ``(3, lines, nx)`` is one along x, and all have the same ``k`` there."""
+    import torch
+
+    off = torch.stack([(k[:2] - k[:2, :, :1]).abs().amax(), (k[2] - k[2, :1]).abs().amax()])
+    return float(off.amax()) <= 1e-7
+
+
+class _Lines:
+    """The samples of the coherences of several objects that share their images' weights
+    ``(coherence, sample, image)``, at ``k`` ``(3, coherence, sample)`` in cycles per cell."""
+
+    def __init__(self, k: Any, shape: Any, centre: Any, weights: Any, readout: Any) -> None:
+        self.readout, self._points = readout, points_of(k, shape, centre)
+        self._weights = weights.permute(2, 0, 1).flatten(1).contiguous()
+
+    def samples(self, volumes: Any) -> Any:
+        """``(coil, coherence, sample)`` of ``volumes`` ``(image, coil, L, h, w)``."""
+        first, *more = (
+            self._points.forward(v) * w for v, w in zip(volumes, self._weights, strict=True)
+        )
+        for term in more:
+            first += term
+        return first.unflatten(1, (len(self.readout), -1))
+
+
+class _Folded:
+    """``_Lines`` of one layer in straight lines. There a coherence is known by its readout and its line in
+    ky: kz is a phase. Those of one readout on one line, hundreds in a balanced scan, share the transform,
+    so their weights are added first."""
+
+    def __init__(self, k: Any, shape: Any, centre: Any, weights: Any, readout: Any) -> None:
+        import torch
+
+        lines = (k[1, :, 0] * 1e7).round() * 1e-7
+        weights = weights * phasor(k[0, :, 0], 1, centre[0])[:, :, None]
+        row = torch.as_tensor(readout, device=k.device).double()
+        pair, of = torch.unique(torch.stack([row, lines]), dim=1, return_inverse=True)
+        # A product, as ``index_add_`` has no fixed order on a GPU.
+        member = torch.zeros((pair.shape[1], len(of)), dtype=weights.dtype, device=k.device)
+        member[of, torch.arange(len(of), device=k.device)] = 1.0
+        total = (member @ weights.flatten(1)).unflatten(1, weights.shape[1:])
+        self._weights = total.permute(2, 0, 1).contiguous()
+        self._ey, self._ex = (
+            phasor(v, n, c)
+            for v, n, c in zip((pair[1], k[2, 0]), shape[1:], centre[1:], strict=True)
+        )
+        self.readout = pair[0].long().cpu().numpy()
+
+    def samples(self, volumes: Any) -> Any:
+        """``(coil, line, sample)`` of ``volumes`` ``(image, coil, 1, h, w)``."""
+        lines = self._ey @ (volumes[:, :, 0] @ self._ex.T)
+        return (lines * self._weights[:, None]).sum(0)
 
 
 def _add_up(out: Any, samples: Any, readout: Any, held: int) -> None:

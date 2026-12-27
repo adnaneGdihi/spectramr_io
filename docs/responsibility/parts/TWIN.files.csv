@@ -2,7 +2,7 @@ path,loc,backend,role,ids,summary
 crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
 crates/spectramr_io/src/backend/cuda/patient/mod.rs,56,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
-crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
+crates/spectramr_io/src/backend/cuda/patient/patient.cu,90,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.cu,116,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.rs,79,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
 crates/spectramr_io/src/backend/cuda/saturation_action.cu,275,cuda,impl,R-TWIN-021,Shaped trains acting on a state on CUDA
@@ -48,22 +48,25 @@ crates/spectramr_io/src/patient/abdomen.rs,156,cpu,impl,R-TWIN-003,Abdomen and i
 crates/spectramr_io/src/patient/body.rs,243,cpu,impl,R-TWIN-003,Tissues and shapes that the trunk anatomies share
 crates/spectramr_io/src/patient/brain.rs,229,cpu,impl,R-TWIN-003,The analytic brain
 crates/spectramr_io/src/patient/cartilage.rs,100,cpu,impl,R-TWIN-003,Focal cartilage damage
-crates/spectramr_io/src/patient/draw.rs,90,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
-crates/spectramr_io/src/patient/heart.rs,186,cpu,impl,R-TWIN-003,Short-axis heart and infarct
+crates/spectramr_io/src/patient/draw.rs,98,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
+crates/spectramr_io/src/patient/heart.rs,275,cpu,impl,R-TWIN-003,Short-axis heart and infarct
 crates/spectramr_io/src/patient/knee.rs,176,cpu,impl,R-TWIN-003,The analytic knee
-crates/spectramr_io/src/patient/mod.rs,299,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/prostate.rs,119,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
 crates/spectramr_io/src/patient/render.rs,97,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
-crates/spectramr_io/src/patient/rows.rs,175,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
-crates/spectramr_io/src/patient/shape.rs,218,cpu,impl,R-TWIN-003,The scene a patient is drawn from
+crates/spectramr_io/src/patient/rows.rs,185,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
+crates/spectramr_io/src/patient/shape.rs,251,cpu,impl,R-TWIN-003,The scene a patient is drawn from
 crates/spectramr_io/src/patient/states.rs,168,cpu,impl,R-TWIN-003,The lesion states
 crates/spectramr_io/src/patient/stroke.rs,155,cpu,impl,R-TWIN-003,Ischaemic stroke
 crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit tests
 crates/spectramr_io/src/patient/tissue.rs,245,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/tumour.rs,102,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,185,cpu,impl,R-TWIN-003,A patient's material table
+crates/spectramr_io/src/patient/ventricle.rs,270,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
+crates/spectramr_io/src/patient/ventricle_tests.rs,133,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
+crates/spectramr_io/src/patient/wall.rs,139,cpu,impl,R-TWIN-003,"The wall of a ventricle between rest and motion, painted and summed"
 crates/spectramr_io/src/pulseq/design.rs,78,cpu,impl,R-TWIN-009,Event design on the writer's rasters (times in microseconds)
 crates/spectramr_io/src/pulseq/distort.rs,135,cpu,impl,R-TWIN-009,Gradient errors on the played waveform
 crates/spectramr_io/src/pulseq/emit.rs,98,cpu,impl,R-TWIN-009,A block list rendered as a signed 1.5.0 text file
@@ -84,26 +87,30 @@ crates/spectramr_io/src/pulseq/timeline.rs,209,cpu,impl,R-TWIN-009,"The played s
 crates/spectramr_io/src/pulseq/walk.rs,73,cpu,impl,R-TWIN-009,The running integral of the gradients of one repetition
 crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient waveform of one event as piecewise-linear pieces, in seconds from its block start"
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
-crates/spectramr_io/src/py/patient.rs,203,cpu,glue,R-TWIN-003,Python bindings of patient
-crates/spectramr_io/src/py/patient_cuda.rs,193,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
+crates/spectramr_io/src/py/patient.rs,218,cpu,glue,R-TWIN-003,Python bindings of patient
+crates/spectramr_io/src/py/patient_cuda.rs,197,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
 crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,475,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence.rs,485,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
 crates/spectramr_io/src/py/sequence_cuda.rs,258,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/cine.py,239,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
+python/spectramr_io/cine_order.py,136,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,118,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
+python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
+python/spectramr_io/heart_rhythm.py,270,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
-python/spectramr_io/lesion_carry.py,95,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
+python/spectramr_io/lesion_carry.py,103,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
 python/spectramr_io/lesion_insert.py,177,py,owner,R-TWIN-014,"A lesion with any mask, a real one or a synthetic one, put into any tissue maps"
 python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
@@ -112,20 +119,24 @@ python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a mea
 python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
 python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
 python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
-python/spectramr_io/nufft_3d.py,175,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
+python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
-python/spectramr_io/patient_entries.py,77,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
-python/spectramr_io/patient_motion.py,299,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
+python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
+python/spectramr_io/patient_motion.py,295,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
-python/spectramr_io/patient_twin.py,207,py,impl,R-TWIN-003,The patient twin
+python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/phase_contrast_volume.py,146,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
 python/spectramr_io/pool_spread.py,325,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pool_values.py,186,py,impl,R-TWIN-021,Values of the exchanging pools of the brain and the solutes
 python/spectramr_io/pool_values_organs.py,191,py,impl,R-TWIN-021,Values of the exchanging pools outside the brain
 python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
+python/spectramr_io/repetition_errors.py,121,py,impl,R-TWIN-002,Phases that concomitant fields add in one repetition of each line
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
+python/spectramr_io/rhythm_draws.py,148,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
+python/spectramr_io/running_errors.py,91,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
+python/spectramr_io/running_slice.py,216,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
 python/spectramr_io/saturation_check.py,197,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
@@ -140,9 +151,12 @@ python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanne
 python/spectramr_io/scanner_flow.py,280,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
+python/spectramr_io/scanner_running.py,213,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
+python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
+python/spectramr_io/scanner_steady.py,234,py,impl,R-TWIN-002,The steady state of one repetition and the way to it
 python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
-python/spectramr_io/scanner_volume.py,430,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
+python/spectramr_io/scanner_volume.py,436,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/sequence_blocks.py,299,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS

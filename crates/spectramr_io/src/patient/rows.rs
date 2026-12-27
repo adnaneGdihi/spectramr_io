@@ -10,6 +10,16 @@ pub enum Anat {
     Prostate(prostate::Prostate),
 }
 
+/// Draws an anatomy at a slice height and a phase; the last is the patient and its infarct.
+type Build = fn(
+    &mut Draws,
+    &mut Scene,
+    &mut Record,
+    f64,
+    Phase,
+    (&Spec, Option<ventricle::Region>),
+) -> Result<Anat>;
+
 pub(super) struct Anatomy {
     pub name: &'static str,
     /// The lowest and highest field with values, T.
@@ -20,7 +30,7 @@ pub(super) struct Anatomy {
     pub adc_known: bool,
     /// Whether breathing and the heartbeat move it.
     pub moves: (bool, bool),
-    pub build: fn(&mut Draws, &mut Scene, &mut Record, f64, Phase) -> Anat,
+    pub build: Build,
 }
 
 pub(super) const ANATOMIES: [Anatomy; 5] = [
@@ -31,7 +41,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _| Anat::Brain(brain::build(d, s, r)),
+        build: |d, s, r, _, _, _| Ok(Anat::Brain(brain::build(d, s, r))),
     },
     Anatomy {
         name: "knee",
@@ -40,7 +50,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 30.0,
         adc_known: false,
         moves: (false, false),
-        build: |d, s, r, z, _| Anat::Knee(knee::build(d, s, r, z)),
+        build: |d, s, r, z, _, _| Ok(Anat::Knee(knee::build(d, s, r, z))),
     },
     Anatomy {
         name: "heart",
@@ -49,7 +59,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, true),
-        build: |d, s, r, _, p| Anat::Heart(heart::build(d, s, r, p)),
+        build: |d, s, r, z, p, h| Ok(Anat::Heart(heart::build(d, s, r, z, p, h)?)),
     },
     Anatomy {
         name: "abdomen",
@@ -58,7 +68,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p| Anat::Abdomen(abdomen::build(d, s, r, p)),
+        build: |d, s, r, _, p, _| Ok(Anat::Abdomen(abdomen::build(d, s, r, p))),
     },
     Anatomy {
         name: "prostate",
@@ -67,7 +77,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p| Anat::Prostate(prostate::build(d, s, r, p)),
+        build: |d, s, r, _, p, _| Ok(Anat::Prostate(prostate::build(d, s, r, p))),
     },
 ];
 
