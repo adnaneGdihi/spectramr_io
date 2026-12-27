@@ -14,6 +14,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - CUDA buffers mapped by PyTorch's `expandable_segments` are no longer refused as overrunning their
   allocation.
 - Plane specs accept `TargetScanner`, a torch step of the caller among the Python steps.
+- `acquire_phase_contrast` and a `VelocityField` play the object at rest once and all factors of the
+  moving cells in one play; the heart phases of a cine share both. Outputs are the same to the bit.
 - Phase contrast: the `phase_contrast` sequence family (`venc_cm_s`), a velocity per cell
   (`velocity_field.VelocityField`), vessel and chamber velocities of the patient twin (`vessel_flow`)
   and `phase_contrast.acquire_phase_contrast` / `reconstruct_velocity`. A too short gradient moment
