@@ -2,15 +2,17 @@ r"""A velocity per cell in a scan of one slice: velocity phase and inflow. SIMUL
 
 ``VelocityField`` in ``TissueMaps.flow`` gives every cell its own velocity (``vessel_flow`` draws one
 for the vessels of a patient). ``scanner_twin.play`` then adds, to the object at rest, the change of
-the moving cells: a cell at ``r`` in readout ``j`` carries ``exp(-2 pi i v(r) . M1_j)``, with ``M1_j``
-the first moment of the played gradients (``blood_flow.echo_moments``). ``M1_j`` differs between
-readouts (the phase-encode blip), so the coil maps of the moving cells are weighted at a few values of
-``M1`` and the readouts are combined by polynomial interpolation in ``M1``, to 1e-6. The weights act as
-more coils: one play of the moving cells serves them all, and every frame of a cine.
+the moving cells: a cell that is at ``r`` at the excitation carries ``exp(-2 pi i v(r) . M1)`` in every
+sample, with ``M1`` the first moment of the played gradients about the excitation
+(``blood_flow.echo_moments`` and ``readout_gains``). ``M1`` differs between readouts (the phase-encode
+blip) and grows along a readout, which displaces blood by its velocity times the echo time. So the coil
+maps of the moving cells are weighted at a few values of ``M1`` and the samples are combined by polynomial
+interpolation in ``M1``, to 1e-6. The weights act as more coils: one play of the moving cells serves
+many, and every frame of a cine.
 
-Not modelled: the motion of the vessel walls, the velocity within a readout, acceleration,
-turbulence, and what earlier repetitions leave on moving transverse magnetisation. A cell keeps its
-position: blood is not carried from one cell to the next.
+Not modelled: the motion of the vessel walls, acceleration, turbulence, and what earlier repetitions
+leave on moving transverse magnetisation. Blood is not carried from one cell to the next between
+excitations.
 """
 
 from __future__ import annotations
@@ -23,13 +25,15 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.blood_flow import echo_moments, inflow_ratio
+from spectramr_io.blood_flow import _turns, echo_moments, inflow_ratio, readout_gains
 from spectramr_io.patient_motion import Heartbeat, _shares
 
-__all__ = ["VelocityField", "flowing_field", "moment_nodes", "readout_frames", "with_changes"]
+__all__ = [
+    "VelocityField", "flowing_field", "moment_nodes", "readout_frames", "sample_weights", "with_changes",
+]  # fmt: skip
 
-#: Most plays of the moving cells that one velocity state may take.
-_MOST = 256
+#: Most nodes along one axis, and most plays of the moving cells that one velocity state may take.
+_MOST, _PLAYS = 256, 1024
 #: Coil maps of so many factors go through the engine in one play.
 _SETS = 32
 #: Bound of the interpolation error of the phase factor.
@@ -88,12 +92,12 @@ def moment_nodes(moments: np.ndarray, vmax_m_s: np.ndarray) -> tuple[np.ndarray,
     ``sum_p weights[j, p] exp(-2 pi i v . nodes[p])`` for ``|v| <= vmax_m_s`` per axis."""
     nodes, weights = [], []
     for axis in range(3):
-        m = moments[:, axis]
+        m, back = np.unique(moments[:, axis], return_inverse=True)
         centre, half = (m.max() + m.min()) / 2, (m.max() - m.min()) / 2
         a = 2 * math.pi * float(vmax_m_s[axis]) * half
         if a < _TOL:
             nodes.append(np.array([centre]))
-            weights.append(np.ones((len(m), 1)))
+            weights.append(np.ones((len(back), 1)))
             continue
         count, bound = 1, a
         while bound > _TOL and count < _MOST:
@@ -103,16 +107,35 @@ def moment_nodes(moments: np.ndarray, vmax_m_s: np.ndarray) -> tuple[np.ndarray,
         cheb = centre + half * np.cos(math.pi * (np.arange(count) + 0.5) / count)
         chosen = distinct if len(distinct) <= count else cheb
         nodes.append(chosen)
-        weights.append(_lagrange(m, chosen))
+        weights.append(_lagrange(m, chosen)[back])
     total = math.prod(len(n) for n in nodes)
-    if total > _MOST:
+    if total > _PLAYS:
         raise ValueError(
-            f"velocity field: the first moments spread too far for {total} > {_MOST} plays; "
+            f"velocity field: the first moments spread too far for {total} > {_PLAYS} plays; "
             "lower the velocity, the matrix or the echo time"
         )
     grid = np.array(list(itertools.product(*nodes)))
     w = weights[0][:, :, None, None] * weights[1][:, None, :, None] * weights[2][:, None, None, :]
     return grid, w.reshape(len(moments), -1)
+
+
+def sample_weights(
+    moments: np.ndarray, gains: Sequence[np.ndarray], chosen: np.ndarray, vmax_m_s: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(taken, nodes, weights)`` of :func:`moment_nodes` for the readouts ``chosen``, with the first
+    moment of every sample: ``moments`` ``(readout, 3)`` at the middle one plus ``gains``. ``taken`` is
+    bool over all samples and ``weights`` has a row for each it takes; where no axis with moving blood
+    gains a moment, ``taken`` is ``chosen`` with a row for each readout."""
+    gain = np.concatenate([gains[i] for i in chosen])
+    axes = _turns(gain, vmax_m_s)
+    if not axes.any():
+        return chosen, *moment_nodes(moments[chosen], vmax_m_s)
+    sizes = np.array([len(g) for g in gains])
+    inside = np.zeros(len(gains), dtype=bool)
+    inside[chosen] = True
+    # ``chosen`` ascends, so its samples lie in the order of the whole.
+    of_all = np.repeat(moments[chosen], sizes[chosen], axis=0) + np.where(axes, gain, 0.0)
+    return np.repeat(inside, sizes), *moment_nodes(of_all, vmax_m_s)
 
 
 def _inflow(seq: Any, maps: Any, v_z: Any, moving: Any, b1: Any, pulses: list, events: list) -> Any:
@@ -159,13 +182,14 @@ def readout_frames(events: Sequence[Any], heartbeat: Heartbeat, frames: int) -> 
 def _factors(
     flow: VelocityField, seq: Any, maps: Any, b1: Any, moving: Any, moments: Any, pulses: Any
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
-    """For each frame of ``flow`` that some readout falls in: those readouts, the factors
-    ``(P, h, w)`` complex64 on the coil maps, and the weight ``(readout, P)`` of each factor."""
+    """For each frame of ``flow`` that some readout falls in: those readouts or their samples
+    (``sample_weights``), the factors ``(P, h, w)`` complex64 on the coil maps, and the weight
+    ``(readout or sample, P)`` of each factor."""
     import torch
 
-    events = seq.timeline()
+    events, gains = seq.timeline(), readout_gains(seq, maps.field_t)
     if not flow.velocity_phase:
-        moments = np.zeros_like(moments)
+        moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     if flow.heartbeat is None:
         frames = [(flow.frame, np.arange(len(events)))]
     else:
@@ -178,12 +202,12 @@ def _factors(
             ratio = _inflow(seq, maps, now[2].abs(), moving, b1, pulses, events)
         speed = now.double() * 1e-2
         vmax = speed.abs().amax(dim=(1, 2)).cpu().numpy()
-        nodes, weights = moment_nodes(moments[chosen], vmax)
+        taken, nodes, weights = sample_weights(moments, gains, chosen, vmax)
         turns = [
             torch.tensordot(torch.as_tensor(n, device=speed.device), speed, dims=1) for n in nodes
         ]
         cells = [torch.polar(ratio, -2 * math.pi * t).to(torch.complex64) for t in turns]
-        yield chosen, torch.stack(cells), weights
+        yield taken, torch.stack(cells), weights
 
 
 def flowing_frames(
@@ -240,8 +264,8 @@ def with_changes(
     threads: int | None,
 ) -> list[Any]:  # fmt: skip
     """``still``, the noise-free play of an object at rest, with the change of its moving cells and
-    its own noise for each of ``parts``: ``(readouts, factors on the coil maps, weight (readout, factor)
-    or (readout, sample, factor))`` per state of the flow. ``blood`` is the moving cells alone."""
+    its own noise for each of ``parts``: ``(readouts or samples, factors on the coil maps, weight of each
+    factor in each of them)``, as ``sample_weights`` gives them, per state of the flow. ``blood`` is the moving cells alone."""
     import torch
 
     from spectramr_io import dispatch
@@ -256,7 +280,7 @@ def with_changes(
         # The weight of a readout, repeated over its samples.
         def each(w: np.ndarray) -> Any:
             w = torch.as_tensor(w, device=base.device)
-            w = torch.repeat_interleave(w, samples) if w.ndim == 1 else w.flatten()
+            w = torch.repeat_interleave(w, samples) if len(w) == len(samples) else w
             return w.to(base.real.dtype)[None]
 
     out = []
@@ -269,11 +293,12 @@ def with_changes(
         if part:
             change = torch.zeros_like(signal)
             for chosen, cells, weights in part:
-                for _, column in zip(cells, np.moveaxis(weights, -1, 0), strict=True):
-                    factor = np.zeros((len(still.samples), *column.shape[1:]))
+                size = len(chosen) if chosen.dtype == bool else len(still.samples)
+                for _, column in zip(cells, weights.T, strict=True):
+                    factor = np.zeros(size)
                     factor[chosen] = column
                     change += each(factor) * next(sets)
-                inside = np.zeros(len(still.samples))
+                inside = np.zeros(size)
                 inside[chosen] = 1.0
                 change -= each(inside) * base
             signal = signal + change

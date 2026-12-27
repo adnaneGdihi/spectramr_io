@@ -342,7 +342,7 @@ moving cells, each times `e exp(-2 pi i v . M1) - 1`: `M1` the first moment of t
 the excitation at **every sample** of the readout, phase and partition encoding included, and `e` the
 inflow enhancement. `M1` grows along the readout as `k_x` times the time since the excitation, which
 displaces blood along the readout by `v_x TE` from its place at the excitation. `play_volume` needs more
-plays for it, at most 256 of the moving cells; use it for small matrices.
+plays for it, at most 1024 of the moving cells; use it for small matrices.
 
 **Inflow.** Blood enters the slab at equilibrium, each streamline at its own place, and stays on it. With `D_n` the way of the
 vessel's axis in the last `n` TR, over the waveform of the beat, a cell whose blood needs the way `x` from

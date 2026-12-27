@@ -2176,7 +2176,7 @@ pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spect
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/blood_flow.py,269,py,owner,R-TWIN-016,Flowing blood
+python/spectramr_io/blood_flow.py,331,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,163,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
@@ -2243,7 +2243,7 @@ python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the
 python/spectramr_io/scanner_errors.py,299,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,171,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
 python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
-python/spectramr_io/scanner_flow.py,283,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
+python/spectramr_io/scanner_flow.py,266,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
 python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_sequence.py,215,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
@@ -2282,7 +2282,7 @@ python/spectramr_io/toeplitz_entries.py,164,py,shim,R-KERN-041;R-PYAPI-082,The n
 python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/vessel_path.py,281,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_volume.py,309,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
+python/spectramr_io/vessel_volume.py,314,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/volume_flow.py,175,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.

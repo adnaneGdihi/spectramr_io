@@ -12,11 +12,12 @@ Flowing blood (:class:`BloodFlow`) has two effects.
   refocusing pulses gets none; ``patient_motion.blood_outflow`` is its loss.
 * **Velocity phase**: a spin at ``r0 + v t`` gathers ``-2 pi v . int g_eff(t) t dt`` besides the
   phase of ``r0``, with ``g_eff`` the played gradients, negated at each refocusing pulse; the
-  integral is taken from the excitation to the middle sample of each readout. A laminar profile in
+  integral is taken from the excitation, where the spin is at ``r0``, to each sample. It grows
+  along a readout, which displaces the blood by its velocity times the echo time. A laminar profile in
   a round vessel is a uniform spread of velocities from 0 to twice the mean, so uncompensated
   echoes lose signal (``|sinc|``).
 
-Not modelled: the velocity within a readout, what earlier repetitions leave on moving transverse
+Not modelled: what earlier repetitions leave on moving transverse
 magnetisation, the excitation of spins by the slice profile's edges, acceleration and turbulence.
 """
 
@@ -36,7 +37,7 @@ from spectramr_io.tissue_maps import Slab, slab
 
 __all__ = [
     "PROFILES", "BloodFlow", "add_flow", "blood_flow_factors", "blood_only", "echo_moments",
-    "flowing", "inflow_ratio",
+    "flowing", "inflow_ratio", "readout_gains", "since_centre",
 ]  # fmt: skip
 
 
@@ -167,6 +168,49 @@ def _echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[tuple[bool
     return out, roles
 
 
+_GAINS = Kept(8)
+
+
+def since_centre(k: Any, t: Any) -> Any:
+    """What the first moment about the excitation gains between the middle sample of a readout, where
+    :func:`echo_moments` is taken, and every other: ``int G t dt`` of ``k`` ``(..., sample, axis)`` in
+    cycles/m at the times ``t`` ``(..., sample)`` in s since the excitation."""
+    import torch
+
+    mid, t = t.shape[-1] // 2, t[..., None]
+    area = torch.zeros_like(k)
+    area[..., 1:, :] = ((k[..., 1:, :] + k[..., :-1, :]) / 2 * t.diff(dim=-2)).cumsum(-2)
+    moment = t * k - area
+    return moment - moment[..., mid : mid + 1, :]
+
+
+def readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
+    """For each readout of ``seq`` the ``(sample, 3)`` :func:`since_centre` of its gradients."""
+    return _GAINS.of(seq.native, float(field_t), lambda: _readout_gains(seq, float(field_t)))
+
+
+def _readout_gains(seq: Any, field_t: float) -> list[np.ndarray]:
+    import torch
+
+    periods, readouts = _native.sequence_periods(seq.native, field_t)
+    start, time = [], 0.0
+    roles = _native.sequence_pulse_roles(seq.native)
+    for (_, refocusing), period in zip(roles, periods, strict=True):
+        time = time if refocusing else 0.0
+        start.append(time)
+        time += period["dt_s"]
+    times = [np.asarray(r["t_s"]) + start[r["period"]] for r in readouts]
+    out: list = [None] * len(readouts)
+    sizes = np.array([len(t) for t in times])
+    for size in np.unique(sizes):
+        same = np.flatnonzero(sizes == size)
+        k = torch.as_tensor(np.stack([np.asarray(readouts[i]["q"]) for i in same]))
+        gains = since_centre(k, torch.as_tensor(np.stack([times[i] for i in same]))).numpy()
+        for i, gain in zip(same, gains, strict=True):
+            out[i] = gain
+    return out
+
+
 def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
     """Whether every repetition but the last has no net gradient moment."""
     roles = _native.sequence_pulse_roles(seq.native)
@@ -181,9 +225,12 @@ def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
     return all(np.linalg.norm(n) * voxel_mm * 1e-3 < 0.5 for n in nets[1:-1])
 
 
-def blood_flow_factors(seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0) -> np.ndarray:
-    """``(readout,)`` complex128: the signal of the flowing blood of ``maps`` in each readout of
-    ``seq`` over that of the same blood at rest. ``b1`` scales the flip angle. All blood takes the
+def blood_flow_factors(
+    seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0, samples: bool = False
+) -> np.ndarray:
+    """``(readout,)`` complex128: the signal of the flowing blood of ``maps`` at the middle of each
+    readout of ``seq`` over that of the same blood at rest; with ``samples`` that at every sample, one
+    readout after the other, unless it is the same in all samples of a readout. ``b1`` scales the flip angle. All blood takes the
     mean T1, T2 and B1 over its cells."""
     import torch
 
@@ -219,24 +266,39 @@ def blood_flow_factors(seq: Any, maps: Any, flow: BloodFlow, *, b1: Any = 1.0) -
             "flip_rad": math.radians(events[0].flip_excitation_deg * b1 / cells),
             "t1_s": t1 / cells * 1e-3, "t2_s": t2 / cells * 1e-3, "balanced": balanced,
         }  # fmt: skip
-    out = np.ones(len(events), np.complex128)
+    gain = [g @ direction for g in readout_gains(seq, maps.field_t)] if samples else []
+    fastest = max(flow.systolic_cm_s, flow.diastolic_cm_s) * 2e-2
+    if flow.velocity_phase and gain and _turns(np.concatenate(gain)[:, None], [fastest])[0]:
+        each = [len(g) for g in gain]
+        phase = np.repeat(phase, each) + np.concatenate(gain)
+        systole = None if systole is None else np.repeat(systole, each)
+    out = np.ones(len(phase), np.complex128)
     states = [None] if systole is None else [False, True]
     for state in states:
         chosen = slice(None) if state is None else systole == state
         v = flow.velocity(state) * 1e-2 * PROFILES[flow.profile]
         ratio = inflow_ratio(v, **given) if inflow else np.ones_like(v)
-        turns = np.outer(phase[chosen], v)
-        out[chosen] = (np.exp(-2j * math.pi * turns) * ratio).mean(axis=1)
+        value, where = np.unique(phase[chosen], return_inverse=True)  # lines share a readout
+        turns = np.outer(value, v)
+        out[chosen] = (np.exp(-2j * math.pi * turns) * ratio).mean(axis=1)[where]
     return out
+
+
+def _turns(gains: np.ndarray, vmax_m_s: Any) -> np.ndarray:
+    """Per axis whether ``gains`` ``(sample, axis)`` turn blood of up to ``vmax_m_s`` noticeably."""
+    return 2 * math.pi * np.abs(gains).max(axis=0) * np.asarray(vmax_m_s) > 1e-6
 
 
 def add_flow(total: Any, blood: Any, factors: np.ndarray, samples: list[int] | None = None) -> Any:
     """``total`` with its blood, whose signal alone is ``blood``, flowing: ``total + (f - 1) blood``.
     Both are ``(coil, sample)`` with ``samples`` per readout, or ``(coil, line, nx)`` with a line
-    per readout."""
+    per readout. ``factors`` has a value per readout or per sample."""
     import torch
 
     change = torch.as_tensor(factors - 1.0).to(total.device, total.dtype)
+    count = total.shape[1] if total.ndim == 3 else len(samples)
+    if len(change) != count:
+        return total + change.view(total.shape[1:]) * blood
     if total.ndim == 3:
         return total + change[None, :, None] * blood
     each = torch.as_tensor(samples, device=total.device)
@@ -259,7 +321,7 @@ def flowing(
 
     exact = replace(scanner, digitiser=None)
     total = run(seq, replace(maps, flow=None), exact, noise_seed=noise_seed)
-    factors = blood_flow_factors(seq, maps, maps.flow, b1=scanner.b1_scale)
+    factors = blood_flow_factors(seq, maps, maps.flow, b1=scanner.b1_scale, samples=True)
     if (factors != 1).any():
         blood = run(seq, blood_only(maps), exact, noise_seed=None)
         got = add_flow(

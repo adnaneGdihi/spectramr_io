@@ -159,11 +159,12 @@ twice the mean, as in a round vessel) or `plug`.
   from the Bloch recursion from equilibrium (spoiled, or balanced on resonance). Gradient echo, balanced
   and segmented echo planar; a sequence with refocusing pulses gets none.
 * **Velocity phase**: `-2 pi v . int g_eff(t) t dt`, the integral taken over the played gradients from the
-  excitation to the middle sample of each readout, negated at refocusing pulses. A laminar spread then
+  excitation to each sample, negated at refocusing pulses. It grows along a readout, which displaces the
+  blood by `v_x TE` along the readout from its place at the excitation. A laminar spread then
   loses the share `1 - |sinc|`.
 
 The blood is run a second time on its own, so a scan with flow costs about one more play of the blood
-cells. Not modelled: velocity within a readout, the history that earlier repetitions leave in moving
+cells. Not modelled: the history that earlier repetitions leave in moving
 transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
 gradient echo (refused), vessels in plane beyond one direction (see the velocity per cell below),
 turbulence. A 3-D acquisition takes the flow of a slab instead (below).
@@ -174,9 +175,18 @@ lobes against area times distance (1e-6), the laminar loss against its closed fo
 
 `replace(maps, flow=VelocityField(v))` gives each cell its own velocity, `v` float32 `(3, h, w)` or
 `(T, 3, h, w)` in cm/s along x, y, z, `T` frames over a beat. `play` serves it; `scan` and the volume
-players refuse it (a slab has its own flow, below). A cell carries `exp(-2 pi i v . M1)` with the first moment of the played gradients
-of each readout; readouts differ in `M1` (phase encoding), so the moving cells are played at a few
-moments and combined by interpolation (phase factor within 1e-6). This costs a few extra plays.
+players refuse it (a slab has its own flow, below). A cell carries `exp(-2 pi i v . M1)` with the first
+moment of the played gradients about the excitation at each sample. `M1` differs between readouts (phase
+encoding) and, for blood that moves along the readout, between samples, so the moving cells are played at
+a few moments and combined by interpolation (phase factor within 1e-6). This costs a few extra plays;
+more than 1024 are refused.
+
+The velocity of a cell is that at its place **at the excitation**. The image shows the blood displaced: by
+`v_x TE` along the readout and by the velocity times the time of the lobe, about 1 ms, along the phase
+encoding. The middle cerebral arteries of `add_cerebral_vessels`, the only vessels of the table that move
+along x in a slice, are displaced by 2.8 mm at a TE of 3.5 ms and 4 mm at 5 ms (80 cm/s). They are drawn
+as discs of 5 mm, so most of that blood is imaged beside its disc, and nothing takes its place: a voxel of
+the disc does not decode to its true velocity. `vessel_volume` draws them as tubes along x.
 
 `vessel_flow.vessel_velocity(maps, frames=16, profile="laminar")` fills the vessels and chambers of a
 `heart` or `abdomen`. A brain has none: `add_cerebral_vessels(maps)` paints four (two middle cerebral
@@ -199,7 +209,7 @@ chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r
 to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
-spins between cells, velocity within a readout, acceleration, turbulence, motion (refused).
+spins between cells from one excitation to the next, acceleration, turbulence, motion (refused).
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -267,8 +277,8 @@ velocity = reconstruct_velocity(data)   # (phase, axis, y, x) cm/s; truth: data.
 ```
 
 `data.kspace` is `(phase, encoding, coil, y, x)`, the reference encoding first; `data.venc_cm_s`
-follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel,
-unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density), `record` and `noise_std`, the
+follows from the played moments; `data.velocity_cm_s` is the mean over the lumen of each voxel at the
+excitation, unwrapped; `vessel_mask`, `blood_fraction`, `magnitude` (proton density), `record` and `noise_std`, the
 noise level of every line `(phase, encoding, ny)`, come with it.
 With a `heartbeat` each frame is one heart phase of an ideally gated cine (no variation within a
 phase); without it there is one phase. Eddy currents and concomitant fields of the scanner leave
@@ -312,7 +322,7 @@ Plug flow of 80 cm/s at an angle to the axes, no noise, 32 x 32 x 8 voxels: the 
 tissue around adds up to 1 cm/s for a vessel through the slab and 3.5 cm/s for one that crosses the scalp.
 At the wall, a voxel weighs its velocities by their signal, so it differs from the mean that is the truth.
 
-96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.6 s and 0.6 GiB on a P100 (the first scan 3
+96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.7 s and 0.7 GiB on a P100 (the first scan 3
 to 4 s, which writes and reads the four sequences).
 
 ## Gas (`patient_susceptibility`)

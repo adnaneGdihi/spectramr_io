@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, scanner_errors
-from spectramr_io.blood_flow import _balanced, echo_moments
+from spectramr_io.blood_flow import _balanced, echo_moments, readout_gains, since_centre
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
@@ -80,19 +80,6 @@ def check_flow(
         raise ValueError("volume: flowing blood after a preparation pulse is not modelled")
     if len(roles) > 2 and _balanced(seq, first.field_t, voxel_mm):
         raise ValueError("volume: flowing blood in a balanced sequence is not modelled")
-
-
-def _since_centre(k: Any, t: Any) -> Any:
-    """What the first moment about the excitation gains between the middle sample, where
-    ``echo_moments`` is taken, and every other: ``int G t dt`` of the played ``k`` ``(..., sample,
-    axis)`` at the times ``t`` ``(sample,)``."""
-    import torch
-
-    mid = len(t) // 2
-    area = torch.zeros_like(k)
-    area[..., 1:, :] = ((k[..., 1:, :] + k[..., :-1, :]) / 2 * t.diff()[:, None]).cumsum(-2)
-    moment = t[:, None] * k - area
-    return moment - moment[..., mid : mid + 1, :]
 
 
 def _by_frame(
@@ -180,7 +167,7 @@ def closed_changes(
             f, cells=index, unit=f.unit[:, own], vessel=vessel, travel_mm=f.travel_mm[:, own]
         )
         states.append(_by_frame(of_cells, a["events"], flips, t1_s, a["readouts"]))
-    gained = _since_centre(k if per_line else k[:1], on(a["t"]))
+    gained = since_centre(k if per_line else k[:1], on(a["t"]))
     size = 24 * n * (nx if per_line else len(coils))
     for lines in torch.arange(count, device=device).split(max(1, _BYTES // size)):
         at_rest = seen(lines, slice(0, 3)).transpose(1, 2) if per_line else None  # (line, n, nx)
@@ -223,38 +210,34 @@ def _phasor(turns: Any) -> Any:
 def _factors(
     flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
-    """``velocity_field._factors`` of a volume: ``(lines, factors (P, L, h, w), weights (line,
-    sample, P))``."""
+    """``velocity_field._factors`` of a volume, with factors ``(P, L, h, w)``."""
     import torch
 
-    from spectramr_io.velocity_field import moment_nodes
+    from spectramr_io.velocity_field import sample_weights
 
     events = seq.timeline()
     moments = echo_moments(seq, float(layers[0].field_t))[0][lines]
-    _, readouts = _native.sequence_periods(seq.native, float(layers[0].field_t))
-    k, t = (torch.as_tensor(np.array([readouts[j][n] for j in lines])) for n in ("q", "t_s"))
-    if not torch.allclose(t, t[:1], atol=1e-10):
-        raise ValueError("volume: the readouts of a scan with flow must share their timing")
-    moments = moments[:, None] + _since_centre(k, t[0]).numpy()  # (line, sample, 3)
+    gains = readout_gains(seq, float(layers[0].field_t))
+    gains = [gains[j] for j in lines]
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3
     t1_s = torch.where(t1_s > 0, t1_s, 1.0)
     flips = torch.deg2rad(events[0].flip_excitation_deg * b1.flatten()[flow.cells].double())
     state, more, speed = _by_frame(flow, events, flips, t1_s, lines)
     if not flow.velocity_phase:
-        moments = np.zeros_like(moments)
+        moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     for i in range(len(more)):
         chosen = np.flatnonzero(state == i)
         v = flow.unit.double() * speed[i][flow.vessel]
-        of_all = moments[chosen]
-        nodes, weights = moment_nodes(of_all.reshape(-1, 3), v.abs().amax(1).cpu().numpy())
-        weights = weights.reshape(*of_all.shape[:2], -1)
+        taken, nodes, weights = sample_weights(
+            moments, gains, chosen, v.abs().amax(1).cpu().numpy()
+        )
         out = torch.ones(
             (len(nodes), math.prod(flow.shape)), dtype=torch.complex64, device=v.device
         )
         for row, node in zip(out, nodes, strict=True):
             turns = torch.as_tensor(node, device=v.device) @ v
             row[flow.cells] = torch.polar(more[i], -2 * math.pi * turns).to(torch.complex64)
-        yield chosen, out.unflatten(1, flow.shape), weights
+        yield taken, out.unflatten(1, flow.shape), weights
 
 
 def played_frames(

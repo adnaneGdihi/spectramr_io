@@ -12,6 +12,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   gradient echo, with the displacement along the readout. Fast spin echo volumes refuse flow. Scans without flow are the same to the bit.
 - Vessels as tubes through a stack of layers: `vessel_volume.vessel_flow`, `paint_vessels` and
   `add_cerebral_paths`, with `Jet.centre_mm` and `length_mm` for a stenosis along the vessel.
+- Flowing blood of one slice (`BloodFlow`, `VelocityField`, `acquire_phase_contrast`) is displaced along
+  the readout by its velocity times the echo time: the first moment is taken at every sample, not at the
+  middle one alone. Scans without flow, or without flow along x, are the same to the bit. Of the shipped
+  vessels the middle cerebral arteries of `add_cerebral_vessels` change: at 80 cm/s they move by 2.8 mm
+  at a TE of 3.5 ms and 4 mm at 5 ms. In a phase contrast at 2.3 mm and 5 ms the velocity decoded in their
+  discs changes by 40 cm/s rms (at most 113), as most of the blood is imaged beside its disc.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.

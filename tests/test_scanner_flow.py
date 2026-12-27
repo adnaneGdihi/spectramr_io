@@ -147,14 +147,13 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
         parsed_sequence("gradient_echo", dummies=60, **kw), layers, scanner, flow=flow,
         matrix=(4, 16, 16), slab_mm=24.0, noise_seed=None,
     ).signal.cpu().numpy().ravel()  # fmt: skip
-    k, m1 = readouts(write_sequence("gradient_echo", dummies=0, **kw))
+    k, m1, t = readouts(write_sequence("gradient_echo", dummies=0, **kw))
     layer, row, col = np.unravel_index(flow.cells.cpu().numpy(), flow.shape)
     y, x = (v.cpu().numpy() for v in vf._positions(layers[0]))
     where = np.stack([x[row, col], y[row, col], (layer + 0.5 - 2 - 0.5) * 6.0]) * 1e-3
     v = flow.velocity(0).cpu().numpy() * 1e-2
     # T2 decays over the samples as at rest; a cell is a box along z and a point in the plane.
-    t = 6.0 + (np.arange(16) - 8) * 0.02
-    fade = np.exp(-t / 20.0) * np.sinc(k[..., 2] * 6e-3)
+    fade = np.exp(-t / 0.02) * np.sinc(k[..., 2] * 6e-3)
     own = lambda m: (direct_sum(k, m, where, v, 1.0) * fade).ravel()  # noqa: E731
     want, middle = own(m1), own(np.repeat(m1[:, 8:9], 16, 1))
     scale = np.vdot(want, got) / np.vdot(want, want)

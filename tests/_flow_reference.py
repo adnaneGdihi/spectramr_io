@@ -8,9 +8,10 @@ import math
 import numpy as np
 
 
-def readouts(text: str) -> tuple[np.ndarray, np.ndarray]:
-    """``k`` (cycles/m) and the first moment (cycles s/m), both ``(readout, sample, 3)``, about the
-    centre of the last pulse, from sums over 1 us of the trapezoids of a Pulseq file."""
+def readouts(text: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``k`` (cycles/m) and the first moment (cycles s/m), both ``(readout, sample, 3)``, and the time
+    ``(readout, sample)`` in s, about the centre of the last excitation, from sums over 1 us of the
+    trapezoids of a Pulseq file. A pulse of use ``r`` negates what was gathered before."""
     rows: dict[str, list[list[str]]] = {}
     name = ""
     for line in text.splitlines():
@@ -20,8 +21,9 @@ def readouts(text: str) -> tuple[np.ndarray, np.ndarray]:
         elif line and not line.startswith("#"):
             rows.setdefault(name, []).append(line.split())
     traps, adcs = ({r[0]: [float(v) for v in r[1:]] for r in rows[n]} for n in ("[TRAP]", "[ADC]"))
-    pulses = {r[0]: float(r[5]) + float(r[6]) for r in rows["[RF]"]}
-    out: list[list] = [[], []]
+    pulses = {r[0]: (round(float(r[5]) + float(r[6])), r[-1]) for r in rows["[RF]"]}
+    out: list[list] = [[], [], []]
+    history = np.zeros((3, 0))
     for _, length, rf, *axes, adc, _ in rows["[BLOCKS]"]:
         n = 10 * int(length)
         at = np.arange(n) + 0.5
@@ -32,17 +34,22 @@ def readouts(text: str) -> tuple[np.ndarray, np.ndarray]:
                 u = at - delay
                 g[i] = amp * np.clip(np.minimum(u / rise, (rise + flat + fall - u) / fall), 0, 1)
         if rf != "0":
-            history = g[:, round(pulses[rf]) :]
+            centre, use = pulses[rf]
+            if use == "r":
+                history = np.concatenate([-history, -g[:, :centre], g[:, centre:]], 1)
+            else:
+                history = g[:, centre:]
             continue
         before, history = history.shape[1], np.concatenate([history, g], 1)
         if adc != "0":
             count, dwell_ns, delay = adcs[adc][:3]
             t = (np.arange(history.shape[1]) + 0.5) * 1e-6
             end = np.round(before + delay + (np.arange(int(count)) + 0.5) * dwell_ns * 1e-3)
-            for found, v in zip(out, (history, history * t), strict=True):
+            out[2].append(end * 1e-6)
+            for found, v in zip(out[:2], (history, history * t), strict=True):
                 total = np.concatenate([np.zeros((3, 1)), np.cumsum(v, 1)], 1) * 1e-6
                 found.append(total[:, end.astype(int)].T)
-    return np.array(out[0]), np.array(out[1])
+    return np.array(out[0]), np.array(out[1]), np.array(out[2])
 
 
 def direct_sum(
