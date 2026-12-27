@@ -22,15 +22,17 @@ from spectramr_io.functional_layout import (
     PHYSIO_WEIGHT,
     checked,
     disturbed,
+    heights,
     of_slice,
     physio_weight,
     sample_places,
 )
+from spectramr_io.functional_noise import draw_noise
 from spectramr_io.functional_nuisance import Nuisance, draw_nuisance, draw_poses
 from spectramr_io.functional_paradigm import Rest, hrf_kernel, region_courses, task_response
 from spectramr_io.functional_play import shared_basis
 from spectramr_io.functional_regions import FunctionalSpec, draw_regions, truth_maps
-from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, t2_prime_map
+from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, published_r2_prime, t2_prime_map
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 __all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
@@ -103,7 +105,9 @@ class FunctionalSeries:
     ``design`` ``(volume, slice, condition or network)``, the regressors a GLM would use (task:
     the response without the spread between regions); ``slice_times_s`` ``(volume, slice)``;
     ``motion`` ``(volume, 3)`` tx, ty (mm), rz (deg); ``b0_shift_hz`` ``(volume, slice)``, the
-    uniform field added to the scanner's static ``b0_hz`` at the echo time."""
+    uniform field added to the scanner's static ``b0_hz`` at the echo time; ``noise_ratio``
+    ``(slice, ny, nx)``, the physiological noise over the signal at the echo time, None without
+    ``Nuisance.noise``."""
 
     kspace: Any
     activation: Any
@@ -116,6 +120,7 @@ class FunctionalSeries:
     b0_shift_hz: Any
     record: dict
     simulated: bool = True
+    noise_ratio: Any = None
 
     def magnitude(self) -> Any:
         """Root-sum-of-squares images ``(volume, slice, ny, nx)`` of the fully sampled series."""
@@ -135,7 +140,7 @@ def functional_series(
     *,
     noise_seed: int | None,
     nuisance: Nuisance | None = None,
-    r2_prime: bool = True,
+    r2_prime: bool | str = True,
     order: int = 2,
     method: str = "tissues",
     threads: int | None = None,
@@ -143,7 +148,8 @@ def functional_series(
     """Run the experiment ``spec`` on the slices ``maps`` (a ``TissueMaps`` or a sequence, as
     ``render_volume`` gives) on ``scanner``. ``scanner.b0_hz`` and ``b1_scale`` are numbers,
     ``(h, w)`` or ``(slices, h, w)``; ``b0_spread_hz`` ``(3, h, w)`` or ``(3, slices, h, w)``.
-    ``noise_seed=None`` adds no noise. ``r2_prime=False`` leaves tissue without R2'. ``order`` is
+    ``noise_seed=None`` adds no noise. ``r2_prime=False`` leaves tissue without R2', ``"published"``
+    takes it from the measured T2* (``functional_tissue``). ``order`` is
     the number of terms of ``functional_basis``; ``method`` that of ``play``, or ``shared``: one play
     by tissue for all basis images and head poses (``functional_play``), many times faster for a head
     that moves and equal within the error of the fit, not to the bit."""
@@ -179,10 +185,13 @@ def functional_series(
     masks = draw_regions(maps, spec)
     count = len(masks)
     conditions = spec.conditions(count)
-    amplitude = spec.amplitude_per_s * float(maps[0].field_t) / 3.0
+    amplitude, sizes = spec.amplitudes(float(maps[0].field_t))
     course = amplitude * region_courses(spec.paradigm, spec.hrf, conditions, every, spec.seed)
     other = draw_nuisance(nuisance, every, volume_s * protocol.volumes)
     poses = draw_poses(nuisance.motion, protocol.volumes, nuisance.seed)
+    drawn = None
+    if nuisance.noise is not None:
+        drawn = draw_noise(nuisance.noise, maps, heights(maps), every, nuisance.seed)
     physio = bool(np.any(other["r2_per_s"]))
     of_readout = np.repeat(np.arange(len(events)), [len(e.k) for e in events])
     t = torch.as_tensor(since, device=device, dtype=torch.float64)
@@ -202,12 +211,16 @@ def functional_series(
             c = np.concatenate([c, -other["r2_per_s"][:, s, :-1, None]], -1)
         # A fall of R2* is positive, so a rise of the physiological R2* counts against it.
         c = torch.as_tensor(c[:, of_readout], device=device, dtype=torch.float64)
+        if drawn is not None:
+            c = torch.cat([c, drawn.falls(s, of_readout, t)], -1)
+            weights += list(drawn.weights[:, s])
+            orders += [1] * len(drawn.weights)
         for q, m in enumerate(orders):
             worst = max(worst, taylor_bound(float((c[..., q] * t).abs().max()), m))
         kw = {
             "matrix": protocol.matrix,
             "threads": threads,
-            "t2_prime_ms": t2_prime_map(slice_maps) if r2_prime else None,
+            "t2_prime_ms": _t2_prime(slice_maps, r2_prime),
         }
         this = of_slice(scanner, s, slices, slice_maps)
         out = None
@@ -253,8 +266,28 @@ def functional_series(
         slice_times_s=starts,
         motion=poses,
         b0_shift_hz=other["b0_hz"][..., echo],
-        record=_record(protocol, spec, nuisance, seq, slices, order, worst, r2_prime, method),
+        noise_ratio=None if drawn is None else drawn.ratio_map(maps, protocol.te_ms * 1e-3),
+        record={
+            **_record(protocol, spec, nuisance, slices, order, worst, r2_prime, method),
+            "amplitude": sizes,
+            "physiological_noise": None if drawn is None else drawn.record,
+            "r2_prime_published": _published(maps) if r2_prime == "published" else None,
+        },
     )
+
+
+def _t2_prime(maps: Any, r2_prime: Any) -> Any:
+    if isinstance(r2_prime, str):
+        return t2_prime_map(maps, table=r2_prime)
+    return t2_prime_map(maps) if r2_prime else None
+
+
+def _published(maps: Any) -> list[dict]:
+    """The R2' of each slice, 1/s at the field, with the T2* it follows from."""
+    return [
+        {n: {"r2_prime_per_s": rate, "t2_star": asdict(v)} for n, (rate, v) in found.items()}
+        for found in map(published_r2_prime, maps)
+    ]
 
 
 def _design(spec: Any, conditions: list[int], at_echo: np.ndarray) -> np.ndarray:
@@ -269,8 +302,8 @@ def _design(spec: Any, conditions: list[int], at_echo: np.ndarray) -> np.ndarray
 
 
 def _record(
-    protocol: Any, spec: Any, nuisance: Any, seq: Any, slices: int, order: int, worst: float,
-    r2_prime: bool, method: str,
+    protocol: Any, spec: Any, nuisance: Any, slices: int, order: int, worst: float,
+    r2_prime: Any, method: str,
 ) -> dict:  # fmt: skip
     given = asdict(replace(spec, masks=None))
     given["masks"] = None if spec.masks is None else "given"

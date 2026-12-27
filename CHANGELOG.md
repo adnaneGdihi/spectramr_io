@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - `functional_series(method="shared")`: one play for all regions and head poses of a slice, many times
   faster for a head that moves. The default is unchanged. See `docs/functional-twin.md`.
+- `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
+  options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
+  `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

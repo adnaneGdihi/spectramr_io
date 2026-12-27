@@ -30,7 +30,7 @@ def add(
 ) -> float:  # fmt: skip
     """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``, zeros.
     ``times`` ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y
-    and x. ``densities`` ``(density, cell)`` within [0, 1]: ``out`` is ``(density * coil, readout, sample)``,
+    and x. ``densities`` ``(density, cell)`` within [-1, 1]: ``out`` is ``(density * coil, readout, sample)``,
     the object with its proton density times each of them. Returns by how much a checked sample may
     be off over the largest one, which adds the sizes over all cells and so holds for each."""
     import numpy as np

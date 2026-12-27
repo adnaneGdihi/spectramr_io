@@ -54,13 +54,13 @@ def copies(text: str, count: int) -> Any:
 def shared_basis(
     text: str, maps: Any, weights: Any, scanner: Any, poses: np.ndarray, **kw: Any
 ) -> tuple[Any, Any]:
-    """``(basis (pose, 1 + Q, coil, sample), Played)`` for the ``Q`` ``weights`` (at least 0) and
+    """``(basis (pose, 1 + Q, coil, sample), Played)`` for the ``Q`` ``weights`` and
     the ``poses`` ``(P, 3)`` (tx mm, ty mm, rz deg). ``text`` is the Pulseq file
     of one volume. ``Played`` holds the readouts and noise levels of one volume."""
     import torch
 
     parts = torch.stack([torch.ones_like(maps.pd), *weights])
-    size = parts.amax((1, 2)).clamp_min(1.0)
+    size = parts.abs().amax((1, 2)).clamp_min(1.0)
     parts = parts / size[:, None, None]
     kw = {**kw, "noise_seed": None, "offset_mm": 0.0, "min_amplitude": 1e-4, "readouts": None}
     seq = copies(text, 1)

@@ -2,8 +2,8 @@
 
 A repeated echo-planar (or, slowly, gradient-echo) scan of a simulated brain that activates, with the
 true activation beside the k-space series. The result is SIMULATED data and supports no statement
-about a real scanner or brain. **Every size below is an ASSUMPTION**: none is a measurement, and no
-source was read for it.
+about a real scanner or brain. **Every default below is an ASSUMPTION**; measured sizes are options, under
+[Published sizes](#published-sizes).
 
 ```python
 from spectramr_io import patient_twin as pt
@@ -46,6 +46,44 @@ scanner's `b0_hz` (`patient_susceptibility.volume_b0`), dropout its `b0_spread_h
 `t2_prime_map` is also the `t2_prime_ms` of any `scanner_twin.play`. Tissue has no R2' unless it is
 given one, so plays without it are unchanged.
 
+## Published sizes
+
+`functional_values` tabulates what was measured from 0.5 to 7 T, each row with its field, voxel, echo time and
+DOI (`published_table()`). `value(quantity, field_t)` says `measured`, `interpolated` (linear in the field,
+relaxation as a rate) or `extrapolated`; below 0.5 T and above 7 T nothing was measured and it raises.
+
+| | 0.55 T | 1.5 T | 3 T | 7 T | Source |
+|---|---|---|---|---|---|
+| Fall of R2* in a task, 1/s | 0.26 | 0.51 | 0.98 | 2.55 | 10.1002/mrm.28657; 10.1016/j.neuroimage.2009.05.015 |
+| T2* grey / white / deep grey, ms | 86 / 72 / 71 (extrapolated) | 89 / 72 / 59 | 60 / 55 / 46 | 33 / 29 / 23 | 10.1148/radiol.2019190452; 10.1016/j.mri.2007.02.014 |
+| Physiological noise over signal, grey | 0.0113 (extrapolated) | 0.0113 (extrapolated) | 0.0113 | 0.0111 | 10.1002/mrm.1240; 10.1016/j.neuroimage.2005.01.007 |
+
+They are options, and the defaults stay as they were:
+
+| Option | Default | Measured |
+|---|---|---|
+| `FunctionalSpec(amplitude_per_s="published")` | 0.27 `field_t` 1/s: 0.15, 0.4, 0.8, 1.9 | 0.26, 0.51, 0.98, 2.55 at 0.55, 1.5, 3, 7 T (activated voxels; 0.5 at 3 T over a wider region, ISMRM 2007 report 3324) |
+| `amplitude_spread=(PATIENT_SPREAD, region)` | none | 0.2 between patients, from a published +- that does not say what it is |
+| `functional_series(r2_prime="published")` | grey 4, white 3, deep grey 7 1/s at 3 T, so a T2* of 77, 64, 64 ms | a T2* of 60, 55, 46 ms at 3 T |
+| `Nuisance.published(field_t, run_s, seed)` | `Nuisance.typical` | below |
+
+`r2_prime="published"` sets R2' to 1/T2* less 1/T2 of the tissue in the maps, at least 0. The T2* that the default
+gives at 3 T is 17 to 40 % longer than measured. It is kept because existing data were made with it.
+
+`Nuisance.published` holds `PhysiologicalNoise`, a frequency drift of 0.36 Hz per minute at 3 T
+(10.1016/j.neuroimage.2021.118430) and a field change of 0.01 ppm over a breath (1.3 Hz at 3 T; 1.45 to 4 Hz at
+7 T, 10.1002/mrm.10145). The random walk of `HeadMotion` already gives the mean framewise displacement of adults
+who lie still, 0.114 mm (10.2463/mrms.mp.2020-0081). The gain drift (1 %) and the jerks stay ASSUMPTIONS.
+
+**Physiological noise** (`functional_noise`) is a fluctuation in proportion to the signal, `lambda` of it, so the
+temporal SNR saturates: `tSNR = SNR0 / sqrt(1 + (lambda SNR0)^2)` (10.1002/mrm.1240), at 88 in cortex however good
+the images. White matter has 0.79 and CSF 1.42 times the `lambda` of grey matter (10.1016/j.neuroimage.2010.11.020).
+A test compares image and temporal SNR of a series with the relation. ASSUMPTIONS: the shares of slow, respiratory
+and cardiac noise (0.7, 0.15, 0.15; two measurements at 7 T disagree, the cycles having 3 % or 43 %), the spectra
+(1/f from 0.005 to 0.1 Hz; lines about the patient's breathing and heart rate and twice the latter), the cardiac
+part lying within some 4 mm of CSF, patterns 25 mm wide, and 10 % spread of `lambda` between patients.
+Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
+
 ## Time series without a simulation per volume
 
 `K(t, s) = K0(s) + sum_q sum_{m=1}^{M} (c_q(t) s)^m / m! K_q(s)`: `K0` is the play of the slice,
@@ -71,7 +109,7 @@ off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`
 `activation`, `amplitude_per_s`, `region_fraction` on the image grid at the pose of the first volume;
 `courses` `(volume, slice, region)` fall of R2* at each slice's echo; `design`
 `(volume, slice, condition or network)`; `slice_times_s`; `motion` `(volume, 3)`; `b0_shift_hz`
-`(volume, slice)`; `record`.
+`(volume, slice)`; `noise_ratio` `(slice, ny, nx)`; `record`, with the source of every published size.
 
 ## Limits
 

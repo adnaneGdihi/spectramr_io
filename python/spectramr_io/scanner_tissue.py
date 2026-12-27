@@ -88,7 +88,7 @@ def play_stack_tissues(
     densities: Any = None,
 ) -> Any:  # fmt: skip
     """``scanner_volume._play_stack`` by tissue: the same arguments and result. ``densities`` ``(P, h, w)``
-    within [0, 1] gives the noise-free signal ``(P * coil, sample)`` of the object with its proton
+    within [-1, 1] gives the noise-free signal ``(P * coil, sample)`` of the object with its proton
     density times each of them instead, for the states of one play."""
     import numpy as np
     import torch
