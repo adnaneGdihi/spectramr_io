@@ -5,7 +5,7 @@
 
 use super::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method, calibrated_threads};
 use super::combine::unit_coil_rss_threads;
-use super::power_iter::{power_iter_threads, start};
+use super::power_iter::power_iter_threads;
 use super::tests_power_iter::phantom;
 use crate::kernels::norm::map::log_rescale;
 use crate::transforms::project::normalize::{pairs_of, pairs_of_mut};
@@ -62,9 +62,8 @@ fn owner_order(
             *z = C32::default();
         }
     }
-    let v0 = start::<f32>(0, shape).unwrap();
     let mut maps = vec![C32::default(); k.len()];
-    power_iter_threads(&lin, shape, &v0, &c.power_iter(), &mut maps, 1).unwrap();
+    power_iter_threads(&lin, shape, &c.power_iter(), &mut maps, 1).unwrap();
     if !rss {
         return maps;
     }
@@ -82,9 +81,8 @@ fn from_edge(n: usize, a: usize) -> usize {
 }
 
 fn run(k: &[C32], shape: [usize; 4], c: &Calibrated, threads: usize) -> Vec<C32> {
-    let v0 = start::<f32>(0, shape).unwrap();
     let mut out = vec![C32::default(); k.len()];
-    calibrated_threads(k, shape, &v0, c, &mut out, threads).unwrap();
+    calibrated_threads(k, shape, c, &mut out, threads).unwrap();
     out
 }
 
@@ -162,7 +160,6 @@ fn planted_departures_differ() {
 fn refusals() {
     let shape = [1, 2, 8, 8];
     let k = phantom(shape);
-    let v0 = start::<f32>(0, shape).unwrap();
     let mut out = vec![C32::default(); k.len()];
     for bad in [
         cal((0, 4), false),
@@ -176,9 +173,9 @@ fn refusals() {
         },
     ] {
         assert!(
-            calibrated_threads(&k, shape, &v0, &bad, &mut out, 1).is_err(),
+            calibrated_threads(&k, shape, &bad, &mut out, 1).is_err(),
             "{bad:?}"
         );
     }
-    assert!(calibrated_threads(&k[1..], shape, &v0, &cal((4, 4), false), &mut out, 1).is_err());
+    assert!(calibrated_threads(&k[1..], shape, &cal((4, 4), false), &mut out, 1).is_err());
 }

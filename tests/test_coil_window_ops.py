@@ -37,13 +37,13 @@ def test_power_iter_op_is_the_public_function(shape):
     k = kspace(shape)
     prov: dict = {}
     got = dispatch.op(
-        "coils:power_iter", k, kernel_size=5, num_iter=4, seed=3, provenance=prov
+        "coils:power_iter", k, kernel_size=5, num_iter=4, provenance=prov
     )  # fmt: skip
-    want = csm.estimate_csm_power_iter(k, shape[1], 5, 4, 3)
+    want = csm.estimate_csm_power_iter(k, shape[1], 5, 4)
     assert torch.equal(got, want) and prov == {"backends": {"coils:power_iter": "cpu"}}
-    ref = csm.estimate_csm_power_iter(k.numpy(), shape[1], 5, 4, 3)
+    ref = csm.estimate_csm_power_iter(k.numpy(), shape[1], 5, 4)
     assert np.array_equal(got.numpy(), ref)
-    assert csm.power_iter_maps(k, shape[1], 5, 4, 3).backend == "cpu"
+    assert csm.power_iter_maps(k, shape[1], 5, 4).backend == "cpu"
 
 
 @pytest.mark.parametrize("method", ["power_iter", "rss", "espirit"])
@@ -92,7 +92,15 @@ def test_window_ops_are_the_public_functions(shape, roi, overlap):
     prov: dict = {}
     b, c, size = shape[0], shape[1], list(shape[2:])
     n = window.plan(size, roi, overlap)["windows"]
-    kw = {"b": b, "c": c, "size": size, "roi": list(roi), "overlap": overlap, "first": 0, "count": n}
+    kw = {
+        "b": b,
+        "c": c,
+        "size": size,
+        "roi": list(roi),
+        "overlap": overlap,
+        "first": 0,
+        "count": n,
+    }
     got = dispatch.op("window:extract", x, provenance=prov, **kw)
     assert torch.equal(got, window.extract(x, roi, overlap))
     assert prov == {"backends": {"window:extract": "cpu"}}
@@ -126,10 +134,10 @@ def test_cuda_entries_match_the_host_and_espirit_runs_on_the_device():
     k = kspace((1, 4, 32, 32))
     prov: dict = {}
     got = dispatch.op(
-        "coils:power_iter", k.cuda(), kernel_size=6, num_iter=10, seed=0, provenance=prov
+        "coils:power_iter", k.cuda(), kernel_size=6, num_iter=10, provenance=prov
     )  # fmt: skip
     assert prov["backends"]["coils:power_iter"] == "cuda" and got.is_cuda
-    host = csm.estimate_csm_power_iter(k, 4, 6, 10, 0)
+    host = csm.estimate_csm_power_iter(k, 4, 6, 10)
     assert (got.cpu() - host).abs().max() / host.abs().max() < 1e-3
     made = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, acs_size=24)
     assert made.backend == "cuda" and made.maps.is_cuda
@@ -140,22 +148,13 @@ def test_cuda_entries_match_the_host_and_espirit_runs_on_the_device():
 @needs_cuda
 def test_cuda_window_ops_match_the_host_bitwise():
     x = torch.randn(2, 3, 11, 9, generator=torch.Generator().manual_seed(2))
-    assert torch.equal(window.extract(x.cuda(), (4, 4), 0.25).cpu(), window.extract(x, (4, 4), 0.25))
+    assert torch.equal(
+        window.extract(x.cuda(), (4, 4), 0.25).cpu(), window.extract(x, (4, 4), 0.25)
+    )
     rec: dict = {}
     got = window.sliding_window_inference_2d(x.cuda(), (4, 4), lambda p: p * 1.0, record=rec)
     assert rec["backend"] == "cuda" and got.is_cuda
     assert torch.allclose(got.cpu(), x, atol=1e-5)
-
-
-@needs_cuda
-def test_the_device_start_is_one_copy_per_stream():
-    k = kspace((1, 4, 16, 16)).cuda()
-    csm._DEVICE_STARTS.clear()
-    csm.estimate_csm_power_iter(k, 4, 3, 2, 0)
-    other = torch.cuda.Stream()
-    with torch.cuda.stream(other):
-        csm.estimate_csm_power_iter(k, 4, 3, 2, 0)
-    assert len(csm._DEVICE_STARTS) == 2
 
 
 @needs_cuda
@@ -164,10 +163,11 @@ def test_the_cuda_bindings_check_their_tensors():
 
     gpu.init()
     k = kspace((1, 4, 16, 16)).cuda()
-    shape, device, stream, work, out = csm._cuda_frame(k, (0, 0))
-    start = torch.zeros_like(k)
+    shape, device, stream, work, out = csm._cuda_frame(
+        k, (0, 0), lambda *a: _native.gpu_csm_power_workspace(*a, 7)
+    )
     call = lambda **kw: _native.gpu_csm_power_iter(  # noqa: E731
-        device, stream, kw.get("k", k), start, kw.get("out", out), shape, work
+        device, stream, kw.get("k", k), kw.get("out", out), shape, work
     )
     with pytest.raises(ValueError, match="out: the tensor holds"):
         call(out=out[:, :2])

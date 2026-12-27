@@ -130,9 +130,11 @@ crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,
 crates/spectramr_io/src/backend/cuda/patient/mod.rs,56,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,90,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
-crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
-crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,262,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Power-iteration coil maps (load, start, box smoothing, step, final unit-RSS maps) and the RSS maps of the centred crop"
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,202,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,149,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Coil maps: loading the k-space, the box filter, unit RSS, and the RSS maps of the centred crop"
+crates/spectramr_io/src/backend/cuda/power_iter/power_steps.cu,233,cuda,impl,R-MASKCOIL-021,"Power-iteration coil maps: slice covariance and reference, coil products, power steps"
 crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,113,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/power_iter/steps.rs,189,cuda,impl,R-MASKCOIL-021,"The bands of the power steps, their memory and their launches"
 crates/spectramr_io/src/backend/cuda/reorient.cu,29,cuda,impl,R-CORE-022,Reorient-to-RAS as one strided gather per element width
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"Device acos: float64 as the host's libm port, float32 by CUDA's acosf"
@@ -441,7 +443,7 @@ crates/spectramr_io/src/batch/tests_visit.rs,82,cpu,test-support,R-DATA-023,Test
 crates/spectramr_io/src/batch/visit.rs,88,cpu,impl,R-DATA-023,A queue visit's patch draws and crops without the GIL
 crates/spectramr_io/src/coils/alias.rs,90,cpu,impl,R-MASKCOIL-024,Aliased voxel sets along phase-encode (AliasPlan)
 crates/spectramr_io/src/coils/apply.rs,219,cpu,impl,R-MASKCOIL-017,Zeroing dropped coils with owner-specific ZeroRule
-crates/spectramr_io/src/coils/calibrated.rs,273,cpu,owner,R-MASKCOIL-023,ACS-calibrated unit-RSS sensitivity maps by method
+crates/spectramr_io/src/coils/calibrated.rs,271,cpu,owner,R-MASKCOIL-023,ACS-calibrated unit-RSS sensitivity maps by method
 crates/spectramr_io/src/coils/combine.rs,210,cpu,owner,R-MASKCOIL-019,Coil combines and unit-RSS map normalisation
 crates/spectramr_io/src/coils/compress.rs,145,cpu,owner,R-MASKCOIL-018,SVD coil compression fit and apply
 crates/spectramr_io/src/coils/csm_rss.rs,103,cpu,owner,R-MASKCOIL-022,RSS sensitivity maps from centred crop
@@ -452,22 +454,23 @@ crates/spectramr_io/src/coils/espirit_dft.rs,95,cpu,impl,R-MASKCOIL-020,"Per-pix
 crates/spectramr_io/src/coils/espirit_pixel.rs,64,cpu,impl,R-MASKCOIL-020,Per-pixel leading eigenpair routed by coil count
 crates/spectramr_io/src/coils/kspace.rs,274,cpu,impl,R-MASKCOIL-019,Coil combines starting and ending in k-space
 crates/spectramr_io/src/coils/maps_seeded.rs,97,cpu,owner,R-MASKCOIL-025,Seeded Gaussian-lobe coil maps
-crates/spectramr_io/src/coils/mod.rs,44,cpu,glue,R-MASKCOIL-017,Coils module root and inventory
+crates/spectramr_io/src/coils/mod.rs,45,cpu,glue,R-MASKCOIL-017,Coils module root and inventory
 crates/spectramr_io/src/coils/noisefit/accum.rs,174,cpu,impl,R-MASKCOIL-026,Per-pixel null projectors and normal-equation sums
 crates/spectramr_io/src/coils/noisefit/mod.rs,255,cpu,owner,R-MASKCOIL-026,"Noise covariance fit driver, Calibration, Fit"
 crates/spectramr_io/src/coils/noisefit/solve.rs,69,cpu,impl,R-MASKCOIL-026,"C^2xC^2 normal-equation solve, conditioning refusal"
 crates/spectramr_io/src/coils/noisefit/support.rs,110,cpu,owner,R-MASKCOIL-027,PE-column fit support and band fraction
 crates/spectramr_io/src/coils/noisefit/tests.rs,242,cpu,test-support,R-MASKCOIL-026,"Noise fit recovery, thread independence, plants"
-crates/spectramr_io/src/coils/power_iter.rs,238,cpu,owner,R-MASKCOIL-021,Power-iteration sensitivity maps
+crates/spectramr_io/src/coils/power_iter.rs,177,cpu,owner,R-MASKCOIL-021,"Power-iteration sensitivity maps: settings, the reference of a slice, the drive over bands"
+crates/spectramr_io/src/coils/power_iter_band.rs,269,cpu,impl,R-MASKCOIL-021,"The power steps of one band of rows: box-filtered covariance, products, restart, phase"
 crates/spectramr_io/src/coils/sense.rs,286,cpu,owner,R-MASKCOIL-024,SENSE g-factor and unfold on alias sets
 crates/spectramr_io/src/coils/tests.rs,238,cpu,test-support,R-MASKCOIL-018;R-MASKCOIL-019,"Coil kernel tests (compress, combine, misc)"
-crates/spectramr_io/src/coils/tests_calibrated.rs,184,cpu,test-support,R-MASKCOIL-023,Calibrated maps vs owner steps and plants
-crates/spectramr_io/src/coils/tests_calibrated_methods.rs,182,cpu,test-support,R-MASKCOIL-023;R-MASKCOIL-022,Calibrated rss/espirit branches
+crates/spectramr_io/src/coils/tests_calibrated.rs,181,cpu,test-support,R-MASKCOIL-023,Calibrated maps vs owner steps and plants
+crates/spectramr_io/src/coils/tests_calibrated_methods.rs,175,cpu,test-support,R-MASKCOIL-023;R-MASKCOIL-022,Calibrated rss/espirit branches
 crates/spectramr_io/src/coils/tests_dropout.rs,226,cpu,test-support,R-MASKCOIL-017,Dropout/subset tests
 crates/spectramr_io/src/coils/tests_espirit.rs,138,cpu,test-support,R-MASKCOIL-020,ESPIRiT tests
 crates/spectramr_io/src/coils/tests_espirit_dft.rs,111,cpu,test-support,R-MASKCOIL-020,RowDft vs loop and zgemm
 crates/spectramr_io/src/coils/tests_kspace.rs,195,cpu,test-support,R-MASKCOIL-019,K-space combine tests
-crates/spectramr_io/src/coils/tests_power_iter.rs,281,cpu,test-support,R-MASKCOIL-021,Power iteration vs f64 transcription
+crates/spectramr_io/src/coils/tests_power_iter.rs,295,cpu,test-support,R-MASKCOIL-021,Power iteration vs the local covariance and its largest eigenvector in f64
 crates/spectramr_io/src/coils/tests_sense.rs,136,cpu,test-support,R-MASKCOIL-024,SENSE tests
 crates/spectramr_io/src/collate/column.rs,243,cpu,owner,R-DATA-025,Single writer of one batch key into a caller-owned destination
 crates/spectramr_io/src/collate/finite.rs,145,cpu,owner,R-DATA-028,Non-finite/NaN count and message for the image collate
@@ -1342,10 +1345,10 @@ crates/spectramr_io/src/py/collate.rs,246,py,owner,R-PYAPI-054,Bindings of `coll
 crates/spectramr_io/src/py/collate_image.rs,292,py,impl,R-PYAPI-054,`collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of `ImageCollateStrategy.collate` and `SlabColl...
 crates/spectramr_io/src/py/collate_leaf.rs,174,py,impl,R-PYAPI-054,"The leaves the Python strategies call: the physics tensor rule, the graph collate's flat arrays, and the batch-exit precision check."
 crates/spectramr_io/src/py/collate_sequence.rs,108,py,impl,R-PYAPI-054,`collate_sequence`: the walk of `SequenceCollateStrategy.collate` over `collate::sequence`.
-crates/spectramr_io/src/py/csm_calibrated.rs,180,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
+crates/spectramr_io/src/py/csm_calibrated.rs,151,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
 crates/spectramr_io/src/py/csm_espirit_cuda.rs,104,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`,..."
-crates/spectramr_io/src/py/csm_power.rs,122,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`): the owner's seeded start and the host maps into a caller-owned out...
-crates/spectramr_io/src/py/csm_power_cuda.rs,117,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
+crates/spectramr_io/src/py/csm_power.rs,77,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`) into a caller-owned output
+crates/spectramr_io/src/py/csm_power_cuda.rs,119,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
 crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor argument read through `__cuda_array_interface__`: its address and the bytes it holds, after checking it is on the call..."
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,364,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
@@ -1461,7 +1464,7 @@ crates/spectramr_io/src/py/writers_h5_rewrite.rs,132,py,owner,R-PYAPI-020,"Pytho
 crates/spectramr_io/src/py/writers_webp.rs,93,py,owner,R-PYAPI-021,"Python surface of the WebP writer and the Pillow-compatible thumbnail (`core/webp_writer.rs`, `core/pil_resize.rs`): the array is bo..."
 crates/spectramr_io/src/rng/draw.rs,189,cpu,owner,R-SAMP-004,Variable-word-count draws on per-draw sub-streams.
 crates/spectramr_io/src/rng/id.rs,156,cpu,owner,R-SAMP-002,DrawId: the one spelling of a draw key.
-crates/spectramr_io/src/rng/mod.rs,53,cpu,glue,R-SAMP-003,Module wiring of seeds and streams.
+crates/spectramr_io/src/rng/mod.rs,49,cpu,glue,R-SAMP-003,Module wiring of seeds and streams.
 crates/spectramr_io/src/rng/mt19937.rs,81,cpu,owner,R-SAMP-032,MT19937 with init_genrand and init_by_array
 crates/spectramr_io/src/rng/normal.rs,102,cpu,owner,R-SAMP-005,"f32 Box-Muller normal fill, batched Philox."
 crates/spectramr_io/src/rng/normal64.rs,155,cpu,impl,R-SAMP-005,f64 Box-Muller normal fill with in-crate ln/sin/cos.
@@ -1481,8 +1484,6 @@ crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdl
 crates/spectramr_io/src/rng/tests_pyrandom.rs,50,cpu,test-support,R-SAMP-031,CPython golden words and shuffles
 crates/spectramr_io/src/rng/tests_replay.rs,156,cpu,test-support,R-SAMP-009,Replay refusal shape tests.
 crates/spectramr_io/src/rng/tests_tokens.rs,175,cpu,test-support,R-SAMP-002,Pinned tokens of every draw shape.
-crates/spectramr_io/src/rng/tests_torch_normal.rs,148,cpu,test-support,R-SAMP-006,torch_normal bitwise vs torch randn.
-crates/spectramr_io/src/rng/torch_normal.rs,184,cpu,owner,R-SAMP-006,Bitwise torch complex randn on CPU.
 crates/spectramr_io/src/rng/torch_perm.rs,65,cpu,owner,R-SAMP-007,Bitwise torch randperm on CPU.
 crates/spectramr_io/src/sample/args.rs,158,shared,owner,R-SAMP-010,"Args binding call values to a Spec, refusing bad ones."
 crates/spectramr_io/src/sample/args_read.rs,189,shared,impl,R-SAMP-010,Typed reads of Args and shared Meta readers.
@@ -1865,14 +1866,15 @@ crates/spectramr_io/src/solvers/splitting/tv.rs,113,shared,impl,R-SOLVERS-003,To
 crates/spectramr_io/src/solvers/splitting/tv_common.rs,39,shared,impl,R-SOLVERS-005,Parameters and quality checks the TV rows share
 crates/spectramr_io/src/solvers/splitting/tv_sense_admm.rs,66,shared,impl,R-SOLVERS-005,tv_sense_admm
 crates/spectramr_io/src/solvers/splitting/tv_sense_pdhg.rs,62,shared,impl,R-SOLVERS-005,tv_sense_pdhg
-crates/spectramr_io/src/solvers/tests.rs,222,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
+crates/spectramr_io/src/solvers/tests.rs,224,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
 crates/spectramr_io/src/solvers/tests_certificate.rs,236,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/solvers/tests_certificate_splitting.rs,245,shared,test-support,R-SOLVERS-004,"Certificates of the splitting rows, computed outside the solver"
 crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
-crates/spectramr_io/src/solvers/tests_honest.rs,271,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_honest.rs,202,shared,test-support,R-SOLVERS-004,"True residuals, empty items and step sizes"
 crates/spectramr_io/src/solvers/tests_inputs.rs,227,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
+crates/spectramr_io/src/solvers/tests_norm.rs,167,shared,test-support,R-SOLVERS-004,The estimated norm against operators of a given spectrum
 crates/spectramr_io/src/solvers/tests_ops.rs,248,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
 crates/spectramr_io/src/solvers/tests_refusals.rs,317,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,199,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
@@ -2187,7 +2189,7 @@ profile/_census_kernels.py,250,py,test-support,R-PYAPI-090,"Kernel-family cases 
 profile/_harness.py,205,py,owner,R-PYAPI-090,"Shared timing, environment stamping and result recording for the profile scenarios."
 profile/_scalene_top.py,55,py,test-support,R-PYAPI-090,"Rank the functions of a raw Scalene profile by CPU time, split Python / native / system."
 profile/backend_pair.py,278,py,test-support,R-PYAPI-090,"Every torchio-provided operation the data layer uses, under torchio and under data/volumes."
-profile/bench_csm_power_iter.py,115,py,test-support,R-PYAPI-090,Time the power-iteration coil maps against their owner on real M4Raw k-space.
+profile/bench_csm_power_iter.py,69,py,test-support,R-PYAPI-090,Time and peak memory of the power-iteration coil maps on the CPU and on a CUDA device.
 profile/bench_masks_t.py,105,py,test-support,R-PYAPI-090,"Time the timestep masks against the owner's per-sample loops, median of warm reps."
 profile/bench_nex.py,95,py,test-support,R-PYAPI-090,Time the registered NEX average of one real M4Raw subject against its owner.
 profile/bench_nex_knobs.py,112,py,test-support,R-PYAPI-090,Time the loader knobs of average_reps and the threaded file layer against their owners.
@@ -2266,11 +2268,11 @@ python/spectramr_io/cleanup/diffusion.py,99,py,owner,R-CLEANUP-005,Per-volume re
 python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift unringing of two k-space shares
 python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
 python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
-python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
-python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
+python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
+python/spectramr_io/csm_calibrated.py,216,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain

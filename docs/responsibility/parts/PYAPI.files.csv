@@ -61,10 +61,10 @@ crates/spectramr_io/src/py/collate.rs,246,py,owner,R-PYAPI-054,Bindings of `coll
 crates/spectramr_io/src/py/collate_image.rs,292,py,impl,R-PYAPI-054,`collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of `ImageCollateStrategy.collate` and `SlabColl...
 crates/spectramr_io/src/py/collate_leaf.rs,174,py,impl,R-PYAPI-054,"The leaves the Python strategies call: the physics tensor rule, the graph collate's flat arrays, and the batch-exit precision check."
 crates/spectramr_io/src/py/collate_sequence.rs,108,py,impl,R-PYAPI-054,`collate_sequence`: the walk of `SequenceCollateStrategy.collate` over `collate::sequence`.
-crates/spectramr_io/src/py/csm_calibrated.rs,180,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
+crates/spectramr_io/src/py/csm_calibrated.rs,151,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
 crates/spectramr_io/src/py/csm_espirit_cuda.rs,104,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`,..."
-crates/spectramr_io/src/py/csm_power.rs,122,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`): the owner's seeded start and the host maps into a caller-owned out...
-crates/spectramr_io/src/py/csm_power_cuda.rs,117,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
+crates/spectramr_io/src/py/csm_power.rs,77,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`) into a caller-owned output
+crates/spectramr_io/src/py/csm_power_cuda.rs,119,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
 crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor argument read through `__cuda_array_interface__`: its address and the bytes it holds, after checking it is on the call..."
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,364,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
@@ -167,7 +167,7 @@ profile/_census_kernels.py,250,py,test-support,R-PYAPI-090,"Kernel-family cases 
 profile/_harness.py,205,py,owner,R-PYAPI-090,"Shared timing, environment stamping and result recording for the profile scenarios."
 profile/_scalene_top.py,55,py,test-support,R-PYAPI-090,"Rank the functions of a raw Scalene profile by CPU time, split Python / native / system."
 profile/backend_pair.py,278,py,test-support,R-PYAPI-090,"Every torchio-provided operation the data layer uses, under torchio and under data/volumes."
-profile/bench_csm_power_iter.py,115,py,test-support,R-PYAPI-090,Time the power-iteration coil maps against their owner on real M4Raw k-space.
+profile/bench_csm_power_iter.py,69,py,test-support,R-PYAPI-090,Time and peak memory of the power-iteration coil maps on the CPU and on a CUDA device.
 profile/bench_masks_t.py,105,py,test-support,R-PYAPI-090,"Time the timestep masks against the owner's per-sample loops, median of warm reps."
 profile/bench_nex.py,95,py,test-support,R-PYAPI-090,Time the registered NEX average of one real M4Raw subject against its owner.
 profile/bench_nex_knobs.py,112,py,test-support,R-PYAPI-090,Time the loader knobs of average_reps and the threaded file layer against their owners.
@@ -229,10 +229,10 @@ profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writ
 pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
-python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
+python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
+python/spectramr_io/csm_calibrated.py,216,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain

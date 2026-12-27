@@ -1,6 +1,7 @@
-// Power-iteration coil maps (coils/power_iter.rs), compiled by NVRTC at run time. Every float
+// Coil maps from coil images, compiled by NVRTC at run time: the load and the box filter of the
+// power iteration (its steps are power_steps.cu), the unit-RSS step and the RSS maps. Every float
 // operation is written with an explicit-rounding intrinsic so no contraction moves a value off the
-// host's: given the host's coil images, these kernels reproduce its arithmetic bit for bit.
+// host's.
 typedef unsigned int u32;
 typedef unsigned long long u64;
 typedef long long i64;
@@ -52,25 +53,6 @@ __device__ __forceinline__ float2 xat(const float2* q, float s) {
     return make_float2(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
 }
 
-// The field's real plane of slice b at pixel p is f[b hw + p], its imaginary plane f[(B + b) hw + p].
-extern "C" __global__ void pi_first(const float2* z, const float2* v0, float* f, u32 b, u32 c, u32 h,
-                                    u32 w, float s) {
-    u64 hw = (u64)h * w;
-    FOR(i, (u64)b * hw) {
-        u64 bi = i / hw, p = i % hw;
-        u32 y = (u32)(p / w), x = (u32)(p % w);
-        const float2 *q = xfirst(z, bi, c, y, x, h, w), *start = v0 + i * c;
-        float ar = 0.0f, ai = 0.0f;
-        for (u32 ci = 0; ci < c; ++ci, q += hw) {
-            float2 xv = xat(q, s), v = start[ci];
-            ar = __fadd_rn(ar, __fadd_rn(__fmul_rn(xv.x, v.x), __fmul_rn(xv.y, v.y)));
-            ai = __fadd_rn(ai, __fsub_rn(__fmul_rn(xv.x, v.y), __fmul_rn(xv.y, v.x)));
-        }
-        f[i] = ar;
-        f[(u64)b * hw + i] = ai;
-    }
-}
-
 // scipy's correlate1d with equal weights `wt`, constant 0, along `axis` (2 columns, 1 rows) of
 // (planes, h, w): NI_Correlate1D's symmetric loop for odd k, its general loop for even k, float64.
 extern "C" __global__ void pi_corr(const float* src, float* dst, u32 planes, u32 h, u32 w, u32 axis,
@@ -97,75 +79,6 @@ extern "C" __global__ void pi_corr(const float* src, float* dst, u32 planes, u32
     }
 }
 
-// x_c s of one coil.
-__device__ __forceinline__ float2 times(float2 xv, float sr, float si) {
-    return make_float2(__fsub_rn(__fmul_rn(xv.x, sr), __fmul_rn(xv.y, si)),
-                       __fadd_rn(__fmul_rn(xv.x, si), __fmul_rn(xv.y, sr)));
-}
-
-// ||x s|| + eps of one pixel.
-__device__ __forceinline__ float den_of(const float2* q, u32 c, u64 hw, float s, float sr, float si,
-                                        float eps) {
-    float acc = 0.0f;
-    for (u32 ci = 0; ci < c; ++ci, q += hw) {
-        float2 v = times(xat(q, s), sr, si);
-        acc = __fadd_rn(acc, __fadd_rn(__fmul_rn(v.x, v.x), __fmul_rn(v.y, v.y)));
-    }
-    return __fadd_rn(__fsqrt_rn(acc), eps);
-}
-
-// One coil's share of inner = sum_c conj(x_c) (x_c s / den).
-__device__ __forceinline__ void add_inner(float2 xv, float sr, float si, float d, float* ar, float* ai) {
-    float2 v = times(xv, sr, si);
-    float ur = __fdiv_rn(v.x, d), ui = __fdiv_rn(v.y, d);
-    *ar = __fadd_rn(*ar, __fadd_rn(__fmul_rn(xv.x, ur), __fmul_rn(xv.y, ui)));
-    *ai = __fadd_rn(*ai, __fsub_rn(__fmul_rn(xv.x, ui), __fmul_rn(xv.y, ur)));
-}
-
-// The step of one pixel with its coils read once and held in registers (c <= N, unrolled, so the
-// array never reaches memory): the coil images are the step's traffic, and den needs them all
-// before the first quotient.
-template <u32 N> __device__ __forceinline__ float2 step_held(const float2* q, u32 c, u64 hw, float s,
-                                                             float sr, float si, float eps) {
-    float2 xv[N];
-    float acc = 0.0f, ar = 0.0f, ai = 0.0f;
-#pragma unroll
-    for (u32 ci = 0; ci < N; ++ci, q += hw) {
-        if (ci >= c) continue;
-        xv[ci] = xat(q, s);
-        float2 v = times(xv[ci], sr, si);
-        acc = __fadd_rn(acc, __fadd_rn(__fmul_rn(v.x, v.x), __fmul_rn(v.y, v.y)));
-    }
-    float d = __fadd_rn(__fsqrt_rn(acc), eps);
-#pragma unroll
-    for (u32 ci = 0; ci < N; ++ci)
-        if (ci < c) add_inner(xv[ci], sr, si, d, &ar, &ai);
-    return make_float2(ar, ai);
-}
-
-// The same with the coils read again for the quotients: any c.
-__device__ float2 step_reread(const float2* q, u32 c, u64 hw, float s, float sr, float si, float eps) {
-    float d = den_of(q, c, hw, s, sr, si, eps), ar = 0.0f, ai = 0.0f;
-    for (u32 ci = 0; ci < c; ++ci, q += hw) add_inner(xat(q, s), sr, si, d, &ar, &ai);
-    return make_float2(ar, ai);
-}
-
-// One step over s in place (each thread owns its pixel).
-extern "C" __global__ void pi_step(const float2* z, float* f, u32 b, u32 c, u32 h, u32 w, float s,
-                                   float eps) {
-    u64 hw = (u64)h * w;
-    FOR(i, (u64)b * hw) {
-        u64 bi = i / hw, p = i % hw;
-        const float2* q = xfirst(z, bi, c, (u32)(p / w), (u32)(p % w), h, w);
-        float sr = f[i], si = f[(u64)b * hw + i];
-        float2 a = c <= 4 ? step_held<4>(q, c, hw, s, sr, si, eps)
-                 : c <= 16 ? step_held<16>(q, c, hw, s, sr, si, eps)
-                           : step_reread(q, c, hw, s, sr, si, eps);
-        f[i] = a.x;
-        f[(u64)b * hw + i] = a.y;
-    }
-}
-
 // unit_coil_rss of one pixel's maps in place (coils/combine.rs): |s| summed in squares over
 // groups of 16 coils as reduce::rss_eps_threads, then each map times 1 / sqrt(sum + eps).
 __device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, float eps) {
@@ -182,32 +95,6 @@ __device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, flo
     for (u32 ci = 0; ci < c; ++ci) {
         float2 v = out[at + ci * hw];
         out[at + ci * hw] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
-    }
-}
-
-// The maps v_c = x_c s / den into out (B, C, H, W), unit-RSS normalised when `rss`.
-extern "C" __global__ void pi_final(const float2* z, const float* f, float2* out, u32 b, u32 c, u32 h,
-                                    u32 w, float s, float eps, u32 rss, float rss_eps) {
-    u64 hw = (u64)h * w;
-    FOR(i, (u64)b * hw) {
-        u64 bi = i / hw, p = i % hw;
-        u32 y = (u32)(p / w), x = (u32)(p % w);
-        float sr = f[i], si = f[(u64)b * hw + i];
-        const float2* q = xfirst(z, bi, c, y, x, h, w);
-        float d = den_of(q, c, hw, s, sr, si, eps);
-        for (u32 ci = 0; ci < c; ++ci, q += hw) {
-            float2 v = times(xat(q, s), sr, si);
-            out[(bi * c + ci) * hw + p] = make_float2(__fdiv_rn(v.x, d), __fdiv_rn(v.y, d));
-        }
-        if (rss) unit_rss(out, bi * c * hw + p, hw, c, rss_eps);
-    }
-}
-
-// num_iter = 0: the start (B, H, W, C) transposed to (B, C, H, W).
-extern "C" __global__ void pi_start_maps(const float2* v0, float2* out, u32 b, u32 c, u64 hw) {
-    FOR(i, (u64)b * hw) {
-        u64 bi = i / hw, p = i % hw;
-        for (u32 ci = 0; ci < c; ++ci) out[(bi * c + ci) * hw + p] = v0[i * c + ci];
     }
 }
 
