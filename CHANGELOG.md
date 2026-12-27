@@ -4,12 +4,17 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: TF32 and autocast of a training no longer reach the products of `spatial`, `cleanup`, `diffusion` and
+  `elastography`. Unguarded, a position on 300 voxels per axis would have been off by up to 0.12 voxels (factors rounded
+  as TF32 rounds them), in registration, warps and resampling with a displacement. The gradient of
+  `resample_to(displacement=)`, `jacobian` and `curl` is guarded as well (`exact_gradient.exactly`). With both
+  off every bit is the same.
 - `ScannerErrors(fat_suppression=FatPulse(...))`: a fat pulse with a bandwidth, by the Bloch equations, that misses fat and takes water
   where the field is off. A number stays the ideal suppression, with the same bits, and the default stays none.
 - Fixed: `torch.backends.cuda.matmul.allow_tf32` and autocast, as a training sets them, no longer reach the
   products of `method="tissues"` and `"shared"`, of the closed form of a volume and its flowing blood, of the running scan, the cine and its inflow, of the transform
   of straight lines and of the shim of a patient's field. From Ampere on, TF32 would have left them about three digits. With both off every bit is the same.
-  The other single-precision products are listed in `tests/exact_products_allowlist.txt`: in `spatial`, `cleanup`, `diffusion` and `elastography`.
+  What stays unguarded is listed in `tests/exact_products_allowlist.txt`, each with its reason.
 - `patient_field.carry_b0` gives the maps the off-resonance that the tissue makes (`TissueMaps.b0_hz`), so that it moves with the patient in every scan;
   `ScannerCondition.b0_hz` stays with the scanner, as before. `patient_b0` and `volume_b0` return the parts of the tissue
   and the shim (`parts=True`) and keep one shim over a breath (`shim_phase=`). Scans that do not use them keep their bits.

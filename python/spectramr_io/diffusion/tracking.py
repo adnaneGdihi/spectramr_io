@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.diffusion.sphere import degree_of, harmonics, hemisphere
+from spectramr_io.dispatch import exact_products
 from spectramr_io.spatial.grid import Grid
 
 TRACK = "diffusion:track"
@@ -102,20 +103,21 @@ def _walk(
     rows = torch.arange(w, device=start.device)
     p, v = start, first
     alive = (first != 0).any(1) & inside(start)
-    for i in range(steps):
-        if i % 8 == 0:
-            living = alive.nonzero()[:, 0]
-            if len(living) < len(rows):
-                rows, p, v, alive = rows[living], p[living], v[living], alive[living]
-            if len(rows) == 0:
-                break
-        new, ok = choose(p, v, rows, w)
-        q = p + new @ to_index.T  # LPS direction to a step in voxel indices
-        alive = alive & ok & inside(q)
-        p = torch.where(alive[:, None], q, p)
-        v = torch.where(alive[:, None], new, v)
-        path[rows, i] = p
-        count[rows] += alive
+    with exact_products(p):
+        for i in range(steps):
+            if i % 8 == 0:
+                living = alive.nonzero()[:, 0]
+                if len(living) < len(rows):
+                    rows, p, v, alive = rows[living], p[living], v[living], alive[living]
+                if len(rows) == 0:
+                    break
+            new, ok = choose(p, v, rows, w)
+            q = p + new @ to_index.T  # LPS direction to a step in voxel indices
+            alive = alive & ok & inside(q)
+            p = torch.where(alive[:, None], q, p)
+            v = torch.where(alive[:, None], new, v)
+            path[rows, i] = p
+            count[rows] += alive
     return path, count
 
 
@@ -249,24 +251,26 @@ def track_fod_run(
     # Drawn on the host so that CPU and CUDA use the same numbers.
     generator = torch.Generator().manual_seed(seed)
 
-    def draw(p: Any, allowed: Any, u: Any) -> tuple[Any, Any]:
+    def draw(p: Any, v: Any, u: Any) -> tuple[Any, Any]:
         flat, weight = _corners(p, size, bits)
         coef = (table[flat] * weight[..., None]).sum(1)
-        amp = coef @ basis.T
-        amp = torch.where(allowed & (amp > cutoff), amp, 0.0)
+        with exact_products(p):
+            amp = coef @ basis.T
+            allowed = amp > cutoff if v is None else (v @ sphere.T >= cosine) & (amp > cutoff)
+        amp = torch.where(allowed, amp, 0.0)
         total = amp.cumsum(1)
         at = torch.searchsorted(total, (u * total[:, -1])[:, None], right=True)[:, 0]
         return sphere[at.clamp(max=len(sphere) - 1)], total[:, -1] > 0
 
     def start(p: Any) -> Any:
         u = torch.rand(len(p), generator=generator).to(device)
-        direction, ok = draw(p, torch.ones(len(p), len(sphere), dtype=torch.bool, device=device), u)
+        direction, ok = draw(p, None, u)
         return torch.where(ok[:, None], direction, 0.0)
 
     def choose(p: Any, v: Any, rows: Any, width: int) -> tuple[Any, Any]:
         # The full width is drawn, so a walker's numbers do not depend on who else is alive.
         u = torch.rand(width, generator=generator).to(device)[rows]
-        return draw(p, v @ sphere.T >= cosine, u)
+        return draw(p, v, u)
 
     return _streamlines(
         "track_fod", fod, seeds, grid, mask, step, min_length, max_length, max_angle, start, choose

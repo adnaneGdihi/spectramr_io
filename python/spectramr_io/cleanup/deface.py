@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from spectramr_io import dispatch
+from spectramr_io.dispatch import exact_products
 from spectramr_io.spatial.brain import brain_mask
 from spectramr_io.spatial.grid import Grid
 from spectramr_io.spatial.sampling import voxel_points
@@ -42,7 +43,8 @@ def deface_run(
     normal = torch.tensor(
         [0.0, -math.cos(angle), -math.sin(angle)], dtype=torch.float32, device=volume.device
     )
-    height = voxel_points(grid, volume, grid.centre) @ normal
+    with exact_products(volume):
+        height = voxel_points(grid, volume, grid.centre) @ normal
     reach = torch.where(brain, height, -torch.inf).max()
     if not torch.isfinite(reach):  # one host read
         raise ValueError(f"{DEFACE}: the brain mask is empty")

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.spatial.similarity import cubic_weights
 
 __all__ = ["basis", "separable"]
@@ -26,6 +27,7 @@ def separable(x: Any, a: Any, b: Any, c: Any) -> Any:
     """``x`` ``(I, J, K)`` multiplied by one matrix along each axis: ``a`` is ``(X, I)``, and so on."""
     import torch
 
-    x = torch.einsum("xi,ijk->xjk", a, x)
-    x = torch.einsum("yj,xjk->xyk", b, x)
-    return torch.einsum("zk,xyk->xyz", c, x)
+    with exact_products(x):
+        x = torch.einsum("xi,ijk->xjk", a, x)
+        x = torch.einsum("yj,xjk->xyk", b, x)
+        return torch.einsum("zk,xyk->xyz", c, x)

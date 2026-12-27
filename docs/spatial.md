@@ -2,8 +2,10 @@
 
 Puts volumes on one grid, lays one scan over another, cuts out the brain, and carries a head scan to
 a template and an atlas' labels back. For research use. Every function runs on
-the device of its tensor, on the CPU and on CUDA. None is differentiable. The masks have not been
-validated for clinical use.
+the device of its tensor, on the CPU and on CUDA. The searches (`register`,
+`register_deformable`, `invert_displacement`, `brain_mask`) are not differentiable. `resample_to` with a `displacement`
+and `jacobian` are, in the displacement; the matrix products of that gradient are exact too where a training
+allows TF32 or autocasts. The masks have not been validated for clinical use.
 
 ```python
 import nibabel as nib, numpy as np, torch

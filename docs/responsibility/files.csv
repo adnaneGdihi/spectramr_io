@@ -2260,12 +2260,12 @@ python/spectramr_io/cine_inflow.py,414,py,impl,R-TWIN-007,Fresh blood in the sli
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
-python/spectramr_io/cleanup/bspline.py,31,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
-python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
+python/spectramr_io/cleanup/bspline.py,33,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
+python/spectramr_io/cleanup/deface.py,87,py,owner,R-CLEANUP-003,The plane against the brain mask
 python/spectramr_io/cleanup/diffusion.py,99,py,owner,R-CLEANUP-005,Per-volume registration and b-vector rotation
 python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift unringing of two k-space shares
 python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
-python/spectramr_io/cleanup/susceptibility.py,240,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
+python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
 python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
@@ -2279,15 +2279,16 @@ python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
 python/spectramr_io/diffusion/csd.py,154,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
 python/spectramr_io/diffusion/kurtosis.py,155,py,owner,R-SPATIAL-010,Kurtosis fit and maps.
 python/spectramr_io/diffusion/noddi.py,166,py,owner,R-SPATIAL-013,NODDI model and fit.
-python/spectramr_io/diffusion/peaks.py,56,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
+python/spectramr_io/diffusion/peaks.py,58,py,impl,R-SPATIAL-011,Maxima of the orientation distribution.
 python/spectramr_io/diffusion/sphere.py,66,py,impl,R-SPATIAL-010,Directions and even real spherical harmonics.
 python/spectramr_io/diffusion/table.py,99,py,impl,R-SPATIAL-010,The gradient table and voxel layout of a series.
 python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
-python/spectramr_io/diffusion/tracking.py,273,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
+python/spectramr_io/diffusion/tracking.py,277,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/dispatch.py,347,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/dispatch.py,348,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
-python/spectramr_io/elastography.py,181,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
+python/spectramr_io/elastography.py,183,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
+python/spectramr_io/exact_gradient.py,47,py,impl,R-PYAPI-081,Matrix products whose gradient runs under dispatch.exact_products too
 python/spectramr_io/fat_pulse.py,211,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
@@ -2414,18 +2415,18 @@ python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica n
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
 python/spectramr_io/spatial/__init__.py,58,py,glue,R-SPATIAL-001,The public names of spectramr_io.spatial
-python/spectramr_io/spatial/brain.py,225,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
-python/spectramr_io/spatial/deformable.py,203,py,owner,R-SPATIAL-004,"Demons and local-correlation displacement, its inverse, intensity matching and Jacobian"
+python/spectramr_io/spatial/brain.py,227,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
+python/spectramr_io/spatial/deformable.py,206,py,owner,R-SPATIAL-004,"Demons and local-correlation displacement, its inverse, intensity matching and Jacobian"
 python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
 python/spectramr_io/spatial/labels.py,139,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
 python/spectramr_io/spatial/local_correlation.py,41,py,impl,R-SPATIAL-004,Local correlation of two volumes and its slope
 python/spectramr_io/spatial/mask_tools.py,173,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
-python/spectramr_io/spatial/normalise.py,165,py,owner,R-SPATIAL-007,to_template and the result that maps both ways
-python/spectramr_io/spatial/register.py,272,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
+python/spectramr_io/spatial/normalise.py,167,py,owner,R-SPATIAL-007,to_template and the result that maps both ways
+python/spectramr_io/spatial/register.py,276,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
 python/spectramr_io/spatial/resample.py,62,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
-python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
-python/spectramr_io/spatial/similarity.py,79,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
+python/spectramr_io/spatial/sampling.py,84,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
+python/spectramr_io/spatial/similarity.py,83,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
 python/spectramr_io/testing/ge.py,93,py,test-support,R-CORE-147,Synthetic P-files for tests
 python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests

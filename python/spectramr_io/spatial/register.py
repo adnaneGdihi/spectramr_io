@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import dispatch
+from spectramr_io.dispatch import exact_products
+from spectramr_io.exact_gradient import exactly
 from spectramr_io.spatial.grid import Grid
 from spectramr_io.spatial.matrices import as_matrix
 from spectramr_io.spatial.sampling import sample, to_index
@@ -96,7 +98,8 @@ def with_slope(x: Any, grid: Grid) -> Any:
         for a, n in enumerate(grid.size)
     ]
     back = torch.as_tensor(np.linalg.inv(grid.matrix[:3, :3]), dtype=x.dtype, device=x.device)
-    return torch.cat((x[None], torch.einsum("axyz,ab->bxyz", torch.stack(d), back)))
+    slope = exactly(lambda v: torch.einsum("axyz,ab->bxyz", v, back), torch.stack(d))
+    return torch.cat((x[None], slope))
 
 
 def _mass_centre(x: Any, grid: Grid) -> np.ndarray:
@@ -136,12 +139,13 @@ def _slope(kind: str, metric: Any, p: Any, moving: Any, to: Any, a: Any, t: Any)
     (as mm at the head's edge) and a shift, and the overlap. Too little overlap scores ``-inf``."""
     import torch
 
-    q = torch.einsum("bij,nj->bni", a.float(), p)
-    got, inside = sample(moving, to(q + t[:, None].float()))
-    value, rate = metric(got[0], inside)
-    share = inside.double().mean(1)
-    pull = rate[..., None] * got[1:].permute(1, 2, 0)
-    g = torch.einsum("bni,bnj->bij", pull, q).double() / _RADIUS
+    with exact_products(p):
+        q = torch.einsum("bij,nj->bni", a.float(), p)
+        got, inside = sample(moving, to(q + t[:, None].float()))
+        value, rate = metric(got[0], inside)
+        share = inside.double().mean(1)
+        pull = rate[..., None] * got[1:].permute(1, 2, 0)
+        g = torch.einsum("bni,bnj->bij", pull, q).double() / _RADIUS
     if kind == "translation":
         g = torch.zeros_like(g)
     elif kind == "rigid":

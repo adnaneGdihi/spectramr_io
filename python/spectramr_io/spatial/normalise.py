@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.spatial.deformable import invert_displacement, jacobian, register_deformable
 from spectramr_io.spatial.grid import Grid
 from spectramr_io.spatial.labels import transfer_labels
@@ -78,7 +79,8 @@ def _inverse(matrix: np.ndarray, displacement: Any, template_grid: Grid, scan_gr
     c = scan_grid.centre
     at = to_index(voxel_points(scan_grid, back, c), template_grid, invert(matrix), c)
     turn = torch.as_tensor(matrix[:3, :3], dtype=back.dtype, device=back.device)
-    return torch.einsum("ab,bxyz->axyz", turn, sample(back, at)[0])
+    with exact_products(back):
+        return torch.einsum("ab,bxyz->axyz", turn, sample(back, at)[0])
 
 
 def _check_volume(mask: Any, grid: Grid, what: str) -> None:

@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from spectramr_io.diffusion.sphere import degree_of, harmonics, hemisphere
+from spectramr_io.dispatch import exact_products
 
 PEAKS = "diffusion:peaks"
 #: Directions searched (about 3.7 degrees apart) and the neighbours a maximum must reach.
@@ -40,17 +41,18 @@ def peaks_run(
     f = fod.reshape(n, -1).T.float()
     dirs = torch.as_tensor(hemisphere(DIRECTIONS), dtype=torch.float32, device=fod.device)
     basis = harmonics(dirs, lmax).float()
-    near = (dirs @ dirs.T).abs().topk(NEIGHBOURS + 1).indices
-    out = torch.zeros(len(f), count, 3, device=fod.device)
-    for start in range(0, len(f), 8192):
-        amp = torch.nan_to_num(f[start : start + 8192] @ basis.T)
-        maximum = amp >= amp[:, near].amax(-1)
-        floor = relative * amp.amax(1, keepdim=True)
-        left = torch.where(maximum & (amp > floor) & (amp > 0), amp, 0.0)
-        for k in range(count):
-            value, at = left.max(1)
-            chosen = dirs[at]
-            out[start : start + 8192, k] = chosen * value[:, None]
-            close = (chosen @ dirs.T).abs() >= math.cos(math.radians(separation))
-            left = torch.where(close, 0.0, left)
+    with exact_products(f):
+        near = (dirs @ dirs.T).abs().topk(NEIGHBOURS + 1).indices
+        out = torch.zeros(len(f), count, 3, device=fod.device)
+        for start in range(0, len(f), 8192):
+            amp = torch.nan_to_num(f[start : start + 8192] @ basis.T)
+            maximum = amp >= amp[:, near].amax(-1)
+            floor = relative * amp.amax(1, keepdim=True)
+            left = torch.where(maximum & (amp > floor) & (amp > 0), amp, 0.0)
+            for k in range(count):
+                value, at = left.max(1)
+                chosen = dirs[at]
+                out[start : start + 8192, k] = chosen * value[:, None]
+                close = (chosen @ dirs.T).abs() >= math.cos(math.radians(separation))
+                left = torch.where(close, 0.0, left)
     return out.movedim(0, -1).reshape(count, 3, *spatial)

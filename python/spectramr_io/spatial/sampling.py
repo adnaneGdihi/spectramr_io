@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
+from spectramr_io.exact_gradient import exactly
 from spectramr_io.spatial.grid import Grid
 
 __all__ = ["index_points", "sample", "to_index", "voxel_points", "warp_field"]
@@ -47,7 +49,9 @@ def index_points(grid: Grid, like: Any) -> Any:
 def voxel_points(grid: Grid, like: Any, centre: np.ndarray) -> Any:
     """LPS mm of every voxel relative to ``centre``, float32 ``(X, Y, Z, 3)``."""
     m = grid.matrix
-    return index_points(grid, like) @ _tensor(m[:3, :3].T, like) + _tensor(m[:3, 3] - centre, like)
+    turn, shift = _tensor(m[:3, :3].T, like), _tensor(m[:3, 3] - centre, like)
+    with exact_products(like):
+        return index_points(grid, like) @ turn + shift
 
 
 def to_index(points: Any, grid: Grid, transform: np.ndarray, centre: np.ndarray) -> Any:
@@ -55,7 +59,8 @@ def to_index(points: Any, grid: Grid, transform: np.ndarray, centre: np.ndarray)
     relative to ``centre``. The matrices are combined in float64."""
     m = np.linalg.inv(grid.matrix) @ transform
     shift = m[:3, :3] @ centre + m[:3, 3]
-    return points @ _tensor(m[:3, :3].T, points) + _tensor(shift, points)
+    turn = _tensor(m[:3, :3].T, points)
+    return exactly(lambda x: x @ turn, points) + _tensor(shift, points)
 
 
 def warp_field(

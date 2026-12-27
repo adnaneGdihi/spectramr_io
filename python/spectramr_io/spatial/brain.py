@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import dispatch
+from spectramr_io.dispatch import exact_products
 from spectramr_io.spatial.grid import Grid
 from spectramr_io.spatial.mask_tools import _filled, _largest
 from spectramr_io.spatial.sampling import sample
@@ -157,15 +158,16 @@ def _filled_surface(v: Any, tris: Any, step: Any, size: tuple[int, ...]) -> Any:
     top = torch.tensor(size, device=v.device) - 1
     out = torch.zeros(size, dtype=torch.bool, device=v.device)
     n, done, longest = 4, -1.0, float(span.max())
-    while done < longest:  # by size, so one large triangle does not set the points of all
-        some = corners[(span > done) & (span <= n / 2)]
-        i, j = torch.meshgrid(*[torch.arange(n + 1, device=v.device)] * 2, indexing="ij")
-        keep = i + j <= n
-        i, j = i[keep] / n, j[keep] / n
-        at = torch.einsum("pk,tkc->tpc", torch.stack((i, j, 1 - i - j), 1), some).reshape(-1, 3)
-        at = torch.minimum(at.round().long().clamp(min=0), top)
-        out[at[:, 0], at[:, 1], at[:, 2]] = True
-        n, done = 2 * n, n / 2
+    with exact_products(v):
+        while done < longest:  # by size, so one large triangle does not set the points of all
+            some = corners[(span > done) & (span <= n / 2)]
+            i, j = torch.meshgrid(*[torch.arange(n + 1, device=v.device)] * 2, indexing="ij")
+            keep = i + j <= n
+            i, j = i[keep] / n, j[keep] / n
+            at = torch.einsum("pk,tkc->tpc", torch.stack((i, j, 1 - i - j), 1), some).reshape(-1, 3)
+            at = torch.minimum(at.round().long().clamp(min=0), top)
+            out[at[:, 0], at[:, 1], at[:, 2]] = True
+            n, done = 2 * n, n / 2
     return _largest(_filled(out))
 
 
