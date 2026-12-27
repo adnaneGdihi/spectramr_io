@@ -178,7 +178,7 @@ pub fn calibrated_threads<T: CalReal>(
 where
     Complex<T>: Elem<R = T>,
 {
-    let n = super::power_iter::check(shape, &cal.power_iter())?;
+    let n = super::power_iter::check_shape(shape)?;
     let [_, c, h, w] = shape;
     let win = cal.window(h, w)?;
     if kspace.len() != n || out.len() != n {

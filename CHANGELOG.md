@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.1]
+
 - Fixed: the root-sum-of-squares coil maps (`csm_calibrated.estimate_smaps_calibrated(method="rss")`) were the central 28 pixels
   of the coil images stretched over the whole field of view, so each map had the wrong geometry: on a simulated head the coil
   vectors were off by 33 degrees (RMS). They are now the coil images of the central `acs_size` square of k-space under a Hann window,

@@ -35,6 +35,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/reduce.cuh"),
+        include_str!("../runtime/cplx.cuh"),
         include_str!("power_iter.cu"),
         include_str!("power_steps.cu")
     ),
@@ -55,18 +56,27 @@ pub(super) static MODULE: Module = Module {
     ],
 };
 
-/// The byte offset behind the coil images, where cuFFT's work area and then the steps' room lie (the
-/// transform is done before the steps begin), and the total.
+/// The byte offset behind the coil images, where cuFFT's work area and then the `after` bytes of the
+/// steps lie (the transform is done before the steps begin), and the total.
 fn layout(
     l: &Launch,
     device: i32,
-    shape: [usize; 4],
-    kernel_size: usize,
+    [b, c, h, w]: [usize; 4],
+    after: usize,
 ) -> Result<(usize, usize)> {
-    let [b, c, h, w] = shape;
     let img = aligned(b * c * h * w * 8);
     let fft = aligned(plan::work_bytes(l, device, h, w, b * c)?);
-    Ok((img, img + fft.max(steps::room(shape, kernel_size)?.bytes)))
+    Ok((img, img + fft.max(after)))
+}
+
+/// Refuses a workspace `(address, bytes)` that cannot hold the `need` bytes of the maps.
+fn fits((at, bytes): (u64, usize), need: usize) -> Result<()> {
+    if bytes < need || !at.is_multiple_of(256) {
+        return Err(Error::Value(format!(
+            "coil map workspace of {bytes} bytes at {at:#x}, the maps need {need} bytes 256-aligned"
+        )));
+    }
+    Ok(())
 }
 
 /// Workspace bytes of the maps of complex64 `(B, C, H, W)` k-space on `device`.
@@ -77,7 +87,7 @@ pub fn workspace(shape: [usize; 4], kernel_size: usize, device: i32, stream: u64
     };
     check(shape, &p)?;
     let l = Launch::new(&MODULE, device, stream)?;
-    layout(&l, device, shape, kernel_size).map(|y| y.1)
+    layout(&l, device, shape, steps::room(shape, kernel_size)?.bytes).map(|y| y.1)
 }
 
 /// What the calibrated path folds into the load and the steps: the kept ACS block, the log
@@ -202,13 +212,8 @@ fn run(
 ) -> Result<()> {
     check(shape, p)?;
     let l = Launch::new(&MODULE, device, stream)?;
-    let (rest, bytes) = layout(&l, device, shape, p.kernel_size)?;
-    if work.1 < bytes || !work.0.is_multiple_of(256) {
-        return Err(Error::Value(format!(
-            "power-iteration workspace of {} bytes at {:#x}, the maps need {bytes} bytes 256-aligned",
-            work.1, work.0
-        )));
-    }
+    let (rest, bytes) = layout(&l, device, shape, steps::room(shape, p.kernel_size)?.bytes)?;
+    fits(work, bytes)?;
     let rest = (work.0 + rest as u64, work.1 - rest);
     images(&l, device, (kspace, work.0), shape, fold, rest)?;
     steps::run(&l, (work.0, out, rest.0), shape, p, fold)
