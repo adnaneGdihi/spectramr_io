@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from spectramr_io import scanner_errors
+from spectramr_io.dispatch import exact_products
 from spectramr_io.scanner_factor import skeleton
 from spectramr_io.scanner_tissue_check import echoes
 
@@ -240,7 +241,9 @@ def _fitted(
     draw = torch.Generator().manual_seed(1)
     for width in _SKETCHES:
         mixed = torch.randn((table.shape[1], width), generator=draw).to(table) / math.sqrt(width)
-        chosen, error = skeleton((table @ mixed).to(torch.complex128), tolerance, 3 * width // 8)
+        with exact_products(table):
+            mixed = table @ mixed
+        chosen, error = skeleton(mixed.to(torch.complex128), tolerance, 3 * width // 8)
         if error <= tolerance:
             break
     # Small, so solved on the host in double precision: rows = lower @ basis.
@@ -258,12 +261,13 @@ def _fitted(
     size = max(1, _CHUNK // (nx * wide))
     for first in range(0, len(held), size):
         now = torch.arange(first, min(first + size, len(held)), device=order.device)
-        after = torch.einsum("gmcr,crn->grmn", rows.factor(seen, now, every, few), inverse)
         mine = (group >= first) & (group < first + size)
         at, where = group[mine] - first, place[mine]
         side = weights.new_zeros((len(now), int(held[now].max()), len(picked)))
         side[at, where] = start[order[mine]]
-        weights[order[mine]] = (side @ after.flatten(2))[at, where].unflatten(1, (nx, -1))
+        with exact_products(side):
+            after = torch.einsum("gmcr,crn->grmn", rows.factor(seen, now, every, few), inverse)
+            weights[order[mine]] = (side @ after.flatten(2))[at, where].unflatten(1, (nx, -1))
     at_row, at_sample = some[chosen // len(samples)], samples[chosen % len(samples)]
     # In every cell, in parts: a row of a moving object holds its coils too.
     some = torch.arange(len(at_row), device=order.device)
@@ -271,7 +275,8 @@ def _fitted(
     images = [
         rows.image(seen, at_row[v], at_sample[v], cells, True) for v in some.split(max(1, wide))
     ]
-    return torch.einsum("nm,mcr->ncr", mix, torch.cat(images)), weights
+    with exact_products(mix):
+        return torch.einsum("nm,mcr->ncr", mix, torch.cat(images)), weights
 
 
 def expansion(seen: Seen, rows: Rows, cells: Cells, check: Any) -> tuple[Any, Any, float]:

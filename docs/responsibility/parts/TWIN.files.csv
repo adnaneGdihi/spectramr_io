@@ -52,7 +52,7 @@ crates/spectramr_io/src/patient/cartilage.rs,100,cpu,impl,R-TWIN-003,Focal carti
 crates/spectramr_io/src/patient/draw.rs,98,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
 crates/spectramr_io/src/patient/heart.rs,275,cpu,impl,R-TWIN-003,Short-axis heart and infarct
 crates/spectramr_io/src/patient/knee.rs,176,cpu,impl,R-TWIN-003,The analytic knee
-crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/mod.rs,310,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/prostate.rs,119,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
@@ -69,7 +69,7 @@ crates/spectramr_io/src/patient/ventricle.rs,270,cpu,impl,R-TWIN-003,"The left v
 crates/spectramr_io/src/patient/ventricle_tests.rs,133,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/patient/wall.rs,139,cpu,impl,R-TWIN-003,"The wall of a ventricle between rest and motion, painted and summed"
 crates/spectramr_io/src/pulseq/design.rs,78,cpu,impl,R-TWIN-009,Event design on the writer's rasters (times in microseconds)
-crates/spectramr_io/src/pulseq/distort.rs,135,cpu,impl,R-TWIN-009,Gradient errors on the played waveform
+crates/spectramr_io/src/pulseq/distort.rs,261,cpu,impl,R-TWIN-009,Gradient errors on the played waveform
 crates/spectramr_io/src/pulseq/emit.rs,98,cpu,impl,R-TWIN-009,A block list rendered as a signed 1.5.0 text file
 crates/spectramr_io/src/pulseq/events.rs,223,cpu,impl,R-TWIN-009,The event tables
 crates/spectramr_io/src/pulseq/ext.rs,89,cpu,impl,R-TWIN-009,[EXTENSIONS]
@@ -120,11 +120,11 @@ python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a mea
 python/spectramr_io/measured_noise.py,75,py,impl,R-TWIN-020,Noise a later scan still has to add
 python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image with its contrast frozen
 python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
-python/spectramr_io/nufft_3d.py,179,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
+python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,308,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_motion.py,306,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
-python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of the gas in a patient
+python/spectramr_io/patient_susceptibility.py,282,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices

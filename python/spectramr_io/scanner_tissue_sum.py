@@ -11,6 +11,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.nufft_3d import phasor, points_of
 from spectramr_io.scanner_tissue_check import Check, accepted
 from spectramr_io.scanner_tissue_direct import images_of, summed, worth
@@ -157,7 +158,8 @@ def _part(
     check = Check(seen, rows, cells, readout, *fitted, place, peak)
     images, weights, left = expansion(seen, rows, cells, check)
     if between is not None:
-        weights = torch.einsum("st,rtn->rsn", on(between).to(weights), weights)
+        with exact_products(weights):
+            weights = torch.einsum("st,rtn->rsn", on(between).to(weights), weights)
     if seen.poses is None:
         images = images * seen.fields(None, cells)[1][0]
     weights = weights * share[..., None]
@@ -189,7 +191,8 @@ def _part(
         volume[:, :, cells.index] = held
         terms = points.lines(mine).forward(volume.flatten(0, 1).unflatten(1, shape))
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
-        samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
+        with exact_products(terms):
+            samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
     _add_up(out, samples, readout, _HELD)
     return left * check.peak, check.peak, len(images)
 
@@ -260,7 +263,8 @@ class _Folded:
         # A product, as ``index_add_`` has no fixed order on a GPU.
         member = torch.zeros((pair.shape[1], len(of)), dtype=weights.dtype, device=k.device)
         member[of, torch.arange(len(of), device=k.device)] = 1.0
-        total = (member @ weights.flatten(1)).unflatten(1, weights.shape[1:])
+        with exact_products(weights):
+            total = (member @ weights.flatten(1)).unflatten(1, weights.shape[1:])
         self._weights = total.permute(2, 0, 1).contiguous()
         self._ey, self._ex = (
             phasor(v, n, c)
@@ -270,7 +274,8 @@ class _Folded:
 
     def samples(self, volumes: Any) -> Any:
         """``(coil, line, sample)`` of ``volumes`` ``(image, coil, 1, h, w)``."""
-        lines = self._ey @ (volumes[:, :, 0] @ self._ex.T)
+        with exact_products(volumes):
+            lines = self._ey @ (volumes[:, :, 0] @ self._ex.T)
         return (lines * self._weights[:, None]).sum(0)
 
 

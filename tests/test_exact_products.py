@@ -1,0 +1,120 @@
+"""The library's float32 and complex64 products stay exact where a training allows TF32 or autocasts.
+A card before Ampere has no TF32 and shows no error, so what is looked at is the setting each product
+runs under."""
+
+import contextlib
+import dataclasses
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+from spectramr_io import dispatch, nufft_3d, patient_susceptibility, scanner_tissue_sum
+from spectramr_io import patient_twin as pt
+from spectramr_io.scanner_errors import ScannerErrors
+from spectramr_io.scanner_twin import play
+from test_exact_products_scan import PKG, products
+from test_scanner_tissue import echo_lines, head, moved, patient, put
+from test_scanner_tissue_direct import NONE, direct, run
+from torch.utils._python_dispatch import TorchDispatchMode
+
+DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
+MODULES = (
+    "nufft_3d.py",
+    "patient_susceptibility.py",
+    "scanner_tissue_check.py",
+    "scanner_tissue_fit.py",
+    "scanner_tissue_sum.py",
+)
+KERNELS = {"mm", "bmm", "addmm", "baddbmm", "mv", "addmv"}
+SINGLE = {torch.float32, torch.complex64, torch.float16, torch.bfloat16, torch.complex32}
+
+
+class Spy(TorchDispatchMode):
+    """``{(module, line): exact}`` of the products of :data:`MODULES` in single precision or less."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen = {}
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        own = [a for a in args if isinstance(a, torch.Tensor)]
+        if func.overloadpacket.__name__ in KERNELS and own[-1].dtype in SINGLE:
+            frame = sys._getframe(1)
+            while frame is not None and Path(frame.f_code.co_filename).name not in MODULES:
+                frame = frame.f_back
+            if frame is not None:
+                exact = own[-1].dtype in (torch.float32, torch.complex64)
+                exact &= not torch.backends.cuda.matmul.allow_tf32
+                place = (Path(frame.f_code.co_filename).name, frame.f_lineno)
+                self.seen[place] = self.seen.get(place, True) and exact
+        return func(*args, **(kwargs or {}))
+
+
+def guarded():
+    """``(module, first line, last line)`` of every product under the guard in :data:`MODULES`."""
+    every = ((name, products((PKG / name).read_text())) for name in MODULES)
+    return {(name, a, b) for name, rows in every for _, a, b, held in rows if held}
+
+
+def straight(device):
+    """Two lines along x, ``k`` in cycles per cell, and an object of one layer for them."""
+    along = torch.arange(-4, 4) / 8.0
+    k = torch.stack(
+        [torch.zeros(2, 8), torch.tensor([[0.0], [0.125]]).expand(2, 8), along.expand(2, 8)]
+    )
+    return k.double().to(device), torch.ones(1, 1, 8, 8, dtype=torch.complex64, device=device)
+
+
+def scenes(device, monkeypatch):
+    shape, centre, (k, x) = (1, 8, 8), (0.0, 4.0, 4.0), straight(device)
+    scanner_tissue_sum.points_of(k, shape, centre).forward(x)
+    weights = torch.ones(2, 8, 1, dtype=torch.complex64, device=device)
+    scanner_tissue_sum._Folded(k, shape, centre, weights, [0, 1]).samples(x[None])
+    seq = echo_lines()
+    still = put(dataclasses.replace(head(), errors=ScannerErrors()), device)
+    turned = put(dataclasses.replace(head(), errors=ScannerErrors(motion=moved(seq))), device)
+    for scanner in (still, turned):
+        play(
+            seq, put(patient(), device), scanner, matrix=(16, 16), noise_seed=None, method="tissues"
+        )
+    with monkeypatch.context() as patch:
+        patch.setattr(direct, "_CELLS_OF_IMAGE", NONE)
+        run(device, 0.0)
+    spec = pt.PatientSpec("brain", "healthy", 3)
+    size = {"matrix": 16, "fov_mm": 224.0, "field_t": 3.0, "device": device}
+    patient_susceptibility.patient_b0(spec, **size)
+    patient_susceptibility.volume_b0(spec, **size, slices=2, slice_mm=5.0)
+
+
+@pytest.fixture
+def training(request):
+    """The two settings of a training that touch float32 products."""
+    device, flags = request.param, torch.backends.cuda.matmul
+    before, flags.allow_tf32 = flags.allow_tf32, True
+    try:
+        with torch.autocast(device, dtype=torch.bfloat16 if device == "cpu" else torch.float16):
+            yield device
+        assert flags.allow_tf32
+    finally:
+        flags.allow_tf32 = before
+
+
+@pytest.mark.parametrize("training", DEVICES, indirect=True)
+def test_the_guard_is_active_at_every_place(training, monkeypatch):
+    with Spy() as spy:
+        scenes(training, monkeypatch)
+    assert not sorted(place for place, exact in spy.seen.items() if not exact)
+    ran = {(m, a, b) for m, a, b in guarded() if any(n == m and a <= at <= b for n, at in spy.seen)}
+    assert not sorted(guarded() - ran)  # a place no scene reaches is not tested
+
+
+@pytest.mark.parametrize("training", ["cpu"], indirect=True)
+def test_the_spy_sees_a_guard_that_is_gone(training, monkeypatch):
+    monkeypatch.setattr(nufft_3d, "exact_products", lambda t: contextlib.nullcontext())
+    k, x = straight(training)
+    points = scanner_tissue_sum.points_of(k, (1, 8, 8), (0.0, 4.0, 4.0))
+    with Spy() as spy:
+        points.forward(x)
+    assert spy.seen and not any(spy.seen.values())
+    assert dispatch.exact_products is not nufft_3d.exact_products

@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: `torch.backends.cuda.matmul.allow_tf32` and autocast, as a training sets them, no longer reach the
+  products of `method="tissues"` and `"shared"`, of the transform of straight lines and of the shim of a patient's
+  field. From Ampere on, TF32 would have left them about three digits. With both off every bit is the same.
+  The other single-precision products are listed in `tests/exact_products_allowlist.txt`: the closed form, flow,
+  the running scan, the noise of the functional series, and in `spatial`, `cleanup` and `diffusion`.
 - Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
   100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
   in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one

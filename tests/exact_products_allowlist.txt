@@ -1,0 +1,100 @@
+# Matrix products outside of dispatch.exact_products: <module>.py::<function> <how many> <reason>.
+# open: seen in single precision on a GPU in the tests, or read so in the source, and not guarded yet. Guard it and delete the entry.
+# Shrink only: the scan fails on an entry with more products than the function has.
+blood_flow.py::blood_flow_factors 2 NumPy
+cleanup/bspline.py::separable 3 open: float32
+cleanup/deface.py::deface_run 1 open: float32, positions
+cleanup/susceptibility.py::_penalty 1 open: float32
+cleanup/susceptibility.py::_fit 1 open: float32
+diffusion/csd.py::response_run 1 no single precision seen in the tests
+diffusion/csd.py::csd_run 5 no single precision seen in the tests
+diffusion/kurtosis.py::_chunk 3 no single precision seen in the tests
+diffusion/noddi.py::_watson 1 no single precision seen in the tests
+diffusion/noddi.py::_signals 1 no single precision seen in the tests
+diffusion/noddi.py::noddi_run 2 no single precision seen in the tests
+diffusion/peaks.py::peaks_run 3 open: float32
+diffusion/table.py::log_tensor 1 no single precision seen in the tests
+diffusion/table.py::_fsl_frame 1 NumPy
+diffusion/table.py::fsl_to_lps 1 NumPy
+diffusion/table.py::lps_to_fsl 1 NumPy
+diffusion/tracking.py::_walk 1 open: float32, positions
+diffusion/tracking.py::track_fod_run.draw 1 open: float32
+diffusion/tracking.py::track_fod_run.choose 1 open: float32
+elastography.py::_along 1 open: float32
+flow_edge.py::Edges.lost 2 double precision
+flow_edge.py::beyond_columns 3 NumPy
+fmri/glm.py::GLMFit._spread 1 no single precision seen in the tests
+fmri/glm.py::GLMFit.f_contrast 1 no single precision seen in the tests
+fmri/glm.py::_ratio_curve 3 double precision
+fmri/glm.py::fit_glm 11 double precision
+fmri/group.py::GroupFit.contrast 1 no single precision seen in the tests
+fmri/group.py::GroupFit.f_contrast 3 no single precision seen in the tests
+fmri/group.py::_weighted 3 no single precision seen in the tests
+fmri/motion.py::motion_parameters 2 NumPy
+fmri/permutation.py::sign_flip_test.statistic 1 double precision
+fmri/quality.py::seed_correlation 3 double precision
+functional_basis.py::frames 2 open: complex64
+functional_components.py::voxel_truth 1 double precision
+functional_noise.py::NoiseDraw.ratio_map 1 open: float32
+functional_noise.py::_course 1 NumPy
+functional_noise.py::_patterns 1 double precision
+functional_paradigm.py::region_courses 1 NumPy
+functional_regions.py::truth_maps 1 open: float32
+growth_grid.py::cell_average 2 no single precision seen in the tests
+measured_fit.py::fit_contrasts 1 no single precision seen in the tests
+measured_labels.py::object_from_labels 3 no single precision seen in the tests
+measured_search.py::_refine 2 no single precision seen in the tests
+measures/organ.py::_weights 2 NumPy
+measures/organ.py::_one 3 no single precision seen in the tests
+measures/organ.py::_one.widths 2 no single precision seen in the tests
+measures/wall.py::wall_thickness 3 no single precision seen in the tests
+measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
+patient_susceptibility.py::volume_b0 3 no single precision seen in the tests
+repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
+running_errors.py::bent_steady 1 open: complex64
+running_order.py::_eddies 1 NumPy
+running_order.py::play_ordered 1 open: complex64
+running_slice.py::nodes 1 double precision
+scanner_closed.py::_kspace 4 open: complex64
+scanner_errors.py::rotation 1 NumPy
+scanner_errors.py::_small_tip 1 NumPy
+scanner_errors.py::moved_fields 1 no single precision seen in the tests
+scanner_factor.py::Factor.at 2 double precision
+scanner_factor.py::Factor._maxwell 1 no single precision seen in the tests
+scanner_factor.py::skeleton 1 open: complex64 where the caller passes it
+scanner_factor.py::_followed 3 open: complex64 where the caller passes it
+scanner_flow.py::closed_changes.seen 1 no single precision seen in the tests
+scanner_flow.py::closed_changes 7 open: complex64 (4 of them; the phases are double precision)
+scanner_flow.py::_factors 1 double precision
+scanner_lines.py::_expanded 1 open: complex64
+scanner_lines.py::_unseen 1 open: complex64
+scanner_lines.py::played_kspace 3 open: complex64 (the last one; the positions are double precision)
+scanner_running.py::_weights 1 no single precision seen in the tests
+scanner_running.py::_steady 3 open: complex64
+scanner_running.py::_started 2 no single precision seen in the tests
+scanner_running.py::_first 2 open: complex64
+scanner_steady.py::coherences 2 double precision
+scanner_tissue_check.py::echoes 1 double precision
+scanner_tissue_direct.py::summed 1 double precision
+scanner_tissue_fit.py::Seen.fields 2 double precision
+scanner_tissue_fit.py::Seen.before 1 no single precision seen in the tests
+scanner_tissue_sum.py::_part 2 double precision
+scanner_volume.py::_warp 1 no single precision seen in the tests
+solvers/replica.py::pseudo_replica.noise_of 1 on the host
+spatial/brain.py::_filled_surface 1 open: float32, positions
+spatial/deformable.py::deform_run 1 open: float32
+spatial/normalise.py::_inverse 1 open: float32
+spatial/register.py::blurred 1 NumPy
+spatial/register.py::with_slope 1 open: float32
+spatial/register.py::_slope 2 open: float32, positions and slopes
+spatial/register.py::_climb 4 double precision
+spatial/register.py::register_run 2 NumPy
+spatial/sampling.py::voxel_points 1 open: float32, positions
+spatial/sampling.py::to_index 3 open: float32, positions
+spatial/similarity.py::mutual_information.measure 2 open: float32
+velocity_field.py::_factors 1 double precision
+vessel_path.py::_frame 1 NumPy
+vessel_path.py::_held 1 no single precision seen in the tests
+vessel_path.py::_carried 2 no single precision seen in the tests
+vessel_path.py::_Ways._since 1 no single precision seen in the tests
+vessel_path.py::cells_across 1 no single precision seen in the tests
