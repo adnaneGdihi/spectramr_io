@@ -59,6 +59,12 @@ On a Tesla V100, 4 slices of 64 x 64 with 4 coils: about 0.3 s for a run of 100 
 still head; with `Nuisance.typical` (60 distinct poses in 100 volumes) 27 s, 0.27 s per volume.
 Motion costs one set of plays per pose: round poses coarser (`step_mm`, `step_deg`) to pay less.
 
+`method="shared"` plays the slice, its regions and up to 16 poses at once (`functional_play`). The states
+of a slice do not depend on its proton density, so its weighted copies share them, the fit and the
+transform; the poses are copies of the sequence 60 s apart, so that each starts from equilibrium to
+within 1e-6. It agrees with the full engine within 1e-4 of the largest sample (tested on two slices with
+off-resonance, a gradient delay and four poses), not to the bit with `"tissues"`, which stays the default.
+
 ## Result (`FunctionalSeries`)
 
 `kspace` `(volume, slice, coil, ny, nx)` centred; `magnitude()` its root-sum-of-squares images;

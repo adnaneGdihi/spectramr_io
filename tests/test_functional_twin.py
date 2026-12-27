@@ -198,6 +198,48 @@ def test_head_motion_moves_later_volumes():
     np.testing.assert_array_equal(out.motion, poses)
 
 
+def field(maps):
+    """A static off-resonance as above the sinuses, Hz."""
+    h, w = maps[0].pd.shape
+    y = torch.linspace(-1, 1, h, device=maps[0].pd.device)[:, None]
+    x = torch.linspace(-1, 1, w, device=maps[0].pd.device)
+    return 50 * torch.exp(-((y + 0.4) ** 2 + x**2) / 0.05) + 10 * x * y
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_one_shared_play_agrees_with_the_cells_in_every_pose(device):
+    """Against the engine that follows every cell, a play for each weight and pose."""
+    maps = head(device, slices=2)
+    spec = FunctionalSpec(blocks(on_s=4, off_s=2, count=2), 2, radius_mm=15)
+    motion = HeadMotion(walk_mm=1.0, walk_deg=1.0, jerk_rate=0.0)
+    nuisance = dataclasses.replace(Nuisance.typical(3), motion=motion)
+    scanner = dataclasses.replace(
+        SCANNER, b0_hz=field(maps), errors=ScannerErrors(gradient_delay_us=(1.0, 0.0, 0.0))
+    )
+    fast, full = (
+        run(maps, 4, spec, scanner=scanner, nuisance=nuisance, noise_seed=3, method=m)
+        for m in ("shared", "cells")
+    )
+    assert len(np.unique(fast.motion, axis=0)) == 4
+    assert (fast.kspace - full.kspace).abs().amax() < 1e-4 * full.kspace.abs().amax()
+    assert torch.equal(fast.activation, full.activation)
+
+
+def test_the_copies_of_a_sequence_start_from_equilibrium():
+    from spectramr_io.functional_play import APART_S, copies
+
+    text = protocol(1).text(5.0)
+    one, three = protocol(1).sequence(5.0).timeline(), copies(text, 3).timeline()
+    assert len(three) == 3 * len(one) and math.exp(-APART_S / 4.3) < 1e-6
+    for i, event in enumerate(three):
+        like = one[i % len(one)]
+        np.testing.assert_allclose(event.k, like.k, atol=1e-6)
+        np.testing.assert_allclose(
+            event.sample_times_s - event.t_excitation_s,
+            like.sample_times_s - like.t_excitation_s, atol=1e-9,
+        )  # fmt: skip
+
+
 def test_regions_are_grey_matter_outside_the_lesion():
     maps = head(slices=3, pathology="stroke")
     spec = FunctionalSpec(ALWAYS, 4, regions=4)

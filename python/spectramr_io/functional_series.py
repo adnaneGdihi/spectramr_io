@@ -28,9 +28,10 @@ from spectramr_io.functional_layout import (
 )
 from spectramr_io.functional_nuisance import Nuisance, draw_nuisance, draw_poses
 from spectramr_io.functional_paradigm import Rest, hrf_kernel, region_courses, task_response
+from spectramr_io.functional_play import shared_basis
 from spectramr_io.functional_regions import FunctionalSpec, draw_regions, truth_maps
 from spectramr_io.functional_tissue import OTHER_3T, R2_PRIME_3T, t2_prime_map
-from spectramr_io.sequence_library import parsed_sequence
+from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 __all__ = ["FunctionalProtocol", "FunctionalSeries", "functional_series"]
 
@@ -77,13 +78,19 @@ class FunctionalProtocol:
             return float(self.tr_s)
         return slices * self.matrix[0] * float(self.line_tr_ms) * 1e-3
 
-    def sequence(self, slice_mm: float) -> Any:
-        options = {
+    def options(self, slice_mm: float) -> dict:
+        return {
             "matrix": self.matrix, "fov_mm": self.fov_mm, "slice_mm": slice_mm,
             "dwell_us": self.dwell_us, "te_ms": self.te_ms, "flip_deg": self.flip_deg,
             "tr_ms": self.tr_s * 1e3 if self.family == "echo_planar" else self.line_tr_ms,
         }  # fmt: skip
-        return parsed_sequence(self.family, **options)
+
+    def sequence(self, slice_mm: float) -> Any:
+        return parsed_sequence(self.family, **self.options(slice_mm))
+
+    def text(self, slice_mm: float) -> str:
+        """The Pulseq file of :meth:`sequence`."""
+        return write_sequence(self.family, **self.options(slice_mm))
 
 
 @dataclass(frozen=True)
@@ -137,14 +144,17 @@ def functional_series(
     ``render_volume`` gives) on ``scanner``. ``scanner.b0_hz`` and ``b1_scale`` are numbers,
     ``(h, w)`` or ``(slices, h, w)``; ``b0_spread_hz`` ``(3, h, w)`` or ``(3, slices, h, w)``.
     ``noise_seed=None`` adds no noise. ``r2_prime=False`` leaves tissue without R2'. ``order`` is
-    the number of terms of ``functional_basis``; ``method`` that of ``play``."""
+    the number of terms of ``functional_basis``; ``method`` that of ``play``, or ``shared``: one play
+    by tissue for all basis images and head poses (``functional_play``), many times faster for a head
+    that moves and equal within the error of the fit, not to the bit."""
     import torch
 
     maps = list(maps) if isinstance(maps, (list, tuple)) else [maps]
     nuisance = Nuisance() if nuisance is None else nuisance
     checked(maps, scanner, protocol, order)
     device, slices = maps[0].pd.device, len(maps)
-    seq = protocol.sequence(float(maps[0].slice_mm))
+    thick = float(maps[0].slice_mm)
+    seq = protocol.sequence(thick)
     events = seq.timeline()
     ny, nx = protocol.matrix
     # Times within a slice: each sample since its excitation, each readout since the first pulse.
@@ -196,15 +206,23 @@ def functional_series(
             worst = max(worst, taylor_bound(float((c[..., q] * t).abs().max()), m))
         kw = {
             "matrix": protocol.matrix,
-            "method": method,
             "threads": threads,
             "t2_prime_ms": t2_prime_map(slice_maps) if r2_prime else None,
         }
         this = of_slice(scanner, s, slices, slice_maps)
         out = None
-        for pose in np.unique(poses, axis=0):
+        distinct, of_pose = np.unique(poses, axis=0, return_inverse=True)
+        if method == "shared":
+            basis, played = shared_basis(
+                protocol.text(thick), slice_maps, weights, this, distinct, **kw
+            )
+            out = frames(basis, c, t, orders, torch.as_tensor(of_pose.reshape(-1), device=device))
+            distinct = ()
+        for pose in distinct:
             rows = np.flatnonzero((poses == pose).all(1))
-            basis, played = play_basis(seq, slice_maps, weights, this, tuple(pose.tolist()), **kw)
+            basis, played = play_basis(
+                seq, slice_maps, weights, this, tuple(pose.tolist()), method=method, **kw
+            )
             made = frames(basis, c[torch.as_tensor(rows, device=device)], t, orders)
             if out is None:
                 out = made.new_empty((protocol.volumes, *made.shape[1:]))

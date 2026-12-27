@@ -47,15 +47,17 @@ def play_basis(
     return torch.stack(out), first
 
 
-def frames(basis: Any, courses: Any, sample_s: Any, orders: Any) -> Any:
+def frames(basis: Any, courses: Any, sample_s: Any, orders: Any, pose: Any = None) -> Any:
     """``(volume, coil, sample)`` complex64 from ``basis`` ``(1 + Q, coil, sample)``, the fall of
     R2* ``courses`` ``(volume, sample, Q)`` in 1/s, the sample times ``sample_s`` since the
-    excitation and the number of terms ``orders[q]`` of each component."""
+    excitation and the number of terms ``orders[q]`` of each component. With ``pose`` ``(volume,)`` the
+    basis is ``(pose, 1 + Q, coil, sample)`` and each volume takes that of its own."""
     import torch
 
     volumes = len(courses)
-    out = basis[0].expand(volumes, *basis[0].shape).clone()
-    if len(basis) == 1:
+    still = pose is None
+    out = basis[0].expand(volumes, *basis[0].shape).clone() if still else basis[:, 0][pose]
+    if not courses.shape[2]:
         return out
     x = courses * sample_s[None, :, None]
     for start in range(0, volumes, _BATCH):
@@ -66,7 +68,10 @@ def frames(basis: Any, courses: Any, sample_s: Any, orders: Any) -> Any:
             term = term * part / m
             keep = torch.as_tensor([o >= m for o in orders], device=part.device)
             total = total + term * keep
-        out[start : start + _BATCH] += torch.einsum(
-            "tsq,qcs->tcs", total.float().to(basis.dtype), basis[1:]
-        )
+        total = total.float().to(basis.dtype)
+        if still:
+            out[start : start + _BATCH] += torch.einsum("tsq,qcs->tcs", total, basis[1:])
+        else:
+            own = basis[pose[start : start + _BATCH], 1:]
+            out[start : start + _BATCH] += torch.einsum("tsq,tqcs->tcs", total, own)
     return out
