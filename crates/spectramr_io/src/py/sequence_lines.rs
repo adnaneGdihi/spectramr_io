@@ -13,6 +13,9 @@ use pyo3::types::PyDict;
 /// Gradients that differ by at most this share of the largest one are taken as their mean.
 const ALIKE: f64 = 0.01;
 
+/// `(t_s, lag)` of `sequence_lags`.
+type Lags<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray3<f64>>);
+
 /// `nodes` with neighbours of nearly one gradient joined, none across a cut, and where the cuts now
 /// lie. The moment is kept; a quantity quadratic in the gradient is off by its variance in a join,
 /// at most `ALIKE^2` of the largest. Eddy currents otherwise leave hundreds of nodes a period.
@@ -129,7 +132,7 @@ fn sequence_lags<'py>(
     seq: &Bound<'py, PySeq>,
     gradient_delay_s: [f64; 3],
     tau_s: Vec<f64>,
-) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray3<f64>>)> {
+) -> PyResult<Lags<'py>> {
     let seq = &seq.get().seq;
     let (t, lag) = py
         .detach(|| lags(seq, gradient_delay_s, &tau_s))
