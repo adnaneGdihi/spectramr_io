@@ -13,6 +13,7 @@ from typing import Any
 
 from spectramr_io.nufft_3d import phasor, points_of
 from spectramr_io.scanner_tissue_check import Check, accepted
+from spectramr_io.scanner_tissue_direct import images_of, summed, worth
 from spectramr_io.scanner_tissue_fit import Cells, Rows, Seen, expansion
 
 __all__ = ["add"]
@@ -23,17 +24,26 @@ _VOLUMES, _TOGETHER = 16, 8192
 _HELD = 1 << 26
 #: A coherence is left out of the images that hold less than this of the strongest one.
 _WEAK = 1e-5
+#: Samples of a readout the fit of ``densities`` evaluates; the weights of the others are interpolated.
+_NODES = 13
+#: Images a fit of one pose needs above which poses are not fitted together.
+_JOINT = 8.0
+#: Off-resonance phase from the middle of a readout to its ends that they follow to 2e-7, rad.
+_SMOOTH_RAD = 3.0
 
 
 def add(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
     centre: Any, shape: tuple[int, int, int], readouts: Any, members: Sequence[Any] = (),
+    densities: Any = None,
 ) -> float:  # fmt: skip
     """Adds the samples of the coherences ``got`` to ``out`` ``(coil, readout, sample)``, zeros.
     ``times`` ``(readout, sample)`` s, ``step`` the cell in m and ``centre`` its origin, along z, y
     and x. Returns by how much a checked sample may be off over the largest one. With ``members`` each of
     them, places in ``cells``, is an object of its own: ``out`` holds the coils of the first, then
-    those of the next; the check is that of all together."""
+    those of the next; the check is that of all together. With ``densities`` ``(density, cell)`` within
+    [-1, 1] instead, ``out`` is ``(density * coil, readout, sample)``, the object with its proton density
+    times each of them; the check adds the sizes over all cells and so holds for each."""
     import numpy as np
 
     readout = got["readout"]
@@ -44,6 +54,11 @@ def add(
     together = min(_TOGETHER, max(1, _HELD // (coils * out.shape[2])))
     # Readouts apart, which see fewer poses each.
     parts = np.array_split(np.flatnonzero(keep), math.ceil(keep.sum() / together))
+    images = 0.0 if densities is None else images_of(seen, cells, times)
+    direct = densities is not None and worth(cells, images)
+    if images > _JOINT and seen.poses is not None and not direct:
+        # Poses that see so much of a field share nothing: each is fitted by itself.
+        parts = [v for w in parts for v in np.split(w, np.diff(pose[readout[w]]).nonzero()[0] + 1)]
     fov = [step[2 - i] * shape[2 - i] for i in range(3)]
     where = got["k"][:, None, :3] + got["q"][readout, ::4]
     size = np.abs(got["amplitude"]).sum(1) / (1.0 + np.square(where * fov).sum(2).min(1))
@@ -53,7 +68,19 @@ def add(
         part = {n: got[n][some] for n in ("readout", "k", "tau_s", "past_s", "amplitude")}
         part["q"] = got["q"]
         left, peak, images = _part(
-            out, part, times, pose, seen, cells, step, centre, shape, peak, members
+            out,
+            part,
+            times,
+            pose,
+            seen,
+            cells,
+            step,
+            centre,
+            shape,
+            peak,
+            members,
+            densities,
+            direct,
         )
         off[np.unique(part["readout"])] += left  # the parts of one readout add up
         most = max(most, images)
@@ -63,9 +90,12 @@ def add(
 def _part(
     out: Any, got: dict, times: Any, pose: Any, seen: Seen, cells: Cells, step: Any,
     centre: Any, shape: tuple[int, int, int], peak: float, members: Sequence[Any] = (),
+    densities: Any = None,
+    direct: bool = False,
 ) -> tuple[float, float, int]:  # fmt: skip
     """``add`` of coherences that are fitted together. Returns by how much a checked sample may be
-    off, a sample they reach at least, or ``peak``, and the number of images."""
+    off, a sample they reach at least, or ``peak``, and the number of images. ``direct``: summed over
+    the cells instead, without a fit."""
     import numpy as np
     import torch
 
@@ -85,9 +115,15 @@ def _part(
     )
     _, at, group = np.unique(key, axis=0, return_index=True, return_inverse=True)
     here = readout[at]
+    # The echoes of a train or a spread across a voxel have kinks in time, which no polynomial follows.
+    instants, between = times[here], None
+    smooth = densities is not None and not direct and cells.spread is None and (tau == 0).all()
+    if smooth and times.shape[1] > 2 * _NODES and _turned(seen, cells, instants) < _SMOOTH_RAD:
+        some, between = _interpolation(instants)
+        instants = instants[:, some]
     rows = Rows(
         on(got["amplitude"]), on(pose[readout]), on(tau), None if past is None else on(past),
-        on(group.reshape(-1)), on(pose[here]), on(tau[at] * (not apart)), on(times[here]),
+        on(group.reshape(-1)), on(pose[here]), on(tau[at] * (not apart)), on(instants),
     )  # fmt: skip
 
     q = on(got["q"])[on(readout)]
@@ -110,9 +146,18 @@ def _part(
     share = torch.polar(size.abs(), angle + math.pi * (size < 0)).to(torch.complex64)
     origin = at.new_tensor(centre)[:, None]
     place = torch.stack(torch.unravel_index(cells.index, shape)).double() - origin
+    if direct:
+        got = summed(seen, rows, cells, at - whole, share, place, densities)
+        _add_up(out, got, readout, _HELD)
+        return 0.0, peak, 0
     # ``share`` holds the phase of the whole turns.
-    check = Check(seen, rows, cells, readout, at - whole, share, place, peak)
+    fitted = (at - whole, share)
+    if between is not None:
+        fitted = fitted[0][:, :, some], share[:, some]
+    check = Check(seen, rows, cells, readout, *fitted, place, peak)
     images, weights, left = expansion(seen, rows, cells, check)
+    if between is not None:
+        weights = torch.einsum("st,rtn->rsn", on(between).to(weights), weights)
     if seen.poses is None:
         images = images * seen.fields(None, cells)[1][0]
     weights = weights * share[..., None]
@@ -138,12 +183,40 @@ def _part(
         if not len(mine):
             continue
         volume = out.new_zeros((len(some), len(out), math.prod(shape)))
-        volume[:, :, cells.index] = images[some]
+        held = images[some]
+        if densities is not None:
+            held = (held[:, None] * densities[:, None]).flatten(1, 2)
+        volume[:, :, cells.index] = held
         terms = points.lines(mine).forward(volume.flatten(0, 1).unflatten(1, shape))
         terms = terms.unflatten(1, (len(mine), -1)).unflatten(0, (len(some), -1))
         samples[:, mine] += torch.einsum("ncsm,smn->csm", terms, weights[mine][:, :, some])
     _add_up(out, samples, readout, _HELD)
     return left * check.peak, check.peak, len(images)
+
+
+def _turned(seen: Seen, cells: Cells, times: Any) -> float:
+    """The largest off-resonance phase from the middle to the ends of the readouts ``times``, rad."""
+    hz = float(seen.b0.abs().max() + cells.ppm_hz.abs().max())
+    return math.pi * hz * float((times[:, -1] - times[:, 0]).max())
+
+
+def _interpolation(times: Any) -> tuple[Any, Any]:
+    """``(nodes, matrix (sample, node))``: :data:`_NODES` samples near the Chebyshev points of the
+    readouts ``times`` ``(row, sample)``, which share their spacing, and the polynomial through them."""
+    import numpy as np
+
+    count = times.shape[1]
+    want = 0.5 * (count - 1) * (1.0 - np.cos(math.pi * np.arange(_NODES) / (_NODES - 1)))
+    want[_NODES // 2] = count // 2  # the centre of k-space, where the largest sample lies
+    nodes = np.unique(np.rint(want).astype(np.int64))
+    t = times[0] - times[0, 0]
+    t = t / t[-1]
+    gap = t[nodes][:, None] - t[nodes][None]
+    np.fill_diagonal(gap, 1.0)
+    away = t[:, None, None] - t[nodes][None, None]
+    away = np.broadcast_to(away, (count, len(nodes), len(nodes))).copy()
+    away[:, np.arange(len(nodes)), np.arange(len(nodes))] = 1.0
+    return nodes, (away / gap[None]).prod(2)
 
 
 def _straight(k: Any) -> bool:

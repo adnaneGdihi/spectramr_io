@@ -318,7 +318,7 @@ played over and over before the scan. Each state of the patient is still taken a
 What that leaves out was measured with the usual method, next paragraph, and the stepped method takes the states alike.
 `still` is a scan of whole frames, line after line. Errors of k-space against scans played pulse by pulse, whose own steps are 0.0009
 to 0.0016 of them, at 48 to 192 lines and all orders of the table: concomitant fields at 64 mT with B0 across 0.0009 to 0.0024;
-eddy currents of 0.3 to 100 ms 0.0006 to 0.0026; both together, 48 lines in order, 64 mT to 1.5 T, 0.0010 to 0.0018. The concomitant
+eddy currents of 0.3 to 100 ms 0.0006 to 0.0026; both together, 64 mT to 1.5 T, 0.0008 to 0.0019, on and off the isocentre. The concomitant
 field is that of the gradients with their eddy currents, in both methods; without them it
 would be 0.036 off at 64 mT for an eddy current of 0.005 and 3 ms. RF-spoiled sequences are refused there; the usual method has them.
 

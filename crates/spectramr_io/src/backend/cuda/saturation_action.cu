@@ -1,4 +1,4 @@
-// kernels/saturation/{series,action}.rs: a train of shaped pulses acting on one state. The loops over
+// kernels/saturation/{series,action}.rs: one shaped pulse acting on a state. The loops over
 // the solutes are unrolled for their number S, so that a state stays in registers.
 
 #define SA_ORDERS 160
@@ -17,7 +17,7 @@ struct SaSeries {
     double scale, water[2], turn, bound, one, to_bound, from_bound, source[2];
     double across[SA_SOLUTES], along[SA_SOLUTES], turns[SA_SOLUTES], to[SA_SOLUTES],
         from[SA_SOLUTES], sources[SA_SOLUTES];
-    double absorbs, field, cosine, sine;
+    double absorbs, field;
     const double* c;  // coefficients, `w` apart
     sa_u32 w, orders, parts;
 };
@@ -111,8 +111,6 @@ __device__ void sa_series(const SaCell& c, const double* head, const double* pul
         o.from[i] = k * c.rate[i];
         o.sources[i] = k * c.pr1[i] * c.ratio[i];
     }
-    o.cosine = cos(line * head[9]);
-    o.sine = sin(line * head[9]);
 }
 
 // p = half 2 M u + p; u's share c of the sum s.
@@ -196,31 +194,9 @@ __device__ void sa_pulse(sa_u32 s, const SaSeries& a, const double* pulse, sa_u3
     else sa_steps<SA_SOLUTES>(a, pulse, steps, u);
 }
 
-// Gap::new: the transverse map into f[0], the longitudinal one into along; r are six reduced ones.
-__device__ SaMat sa_gap(const SaCell& c, double gap, const SaMat* f, const SaMat* r, SaMat along) {
-    sa_u32 m = c.s + 1;
-    sa_zero(f[0]);
-    for (sa_u32 part = 0; part <= m; part += m) {
-        f[0].at(part, part) = -c.r2;
-        for (sa_u32 i = 0; i < c.s; ++i) {
-            sa_u32 at = part + i + 1;
-            double to = c.ratio[i] * c.rate[i];
-            double shift = SA_TAU * c.solute[3 * i] * SA_GAMMA * c.field;
-            f[0].at(part, part) -= to;
-            f[0].at(part, at) = c.rate[i];
-            f[0].at(at, part) = to;
-            f[0].at(at, at) = -c.rate[i] - 1.0 / c.solute[3 * i + 2];
-            f[0].at(at, m - part + i + 1) = part == 0 ? -shift : shift;
-        }
-    }
-    sa_free(c, r[0]);
-    sa_copy(along, sa_exp(r, gap));
-    return sa_exp(f, gap);
-}
-
-// action.rs train: v, spoiled before and after.
+// action.rs train of one pulse: v, spoiled before and after.
 __device__ void sa_act(sa_u32 s, const SaSeries& a, const double* head, const double* pulse,
-                       SaMat across, SaMat along, double* v) {
+                       double* v) {
     SaFull u;
     u.w[0] = u.w[1] = 0.0;
     u.w[2] = v[0];
@@ -230,38 +206,7 @@ __device__ void sa_act(sa_u32 s, const SaSeries& a, const double* head, const do
         u.l[0][i] = u.l[1][i] = 0.0;
         u.l[2][i] = i < s ? v[i + 1] : 0.0;
     }
-    for (sa_u32 p = 0; p < (sa_u32)head[5]; ++p) {
-        if (p > 0) {
-            double t[2 * SA_POOLS], z[SA_STATE];
-            sa_u32 m = s + 1;
-            z[0] = u.w[2];
-            z[m] = u.bound;
-            z[m + 1] = u.one;
-            for (sa_u32 i = 0; i < m; ++i) {
-                double re = 0.0, im = 0.0;
-                for (sa_u32 j = 0; j < 2 * m; ++j) {
-                    double b = j % m == 0 ? u.w[j / m] : u.l[j / m][j % m - 1];
-                    re += across.at(i, j) * b;
-                    im += across.at(m + i, j) * b;
-                }
-                t[i] = a.cosine * re - a.sine * im;
-                t[m + i] = a.sine * re + a.cosine * im;
-                if (i > 0) z[i] = u.l[2][i - 1];
-            }
-            sa_on(along, z);
-            u.w[0] = t[0];
-            u.w[1] = t[m];
-            u.w[2] = z[0];
-            u.bound = z[m];
-            u.one = z[m + 1];
-            for (sa_u32 i = 0; i < s; ++i) {
-                u.l[0][i] = t[i + 1];
-                u.l[1][i] = t[m + i + 1];
-                u.l[2][i] = z[i + 1];
-            }
-        }
-        sa_pulse(s, a, pulse, (sa_u32)head[2], u);
-    }
+    sa_pulse(s, a, pulse, (sa_u32)head[2], u);
     v[0] = u.w[2];
     for (sa_u32 i = 0; i < s; ++i) v[i + 1] = u.l[2][i];
     v[s + 1] = u.bound;

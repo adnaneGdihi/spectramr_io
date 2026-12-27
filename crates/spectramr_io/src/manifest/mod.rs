@@ -4,8 +4,8 @@
 //!
 //! `schema` + `vocab` describe the `dataset` and `layout` blocks and `check` enforces them;
 //! `record` is a row; `model` reads and `write` writes the whole file; `validate` holds the
-//! rules a typed manifest still breaks; `pairing` joins input records to their targets; `profile` is the table of dataset kinds and `scan` the
-//! directory scanner they select; `load` is `load_index`.
+//! rules a typed manifest still breaks; `pairing` joins input records to their targets; `profile` is
+//! the table of dataset kinds, `scan_kind` how each reads a tree and `scan` the scanner; `load` is `load_index`.
 
 pub mod build_all;
 mod check;
@@ -19,6 +19,7 @@ mod pairing;
 pub mod profile;
 pub mod record;
 pub mod scan;
+pub mod scan_kind;
 mod schema;
 pub mod source;
 mod strict;
@@ -28,6 +29,8 @@ mod write;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_dicom;
 #[cfg(test)]
 mod tests_extensions;
 #[cfg(test)]

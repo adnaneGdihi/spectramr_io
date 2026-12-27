@@ -10,7 +10,7 @@ use super::super::manifest::load::{Indexed, load_index as run};
 use super::super::manifest::model::Manifest;
 use super::super::manifest::profile::{keys, profile_for};
 use super::super::manifest::record::{Cellref, FIELDS, Record};
-use super::super::manifest::scan::build;
+use super::super::manifest::scan::build_without;
 use super::super::manifest::source;
 use super::super::splits::naming::Naming;
 use super::plane::err;
@@ -94,9 +94,10 @@ fn manifest_profiles() -> Vec<&'static str> {
 
 /// Scans `root` as dataset profile `profile` and returns the manifest as a dict (`records` as
 /// columns); with `out`, writes it there and adds `manifest_digest` and `path`. `relocatable`
-/// writes `data_root: ""`. `created_utc` defaults to the clock.
+/// writes `data_root: ""`. `created_utc` defaults to the clock. `exclude_dirs` names directories
+/// under `root` to leave out besides the profile's; each must exist, and all are stamped.
 #[pyfunction]
-#[pyo3(signature = (root, profile, out=None, created_utc=None, relocatable=false))]
+#[pyo3(signature = (root, profile, out=None, created_utc=None, relocatable=false, exclude_dirs=vec![]))]
 fn manifest_build<'py>(
     py: Python<'py>,
     root: &str,
@@ -104,11 +105,17 @@ fn manifest_build<'py>(
     out: Option<&str>,
     created_utc: Option<&str>,
     relocatable: bool,
+    exclude_dirs: Vec<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let (m, digest) = py
         .detach(|| {
             let when = created_utc.map_or_else(now_utc, str::to_owned);
-            let m = build(Path::new(root), profile_for(profile)?, &when, relocatable)?;
+            let m = build_without(
+                Path::new(root),
+                profile_for(profile)?,
+                &exclude_dirs,
+                (&when, relocatable),
+            )?;
             let digest = out.map(|p| source::write(Path::new(p), &m)).transpose()?;
             Ok::<_, Error>((m, digest))
         })

@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io.pool_values import asymmetry_check
 from spectramr_io.saturation_check import (
     check_patient,
     check_poses,
@@ -180,6 +181,8 @@ def _acquire(
         "images": [list(v) for v in images], "noise_seed": noise_seed, "pools": pools.record,
         "field_t": float(maps.field_t), "lineshape": pools.lineshape, "poses": poses.tolist(),
     }  # fmt: skip
+    if kind == "cest":
+        record["asymmetry_check"] = asymmetry_check(pools.record, float(maps.field_t), train.b1_ut)
     return SaturationScan(
         kspace=series, sampled=sampled, weight=over(weight), coil_maps=coils, record=record,
         offsets_ppm=torch.tensor([o for o, _ in images], dtype=torch.float32, device=series.device),

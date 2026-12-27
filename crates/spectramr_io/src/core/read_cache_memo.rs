@@ -27,6 +27,9 @@ pub enum MemoKey {
     /// listing: a changed directory carries a new stamp, so its old entry is never matched again
     /// and ages out.
     DicomSeries(PathBuf, u64),
+    /// One volume of the DICOM folder or file at this path, as the caller named it, under the
+    /// path's own identity: a file added, removed or renamed gives a new key.
+    DicomVolume(PathBuf, Option<String>, FileId),
     /// The seek index of the gzip stream of this file.
     GzIndex(FileId),
 }
@@ -34,7 +37,7 @@ pub enum MemoKey {
 impl MemoKey {
     fn names(&self, path: &Path, id: Option<FileId>) -> bool {
         match self {
-            MemoKey::DicomSeries(p, _) => p == path,
+            MemoKey::DicomSeries(p, _) | MemoKey::DicomVolume(p, ..) => p == path,
             MemoKey::GzIndex(f) => Some(*f) == id,
         }
     }

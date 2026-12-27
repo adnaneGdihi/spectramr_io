@@ -4,6 +4,29 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
+  100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
+  in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one
+  shaped pulse, block pulses and the CPU give the same bits.
+  Two short pulses are slower: 2 of 10 ms at 128 x 128 take 0.91 s instead of 0.76 s with seven lines, 0.15 s
+  instead of 0.06 s with none.
+- Trains of block pulses (CEST) are solved 16 times faster on CUDA with seven lines (P100, 64 x 64, 8 offsets:
+  1.34 s to 0.08 s) and in 2 MiB instead of 254, with the same bits. `asymmetry_check` has no `nearest` where white
+  matter is not that of a table: `values=`, or pools made by hand.
+- `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
+  each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
+- `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,
+  negative responses (`relative_amplitudes`), draining veins (`Veins`), networks that correlate
+  (`Rest(between=...)`), and the truth of a series as `percent_change`, `correlation`, `vein_fraction`
+  and `vein_courses`. Off by default, without change.
+- Changed default: `functional_series` takes R2' from the measured T2* (`r2_prime="published"`): at 3 T cortex
+  has a T2* of 60 ms, not 77, and 11 % less signal at TE 35 ms. `r2_prime="assumed"` gives the old values with
+  the same bits; `True` is refused, and so is the default below 0.5 T and above 7 T.
+- Changed default: `functional_series` plays all regions and head poses of a slice at once
+  (`method="shared"`), more than ten times faster for a head that moves, with and without a B0 field. The series
+  differs from that of `method="tissues"`, the default before, by the tolerance of its fit: 4e-5 of the
+  largest sample, 0.001 in a percent change of 1.4 and 0.07 % of a tSNR without a field, 2e-4 of the
+  largest sample with one.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
@@ -25,6 +48,51 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   lines are off because each remembers the one before, where that was measured. `method="stepped"` plays the
   lines of a balanced cine in their order, one rotation of every cell per pulse, and has both. `offset_mm` places the slice
   along z. Concomitant fields are those of the gradients with their eddy currents.
+- `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
+  options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
+  `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
+- Faster change of axis order (`kernels/math/permute_pack.rs`) for arrays of 2^18 elements and more, or 2^16
+  of one- and two-byte elements: the reversal of a 176 x 256 x 256 volume from int16 to float32 took 66 ms
+  and takes 16 ms, and that of 24 x 512 x 512 took 41 ms and takes 7 ms, on one thread of a shared 2.4 GHz
+  Skylake node. The read of that first volume from NIfTI took 100 ms and takes 38 ms on a Broadwell node.
+  The output is the same to the bit. Smaller arrays, and axes shorter than 32 elements, keep the loop
+  they had.
+- Changed: `dicom_series` items are (1, x, y, z) with the RAS affine of that array, the axes and frame
+  of NIfTI items. The direction in which an axis runs is still that of the file, so a scan and its converted
+  NIfTI can be mirrored; `reorient.canonical_tensor` makes them equal, and the plan
+  table lists the Python step `CanonicalOrientation`, which applies it.
+  They were (1, slice, row, column) beside an LPS affine of other axes, so results of runs on DICOM
+  folders change.
+- Changed: `quantitative` reads a DICOM folder as `dicom_series` does. Its maps and inputs from DICOM
+  folders are (1, x, y, z), as those from NIfTI files, and no longer (1, slice, row, column), so earlier
+  results through DICOM folders are not comparable. A folder of several volumes raises with their names,
+  and one without positions is refused.
+- `dicom_series` reads one slice at the cost of that slice, and one volume of a folder that holds
+  several: `volume` and `target_volume` in the entry. Without a name such a folder raises with its names.
+- Manifests of DICOM folders: profiles `dicom_folders`, `dicom_session_folders` and
+  `dicom_split_folders`, one record per volume, with the new columns `volume` and `target_volume`, and
+  nothing of the patient from a header. `manifest_build` takes `exclude_dirs`. See `docs/manifests.md`.
+- Fixed: the profiles `nist_mrf` and `zenodo_7789414` gave every file its own subject, so a split could put
+  one person on two sides. They are now scanned by volume with the person's folder as the subject, from
+  `external/nist_mrf/MRF_invivo_anon` and `external/zenodo_7789414/extracted`. Manifests of these two
+  datasets change and must be rebuilt, and splits drawn from the old ones are not by person.
+- `read.list_dicom` also gives each volume's RAS `affine`, the `acquisition` values `write_dicom` takes, and
+  one source `file`. `write.DICOM_IDENTITY` holds the keywords `write_dicom` copies from a source.
+- `reader_cache_configure_memo` sets the budget of the metadata the readers keep per process.
+- `read.dicom_files` lists the files a read of a DICOM folder opens; `staged_first_use` gives them in place
+  of the folder.
+- **Changed default:** the bound pool of deep grey matter has a ratio of 0.062 instead of the 0.050 of cortex
+  (Hou 2024, 17 people at 3 T), with the spread of that paper. The MT ratio there rises by 5 points in a
+  gradient-echo pair at 1.5 to 7 T, Z(+3.5 ppm) falls by 0.01 to 0.03, the asymmetry changes by 0.02 at 3 T and
+  0.6 at 7 T. No other tissue changes.
+- `tissue_pools(table="noe_liu_2013")`: the Overhauser pool of white matter at the size of a fit at 7 T, closer to
+  the asymmetry measured there and farther from that at 3 T. The default table is unchanged. The docs now
+  compare the asymmetry with 12 published values: it is off by 2 to 3 points at 3 T and 2 uT. The record of a
+  CEST scan says it (`asymmetry_check`).
+- `tissue_pools` serves knees, hearts, abdomens and prostates: bound pools of cartilage, meniscus, muscle,
+  liver, spleen, kidney, myocardium, blood and prostate and their lesions, with paper, field and model of each,
+  and spreads between patients. New solutes `hydroxyl` and `phosphocreatine`. `record["assumptions"]` names what
+  was not measured, `measured=` refuses it. Brain values are the same to the bit. See `docs/saturation-twin.md`.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

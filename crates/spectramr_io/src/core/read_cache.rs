@@ -182,7 +182,7 @@ pub fn memo<T: Any + Send + Sync>(
 /// be stat'ed is judged by the caller's stamp alone.
 fn memo_source_is_racy(key: &MemoKey) -> bool {
     match key {
-        MemoKey::GzIndex(id) => is_racy(id),
+        MemoKey::GzIndex(id) | MemoKey::DicomVolume(_, _, id) => is_racy(id),
         MemoKey::DicomSeries(dir, _) => FileId::stat(dir).is_ok_and(|id| is_racy(&id)),
     }
 }
