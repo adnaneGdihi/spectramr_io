@@ -35,6 +35,7 @@ def test_names_are_reachable_from_the_package_root():
         ("raw_007.LIST", "philips"),
         ("a.data", "philips"),
         ("a.PAR", "parrec"),
+        ("P12345.7", "ge"),
     ],
 )
 def test_detect_format(name, fmt):

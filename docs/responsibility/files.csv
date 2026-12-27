@@ -523,6 +523,8 @@ crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
 crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
+crates/spectramr_io/src/core/ge.rs,151,cpu,owner,R-CORE-147,GE P-file Reader
+crates/spectramr_io/src/core/ge_header.rs,151,cpu,impl,R-CORE-147,P-file header fields by revision
 crates/spectramr_io/src/core/geometry.rs,47,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gifti.rs,237,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
 crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
@@ -593,6 +595,7 @@ crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Rea
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
 crates/spectramr_io/src/core/mod.rs,241,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,242,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -1337,6 +1340,7 @@ crates/spectramr_io/src/py/dicom.rs,236,py,owner,R-PYAPI-095,Python surface of t
 crates/spectramr_io/src/py/eigh_cuda.rs,49,py,shim,R-PYAPI-036;R-KERN-003,"CUDA binding of the batched Jacobi eigh: data_ptr() integers, torch's ordinal and raw stream."
 crates/spectramr_io/src/py/fft.rs,278,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
+crates/spectramr_io/src/py/ge.rs,37,py,shim,R-CORE-147,Python shim of the P-file reader
 crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: SimpleITK's 18 floats (size, origin, spacing, direction), checked into the kernels' `Grid`."
 crates/spectramr_io/src/py/header.rs,123,py,shim,R-CORE-021,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
 crates/spectramr_io/src/py/ismrmrd.rs,104,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
@@ -2333,6 +2337,7 @@ python/spectramr_io/spatial/resample.py,62,py,owner,R-SPATIAL-002,resample_to: f
 python/spectramr_io/spatial/sampling.py,79,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,70,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
+python/spectramr_io/testing/ge.py,93,py,test-support,R-CORE-147,Synthetic P-files for tests
 python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests
 python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images

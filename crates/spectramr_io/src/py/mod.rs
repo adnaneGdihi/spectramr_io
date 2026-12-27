@@ -52,6 +52,7 @@ mod dicom;
 mod eigh_cuda;
 mod fft;
 mod freesurfer;
+mod ge;
 mod grid_arg;
 mod header;
 #[cfg(feature = "cuda")]
@@ -237,6 +238,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bart::register(m)?;
     bruker::register(m)?;
     philips::register(m)?;
+    ge::register(m)?;
     mat::register(m)?;
     read_cache::register(m)?;
     read_cache_device::register(m)?;
