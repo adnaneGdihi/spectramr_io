@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `acquire_mt` and `acquire_cest` take `poses`, a shift and rotation of the head in the plane for each
+  image, and return them as `motion`. Motion within an image is refused. See `docs/saturation-twin.md`.
 - `tissue_pools(pool_cv=, pool_spatial_cv=, pool_length_mm=, seed=)`: ratios and rates of the exchanging
   pools that differ between patients and vary smoothly within a tissue, lesions included; `"table"`
   takes the spreads of `pool_table()`. Off by default, without change. See `docs/saturation-twin.md`.

@@ -16,9 +16,7 @@ import math
 from dataclasses import replace
 from typing import Any
 
-import numpy as np
-
-from spectramr_io.scanner_errors import Motion, excitations
+from spectramr_io.scanner_errors import held_at
 from spectramr_io.scanner_twin import play
 
 __all__ = ["frames", "play_basis", "taylor_bound"]
@@ -40,17 +38,7 @@ def play_basis(
     ``weights``, the slice with its PD times that weight, at ``pose`` ``(tx mm, ty mm, rz deg)``."""
     import torch
 
-    if any(pose):
-        n = excitations(seq)
-        move = Motion(
-            np.tile([pose[0], pose[1], 0.0], (n, 1)), np.tile([0.0, 0.0, pose[2]], (n, 1))
-        )
-        errors = scanner.errors
-        if errors is None:
-            from spectramr_io.scanner_errors import ScannerErrors
-
-            errors = ScannerErrors()
-        scanner = replace(scanner, errors=replace(errors, motion=move))
+    scanner = held_at(scanner, seq, pose)
     first = play(seq, maps, scanner, noise_seed=None, **kw)
     out = [first.signal]
     for weight in weights:

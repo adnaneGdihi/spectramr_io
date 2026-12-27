@@ -26,7 +26,7 @@ from spectramr_io.tissue_pools import (
     known_labels,
 )
 
-__all__ = ["check_saturation", "native_spec"]
+__all__ = ["check_poses", "check_saturation", "native_spec"]
 
 #: MHz/T, as the sequence engine's.
 _GAMMA = 42.577
@@ -74,8 +74,27 @@ def check_patient(maps: Any, pools: Any, scanner: ScannerCondition) -> None:
                 f"pools.values must be float32 {rows}, got {tuple(pools.values.shape)}"
             )
     beyond = set() if scanner.errors is None else set(scanner.errors.beyond_scan())
+    if "motion" in beyond:
+        raise ValueError(
+            "saturation: motion within an image is not served; give poses=, one pose per image"
+        )
     if names := sorted(beyond - _SERVED):
         raise ValueError(f"saturation: {', '.join(names)} of the scanner is not served")
+
+
+def check_poses(poses: Any, images: int) -> Any:
+    """``poses`` as float64 ``(images, 3)``: tx, ty (mm) and rz (degrees). None is rest."""
+    import numpy as np
+
+    if poses is None:
+        return np.zeros((images, 3))
+    out = np.array(poses, dtype=np.float64)
+    if out.shape != (images, 3) or not np.isfinite(out).all():
+        raise ValueError(
+            f"saturation: poses must be finite (tx mm, ty mm, rz deg) of each of the {images} images, "
+            f"got shape {out.shape}"
+        )
+    return out
 
 
 def _check_kind(patient: PatientSpec, values: Mapping[str, Mapping[str, float]] | None) -> None:
@@ -100,7 +119,8 @@ def check_saturation(
     values: Mapping[str, Mapping[str, float]] | None = None, extrapolate: bool = False,
     pool_cv: Spread | None = None, pool_spatial_cv: Spread | None = None,
     pool_length_mm: float | None = None,
-    patient: PatientSpec | None = None, noise_seed: int | None = None, **options: Any,
+    patient: PatientSpec | None = None, noise_seed: int | None = None, poses: Any = None,
+    **options: Any,
 ) -> tuple[Encoding, list[tuple[float, float]]]:  # fmt: skip
     """Raise what ``acquire_mt`` (``offset_hz``) or ``acquire_cest`` (``offsets_ppm``) would refuse.
 
@@ -143,6 +163,7 @@ def check_saturation(
     else:
         lines, lineshape, bound_t1_ms = pools.solutes, pools.lineshape, pools.bound_t1_ms
     images = _images(offset_hz, offsets_ppm, train, float(field_t))
+    check_poses(poses, len(images))
     encoding = readout.encoding(fov_mm, float(slice_mm))
     events = encoding.sequence.timeline()
     idle = readout.tr_ms - 1e3 * max(float(e.sample_times_s[-1] - e.t_excitation_s) for e in events)

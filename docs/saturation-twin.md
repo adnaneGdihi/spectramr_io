@@ -45,6 +45,34 @@ seed: add `noise_std * randn` to a scan of `noise_seed=None` for a noisy version
 raises every refusal of a configuration, among them a train that does not fit the TR, without solving or
 playing. `maps=` and `pools=` add those that depend on them; both acquisitions call it.
 
+## Motion between the images
+
+The images of a pair or a series are subtracted or divided, so a head that moves between them leaves
+edges in the ratio. `poses`, `(image, 3)`, is where the head lies in each: shifts along x and y in mm
+and a rotation about z in degrees about the isocentre, as `functional_series` has them.
+
+```python
+from spectramr_io.functional_nuisance import HeadMotion, draw_poses
+
+poses = draw_poses(HeadMotion(walk_mm=0.5, walk_deg=0.5), 2, seed=7)     # (2, 3), the first at rest
+moved = acquire_mt(maps, pools, scanner, poses=poses, ...)
+still = acquire_mt(maps, pools, scanner, ...)                            # the reference: same seed, no poses
+moved.motion                                                             # (2, 3): register with these
+```
+
+B0, B1+ and the coils stay with the scanner: the train and the readout act with the field where the
+head lies, between cells by linear interpolation. The noise does not depend on the poses. `weight` and
+`bound_fraction` stay on the grid of the maps, the head at rest. With all poses 0 the scan is that
+without them, to the bit, and so is each image at rest whatever the others do.
+
+The head is still within an image: `ScannerErrors.motion` is refused by name, and so is motion out of the
+plane, for which `poses` has no column. In an echo-planar series what an image leaves to the next is taken
+with the fields of the place where the head lies in the next. With uniform B0 and B1+ this is exact.
+
+With uniform B0 and B1+ the poses add only the cost of a moving play. With maps of them the train is solved
+once per pose, and in an echo-planar series again from its first image: ten offsets in ten poses took
+14.7 s instead of 1.9 s, and a gradient-echo pair 0.30 s instead of 0.23 s (64 x 64, one P100).
+
 ## Model
 
 The Bloch-McConnell equations of each cell: `x, y, z` of water and of every solute, `z` of the bound
@@ -235,7 +263,7 @@ included. The first call on CUDA in a process also compiles the kernel (about 12
 * The train is not in the `.seq` file and its power is not checked against SAR or hardware limits.
 * Not modelled: a dipolar reservoir, exchange between solutes, pH and temperature (other than through
   `values`), a relation of the spread of the pools to T1.
-* Refused by name: stacks, flowing blood, motion, slice profiles, frozen contrasts, 3-D readouts.
+* Refused by name: stacks, flowing blood, motion within an image, slice profiles, frozen contrasts, 3-D readouts.
 
 Fits of such data are inverse problems and not part of the twin. The percentage
 `100 (S0 - S) / S0` and the asymmetry `Z(-d) - Z(+d)` have the signs used here.

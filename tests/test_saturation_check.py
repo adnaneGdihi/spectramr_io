@@ -50,7 +50,7 @@ def test_unsupported_scans_are_refused_by_name():
     for args, kw, says in [
         ((maps, pools, SCANNER), {"offset_hz": 0.0}, "off the water line"),
         ((maps, pools, SCANNER), {"train": long}, "do not fit in the"),
-        ((maps, pools, moving), {}, "motion of the scanner is not served"),
+        ((maps, pools, moving), {}, "motion within an image is not served"),
         ((maps, replace(pools, field_t=7.0), SCANNER), {}, "the pools are of 7.0 T"),
         ((maps, replace(pools, values=pools.values[:, 1:]), SCANNER), {}, "pools.values must be"),
         ((maps, pools, SCANNER), {"speed": 1}, "unknown options .'speed'"),
@@ -93,9 +93,11 @@ def test_a_configuration_is_judged_without_a_patient(monkeypatch):
         ({"lineshape": "box"}, "unknown lineshape"),
         ({"values": {"white_matter": {"size": 1.0}}}, "unknown quantities"),
         ({"patient": pt.PatientSpec("knee", "healthy", 0)}, "for the tissues of 'knee'"),
-        ({"scanner": replace(SCANNER, errors=moving)}, "motion of the scanner is not served"),
+        ({"scanner": replace(SCANNER, errors=moving)}, "motion within an image is not served"),
         ({"readout": replace(GRE, flip_deg=200.0)}, "flip"),
         ({"noise_seed": -1}, "noise_seed must be"),
+        ({"poses": [[0.0, 0.0, 0.0]]}, "each of the 2 images"),
+        ({"poses": [[0.0] * 3, [0.0, float("inf"), 0.0]]}, "must be finite"),
         ({"maps": maps}, "are those of the maps"),
     ]:
         with pytest.raises(ValueError, match=says):
