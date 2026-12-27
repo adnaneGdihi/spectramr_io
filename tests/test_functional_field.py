@@ -131,3 +131,39 @@ def test_breath_and_heart_average_out_over_a_region_and_the_slow_part_does_not(d
     assert cycles == pytest.approx(expected(5.0), rel=0.4)
     assert slow == pytest.approx(expected(25.0), rel=0.4)
     assert mean(cycle_length_mm=25.0)[1] == pytest.approx(expected(25.0), rel=0.4)
+
+
+def test_products_of_single_precision_are_exact(monkeypatch):
+    """A training may allow TF32 or autocast to float16: neither reaches a product of a series."""
+    true, seen = torch.einsum, []
+
+    def watched(rule, *of):
+        if any(t.dtype in (torch.float32, torch.complex64) for t in of):
+            seen.append((torch.backends.cuda.matmul.allow_tf32, torch.is_autocast_enabled("cpu")))
+        return true(rule, *of)
+
+    from spectramr_io import functional_basis, functional_noise, functional_regions
+
+    courses, times, masks = (
+        torch.rand(4, 16, 2).double(),
+        torch.rand(16).double(),
+        torch.rand(2, 1, 8, 8) > 0.5,
+    )
+    basis = torch.randn(3, 2, 16, dtype=torch.complex64)
+    draw = functional_noise.NoiseDraw(
+        torch.rand(2, 1, 8, 8), np.zeros((3, 2)), (True, False), (0.1, 0.2), 0.03, {}
+    )
+    layer = type("Layer", (), {"pd": torch.rand(8, 8), "oversample": 2})
+    call = lambda: (  # noqa: E731
+        functional_basis.frames(basis, courses, times, [2, 3]),
+        draw.ratio_map([layer], 0.04),
+        functional_regions.truth_maps(masks, (1.0, 2.0), 2)["amplitude_per_s"],
+    )
+    plain = call()
+    monkeypatch.setattr(torch, "einsum", watched)
+    monkeypatch.setattr(torch.backends.cuda.matmul, "allow_tf32", True)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        guarded = call()
+    assert len(seen) == 3 and not any(a or b for a, b in seen)
+    assert torch.backends.cuda.matmul.allow_tf32
+    assert all(torch.equal(a, b) for a, b in zip(plain, guarded, strict=True))

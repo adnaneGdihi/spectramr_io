@@ -23,6 +23,8 @@ class TissueMaps:
     indexing ``label_names``; ``lesion`` 1 inside a lesion. ``fov_mm`` is ``(y, x)``. ``flow``
     (a ``blood_flow.BloodFlow`` or ``velocity_field.VelocityField``) makes blood move; None: rests.
     ``r2_prime`` ``{tissue: 1/s}`` is the reversible dephasing (``tissue_dephasing``); None: none.
+    ``b0_hz`` ``(h, w)`` is the off-resonance that the tissue makes, which moves with it
+    (``patient_field.carry_b0``); None: none. It is no part of ``ppm``, which says what is fat.
     """
 
     t1_ms: Any
@@ -42,6 +44,7 @@ class TissueMaps:
     simulated: bool = True
     flow: Any = None
     r2_prime: Any = None
+    b0_hz: Any = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,22 @@ class Slab(TissueMaps):
     PD as weight; ``scan`` adds the signals of the layers instead, as a voxel does."""
 
     layers: tuple[TissueMaps, ...] = ()
+
+
+#: Cells with a chemical shift below this, in ppm from water, are fat.
+FAT_PPM = -1.0
+
+
+def fat_cells(maps: Any) -> Any:
+    """Which cells are fat: the one place that says so, by their chemical shift alone."""
+    return maps.ppm < FAT_PPM
+
+
+def total_ppm(maps: Any) -> Any:
+    """The chemical shift and the field of the tissue together, for the phase of a signal."""
+    if getattr(maps, "b0_hz", None) is None:
+        return maps.ppm
+    return (maps.ppm + maps.b0_hz.double() / (42.577 * float(maps.field_t))).to(maps.ppm)
 
 
 def slab(layers: Sequence[TissueMaps]) -> Slab:
@@ -70,6 +89,8 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
         raise ValueError("slab: the layers differ in r2_prime")
     if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
         raise ValueError("slab: the layers differ in shape or device")
+    if len({m.b0_hz is None for m in layers}) > 1:
+        raise ValueError("slab: some layers have a b0_hz and others none")
     pd = torch.stack([m.pd for m in layers])
     total = pd.sum(0)
     full = total > 0
@@ -79,7 +100,8 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
         return torch.where(full, value / torch.where(full, total, 1.0), getattr(first, name))
 
     given = {f.name: getattr(first, f.name) for f in fields(TissueMaps)}
-    given |= {name: mean(name) for name in ("t1_ms", "t2_ms", "adc", "ppm")}
+    carried = () if first.b0_hz is None else ("b0_hz",)
+    given |= {name: mean(name) for name in ("t1_ms", "t2_ms", "adc", "ppm", *carried)}
     given |= {
         "pd": total / len(layers),
         "labels": layers[len(layers) // 2].labels,

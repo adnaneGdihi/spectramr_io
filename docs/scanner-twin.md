@@ -233,7 +233,7 @@ errors = ScannerErrors(
 |---|---|---|
 | Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
 | Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
-| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
+| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; a susceptibility field moves with the head only if `carry_b0` gave it to the tissue ([below](#what-moves-with-the-patient)) |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
 | Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
@@ -264,6 +264,39 @@ and on 4 CPU threads:
 | `1e-6` | 21787 | 30 s, 7.6 GiB | 345 s, 2.6 GB |
 
 `scan` serves fat suppression only.
+
+### What moves with the patient
+
+A map in `ScannerCondition` stays where it is. That is right for the magnet and its shim, not for the field that the
+tissue makes itself. `carry_b0` gives that part to the tissue:
+
+```python
+from spectramr_io.patient_field import carry_b0
+from spectramr_io.patient_susceptibility import patient_b0
+
+tissue, shim = patient_b0(spec, **grid, parts=True)            # their sum is the field
+maps, scanner = carry_b0(maps, tissue), replace(scanner, b0_hz=shim)
+```
+
+| Part | Really goes with | Here |
+|---|---|---|
+| Susceptibility of tissue and gas | the patient | with the scanner in `b0_hz`, with the patient by `carry_b0`; with the patient in `functional_series`, unless `field="scanner"` |
+| Loss across a voxel, `b0_spread_hz` | the patient | the patient; refused with rigid motion in the closed form |
+| Chemical shift, R2', flow, lesions | the patient | the patient |
+| Magnet inhomogeneity and shim | the scanner | the scanner (`b0_hz`). `functional_series(field="head")` moves the whole map |
+| Gradient nonlinearity, concomitant fields | the scanner | the scanner, taken at the place where the tissue is |
+| Transmit field, `b1_scale` | mostly the patient at 3 T and above, whose body shapes it | the scanner (simplification) |
+| Coil sensitivities | the coils; a coil on the chest rides on the breath | the scanner (simplification for such a coil) |
+
+This holds for `play`, `play_volume` (both methods), `scan_volume`, their flowing blood and the poses of the
+saturation scans, each compared with maps drawn moved (tests/test_patient_field.py). `carry_b0` takes the field to turn with
+the patient: exact for shifts and for turns about the static field; after a nod the tissue's own field
+changes too, which is left out. The field is kept beside the chemical shift, as `TissueMaps.b0_hz`, and joins it only in the
+phase of a scan. What is fat is decided by the shift alone (`tissue_maps.fat_cells`), for the fat suppression and for
+`tissue_pools`, however large the field.
+
+How much it matters, simulated (three brains, 3 T, echo planar, TE 36 ms, tissue and gas in the map): a shift of 0.1 mm
+changes the complex k-space by 3 to 4 %; leaving the field behind puts it off by a further 14 to 18 %.
 
 ## Volumes: `play_volume`
 
