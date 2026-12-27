@@ -10,13 +10,11 @@
 //! DICOM file or folder; any other name, a volume of a NIfTI file and a `target_volume` without a
 //! target raise at build.
 //!
-//! Affines: the primary's; the target keeps its own when `np.allclose` to it, else takes the
-//! primary's (`_enforce_consistent_affines`). Equivalence: bitwise (a read, a cast and a
-//! permutation). Peak memory: the read selection plus one converted copy per image.
+//! Affines: each file's own, so a pair on two grids is seen as one by the steps that align or refuse
+//! it. Equivalence: bitwise (a read, a cast and a permutation). Peak memory: the read selection plus one converted copy per image.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
-use super::super::core::nifti_writer::allclose;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
@@ -117,7 +115,7 @@ fn check_names(e: &Entry, several: bool) -> Result<()> {
 }
 
 /// The universal item of entry `e`, every image read by `read`.
-fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
+pub(super) fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
     let pick = |path, key| -> Result<Pick<'_>> {
         Ok(Pick {
             path,
@@ -143,8 +141,7 @@ fn item(e: &Entry, plan: &PrecisionPlan, read: Read) -> Result<Item> {
     match e.link("target") {
         Some(path) => {
             let (t, own) = read(&pick(path, TARGET_VOLUME)?, plan)?;
-            let a = if allclose(&own, &affine) { own } else { affine };
-            let target = Image::new(t, Some(a), Kind::Scalar, Domain::Image)?;
+            let target = Image::new(t, Some(own), Kind::Scalar, Domain::Image)?;
             slots.push(("target".to_owned(), Slot::Image(target)));
         }
         None => links.push(Link::shared("target", "image")),

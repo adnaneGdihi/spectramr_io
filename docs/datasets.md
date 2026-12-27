@@ -433,8 +433,8 @@ on-disk axis, and a paired entry's `target` link with the same selection; it hol
 slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`, one `permute_bytes` from
 the reader's Fortran order). Keys in the owner's order: `kspace_scale` float32 0-d 1.0, `image`
 (the header affine), `kspace` (a new image over the same tensor), `input` (the same object),
-`target` (its own file, keeping its own affine when `np.allclose` to the primary's, else the
-primary's, as `_enforce_consistent_affines`; or a new image over the primary), then the row-37
+`target` (its own file with its own affine, also when that is not the primary's; or a new image
+over the primary), then the row-37
 stamps (`physics`, `source_path`, `has_target`, `path`, `file_id`, ...). No `voxel_spacing_mm`
 (the strategy returns no header). Refused by name: a 5-D or wider read (the owner serves
 `tensor[0]` of it; rows 2 and 8 raise `ValueError` there, as their owners' image constructor does), and at construction what the routes never pass (above) and a file that is not
