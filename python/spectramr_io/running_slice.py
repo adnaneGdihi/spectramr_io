@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import scanner_errors
-from spectramr_io.scanner_steady import Repetition, repetition
+from spectramr_io.scanner_steady import Repetition, coherences, repetition
 from spectramr_io.sequence_entries import noise_levels
 
 __all__ = ["SliceStates", "Term", "nodes", "wave"]
@@ -139,9 +139,29 @@ class SliceStates:
         size = self.weight * np.sinc(kz * self.layer)
         return size * np.exp(-2j * math.pi * kz * self.z)
 
+    def seen(self, orders: np.ndarray) -> np.ndarray:
+        """Which of the coherences ``orders`` a sample sees; of hundreds in a repetition, a few."""
+        out = np.full(len(orders), True)
+        for k, q, cell in zip((self.kx, self.ky), self.rep.q, self.cell, strict=False):
+            off = np.abs((k.cpu().numpy() + orders[:, None] * float(q)) * cell)
+            out &= (off <= 0.5 * (1 + 1e-9)).any(1)
+        return out
+
+    def held(self, t1: Any, t2: Any, b1: Any) -> tuple[list[Term], Any]:
+        """The coherences that the samples see and ``(term, bin, kind)`` complex128, what each kind has of them."""
+        import torch
+
+        each = [
+            coherences(self.rep, t1, t2, self.rep.flip * float(v) * b1, self.seen)
+            for v in self.flips[:, -1]
+        ]
+        orders, amps = each[0][0].tolist(), torch.stack([a for _, a in each], 1)
+        terms = self.terms(amps.abs().amax(2).cpu().numpy(), orders)
+        return terms, amps[[orders.index(v.order) for v in terms]]
+
     def terms(self, size: Any, orders: Any) -> list[Term]:
         """The coherences ``orders``, of which a kind of matter holds ``size`` ``(order, bin)`` at most,
-        that the samples see."""
+        whose signal is not negligible."""
         out, bound = [], []
         for order, most in zip(orders, size, strict=True):
             sees = [
@@ -149,8 +169,6 @@ class SliceStates:
                 for k, q, cell in zip((self.kx, self.ky), self.rep.q, self.cell, strict=False)
             ]
             share = self.share(order)
-            if not all(bool(v.any()) for v in sees):
-                continue
             line = np.arange(len(self.ky))
             turns = order * (self.rep.turn + line * float(self.rep.step))
             phase = self.on(-2 * math.pi * (turns - np.round(turns)))

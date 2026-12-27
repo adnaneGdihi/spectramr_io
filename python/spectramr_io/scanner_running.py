@@ -18,10 +18,11 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.running_errors import bent_steady
 from spectramr_io.running_slice import SliceStates, Term, nodes, wave
 from spectramr_io.scanner_errors import ScannerErrors
-from spectramr_io.scanner_steady import balanced, coherences, settle
+from spectramr_io.scanner_steady import balanced, settle
 
 __all__ = ["Running", "play_running"]
 
@@ -60,15 +61,11 @@ def _weights(s: SliceStates) -> tuple[list[tuple[Any, Any]], list[Term]]:
             total = total + complex(share[i]) * balanced(s.t1, s.t2, flip, turns, rep.tr_s)
         return [(None, total[None])], []
     t1, t2, b1, of = s.kinds()
-    each = [coherences(rep, t1, t2, rep.flip * float(v) * b1) for v in s.flips[:, -1]]
-    orders, amps = each[0][0], torch.stack([a for _, a in each], 1)  # (order, bin, kind)
-    size = amps.abs().amax(2).cpu().numpy()
-    terms = s.terms(size, orders.tolist())
-    at = {int(v): i for i, v in enumerate(orders.tolist())}
+    terms, amps = s.held(t1, t2, b1)
     times = None if s.spread is None else nodes(s.t, float(s.spread.abs().sum(0).amax()))[0]
     alone, together = [], 0.0
-    for term in terms:
-        w = (term.share @ amps[at[term.order]])[of] * s.waved(term.order)
+    for term, amp in zip(terms, amps, strict=True):
+        w = (term.share @ amp)[of] * s.waved(term.order)
         w = w[None] if times is None else w * s.blurred(term.order, times)
         whole = bool(term.samples.all() & term.lines.all())
         if whole and (rep.step == 0 or term.order == 0):
@@ -91,23 +88,24 @@ def _steady(s: SliceStates, images: list[tuple[Any, Any]], n_coils: int, gains: 
     lag = None
     if s.spread is not None:
         lag = nodes(s.t, float(s.spread.abs().sum(0).amax()))[1].float()
-    for i, mine in enumerate(s.members):
-        place = s.place[mine]
-        decay = -t[:, None] / s.t2[mine].float()
-        turns = -2 * math.pi * t[:, None] * s.hz[mine].float()
-        since = torch.polar(torch.exp(decay), turns)  # (sample, cell)
-        for term, weight in images:
-            own = (weight[:, mine] * s.pd[mine]).to(torch.complex64)
-            own = own if lag is None or len(own) == 1 else lag.T.to(own.dtype) @ own
-            volume = out.new_zeros((len(t), h * w))
-            volume[:, place] = own * since
-            volume = volume.unflatten(1, (h, w)) * ex[:, None]
-            lines = ey @ (coils @ volume.permute(1, 2, 0)).flatten(1)
-            lines = lines.unflatten(1, (n_coils, -1)).permute(1, 0, 2)
-            if term is not None:
-                phase = torch.polar(term.lines.float(), term.phase.float())
-                lines = lines * phase[:, None] * term.samples
-            out[i] += lines
+    with exact_products(out):
+        for i, mine in enumerate(s.members):
+            place = s.place[mine]
+            decay = -t[:, None] / s.t2[mine].float()
+            turns = -2 * math.pi * t[:, None] * s.hz[mine].float()
+            since = torch.polar(torch.exp(decay), turns)  # (sample, cell)
+            for term, weight in images:
+                own = (weight[:, mine] * s.pd[mine]).to(torch.complex64)
+                own = own if lag is None or len(own) == 1 else lag.T.to(own.dtype) @ own
+                volume = out.new_zeros((len(t), h * w))
+                volume[:, place] = own * since
+                volume = volume.unflatten(1, (h, w)) * ex[:, None]
+                lines = ey @ (coils @ volume.permute(1, 2, 0)).flatten(1)
+                lines = lines.unflatten(1, (n_coils, -1)).permute(1, 0, 2)
+                if term is not None:
+                    phase = torch.polar(term.lines.float(), term.phase.float())
+                    lines = lines * phase[:, None] * term.samples
+                out[i] += lines
     return out * s.scale
 
 
@@ -122,34 +120,39 @@ def _weighed(s: SliceStates, images: list[tuple[Any, Any]], gains: Any) -> Any:
     lag = None
     if s.spread is not None:
         lag = nodes(s.t, float(s.spread.abs().sum(0).amax()))[1].to(torch.complex64)
-    for i, mine in enumerate(s.members):
-        if not len(mine):
-            continue
-        row, column = s.place[mine] // w, s.place[mine] % w
-        (y0, y1), (x0, x1) = (torch.stack([v.min(), v.max() + 1]).tolist() for v in (row, column))
-        box, place = (y1 - y0, x1 - x0), (row - y0) * (x1 - x0) + column - x0
-        coils = s.coils[:, y0:y1, x0:x1].permute(1, 0, 2)
-        since = torch.polar(
-            torch.exp(-t[:, None] / s.t2[mine].float()),
-            -2 * math.pi * t[:, None] * s.hz[mine].float(),
-        )
-        for term, weight in images:
-            own = (weight[:, mine] * s.pd[mine]).to(torch.complex64)
-            own = own if lag is None or len(own) == 1 else lag.T @ own
-            for first in range(0, len(gains[i]), _GAINS):
-                some = gains[i][first : first + _GAINS][:, s.place[mine]]
-                volume = out.new_zeros((len(some), len(t), math.prod(box)))
-                volume[..., place] = some[:, None] * (own * since)
-                volume = volume.unflatten(2, box) * ex[:, None, x0:x1]
-                lines = coils @ volume.flatten(0, 1).permute(1, 2, 0)  # (y, coil, gain * sample)
-                lines = (ey[:, y0:y1] @ lines.flatten(1)).unflatten(
-                    1, (len(s.coils), len(some), -1)
-                )
-                lines = lines.permute(2, 1, 0, 3)
-                if term is not None:
-                    phase = torch.polar(term.lines.float(), term.phase.float())
-                    lines = lines * phase[:, None] * term.samples
-                out[i, first : first + len(some)] += lines
+    with exact_products(out):
+        for i, mine in enumerate(s.members):
+            if not len(mine):
+                continue
+            row, column = s.place[mine] // w, s.place[mine] % w
+            (y0, y1), (x0, x1) = (
+                torch.stack([v.min(), v.max() + 1]).tolist() for v in (row, column)
+            )
+            box, place = (y1 - y0, x1 - x0), (row - y0) * (x1 - x0) + column - x0
+            coils = s.coils[:, y0:y1, x0:x1].permute(1, 0, 2)
+            since = torch.polar(
+                torch.exp(-t[:, None] / s.t2[mine].float()),
+                -2 * math.pi * t[:, None] * s.hz[mine].float(),
+            )
+            for term, weight in images:
+                own = (weight[:, mine] * s.pd[mine]).to(torch.complex64)
+                own = own if lag is None or len(own) == 1 else lag.T @ own
+                for first in range(0, len(gains[i]), _GAINS):
+                    some = gains[i][first : first + _GAINS][:, s.place[mine]]
+                    volume = out.new_zeros((len(some), len(t), math.prod(box)))
+                    volume[..., place] = some[:, None] * (own * since)
+                    volume = volume.unflatten(2, box) * ex[:, None, x0:x1]
+                    lines = coils @ volume.flatten(0, 1).permute(
+                        1, 2, 0
+                    )  # (y, coil, gain * sample)
+                    lines = (ey[:, y0:y1] @ lines.flatten(1)).unflatten(
+                        1, (len(s.coils), len(some), -1)
+                    )
+                    lines = lines.permute(2, 1, 0, 3)
+                    if term is not None:
+                        phase = torch.polar(term.lines.float(), term.phase.float())
+                        lines = lines * phase[:, None] * term.samples
+                    out[i, first : first + len(some)] += lines
     out *= s.scale
     return out
 
@@ -212,29 +215,30 @@ def _first(
     ex, ey = wave(s.x, s.kx), wave(s.ky[line], s.y)
     n_coils = len(s.coils)
     out = held.new_zeros((len(held), n_coils, len(s.kx)))
-    for i in np.unique(state):
-        rows = torch.as_tensor(np.flatnonzero(state == i), device=s.device)
-        mine = s.members[i]
-        place = s.place[mine]
-        since = torch.polar(
-            torch.exp(-t[:, None] / s.t2[mine].float()),
-            -2 * math.pi * t[:, None] * s.hz[mine].float(),
-        ) * s.pd[mine].float()  # fmt: skip
-        for v, (term, turned) in enumerate(zip(seen, waves, strict=True)):
-            own = held[rows, v][:, mine if of is None else of[mine]]
-            if turned is not None:
-                own = own * turned[mine].to(own.dtype)
-            image = own.new_zeros((len(rows), h * w))
-            image[:, place] = own
-            image = image.unflatten(1, (h, w)) * ey[rows][:, :, None]
-            fine = since if s.spread is None else since * s.blurred(term.order, times)[:, mine]
-            seen_by = own.new_zeros((len(t), h * w))
-            seen_by[:, place] = fine.to(own.dtype)
-            both = (s.coils[:, None] * seen_by.unflatten(1, (h, w))).flatten(0, 1)
-            lines = both.permute(2, 0, 1) @ image.permute(2, 1, 0)  # (w, coil * K, readout)
-            lines = lines.permute(2, 1, 0) @ ex  # (readout, coil * K, sample)
-            lines = (lines.unflatten(1, (n_coils, -1)) * lag.float()).sum(2)
-            out[rows] += lines * term.samples * term.lines[line[rows]][:, None, None]
+    with exact_products(out):
+        for i in np.unique(state):
+            rows = torch.as_tensor(np.flatnonzero(state == i), device=s.device)
+            mine = s.members[i]
+            place = s.place[mine]
+            since = torch.polar(
+                torch.exp(-t[:, None] / s.t2[mine].float()),
+                -2 * math.pi * t[:, None] * s.hz[mine].float(),
+            ) * s.pd[mine].float()  # fmt: skip
+            for v, (term, turned) in enumerate(zip(seen, waves, strict=True)):
+                own = held[rows, v][:, mine if of is None else of[mine]]
+                if turned is not None:
+                    own = own * turned[mine].to(own.dtype)
+                image = own.new_zeros((len(rows), h * w))
+                image[:, place] = own
+                image = image.unflatten(1, (h, w)) * ey[rows][:, :, None]
+                fine = since if s.spread is None else since * s.blurred(term.order, times)[:, mine]
+                seen_by = own.new_zeros((len(t), h * w))
+                seen_by[:, place] = fine.to(own.dtype)
+                both = (s.coils[:, None] * seen_by.unflatten(1, (h, w))).flatten(0, 1)
+                lines = both.permute(2, 0, 1) @ image.permute(2, 1, 0)  # (w, coil * K, readout)
+                lines = lines.permute(2, 1, 0) @ ex  # (readout, coil * K, sample)
+                lines = (lines.unflatten(1, (n_coils, -1)) * lag.float()).sum(2)
+                out[rows] += lines * term.samples * term.lines[line[rows]][:, None, None]
     return out * s.scale
 
 

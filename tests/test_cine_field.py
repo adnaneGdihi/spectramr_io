@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import test_cine_inflow as fresh
+import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
 from spectramr_io.cine import acquire_cine
@@ -44,12 +45,26 @@ def test_each_line_sees_the_field_of_its_breath(seq, device):  # noqa: F811
     assert max(off) < 1e-3 < 1e-2 < max(old)
 
 
-def test_fresh_blood_refuses_a_field_that_it_would_not_take():
+@pytest.mark.parametrize("family", ["balanced_ssfp", "gradient_echo"])
+def test_fresh_blood_takes_the_field_of_its_own_state(family):
+    echo = {"te_ms": 2.0} if family == "gradient_echo" else {}
+    played = fresh.sequence(family, flip_deg=30.0, **echo)
     bare = fresh.painter()
-    render = lambda ps: [carry_b0(m, 20.0) for m in bare(ps)]  # noqa: E731
-    kw = {"matrix": (fresh.N, fresh.N), "frames": 4, "noise_seed": None, "inflow": True}
-    with pytest.raises(ValueError, match="does not take a field"):
-        acquire_cine(
-            fresh.sequence("balanced_ssfp", flip_deg=50.0), render, fresh.SCANNER,
-            pm.Physiology(None, fresh.HEART), **kw,
-        )  # fmt: skip
+    grid = bare([(0.0, 0.0)])[0].pd
+    across = torch.linspace(-60.0, 60.0, grid.shape[1]).expand(grid.shape)
+    # Hz of a state, and the scan whose magnet has that of one state for all.
+    of = lambda p: (1.0 - 2.0 * p[1]) * across  # noqa: E731
+    moving = lambda ps: [carry_b0(m, of(p)) for m, p in zip(bare(ps), ps, strict=True)]  # noqa: E731
+    kw = {"matrix": (fresh.N, fresh.N), "frames": 4, "noise_seed": None}
+    scan = lambda render, scanner, **more: acquire_cine(  # noqa: E731
+        played, render, scanner, pm.Physiology(None, fresh.HEART), **kw, **more
+    )
+    got, rest = (scan(moving, fresh.SCANNER, inflow=v) for v in (True, False))
+    ends = [int(np.argmin(got.states[:, 1])), int(np.argmax(got.states[:, 1]))]
+    assert got.states[ends[1], 1] - got.states[ends[0], 1] > 0.5
+    for row in ends:
+        state = tuple(float(v) for v in got.states[row])
+        want = scan(bare, replace(fresh.SCANNER, b0_hz=of(state)), inflow=True).still[row]
+        alone = rest.still[int(np.argmin(np.abs(rest.states - got.states[row]).sum(1)))]
+        assert (got.still[row] - want).norm() < 1e-2 * (want - alone).norm()
+        assert (want - alone).norm() > 1e-2 * want.norm()
