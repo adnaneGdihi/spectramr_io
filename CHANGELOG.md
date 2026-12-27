@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a surgery in a tumour `course` that finds no tissue of the density it removes (0.8; at the default growth, most tumours
+  a year after their seed) did nothing in silence. It warns now, and `record["course"]["surgery"]` holds the area or volume that each surgery took out.
+  The maps keep their bits.
 - Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
   velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
   beyond it. Scans with moving walls change; all others keep their bits.

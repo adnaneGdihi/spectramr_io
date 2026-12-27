@@ -1099,7 +1099,11 @@ names no source is an assumption.
 * **treatments** (tumour only, `patient_treatments.TREATMENTS`): `radiotherapy` leaves
   `exp(-alpha d - beta d^2)` of the cells per fraction (60 Gy in 30 fractions [42], alpha/beta 10 Gy [43],
   alpha 0.03 /Gy assumed), `chemotherapy` kills at a constant rate on 5 of 28 days [42] (rate assumed),
-  `surgery` turns the tissue of density 0.8 and above, plus `margin_mm`, into a fluid cavity.
+  `surgery` turns the tissue of density 0.8 and above, plus `margin_mm`, into a fluid cavity. A visible tumour
+  (density 0.16) need not have such tissue: at the default growth, most that grow from a seed in
+  a healthy patient are below 0.8 everywhere at day 360. The surgery then
+  removes nothing, with a warning. `record["course"]["surgery"]` holds the day and the `removed_area_mm2` (of a stack
+  `removed_volume_mm3`) of each surgery done.
 * **stroke**: ADC, T2, T1 and PD run between the table's stage ratios. ADC is 0.58 from 1 h to day 4,
   1 at day 10 (pseudo-normal) and 1.48 from day 90; T2 follows the hourly slope to 9 h and rises to the
   chronic ratio. From day 30 to 90 the deepest 30 percent of the lesion becomes a fluid cavity. The knot

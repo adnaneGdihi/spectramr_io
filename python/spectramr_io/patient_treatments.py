@@ -76,7 +76,8 @@ class Chemotherapy:
 @dataclass(frozen=True)
 class Surgery:
     """On ``day`` the tissue with density at or above the contrast-enhancing edge, widened by
-    ``margin_mm``, becomes a fluid cavity."""
+    ``margin_mm``, becomes a fluid cavity. A tumour that is less dense everywhere has no such tissue: nothing is
+    removed then, which ``course`` warns of and records."""
 
     day: float = 0.0
     margin_mm: float = 0.0
