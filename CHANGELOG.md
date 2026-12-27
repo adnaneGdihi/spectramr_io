@@ -94,6 +94,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Solver rows `asl_cbf`, `asl_buxton`, `mtr`, `mtsat`, `wassr`, `cest_asym`, `cest_lorentzian` and
   `prf_temperature`, and `thermometry.correct_drift`. CPU and CUDA. See `docs/solvers.md`. The
   Levenberg-Marquardt engine now holds up to 8 parameters.
+- `spectramr_io.elastography`: wave harmonic, curl and high-pass filters, direct Helmholtz inversion
+  to the complex shear modulus. CPU and CUDA. See `docs/elastography.md`.
 
 ## [0.1.0]
 
