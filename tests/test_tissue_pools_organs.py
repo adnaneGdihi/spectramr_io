@@ -242,3 +242,14 @@ def test_the_table_of_values_is_chosen_by_name_and_recorded():
         tissue_pools(maps, table="liu")
     with pytest.raises(ValueError, match="unknown table 'liu'"):
         pool_table("liu")
+
+
+def test_deep_grey_has_the_bound_pool_that_was_fitted_there():
+    deep, cortex = (
+        {q: r for (n, q), r in VALUES.items() if n == m} for m in ("deep_grey", "cortical_grey")
+    )
+    ratio = deep["bound_ratio"]["value"]
+    assert ratio / (1 + ratio) == pytest.approx((0.0600 + 0.0553 + 0.0579 + 0.0602) / 4, abs=1e-4)
+    assert deep["bound_ratio"]["status"] == "source"
+    moved = {q for q in cortex if deep[q]["value"] != cortex[q]["value"]}
+    assert moved == {"bound_ratio", "bound_ratio_cv"}

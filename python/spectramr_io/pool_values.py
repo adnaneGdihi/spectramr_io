@@ -27,6 +27,11 @@ _LIU = (
     "doi:10.1002/mrm.24560"
 )
 
+_HOU = (
+    "Hou et al. 2024, doi:10.1038/s41598-024-67445-4: 6.00, 5.53, 5.79 and 6.02 % in thalamus, caudate, "
+    "putamen and pallidum, 17 people at 3 T; their mean"
+)
+
 #: Protons of pure water, mM.
 _WATER_MM = 111e3
 #: Fields the values are used at, T. The bound pool's were alike at 1.5 and 3 T (Stanisz 2005), and
@@ -106,6 +111,8 @@ def _table(noe_liu: bool) -> dict[str, dict[str, _Value]]:
     white["bound_ppm"] = (-2.34, "source", _HUA)
     if noe_liu:
         white = _scaled(white, "noe_ratio", 2.39 / 1.18, "derived", _LIU)
+    deep = {n: (v[0], guess, "as cortical grey") for n, v in grey.items()}
+    deep["bound_ratio"] = (0.0584 / 0.9416, "source", _HOU)
     mean = {
         n: ((v[0] + white[n][0]) / 2, guess, "mean of grey and white matter")
         for n, v in grey.items()
@@ -127,7 +134,7 @@ def _table(noe_liu: bool) -> dict[str, dict[str, _Value]]:
     tumour = _scaled(tumour, "noe_ratio", 0.95 / 1.53, "derived", _RAT.format("0.95 to 1.53 %"))
     return organ_rows(grey, none) | {
         "cortical_grey": grey,
-        "deep_grey": {n: (v[0], guess, "as cortical grey") for n, v in grey.items()},
+        "deep_grey": deep,
         "white_matter": white,
         "cerebellum_brainstem": mean,
         "csf": none,

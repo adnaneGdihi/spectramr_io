@@ -54,6 +54,10 @@ _EXTENT_MM = 400.0
 _CELLS = 4
 
 _MPF = "between 11 people, macromolecular proton fraction {} %: Yarnykh 2021, doi:10.1109/TMI.2021.3088258"
+_DEEP = (
+    "Hou et al. 2024, doi:10.1038/s41598-024-67445-4: deviations between 17 people of 0.41, 0.58, 0.50 and "
+    "0.83 in 6.00, 5.53, 5.79 and 6.02 %, their mean; that of repeats is not taken off"
+)
 _AMIDE = "between-subject CV of an amide contrast at 3 T, {}, less its repeat CV; that it is all of the ratio is assumed: Cronin et al. 2024, doi:10.1038/s41598-024-75777-4"
 _NOE = _AMIDE.replace("an amide", "an Overhauser")
 _REPEATS = "not known: regions and people together spread by 0.11 (ratio) and 0.18 (rate) in white matter, no more than repeated scans do, in Dortch et al. 2011, doi:10.1002/mrm.22928"
@@ -110,7 +114,7 @@ def _between(label: str) -> dict[str, _Row]:
         amide, noe = (15.2, 6.2), (4.2, 1.6)
         out["bound_ratio"] = {
             "cortical_grey": grey,
-            "deep_grey": (grey[0], guess, "as cortical grey"),
+            "deep_grey": (0.58 / 5.84 / (1 - 0.0584), "derived", _DEEP),
         }.get(label, (white[0], guess, "as white matter"))
     for name, (all_of_it, repeat), ref in (("amide", amide, _AMIDE), ("noe", noe, _NOE)):
         value = math.sqrt(all_of_it**2 - repeat**2) / 100

@@ -110,7 +110,7 @@ exchanging system is `1/T1`; T2 is taken as that of water with its bound pool.
 |---|---|---|---|---|
 | cortical grey | 0.050 | 40 | 9 | [van Zijl 2018](https://doi.org/10.1016/j.neuroimage.2017.04.045), Table 1 |
 | white matter | 0.139 | 23 | 10 | [Stanisz 2005](https://doi.org/10.1002/mrm.20605), in vitro; copied from the pulseq-cest library, the paper's table was not read |
-| deep grey | as cortical grey | | | assumption |
+| deep grey | 0.062 | *40* | *9* | [Hou 2024](https://doi.org/10.1038/s41598-024-67445-4), 3 T, 17 people: mean of thalamus, caudate, putamen and pallidum, 6.00 (0.41), 5.53 (0.58), 5.79 (0.50) and 6.02 (0.83) % |
 | cerebellum and brainstem | mean of grey and white | | | assumption |
 | CSF, ventricle, fat | none | | | assumption |
 | tumour | white matter x 0.27 | as white | as white | from the fractions 6.0 % and 1.7 % of [Tozer 2011](https://doi.org/10.1002/nbm.1614): seven gliomas of grade II, one of grade III |
@@ -251,7 +251,8 @@ The values of `"table"` (rows `*_cv` and `*_spatial_cv` of `pool_table()`):
 |---|---|---|
 | bound ratio between patients, white matter | 0.031 | from the fraction 12.34 (0.34) % of 11 people, Yarnykh 2021 |
 | the same, cortical grey | 0.019 | from 6.33 (0.11) % of all grey matter, the same paper |
-| bound ratio, deep grey; cerebellum and brainstem | as cortical grey; as white matter | assumption |
+| bound ratio, deep grey | 0.105 | from the four deviations of Hou 2024, mean 0.58 of 5.84 %; repeats are not taken off |
+| bound ratio, cerebellum and brainstem | as white matter | assumption |
 | amide ratio, white and grey matter | 0.12, 0.14 | assumption: the spread between 12 people of an amide contrast, 12.6 and 15.2 %, less that of a repeated scan ([Cronin 2024](https://doi.org/10.1038/s41598-024-75777-4)), all given to the ratio |
 | `noe` ratio, white and grey matter | 0.027, 0.039 | assumption, likewise, from 3.4 and 4.2 % |
 | bound rate, other solutes, rates of solutes | 0.10 | assumption |
@@ -291,7 +292,7 @@ table `noe_liu_2013`.
 | 7 T, 3.3 ppm, 5 Gaussian pulses of 100 ms, 0.7 uT rms of the train ([Paech 2014](https://doi.org/10.1371/journal.pone.0104181)) | white | -8.4 (1.2) | -3.6 | 4.0 | -4.5 |
 | 7 T, 25 ms pulse of 1 uT peak ([Jones 2012](https://doi.org/10.1002/mrm.23141)) | white | -3.5 (1.3) | -1.2 | 1.8 | -1.9 |
 | the same | cortical grey | -1.5 (1.3) | -0.4 | 0.9 | -0.4 |
-| the same | caudate | -2.7 (2.6) | -0.4 | 0.9 | -0.4 |
+| the same | caudate | -2.7 (2.6) | -0.5 | 0.8 | -0.5 |
 
 The sum of squared deviations is 270 at 3 T and 21 at 7 T, and 445 and 14 with `noe_liu_2013`; with no spread
 taken below 0.5 it is 157 and 21, and 183 and 14.
@@ -328,8 +329,13 @@ T2 (0.34 ms) of Liu 2013 belong to a model of one broad line on a bound pool cen
 together fits the table above worse than either. The record names the table.
 
 Magnetisation transfer is closer. With the train of Zhang 2016 at 15.6 ppm the ratio is 30 % in white matter,
-measured 32 to 35 % in that of the lobes. **Deep grey matter has too little**: 17 % against 28 to 32 % in caudate, putamen and
-thalamus, because its bound pool is that of cortex, an assumption. A `bound_ratio` of 0.10 would give 29 %.
+measured 32 to 35 % in that of the lobes. **Deep grey matter has too little**: 20 % against 28 to 32 % in
+caudate, putamen and thalamus of children, at maturity. The fraction of Hou 2024 is used because its model is
+that of the twin: super-Lorentzian line, 40 1/s and 10 us held. Fits differ: [Yarnykh
+2012](https://doi.org/10.1002/mrm.23224) has 7.2, 6.8 and 8.9 % in putamen, caudate and thalamus of two people,
+which would give 25 %, and 14.2 % in white matter. The 11 to 17 % of [van Gelderen
+2017](https://doi.org/10.1002/mrm.26304) come with a rate near 10 1/s and do not fit this table. Hou 2024 has
+5.2 % in cortex and 10.3 % in white matter, against 4.7 and 12.2 % here.
 
 At 7 T, for one reading of the amplitude of Paech 2014 ("pulse-train-average" 0.7 uT) in white matter, oedema
 and tumour rim, measured -8.4, -3.6 and -2.0 (1.2 each):
