@@ -22,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.scanner_factor import skeleton
 
 __all__ = [
@@ -290,9 +291,10 @@ def _by_beat(
             fade = (my.square() + mz.square()) * sigma[back].square()
             middle *= (-2.0 * math.pi**2 * fade).exp().float()
         read = read.mT
-        for x, own in owns:
-            left = middle[:, None, own] * amount[:, own]
-            out[some] += torch.bmm(left, read[:, own][back]) @ to_x[x]
+        with exact_products(to_x):
+            for x, own in owns:
+                left = middle[:, None, own] * amount[:, own]
+                out[some] += torch.bmm(left, read[:, own][back]) @ to_x[x]
     return out
 
 
@@ -349,22 +351,27 @@ def summed(
         else:
             y, z = lines.y[at_y], lines.z
             out = to_x.new_zeros((len(tiles.middle[1]), len(y) * nz * coils, len(kx)))
-        for group in _groups(tiles.pieces, max(1, _BYTES * coils // (8 * out.shape[1]))):
-            own = slice(group[0][0], group[-1][1])
-            spread = None if sigma is None else sigma[own]
-            place = where_m[1, order[own]] if few else off_y[own]
-            rows = _factors(y[:, 0], place, y[:, 1], v[1, own], spread)
-            more = _factors(z[:, 0], where_m[2, order[own]], z[:, 1], v[2, own], spread)
-            rows = rows * more if few else (rows[:, None] * more).flatten(0, 1)
-            cells = (read[own] * weights[own]).flatten(1)
-            for a, b, at_tile_x, at_tile_y in group:
-                part = rows[:, a - own.start : b - own.start] @ cells[a - own.start : b - own.start]
-                out[0 if few else at_tile_y] += part.view(-1, len(at_x)) @ to_x[at_tile_x]
+        with exact_products(to_x):
+            for group in _groups(tiles.pieces, max(1, _BYTES * coils // (8 * out.shape[1]))):
+                own = slice(group[0][0], group[-1][1])
+                spread = None if sigma is None else sigma[own]
+                place = where_m[1, order[own]] if few else off_y[own]
+                rows = _factors(y[:, 0], place, y[:, 1], v[1, own], spread)
+                more = _factors(z[:, 0], where_m[2, order[own]], z[:, 1], v[2, own], spread)
+                rows = rows * more if few else (rows[:, None] * more).flatten(0, 1)
+                cells = (read[own] * weights[own]).flatten(1)
+                for a, b, at_tile_x, at_tile_y in group:
+                    part = (
+                        rows[:, a - own.start : b - own.start]
+                        @ cells[a - own.start : b - own.start]
+                    )
+                    out[0 if few else at_tile_y] += part.view(-1, len(at_x)) @ to_x[at_tile_x]
         if few:
             yield out[0].view(-1, coils, len(kx))
             continue
         # (tile * chosen, z row * coil * sample)
-        full = to_y @ out.view(to_y.shape[1], -1)
+        with exact_products(to_y):
+            full = to_y @ out.view(to_y.shape[1], -1)
         pick = lines.at_y * nz + lines.at_z
         full = full.view(-1, coils, len(kx))
         yield full[pick if state.lines is None else pick[state.lines]]
@@ -397,5 +404,6 @@ def by_line(
                 every = moments[own][:, None] + gained[own]
                 fade = _faded(every.square().sum(-1).sqrt().flatten(), state.sigma)
                 turned = (still + turned) * fade.float().unflatten(0, every.shape[:2]).mT - still
-            total[own] = torch.bmm((moved - base)[:, None] * weights, still)
-            total[own] += torch.bmm(moved[:, None] * weights, turned)
+            with exact_products(weights):
+                total[own] = torch.bmm((moved - base)[:, None] * weights, still)
+                total[own] += torch.bmm(moved[:, None] * weights, turned)

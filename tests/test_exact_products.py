@@ -8,20 +8,31 @@ import sys
 from pathlib import Path
 
 import pytest
+import test_flow_pose as tf
+import test_scanner_closed_echo as echo
 import torch
-from spectramr_io import dispatch, nufft_3d, patient_susceptibility, scanner_tissue_sum
+from spectramr_io import dispatch, flow_pose, nufft_3d, patient_susceptibility, scanner_tissue_sum
 from spectramr_io import patient_twin as pt
+from spectramr_io.flow_sum import summed
+from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import ScannerErrors
-from spectramr_io.scanner_twin import play
+from spectramr_io.scanner_twin import ScannerCondition, play
 from test_exact_products_scan import PKG, products
+from test_flow_sum import REVERSING, ranges, scan
 from test_scanner_tissue import echo_lines, head, moved, patient, put
 from test_scanner_tissue_direct import NONE, direct, run
-from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
 DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
 MODULES = (
+    "flow_pose.py",
+    "flow_sum.py",
     "nufft_3d.py",
     "patient_susceptibility.py",
+    "scanner_at_rest.py",
+    "scanner_factor.py",
+    "scanner_lines.py",
     "scanner_tissue_check.py",
     "scanner_tissue_fit.py",
     "scanner_tissue_sum.py",
@@ -87,6 +98,42 @@ def scenes(device, monkeypatch):
     patient_susceptibility.volume_b0(spec, **size, slices=2, slice_mm=5.0)
 
 
+def unseen(call):
+    """``call`` past the spy: torch gives a wrong ``pinv`` of a complex matrix under any dispatch mode."""
+
+    def past(*args, **kwargs):
+        with _disable_current_modes():
+            return call(*args, **kwargs)
+
+    return past
+
+
+def flowing(device, monkeypatch):
+    """The closed form of a volume: tiles, beats, lines, a patient that moves, and an echo train."""
+    for more in ({}, {"speeds": REVERSING}):
+        lines, args, _ = scan(device, matrix=(4, 40, 48), **more)
+        list(summed(lines, *args, args[-1][0].speed[None], **ranges(args[-1])))
+    still = tf.stack(device)
+    flow, seq, at = tf.flow_of(still), tf.sequence(), ScannerCondition(3.0, 2, coil_seed=1)
+    turned = dataclasses.replace(at, errors=tf.moved(seq, [0.0, 0.0, 9.0], [2.0, 0.0, 0.0], 100))
+    delayed = dataclasses.replace(at, errors=ScannerErrors(gradient_delay_us=(4.0, 0.0, 0.0)))
+    kw = {"ideal_spoiling": True, **tf.KW}
+    for few in (1, 10**9):
+        with monkeypatch.context() as patch:
+            patch.setattr(torch.linalg, "pinv", unseen(torch.linalg.pinv))
+            patch.setattr(flow_pose, "_LINES", few)
+            scan_volume(seq, still, turned, flow=flow, **kw)
+    with monkeypatch.context() as patch:
+        patch.setattr(torch.linalg, "pinv", unseen(torch.linalg.pinv))
+        scan_volume(seq, still, delayed, flow=flow, **kw)
+    beats = tuple([820.0, 700.0, 950.0] * 30)
+    irregular = tf.flow_of(still, heartbeat=Heartbeat(850.0, 0.2, beats_ms=beats, before=2))
+    scan_volume(seq, still, at, flow=irregular, **kw)
+    scan_volume(seq, still[:1] * len(still), at, ideal_spoiling=True, **tf.KW)  # one object
+    train = echo.written(refocus_deg=180.0)
+    scan_volume(train, echo.layers(device), echo.scanner(device), **echo.KW)
+
+
 @pytest.fixture
 def training(request):
     """The two settings of a training that touch float32 products."""
@@ -104,6 +151,7 @@ def training(request):
 def test_the_guard_is_active_at_every_place(training, monkeypatch):
     with Spy() as spy:
         scenes(training, monkeypatch)
+        flowing(training, monkeypatch)
     assert not sorted(place for place, exact in spy.seen.items() if not exact)
     ran = {(m, a, b) for m, a, b in guarded() if any(n == m and a <= at <= b for n, at in spy.seen)}
     assert not sorted(guarded() - ran)  # a place no scene reaches is not tested
