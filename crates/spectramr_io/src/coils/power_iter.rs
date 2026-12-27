@@ -50,15 +50,21 @@ pub const BLIND: f64 = 1e-6;
 /// Checks `(B, C, H, W)` and the settings: every extent, `kernel_size` and `num_iter` at least 1;
 /// returns the element count. The device path takes its checks from here.
 pub fn check(shape: [usize; 4], p: &PowerIter) -> Result<usize> {
-    if shape.contains(&0) {
-        return Err(Error::Value(format!(
-            "power-iteration maps need a non-empty (B, C, H, W) k-space, got {shape:?}"
-        )));
-    }
+    let n = check_shape(shape)?;
     if p.kernel_size == 0 || p.num_iter == 0 {
         return Err(Error::Value(format!(
             "kernel_size and num_iter must be at least 1, got {} and {}",
             p.kernel_size, p.num_iter
+        )));
+    }
+    Ok(n)
+}
+
+/// The number of elements of a `(B, C, H, W)` k-space; an empty or overflowing shape is refused.
+pub fn check_shape(shape: [usize; 4]) -> Result<usize> {
+    if shape.contains(&0) {
+        return Err(Error::Value(format!(
+            "coil maps need a non-empty (B, C, H, W) k-space, got {shape:?}"
         )));
     }
     shape

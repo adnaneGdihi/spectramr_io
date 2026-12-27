@@ -50,8 +50,7 @@ extern "C" __global__ void pi_reference(const double* gs, double2* rs, double2* 
     }
     if (me == 0) {
         first = 0;
-        while (first < c && !(g[first * first + 2 * first] >= 0.5 * most)) ++first;
-        if (first == c) first = 0;
+        while (g[first * first + 2 * first] < 0.5 * most) ++first;  // stops at the strongest coil
     }
     __syncthreads();
     for (u32 i = me; i < c; i += team) r[i] = make_double2(i == first ? 1.0 : 0.0, 0.0);
@@ -101,11 +100,9 @@ extern "C" __global__ void pi_products(const float2* z, const float2* refs, floa
         float t = refs[(u64)(b0 + si) * (c + 1) + c].x;
         float* m = cov + (u64)si * c * c * plane + e % plane;
         for (u32 i = 0; i < c; ++i) {
-            float2 u = xat(q + i * hw, s);
-            u = make_float2(__fmul_rn(u.x, t), __fmul_rn(u.y, t));
+            float2 u = scale2(xat(q + i * hw, s), t);
             for (u32 j = 0; j < i; ++j, m += 2 * plane) {
-                float2 v = xat(q + j * hw, s);
-                v = make_float2(__fmul_rn(v.x, t), __fmul_rn(v.y, t));
+                float2 v = scale2(xat(q + j * hw, s), t);
                 m[0] = __fadd_rn(__fmul_rn(u.x, v.x), __fmul_rn(u.y, v.y));
                 m[plane] = __fsub_rn(__fmul_rn(u.y, v.x), __fmul_rn(u.x, v.y));
             }
@@ -196,7 +193,7 @@ __device__ __forceinline__ void steps(const float* cov, const float2* refs, floa
             float norm = apply(m, plane, c, v, u);
             if (it == 0) norm = restart_blind(m, plane, c, blind, u, norm);
             float inv = inverse_root(norm);
-            for (u32 i = 0; i < c; ++i) v[i] = make_float2(__fmul_rn(u[i].x, inv), __fmul_rn(u[i].y, inv));
+            for (u32 i = 0; i < c; ++i) v[i] = scale2(u[i], inv);
         }
         float a = 0.0f, b = 0.0f;
         for (u32 i = 0; i < c; ++i) {
@@ -208,11 +205,7 @@ __device__ __forceinline__ void steps(const float* cov, const float2* refs, floa
         a = f == 0.0f ? 1.0f : __fmul_rn(a, f);
         b = f == 0.0f ? 0.0f : __fsub_rn(0.0f, __fmul_rn(b, f));
         u64 at = (u64)(b0 + si) * c * hw + (u64)y0 * w + p;
-        for (u32 i = 0; i < c; ++i) {
-            float2 q = v[i];
-            out[at + i * hw] = make_float2(__fsub_rn(__fmul_rn(q.x, a), __fmul_rn(q.y, b)),
-                                           __fadd_rn(__fmul_rn(q.x, b), __fmul_rn(q.y, a)));
-        }
+        for (u32 i = 0; i < c; ++i) out[at + i * hw] = cmul(v[i], make_float2(a, b));
         if (rss) unit_rss(out, at, hw, c, rss_eps);
     }
 }

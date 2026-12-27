@@ -21,7 +21,7 @@ __device__ __forceinline__ float clamp_hi(float m, float hi) { return isnan(m) ?
 __device__ __forceinline__ float2 decompress(float2 v, float eps, float ceil) {
     float m = hypot_cr(v.x, v.y);
     float q = __fdiv_rn(expm1f(clamp_hi(m, ceil)), clamp_lo(m, eps));
-    return make_float2(__fmul_rn(v.x, q), __fmul_rn(v.y, q));
+    return scale2(v, q);
 }
 
 // The Hann weight of bin `i` in [a, b), 1 at the window's DC (coils/csm_rss.rs::hann).
@@ -46,7 +46,7 @@ extern "C" __global__ void pi_load(const float2* k, float2* z, u32 h, u32 w, u64
             if (logd) v = decompress(v, eps, ceil);
             if (taper) {
                 float f = __fmul_rn(hann(sy, r0, r1), hann(sx, c0, c1));
-                v = make_float2(__fmul_rn(v.x, f), __fmul_rn(v.y, f));
+                v = scale2(v, f);
             }
         }
         z[i] = v;
@@ -60,10 +60,7 @@ __device__ __forceinline__ const float2* xfirst(const float2* z, u64 bi, u32 c, 
     return z + bi * c * h * w + (u64)sh(y, h) * w + sh(x, w);
 }
 // The scaled coil image at `q`.
-__device__ __forceinline__ float2 xat(const float2* q, float s) {
-    float2 v = *q;
-    return make_float2(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
-}
+__device__ __forceinline__ float2 xat(const float2* q, float s) { return scale2(*q, s); }
 
 // scipy's correlate1d with equal weights `wt`, constant 0, along `axis` (2 columns, 1 rows) of
 // (planes, h, w): NI_Correlate1D's symmetric loop for odd k, its general loop for even k, float64.
@@ -91,9 +88,9 @@ extern "C" __global__ void pi_corr(const float* src, float* dst, u32 planes, u32
     }
 }
 
-// unit_coil_rss of one pixel's maps in place (coils/combine.rs): |s| summed in squares over
-// groups of 16 coils as reduce::rss_eps_threads, then each map times 1 / sqrt(sum + eps).
-__device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, float eps) {
+// One pixel's maps in place times 1 / (sqrt(sum + in) + outside), the sum |s|^2 over groups of
+// 16 coils as reduce::rss_eps_threads and rss_threads add it.
+__device__ __forceinline__ void over_rss(float2* out, u64 at, u64 hw, u32 c, float in, float outside) {
     float acc = 0.0f;
     for (u32 g = 0; g < c; g += 16) {
         float part = 0.0f;
@@ -103,11 +100,12 @@ __device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, flo
         }
         acc = g == 0 ? part : __fadd_rn(acc, part);
     }
-    float r = __fdiv_rn(1.0f, __fsqrt_rn(__fadd_rn(acc, eps)));
-    for (u32 ci = 0; ci < c; ++ci) {
-        float2 v = out[at + ci * hw];
-        out[at + ci * hw] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
-    }
+    float r = __fdiv_rn(1.0f, __fadd_rn(__fsqrt_rn(__fadd_rn(acc, in)), outside));
+    for (u32 ci = 0; ci < c; ++ci) out[at + ci * hw] = scale2(out[at + ci * hw], r);
+}
+// unit_coil_rss of one pixel's maps in place (coils/combine.rs).
+__device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, float eps) {
+    over_rss(out, at, hw, c, eps, 0.0f);
 }
 
 // unit_coil_rss of out (B, C, H W) in place, one thread per pixel.
@@ -115,30 +113,15 @@ extern "C" __global__ void pi_unit_rss(float2* out, u32 b, u32 c, u64 hw, float 
     FOR(i, (u64)b * hw) unit_rss(out, (i / hw) * c * hw + i % hw, hw, c, eps);
 }
 
-// estimate_csm_rss (coils/csm_rss.rs): the coil images over their coil RSS (groups of 16, as
-// reduce::rss_threads) plus eps, then unit_coil_rss with `unit_eps`, one thread per pixel.
+// estimate_csm_rss (coils/csm_rss.rs): the coil images over their coil RSS plus eps, then unit_coil_rss with `unit_eps`, one thread per pixel.
 extern "C" __global__ void rss_maps(const float2* z, float2* out, u32 b, u32 c, u32 h, u32 w, float s,
                                     float eps, float unit_eps) {
     u64 hw = (u64)h * w;
     FOR(i, (u64)b * hw) {
         u64 bi = i / hw, p = i % hw, at = bi * c * hw + p;
         const float2* q = xfirst(z, bi, c, (u32)(p / w), (u32)(p % w), h, w);
-        float acc = 0.0f;
-        for (u32 g = 0; g < c; g += 16) {
-            float part = 0.0f;
-            for (u32 ci = g; ci < c && ci < g + 16; ++ci) {
-                float2 v = xat(q + ci * hw, s);
-                out[at + ci * hw] = v;
-                float m = hypot_cr(v.x, v.y);
-                part = __fadd_rn(part, __fmul_rn(m, m));
-            }
-            acc = g == 0 ? part : __fadd_rn(acc, part);
-        }
-        float r = __fdiv_rn(1.0f, __fadd_rn(__fsqrt_rn(acc), eps));
-        for (u32 ci = 0; ci < c; ++ci) {
-            float2 v = out[at + ci * hw];
-            out[at + ci * hw] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
-        }
+        for (u32 ci = 0; ci < c; ++ci) out[at + ci * hw] = xat(q + ci * hw, s);
+        over_rss(out, at, hw, c, 0.0f, eps);
         unit_rss(out, at, hw, c, unit_eps);
     }
 }

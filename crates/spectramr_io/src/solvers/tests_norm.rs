@@ -60,10 +60,11 @@ fn estimates<F: FnMut(&[C32], &mut [C32])>(
 }
 
 fn diagonal(d: Vec<f32>) -> Normal<impl FnMut(&[C32], &mut [C32])> {
+    let n = d.len();
     let times = move |x: &[C32], y: &mut [C32]| {
         (y.iter_mut().zip(x).zip(&d)).for_each(|((y, x), d)| *y = x * d);
     };
-    Normal(N, times)
+    Normal(n, times)
 }
 
 const N: usize = 24;
@@ -106,10 +107,7 @@ fn an_estimated_norm_is_not_below_the_norm_of_a_clustered_spectrum() {
     ];
     for (what, d) in spectra {
         let d: Vec<f32> = (0..n).map(&d).collect();
-        let times = |x: &[C32], y: &mut [C32]| {
-            (y.iter_mut().zip(x).zip(&d)).for_each(|((y, x), d)| *y = x * d);
-        };
-        for got in estimates(Normal(n, times), 0..5) {
+        for got in estimates(diagonal(d), 0..5) {
             println!("{what}: {got:.3}");
             assert!((1.0..1.45).contains(&got), "{what}: {got}");
         }
