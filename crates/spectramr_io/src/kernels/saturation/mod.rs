@@ -71,9 +71,12 @@ pub struct Spec {
     pub steady: bool,
     /// `[offset ppm, amplitude uT]`; amplitude 0 leaves the train out.
     pub images: Vec<[f64; 2]>,
+    /// The row of `b0_hz` and `b1` that each image lies in; empty: all in the first. The state goes on
+    /// from one image to the next, whose fields may differ.
+    pub fields: Vec<usize>,
 }
 
-/// Maps of one length; `pools` is `(BOUND_ROWS + 2 solutes, cell)`: ratio and rate per solute.
+/// Maps of one length, `b0_hz` and `b1` of [`Spec::field_rows`] times it; `pools` is `(BOUND_ROWS + 2 solutes, cell)`: ratio and rate per solute.
 /// Ratios are protons of the pool per proton of water, rates are pool to water.
 pub struct Maps<'a> {
     pub t1_ms: &'a [f32],
@@ -103,6 +106,15 @@ impl Spec {
         self.pulse.len() > 1 && self.pulses * cycles <= most
     }
 
+    /// The row of `b0_hz` and `b1` of image `e`.
+    pub fn field(&self, e: usize) -> usize {
+        self.fields.get(e).copied().unwrap_or(0)
+    }
+
+    pub fn field_rows(&self) -> usize {
+        self.fields.iter().max().map_or(1, |v| v + 1)
+    }
+
     pub fn rows(&self) -> usize {
         BOUND_ROWS + 2 * self.solutes.len()
     }
@@ -129,6 +141,14 @@ impl Spec {
         }
         if self.pulse.is_empty() || self.pulses == 0 || self.images.is_empty() {
             return bad("needs a pulse, a pulse count and an image".into());
+        }
+        let images = self.images.len();
+        if !self.fields.is_empty()
+            && (self.fields.len() != images || self.fields.iter().any(|f| *f >= images))
+        {
+            return bad(format!(
+                "fields must be a row below {images} for each of the {images} images"
+            ));
         }
         if self.pulse.iter().any(|v| !v.is_finite())
             || self
@@ -162,7 +182,7 @@ impl Spec {
     }
 
     /// Everything the device kernel reads, as float64: 16 scalars, `[ppm, T1, T2]` per solute,
-    /// `[offset, amplitude]` per image, the pulse, the lineshape table.
+    /// `[offset, amplitude, row of the fields]` per image, the pulse, the lineshape table.
     pub fn flat(&self) -> Vec<f64> {
         let mut out = vec![
             self.solutes.len() as f64,
@@ -183,7 +203,9 @@ impl Spec {
             f64::from(u8::from(self.mirrored())),
         ];
         out.extend(self.solutes.iter().flat_map(|s| [s.ppm, s.t1_s, s.t2_s]));
-        out.extend(self.images.iter().flatten());
+        for (e, [offset, amplitude]) in self.images.iter().enumerate() {
+            out.extend([*offset, *amplitude, self.field(e) as f64]);
+        }
         out.extend(&self.pulse);
         out.extend(lineshape::table());
         out
@@ -208,10 +230,14 @@ pub fn refusal(flags: u32) -> Error {
 pub fn prepare(spec: &Spec, maps: &Maps<'_>, threads: usize) -> Result<Vec<f32>> {
     spec.check()?;
     let n = maps.pd.len();
-    let same = [maps.t1_ms, maps.t2_ms, maps.ppm, maps.b0_hz, maps.b1];
-    if same.iter().any(|m| m.len() != n) || maps.pools.len() != n * spec.rows() {
+    let (same, fields) = ([maps.t1_ms, maps.t2_ms, maps.ppm], [maps.b0_hz, maps.b1]);
+    if same.iter().any(|m| m.len() != n)
+        || fields.iter().any(|m| m.len() != n * spec.field_rows())
+        || maps.pools.len() != n * spec.rows()
+    {
         return Err(Error::Value(format!(
-            "saturation: every map must hold {n} cells, the pools {} rows",
+            "saturation: every map must hold {n} cells, the fields {} rows, the pools {} rows",
+            spec.field_rows(),
             spec.rows()
         )));
     }
@@ -222,7 +248,7 @@ pub fn prepare(spec: &Spec, maps: &Maps<'_>, threads: usize) -> Result<Vec<f32>>
     scoped_par::try_for_each_run(&mut by_cell, e, threads, |first, run| {
         for (i, out) in run.chunks_mut(e).enumerate() {
             match Cell::new(spec, maps, first + i) {
-                Ok(Some(cell)) => cell.run(spec, acts, out),
+                Ok(Some(mut cell)) => cell.run(spec, maps, first + i, acts, out),
                 Ok(None) => {}
                 Err(flags) => return Err(refusal(flags)),
             }

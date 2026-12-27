@@ -272,13 +272,22 @@ __device__ void sa_train(const SaCell& c, const double* head, const double* puls
                               j <= c.s ? 3 * j + 2 : 2 * c.s + 2 + j);
 }
 
-// The checks and derived rates of Cell::new. Returns 0, or the refusal's flag.
+// Spec::field: the row of b0 and b1 that image e lies in.
+__device__ size_t sa_place(const double* spec, const double* head, sa_u32 e) {
+    return (size_t)spec[SA_HEAD + 3 * (sa_u32)head[0] + 3 * e + 2];
+}
+
+// The checks and derived rates of Cell::new, but for the line and b1, which depend on the image. Returns 0, or the refusal's flag.
 __device__ int sa_cell(SaCell& c, const double* head, const double* spec, const float* const* m,
                        const float* pools, sa_u32 i, sa_u32 ncell) {
-    double v[6], row[4 + 2 * SA_SOLUTES];
-    for (int k = 0; k < 6; ++k) {
+    double v[4], row[4 + 2 * SA_SOLUTES];
+    for (int k = 0; k < 4; ++k) {
         v[k] = m[k][i];
         if (!isfinite(v[k])) return 1;
+    }
+    for (sa_u32 e = 0; e < (sa_u32)head[1]; ++e) {
+        size_t at = sa_place(spec, head, e) * ncell + i;
+        if (!isfinite(m[4][at]) || !isfinite(m[5][at])) return 1;
     }
     c.s = (sa_u32)head[0];
     for (sa_u32 k = 0; k < 4 + 2 * c.s; ++k) {
@@ -311,8 +320,6 @@ __device__ int sa_cell(SaCell& c, const double* head, const double* spec, const 
     c.r2 = 1e3 / v[1];
     c.bound_t2 = row[2] * 1e-6;
     c.bound_hz = row[3] * SA_GAMMA * c.field;
-    c.line_hz = v[4] + v[3] * SA_GAMMA * c.field;
-    c.b1 = v[5];
     c.train = head[12];
     c.kind = (int)head[3];
     return 0;

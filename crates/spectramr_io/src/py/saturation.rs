@@ -16,8 +16,10 @@ pub(super) struct PySpec {
 #[pymethods]
 impl PySpec {
     /// Times in s, amplitudes in uT, offsets in ppm; `solutes` are `(ppm, t1, t2)`, `images`
-    /// `(offset, amplitude)`.
+    /// `(offset, amplitude)`, `fields` the row of B0 and B1+ of each image (None: one for all).
     #[new]
+    #[pyo3(signature = (field_t, solutes, bound_t1_s, lineshape, pulse, step_s, pulses, gap_s, delay_s,
+                        tr_s, flip_deg, steady, images, fields=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         field_t: f64,
@@ -33,6 +35,7 @@ impl PySpec {
         flip_deg: f64,
         steady: bool,
         images: Vec<[f64; 2]>,
+        fields: Option<Vec<usize>>,
     ) -> PyResult<Self> {
         let s = Spec {
             field_t,
@@ -51,6 +54,7 @@ impl PySpec {
             flip_deg,
             steady,
             images,
+            fields: fields.unwrap_or_default(),
         };
         s.check().map_err(err)?;
         Ok(PySpec { s })
@@ -69,7 +73,7 @@ impl PySpec {
         self.s.flat()
     }
 
-    /// `maps` are t1_ms, t2_ms, pd, ppm, b0_hz, b1_scale; `out` `(image, cell)`, flat.
+    /// `maps` are t1_ms, t2_ms, pd, ppm and, a row per `fields`, b0_hz, b1_scale; `out` `(image, cell)`, flat.
     #[pyo3(signature = (maps, pools, out, threads=None))]
     fn prepare_cpu(
         &self,
