@@ -89,13 +89,18 @@ def test_a_flow_of_zero_is_the_scan_without_flow_to_the_bit(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("case", ["steady", "beat", "turns", "delay", "no_inflow", "plug"])
+@pytest.mark.parametrize(
+    "case", ["steady", "beat", "rhythm", "turns", "delay", "no_inflow", "plug"]
+)
 def test_the_closed_form_changes_what_the_engine_changes(device, case):
     """Two sums over the moving cells: direct, and the sequence engine with weighted coils."""
     layers, seq, scanner = stack(device), gradient_echo(), SCANNER
     flow = blood(layers, profile="plug" if case == "plug" else "laminar")
     if case == "beat":
         flow = replace(flow, heartbeat=Heartbeat(1130.0, 0.2))
+    if case == "rhythm":
+        beats = {"beats_ms": (900.0, 500.0, 1300.0) * 40, "strengths": (1.0, 0.5, 1.0) * 40}
+        flow = replace(flow, heartbeat=Heartbeat(900.0, before=1, **beats))
     if case == "turns":
         speeds = {"aorta": vf.Vessel(20.0, -15.0, (0, 0, -1))}
         flow = vv.vessel_flow(layers, frames=4, speeds=speeds, heartbeat=Heartbeat(1130.0, 0.2))

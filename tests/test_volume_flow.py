@@ -12,8 +12,8 @@ torch = pytest.importorskip("torch")
 
 from spectramr_io import gpu
 from spectramr_io.blood_flow import inflow_ratio
-from spectramr_io.patient_motion import Heartbeat
-from spectramr_io.volume_flow import VolumeFlow, mz_after
+from spectramr_io.patient_motion import Heartbeat, heart_state
+from spectramr_io.volume_flow import VolumeFlow, instants, mz_after
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 TR, T1, FLIP = 0.006, 1.6, math.radians(15.0)
@@ -87,12 +87,19 @@ def test_the_history_is_that_of_spins_followed_one_by_one(device, beat):
     assert got[0] > 2.0 and (np.diff(got) < 1e-9).all(), "fresh where it enters, less on its way"
 
 
-def followed(wave, frame, gain, beat_s, pulses=6000, fine=20):
+def followed(wave, frame, gain, beat_s, pulses=6000, fine=20, rhythm=None):
     """Spins on a line, walked back over ``pulses`` repetitions and excited where they were inside."""
     start = (np.arange(LAYERS * 40) + 0.5) / 40 * DZ
     now = (frame + 0.5) / len(wave) * beat_s
     t = now - (np.arange(pulses * fine) + 0.5) * TR / fine
-    speed = 10.0 * gain * np.asarray(wave)[np.floor(t / beat_s % 1 * len(wave)).astype(int)]
+    share, stroke = t / beat_s % 1, 1.0
+    if rhythm is not None:  # frame then is the time in seconds
+        t = t - now + frame
+        first = -sum(rhythm.beats_ms[: rhythm.before]) * 1e-3
+        state = heart_state(np.maximum(t, first + 1e-9), rhythm, TR)
+        share = np.where(t >= first, state.cycle % 1, (t - first) / beat_s % 1)
+        stroke = np.where(t >= first, state.stroke, 1.0)
+    speed = 10.0 * gain * stroke * np.asarray(wave)[np.floor(share * len(wave)).astype(int)]
     back = np.concatenate([[0.0], np.cumsum(speed) * TR / fine])[::fine]
     mz, e1 = np.ones_like(start), math.exp(-TR / T1)
     for n in range(pulses, 0, -1):
@@ -116,6 +123,42 @@ def test_blood_that_turns_round_has_the_history_of_spins_followed_back_and_forth
         one_way = np.stack([followed(np.abs(wave), frame, g, 0.9) for g in gains])
         assert np.abs(one_way / want - 1).max() > 0.2, "the test can see the turn"
     assert worst < 1e-2
+
+
+@pytest.mark.parametrize("wave", [[60.0, 20.0, 5.0, 5.0, 5.0], [60.0, 20.0, -15.0, 5.0, 5.0]])
+def test_the_history_follows_the_real_beats_of_an_irregular_rhythm(wave):
+    beats = (900.0, 500.0, 1300.0, 700.0, 900.0, 600.0)
+    rhythm = Heartbeat(900.0, beats_ms=beats, before=2, strengths=(1.0, 0.4, 1.0, 1.0, 0.7, 1.0))
+    flow, gains = column(wave, gains=(1.0, 0.3), heartbeat=rhythm), (1.0, 0.3)
+    times = np.arange(3400) * 1e-3
+    states, which = instants(times, rhythm, len(wave), TR)
+    assert len(states) > 3 * len(wave) and len({s.stroke for s in states}) == 3
+    regular = column(wave, gains=(1.0, 0.3), heartbeat=Heartbeat(900.0))
+    seen = 0.0
+    for i in range(1, len(states), 3):
+        # The middle of the frame: its first and last excitation, to half a step.
+        own = times[which == i]
+        now = (own[0] + own[-1]) / 2
+        got = enhancement(flow, states[i]).reshape(2, LAYERS)
+        want = np.stack([followed(wave, now, g, 0.9, 3000, rhythm=rhythm) for g in gains])
+        assert np.abs(got / want - 1).max() < 2.5e-2
+        plain = enhancement(regular, states[i].frame).reshape(2, LAYERS)
+        seen = max(seen, np.abs(plain / want - 1).max())
+        speed = flow.velocity(states[i])[2].numpy()
+        assert np.allclose(
+            speed, wave[states[i].frame] * states[i].stroke * np.repeat(gains, LAYERS)
+        )
+    assert seen > 0.15, "the test can see the rhythm"
+
+
+def test_equal_beats_are_a_regular_beat():
+    wave = [60.0, 20.0, -15.0, 5.0, 5.0]
+    many = column(wave, heartbeat=Heartbeat(900.0, beats_ms=(900.0,) * 6, before=1))
+    states, _ = instants(np.arange(400) * 1e-2, many.heartbeat, len(wave), TR)
+    for s in states[2:9]:
+        assert s.stroke == pytest.approx(1.0, abs=1e-12)
+        regular = enhancement(column(wave, heartbeat=Heartbeat(900.0)), s.frame)
+        assert np.allclose(enhancement(many, s), regular, rtol=2e-3)
 
 
 def test_a_reversal_leaves_the_other_vessels_alone():
@@ -178,6 +221,7 @@ def test_refusals():
         ({"waves_cm_s": [-1.0], "onward_mm": None}, "onward_mm"),
         ({"waves_cm_s": [math.nan]}, "finite"),
         ({"frame": 2}, "frame must be"),
+        ({"frame": 1, "heartbeat": Heartbeat(900.0, beats_ms=(900.0,))}, "beats_ms"),
         ({"unit": flow.unit.double()}, "unit must be"),
         ({"cells": flow.cells * 0}, "listed twice"),
         ({"travel_mm": flow.travel_mm.flip(0)}, "malformed"),

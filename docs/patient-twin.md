@@ -312,7 +312,12 @@ between all pulses, also outside, so blood that comes back by either face keeps 
 saturation. No vessel of the table reverses by default. Checked against spins walked back one by one, 6000
 pulses long, for four waveforms and two speeds: within 1 percent per layer.
 
-Refused: a heartbeat of unequal beats (`beats_ms`; the history follows a regular beat), tubes that meet, a path of which some blood leaves the slab and comes
+In an irregular rhythm (`Heartbeat.beats_ms`) each readout has the speed of its own beat, scaled with the
+stroke of that beat in every vessel, and its blood the way it went over the real beats, before which every beat
+was regular. An ideally gated cine (`acquire_phase_contrast`, `acquire_volume_phase_contrast`) has no single
+beat to show and refuses such a rhythm.
+
+Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
 4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: branches, moving walls, the longer way
 round the outside of a bend, secondary flow.

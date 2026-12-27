@@ -87,6 +87,10 @@ def acquire_volume_phase_contrast(
         te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s,
     )  # fmt: skip
     gated = flow.heartbeat is not None and flow.frame is None
+    if gated and not flow.heartbeat.regular:
+        raise ValueError(
+            "acquire_volume_phase_contrast: an ideally gated cine needs a regular beat, not beats_ms"
+        )
     flows = [replace(flow, frame=f) for f in range(flow.frames)] if gated else [flow]
     read = _sampling(sampling, (len(flows), len(files), nz, ny))
     coils = _coils(scanner, first, (len(layers), *first.pd.shape), (ny, nx), threads)

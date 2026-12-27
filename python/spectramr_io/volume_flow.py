@@ -26,7 +26,8 @@ with ``N_j`` the pulses it was inside for among the last ``j``. Blood that left 
 its saturation, whichever face it comes back by. ``onward_mm`` then gives the way to the other face.
 
 Each streamline enters at its own place on the face. Assumed: pulses every TR, also between the heart phases of a gated scan; the whole slab excited
-alike; the flip angle and T1 of a cell hold on its whole way; transverse magnetisation gone before
+alike; the flip angle and T1 of a cell hold on its whole way; in an irregular rhythm all vessels follow the
+stroke of the beat; transverse magnetisation gone before
 the next pulse; blood stays on its streamline (no mixing, no turbulence).
 """
 
@@ -34,13 +35,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.heart_rhythm import END_SYSTOLE, Heartbeat, _beats, heart_state
 
-__all__ = ["VolumeFlow", "mz_after", "stack_identity"]
+__all__ = ["Instant", "VolumeFlow", "instants", "mz_after", "stack_identity"]
 
 #: What is left of the way to the steady state when the history of a cell is cut.
 _LEFT = 1e-9
@@ -63,11 +64,37 @@ def stack_identity(layers: Any) -> dict:
     maps tell; None where a record does not."""
     names = ("anatomy", "pathology", "seed", "body_size")
     painted = layers[0].record.get("vessel_paths", {})
+    nets = layers[0].record.get("vessel_nets", {})
     return {
         "vessels": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in sorted(painted.items())},
         "patient": [layers[0].record.get(n) for n in names],
         "z_mm": [m.record.get("volume", {}).get("z_mm") for m in layers],
-    }
+    } | ({"nets": {n: v.record() for n, v in nets.items()}} if nets else {})
+
+
+class Instant(NamedTuple):
+    """The middle in time of ``frame`` in ``beat`` of an irregular rhythm, which ejects ``stroke`` times what a
+    regular beat does: the speeds of the beat are scaled with it."""
+
+    frame: int
+    beat: int
+    stroke: float
+
+
+def instants(
+    times_s: Any, heartbeat: Heartbeat, frames: int, tr_s: float
+) -> tuple[list[Any], np.ndarray]:
+    """The distinct states of flowing blood at the excitations ``times_s`` and which one each has: the
+    frame of a regular beat, an :class:`Instant` of an irregular rhythm."""
+    state = heart_state(times_s, heartbeat, tr_s)
+    frame = np.floor(np.asarray(state.cycle) * frames).astype(int) % frames
+    if heartbeat.regular:
+        distinct, which = np.unique(frame, return_inverse=True)
+        return distinct.tolist(), which
+    _, first, which = np.unique(state.beat * frames + frame, return_index=True, return_inverse=True)
+    return [
+        Instant(int(frame[i]), int(state.beat[i]), float(state.stroke[i])) for i in first
+    ], which
 
 
 @dataclass(frozen=True, eq=False)
@@ -117,9 +144,9 @@ class VolumeFlow:
                 raise ValueError(f"VolumeFlow: {name} must be {dtype} {shape} on one device")
         if not np.isfinite(waves).all():
             raise ValueError("VolumeFlow: a speed must be finite")
-        if getattr(self.heartbeat, "beats_ms", ()):
+        if self.heartbeat is not None and not self.heartbeat.regular and self.frame is not None:
             raise ValueError(
-                "VolumeFlow: the history of blood follows a regular beat; beats_ms is not modelled"
+                "VolumeFlow: a frame is a phase of a regular beat; beats_ms needs frame=None"
             )
         if (waves < 0).any() and self.onward_mm is None:
             raise ValueError("VolumeFlow: a flow that reverses (a negative speed) needs onward_mm")
@@ -142,11 +169,17 @@ class VolumeFlow:
     def frames(self) -> int:
         return int(self.waves_cm_s.shape[1])
 
-    def velocity(self, frame: int | None) -> Any:
+    def axis_cm_s(self, frame: int | Instant | None) -> np.ndarray:
+        """``(vessel,)`` the speed on each axis at ``frame``; None: the mean over the beat."""
+        if isinstance(frame, Instant):
+            return self.waves_cm_s[:, frame.frame] * frame.stroke
+        return self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
+
+    def velocity(self, frame: int | Instant | None) -> Any:
         """``(3, n)`` float32 cm/s of ``frame``; None: the mean over the beat."""
         import torch
 
-        w = self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
+        w = self.axis_cm_s(frame)
         w = torch.as_tensor(w, dtype=torch.float32, device=self.unit.device)
         return self.unit * w[self.vessel]
 
@@ -156,13 +189,14 @@ class VolumeFlow:
         out[:, self.cells] = self.velocity(frame)
         return out.unflatten(1, self.shape)
 
-    def moved_mm(self, frame: int | None, tr_s: float, pulses: int) -> np.ndarray:
+    def moved_mm(self, frame: int | Instant | None, tr_s: float, pulses: int) -> np.ndarray:
         """``D_n`` ``(vessel, pulses + 1)``: how far each axis moved over the last ``n`` repetitions,
         at ``frame``; less where it reversed."""
         back = np.arange(pulses + 1) * float(tr_s)
         if self.heartbeat is None or frame is None:
-            w = self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
-            return 10.0 * w[:, None] * back
+            return 10.0 * self.axis_cm_s(frame)[:, None] * back
+        if isinstance(frame, Instant):
+            return self._moved_over_beats(frame, back)
         beat = self.heartbeat.rr_ms * 1e-3
         edges = np.arange(self.frames + 1) / self.frames * beat
         now = (frame + 0.5) / self.frames * beat
@@ -174,7 +208,36 @@ class VolumeFlow:
             out.append(way if (w < 0).any() else np.maximum.accumulate(way))
         return np.stack(out)
 
-    def enhancement(self, frame: int | None, *, tr_s: float, flip_rad: Any, t1_s: Any) -> Any:
+    def _moved_over_beats(self, now: Instant, back: np.ndarray) -> np.ndarray:
+        """:meth:`moved_mm` over the real beats of an irregular rhythm, before which every beat was
+        regular."""
+        h, frames = self.heartbeat, self.frames
+        b, usual = _beats(h), h.rr_ms * 1e-3
+        n = len(b["rr"])
+        early = math.ceil((back[-1] + usual) / usual)
+        # Beats plus share against seconds is straight between R waves and end-systoles.
+        beats = np.arange(-early, n + 1) - h.before
+        waves = np.concatenate([b["waves"][0] - usual * np.arange(early, 0, -1), b["waves"]])
+        systole = np.concatenate([np.full(early, END_SYSTOLE * usual), b["systole"]])
+        knots = np.stack([beats[:-1], beats[:-1] + END_SYSTOLE], 1).ravel()
+        knots = np.append(knots, beats[-1])
+        clock = np.append(np.stack([waves[:-1], waves[:-1] + systole], 1).ravel(), waves[-1])
+        edges = np.arange((n + early) * frames + 1) / frames - early - h.before
+        # The speed is constant between the edges of the frames, in time and so over a knot too.
+        at = np.interp(edges, knots, clock)
+        stroke = np.repeat(np.concatenate([np.ones(early), b["stroke"]]), frames)
+        at_frame = (now.beat + early + h.before) * frames + now.frame
+        time = (at[at_frame] + at[at_frame + 1]) / 2
+        out = []
+        for w in self.waves_cm_s:
+            total = np.concatenate([[0.0], np.cumsum(np.tile(w, n + early) * stroke * np.diff(at))])
+            way = 10.0 * (np.interp(time, at, total) - np.interp(time - back, at, total))
+            out.append(way if (w < 0).any() else np.maximum.accumulate(way))
+        return np.stack(out)
+
+    def enhancement(
+        self, frame: int | Instant | None, *, tr_s: float, flip_rad: Any, t1_s: Any
+    ) -> Any:
         """``(n,)`` float64: the magnetisation the pulse finds in each cell over that of blood at
         rest. ``flip_rad`` and ``t1_s`` are ``(n,)``."""
         import torch
@@ -189,7 +252,9 @@ class VolumeFlow:
             return out
         return self._one_way(slice(None), frame, tr_s, flip_rad, t1_s)
 
-    def _one_way(self, some: Any, frame: int | None, tr_s: float, flip_rad: Any, t1_s: Any) -> Any:
+    def _one_way(
+        self, some: Any, frame: int | Instant | None, tr_s: float, flip_rad: Any, t1_s: Any
+    ) -> Any:
         """:meth:`enhancement` of the cells ``some`` of vessels whose flow does not reverse."""
         import torch
 
@@ -217,7 +282,7 @@ class VolumeFlow:
         return 1.0 + (1.0 - steady) / steady * share
 
     def _back_and_forth(
-        self, some: Any, frame: int | None, tr_s: float, flip_rad: Any, t1_s: Any
+        self, some: Any, frame: int | Instant | None, tr_s: float, flip_rad: Any, t1_s: Any
     ) -> Any:
         """:meth:`enhancement` of the cells ``some`` of vessels whose flow reverses."""
         import torch
@@ -234,15 +299,11 @@ class VolumeFlow:
         slowest = max(float(rate.min()), 1e-9)
         count = math.ceil(-math.log(_LEFT) / slowest)
         moved = self.moved_mm(frame, tr_s, count)
-        # Beyond any pulse the way goes on by ``drift`` a beat and comes back by at most ``slack``.
-        drift = self.waves_cm_s.mean(1) if frame is None else self.waves_cm_s[:, frame]
-        slack = np.zeros_like(drift)
-        if self.heartbeat is not None and frame is not None:
-            beat = 10.0 * self.heartbeat.rr_ms * 1e-3
-            drift, slack = self.waves_cm_s.mean(1), beat * np.abs(self.waves_cm_s).mean(1)
+        # The least and the most that the axis had moved at any earlier pulse.
+        least = np.minimum.accumulate(moved[:, ::-1], axis=1)[:, ::-1]
+        most = np.maximum.accumulate(moved[:, ::-1], axis=1)[:, ::-1]
         vessel = self.vessel[some]
         on = lambda v: torch.as_tensor(v, device=c.device)[vessel]  # noqa: E731
-        drift, slack = on(drift), on(slack)
         lost, seen = torch.zeros_like(behind), torch.zeros_like(behind)
         for i in range(1, count + 1, _CHUNK):
             way = on(moved[:, i : i + _CHUNK]).T[:, None]  # (pulse, 1, n)
@@ -251,10 +312,8 @@ class VolumeFlow:
             j = torch.arange(i, i + len(way), device=c.device, dtype=torch.float64)[:, None, None]
             lost += (torch.exp(-j * rate) * (1 - c) * c**earlier * inside).sum(0)
             seen = seen + inside.sum(0)
-            last = way[-1]
-            gone = ((last - slack > behind) & (drift >= 0)) | (
-                (-last - slack > before) & (drift <= 0)
-            )
+            last = i + len(way) - 1
+            gone = (on(least[:, last]) > behind) | (-on(most[:, last]) > before)
             left = torch.exp(-j[-1] * rate) * c.abs() ** seen
             if not bool(((left > _LEFT) & ~gone & known).any()):
                 break
