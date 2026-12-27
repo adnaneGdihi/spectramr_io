@@ -20,7 +20,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   rhythm, missed and false triggers included, with the time, beat and phase of every line and the true state
   of every frame. Its lines are in the steady state (`scanner_running.play_running`), or start up on request;
   concomitant fields and nonlinear gradients are in them, and eddy currents in RF-spoiled ones; balanced ones
-  refuse those. `record["order_error"]` says how far its lines are off because each remembers the one before.
+  refuse those, and concomitant fields below 0.5 T with B0 across the bore. `record["order_error"]` says how far its
+  lines are off because each remembers the one before, where that was measured.
 - `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
   ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
 - A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being

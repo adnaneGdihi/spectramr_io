@@ -18,6 +18,9 @@ __all__ = ["SliceStates", "Term", "nodes", "wave"]
 
 #: Coherences that together hold less than this of the strongest one are left out.
 _FAINT = 3e-4
+#: Below this field concomitant fields with B0 across the bore put a balanced line off by more than 0.01: 0.086 at
+#: 64 mT, 0.024 at 0.3 T, 0.006 at 0.55 T with 96 lines.
+_LOW_FIELD_T = 0.5
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,13 @@ def _served(seq: Any, maps: Any, scanner: Any, errors: Any) -> Repetition:
             "steady state: without RF spoiling the magnetisation remembers the eddy currents of the lines "
             "before, which are others after every jump; scanner_twin.play plays them pulse by pulse in one "
             "state of the patient, patient_motion.play_moving in a moving one"
+        )
+    low = scanner.concomitant and scanner.b0_axis != "z" and scanner.field_t < _LOW_FIELD_T
+    if low and rep.step == 0 and not rep.spoiled:
+        raise ValueError(
+            f"steady state: a balanced sequence at {scanner.field_t:g} T with B0 across the bore remembers the "
+            "concomitant phase of the lines before, which differs from line to line; a method that plays the "
+            "lines in their order is planned, scanner_twin.play does it for one state of the patient"
         )
     return rep
 
