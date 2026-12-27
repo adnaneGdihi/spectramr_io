@@ -3,8 +3,10 @@
 
 use super::super::core::error::Error;
 use super::super::sample::precision::{Mode, PrecisionPlan};
+use super::index::Entry;
 use super::nifti_volume::volume;
-use super::tests_files::{nifti, scratch, val};
+use super::tests_files::{nifti, nifti_at, scratch, val};
+use super::universal_image;
 
 fn plan() -> PrecisionPlan {
     PrecisionPlan::new(Mode::Single, None).unwrap()
@@ -63,4 +65,21 @@ fn a_whole_4d_read_is_unchanged() {
     assert_eq!(shape, [c, x, y, z]);
     assert_eq!(got[0], val(&[0, 0, 0, 0]));
     assert_eq!(*got.last().unwrap(), val(&[x - 1, y - 1, z - 1, c - 1]));
+}
+
+#[test]
+fn a_target_on_another_grid_keeps_the_affine_of_its_file() {
+    let dir = scratch("nv_pair");
+    let own = [
+        [2.0, 0.0, 0.0, 24.0],
+        [0.0, 2.0, 0.0, -3.0],
+        [0.0, 0.0, 5.0, 7.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let mut e = Entry::new(nifti(&dir.join("lf.nii"), &[4, 3, 5], &val), None);
+    let target = nifti_at(&dir.join("hf.nii"), &[2, 6, 3], &own, &val);
+    e.links.push(("target".into(), target));
+    let got = universal_image::item(&e, &plan(), volume).unwrap();
+    assert_eq!(*got.subject.image("target").unwrap().affine(), own);
+    assert_eq!(got.subject.image("image").unwrap().affine()[0][3], 0.0);
 }

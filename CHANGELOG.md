@@ -159,6 +159,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   deformable, both directions and quality measures), `transfer_labels`, `fuse_labels` and
   `region_statistics`. CPU and CUDA. No lesion handling; research use.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- The transform plan accepts nine more Python steps on volumes and series: bias field, Gibbs ringing,
+  defacing, distortion, motion, slice timing, smoothing and template normalisation.
 - `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
   (`unring`), CPU and CUDA. See `docs/cleanup.md`.
 - `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
@@ -194,6 +196,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (`fit_group`) and a sign-flip test with family-wise p values of voxels and clusters
   (`sign_flip_test`). CPU and CUDA. See `docs/fmri.md`.
 - `spatial.mask_tools.components`: same labels, faster (18 times on sparse masks, about 2 on solid ones).
+- A paired NIfTI or DICOM target keeps the affine of its own file. It was served with the input's when
+  the two differed, so a pair on two grids passed as one and was registered from a wrong position.
 
 ## [0.1.0]
 
