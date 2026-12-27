@@ -96,6 +96,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `spectramr_io.spatial`: resampling onto any grid through a transform or a displacement, rigid and affine
   registration by mutual information, deformable registration (Demons), ITK transform files, mask tools in
   millimetres and skull stripping (BET's surface). CPU and CUDA. See `docs/spatial.md`.
+- `spectramr_io.spatial`: deformable registration across contrasts and between people
+  (`register_deformable(metric="local_correlation")`), `invert_displacement`, `to_template` (rigid, affine,
+  deformable, both directions and quality measures), `transfer_labels`, `fuse_labels` and
+  `region_statistics`. CPU and CUDA. No lesion handling; research use.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
 - `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
   (`unring`), CPU and CUDA. See `docs/cleanup.md`.

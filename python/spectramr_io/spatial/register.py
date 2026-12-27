@@ -19,7 +19,16 @@ from spectramr_io.spatial.matrices import as_matrix
 from spectramr_io.spatial.sampling import sample, to_index
 from spectramr_io.spatial.similarity import METRICS
 
-__all__ = ["REGISTER", "Level", "Registration", "blurred", "register", "register_run", "with_slope"]
+__all__ = [
+    "REGISTER",
+    "Level",
+    "Registration",
+    "blurred",
+    "register",
+    "register_run",
+    "scaled",
+    "with_slope",
+]
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 REGISTER = "spatial:register"
@@ -57,7 +66,7 @@ def _unit_points(n: int) -> np.ndarray:
     return (0.5 + np.arange(1, n + 1)[:, None] * g ** -np.arange(1.0, 4.0)) % 1.0
 
 
-def _scaled(x: Any) -> Any:
+def scaled(x: Any) -> Any:
     """``x`` clipped to its 0.5 and 99.5 percentiles and mapped to [0, 1]."""
     from spectramr_io.quantiles import percentile
 
@@ -190,7 +199,7 @@ def register_run(
 
     f, m = fixed.detach().float(), moving.detach().float()
     if metric == "mutual_information":
-        f, m = _scaled(f), _scaled(m)
+        f, m = scaled(f), scaled(m)
     centre = fixed_grid.centre
     if initial is not None:  # x -> a (x - centre) + t about the fixed centre
         t0 = as_matrix(initial)
