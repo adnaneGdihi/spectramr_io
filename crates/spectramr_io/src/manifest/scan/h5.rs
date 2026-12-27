@@ -2,8 +2,8 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::m4raw_split::parse_file_id;
-use super::super::profile::Naming;
 use super::super::record::Record;
+use super::super::scan_kind::Naming;
 use super::walk::{Ext, Found, base, split_hint};
 
 /// `file_brain_<CONTRAST>_<n>_<scan id>`: the contrast and the scan id.

@@ -1,7 +1,9 @@
 //! A manifest from an explicit list instead of a scan: `from_files` for a file list (inference
 //! inputs) and `from_pairs` for input/target pairs. A row is a `Record` object, read by the
 //! same strict table as a manifest's own rows; `id` defaults to the path, and the builder
-//! measures `size_bytes` and `mtime_ns` from the file, so a caller may not declare them.
+//! measures `size_bytes` and `mtime_ns` from the file, so a caller may not declare them. A row of a
+//! `dicom` profile names a folder and, when it holds several volumes, the volume; `volume`,
+//! `n_slices` and `field_strength` are filled from the headers.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::py_json::Value;
@@ -10,10 +12,12 @@ use super::super::model::{Builder, Manifest};
 use super::super::pairing::{Declared, declared};
 use super::super::profile::Profile;
 use super::super::record::Record;
+use super::super::scan_kind::{Scan, ScanKind};
 use super::super::strict::bad;
 use super::super::validate::check_path;
-use super::walk::{Ext, Found, Tree, stat};
-use super::{assemble, check_root};
+use super::measure::{TARGET_VOLUME, check_extension, has, measure, uint};
+use super::walk::{Found, Tree, stat};
+use super::{assemble, check_root, dicom};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -26,28 +30,12 @@ enum Shape {
 const TARGET_KEYS: [&str; 3] = ["target_path", "target_contrast", "pairing_status"];
 const MEASURED: [&str; 2] = ["size_bytes", "mtime_ns"];
 
-fn uint(n: u64) -> Value {
-    Value::Num(n as f64, n.to_string())
-}
-
-/// A path whose extension is outside the scan's set is refused, as the scan would not match it.
-fn check_extension(path: &str, ext: Ext, at: &str) -> Result<()> {
-    if ext.strip(path).is_some() {
-        return Ok(());
-    }
-    bad(at, format!("{path:?} has no extension of {:?}", ext.set))
-}
-
-fn has(items: &[(String, Value)], key: &str) -> bool {
-    items.iter().any(|(k, v)| k == key && *v != Value::Null)
-}
-
 /// The row as a `Record`, with the files it names measured into `found`.
 fn prepare(
     root: &Path,
     row: Value,
     i: usize,
-    (shape, ext): (Shape, Ext),
+    (shape, scan): (Shape, &Scan),
     found: &mut Vec<Found>,
 ) -> Result<Record> {
     let at = format!("records[{i}]");
@@ -72,25 +60,35 @@ fn prepare(
             _ => {}
         }
     }
+    if shape == Shape::Files && has(&items, TARGET_VOLUME) {
+        return bad(
+            &format!("{at}.{TARGET_VOLUME}"),
+            "a file list carries no targets; build pairs instead",
+        );
+    }
     let path = match items.iter().find(|(n, _)| n == "path") {
         Some((_, Value::Str(p))) => p.clone(),
         _ => return bad(&format!("{at}.path"), "required string key is missing"),
     };
     check_path(&path, &format!("{at}.path"))?;
-    check_extension(&path, ext, &format!("{at}.path"))?;
-    let file = stat(root, &path)?;
+    let (id, size, mtime_ns) = measure(root, &path, &mut items, (scan, &at), found)?;
     items.retain(|(n, v)| !(n == "id" && *v == Value::Null));
     if !has(&items, "id") {
-        items.push(("id".to_owned(), Value::Str(path)));
+        items.push(("id".to_owned(), Value::Str(id)));
     }
-    items.push(("size_bytes".to_owned(), uint(file.size)));
-    items.push(("mtime_ns".to_owned(), uint(file.mtime_ns)));
-    found.push(file);
-    let r = Record::from_value(Value::Obj(items), &|| at.clone())?;
+    items.push(("size_bytes".to_owned(), uint(size)));
+    items.push(("mtime_ns".to_owned(), uint(mtime_ns)));
+    let mut r = Record::from_value(Value::Obj(items), &|| at.clone())?;
     if let Some(t) = &r.target_path {
         check_path(t, &format!("{at}.target_path"))?;
-        check_extension(t, ext, &format!("{at}.target_path"))?;
-        found.push(stat(root, t)?);
+        if let ScanKind::Dicom { .. } = scan.kind {
+            let u = dicom::unit(root, t, r.target_volume.as_deref())?;
+            r.target_volume = Some(u.volume);
+            found.extend(u.files);
+        } else {
+            check_extension(t, scan.ext(), &format!("{at}.target_path"))?;
+            found.push(stat(root, t)?);
+        }
     }
     Ok(r)
 }
@@ -110,11 +108,10 @@ fn manifest(
         ));
     }
     let mut found = Vec::new();
-    let ext = profile.scan.ext();
     let records = rows
         .into_iter()
         .enumerate()
-        .map(|(i, r)| prepare(root, r, i, (shape, ext), &mut found))
+        .map(|(i, r)| prepare(root, r, i, (shape, &profile.scan), &mut found))
         .collect::<Result<Vec<_>>>()?;
     found.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     found.dedup_by(|a, b| a.rel == b.rel);
@@ -148,7 +145,7 @@ fn manifest(
 /// the status to what it names.
 fn check_pairs(records: &[Record], pairing: Option<Declared>) -> Result<()> {
     let reuse = pairing.as_ref().is_some_and(|p| p.reuse);
-    let mut users: HashMap<&str, usize> = HashMap::new();
+    let mut users: HashMap<(&str, Option<&str>), usize> = HashMap::new();
     for (i, r) in records.iter().enumerate() {
         let at = format!("records[{i}]");
         let (Some(t), Some(tc), Some(st)) = (&r.target_path, &r.target_contrast, &r.pairing_status)
@@ -158,10 +155,11 @@ fn check_pairs(records: &[Record], pairing: Option<Declared>) -> Result<()> {
                 "a pair names target_path, target_contrast and pairing_status",
             );
         };
-        if *t == r.path {
+        let volume = r.target_volume.as_deref();
+        if *t == r.path && volume == r.volume.as_deref() {
             return bad(&at, format!("target_path {t:?} is the input itself"));
         }
-        if let (false, Some(prev)) = (reuse, users.insert(t.as_str(), i)) {
+        if let (false, Some(prev)) = (reuse, users.insert((t.as_str(), volume), i)) {
             return bad(
                 &format!("{at}.target_path"),
                 format!(
