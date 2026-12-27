@@ -252,6 +252,24 @@ def test_the_encodings_of_one_phase_share_its_history(monkeypatch):
     assert not np.array_equal(enhancement(replace(flow, waves_cm_s=[[20.0, 10.0]]), 0), first[0])
     with pytest.raises(ValueError, match="read-only"):
         flow.waves_cm_s[0, 0] = 1.0
+    # Another dtype is computed anew; the same frame of another beat has another history.
+    flip = torch.full((LAYERS,), FLIP, dtype=torch.float64)
+    t1 = torch.full((LAYERS,), 1.6, dtype=torch.float64)
+    before = len(made)
+    for kind in (torch.float64, torch.float32, torch.float64):
+        flow.enhancement(1, tr_s=TR, flip_rad=flip.to(kind), t1_s=t1.to(kind))
+    assert len(made) == before + 2  # the first is the kept one
+    uneven = column(
+        [40.0, 10.0], heartbeat=Heartbeat(900.0, beats_ms=(900.0, 500.0, 1300.0, 900.0))
+    )
+    beats, _ = instants([0.1, 1.0, 1.5], uneven.heartbeat, 2, TR)
+    assert [(b.frame, b.beat) for b in beats] == [(0, 0), (0, 1), (0, 2)]
+    kept = [enhancement(uneven, b) for b in beats]
+    assert not any(np.array_equal(kept[i], kept[j]) for i, j in ((0, 1), (0, 2), (1, 2)))
+    for b, want in zip(beats, kept, strict=True):
+        new = column([40.0, 10.0], heartbeat=uneven.heartbeat)
+        assert np.array_equal(enhancement(uneven, b), want)
+        assert np.array_equal(enhancement(new, b), want)
     many = column(list(range(1, 60)), heartbeat=Heartbeat(900.0))
     for f in range(many.frames):
         enhancement(many, f)

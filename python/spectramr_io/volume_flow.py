@@ -99,6 +99,12 @@ def instants(
     ], which
 
 
+def _same(a: Any, b: Any) -> bool:
+    import torch
+
+    return a.dtype == b.dtype and a.device == b.device and torch.equal(a, b)
+
+
 @dataclass(frozen=True, eq=False)
 class VolumeFlow:
     """``n`` moving cells of a stack of ``shape`` ``(layers, h, w)``: ``cells`` int64 ``(n,)`` their
@@ -254,11 +260,10 @@ class VolumeFlow:
         self, frame: int | Instant | None, *, tr_s: float, flip_rad: Any, t1_s: Any
     ) -> Any:
         """``(n,)`` float64: the magnetisation the pulse finds in each cell over that of blood at
-        rest. ``flip_rad`` and ``t1_s`` are ``(n,)``."""
-        import torch
-
+        rest. ``flip_rad`` and ``t1_s`` are ``(n,)``. The last result of a ``frame`` is kept: an
+        :class:`Instant` names its beat too, and rhythm and waveform belong to this object."""
         last = self._last.get(frame)
-        if last and last[0] == tr_s and all(map(torch.equal, last[1], (flip_rad, t1_s))):
+        if last and last[0] == tr_s and all(map(_same, last[1], (flip_rad, t1_s))):
             return last[2]
         out = self._enhancement(frame, tr_s, flip_rad, t1_s)
         self._last.pop(frame, None)
