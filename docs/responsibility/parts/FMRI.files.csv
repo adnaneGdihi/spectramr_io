@@ -1,7 +1,7 @@
 path,loc,backend,role,ids,summary
 python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,"The public names of spectramr_io.fmri"
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
-python/spectramr_io/fmri/glm.py,264,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
+python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
 python/spectramr_io/fmri/group.py,124,py,owner,R-FMRI-008,"Mixed-effects group model with a between-subject variance"
 python/spectramr_io/fmri/motion.py,103,py,owner,R-FMRI-006,"Rigid motion of a series, its parameters and the covered voxels"
 python/spectramr_io/fmri/permutation.py,132,py,owner,R-FMRI-009,"Sign-flip test, family-wise p of voxels and clusters"

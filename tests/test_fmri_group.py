@@ -75,6 +75,8 @@ def test_f_contrast_is_the_test_of_nested_models(device):
     np.testing.assert_allclose(got.f.cpu(), f, rtol=1e-8)
     np.testing.assert_allclose(got.p.cpu(), stats.f.sf(f, 2, 36), rtol=1e-8)
     np.testing.assert_allclose(got.z.cpu(), stats.norm.isf(stats.f.sf(f, 2, 36)), rtol=1e-6)
+    for a, b in zip(fit.statistic({"column1": 1}), ("effect", "variance", "t"), strict=True):
+        assert torch.equal(a, getattr(fit.contrast({"column1": 1}), b))
     one, t = fit.f_contrast([{"column1": 2}]), fit.contrast({"column1": 1})
     np.testing.assert_allclose(one.f.cpu(), t.t.cpu() ** 2, rtol=1e-9)
     np.testing.assert_allclose(one.p.cpu(), t.p.cpu(), rtol=1e-8)

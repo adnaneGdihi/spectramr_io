@@ -74,10 +74,14 @@ def contrast_rows(rows: Any, names: tuple[str, ...], device: Any) -> Any:
     return c
 
 
-def t_contrast(effect: Any, variance: Any, dof: int) -> Contrast:
+def _t(effect: Any, variance: Any) -> Any:
     import torch
 
-    t = torch.where(variance > 0, effect / variance.sqrt(), 0.0)
+    return torch.where(variance > 0, effect / variance.sqrt(), 0.0)
+
+
+def t_contrast(effect: Any, variance: Any, dof: int) -> Contrast:
+    t = _t(effect, variance)
     p = t_to_p(t, dof)
     return Contrast(effect, variance, t, p_to_z(p, t), p, dof)
 
@@ -113,6 +117,8 @@ class GLMFit:
         import torch
 
         rho, q = self.rho.reshape(-1), len(rows)
+        if not bool(rho.any()):  # least squares: one factor serves every voxel
+            rho = rho[:1]
         spread = rho.new_empty((rho.numel(), q, q))
         for i in range(0, rho.numel(), _CHUNK):
             chol = _cholesky(self.grams, rho[i : i + _CHUNK])
@@ -120,14 +126,21 @@ class GLMFit:
                 chol, rows.T.expand(len(chol), -1, -1), upper=False
             )
             spread[i : i + _CHUNK] = half.mT @ half
-        return spread.reshape(*self.rho.shape, q, q)
+        return spread.expand(self.rho.numel(), q, q).reshape(*self.rho.shape, q, q)
 
     def contrast(self, weights: Mapping[str, float] | Any) -> Contrast:
         """The effect, its variance and the statistics of ``weights``: a mapping of column name to
         weight, or one number per column."""
+        effect, variance, _ = self.statistic(weights)
+        return t_contrast(effect, variance, self.dof)
+
+    def statistic(self, weights: Mapping[str, float] | Any) -> tuple[Any, Any, Any]:
+        """The effect, its variance and ``t`` of :meth:`contrast` without the tail probabilities,
+        which take most of its time."""
         c = contrast_weights(weights, self.names, self.beta.device)
         variance = self.sigma2 * self._spread(c[None])[..., 0, 0]
-        return t_contrast((self.beta * c).sum(-1), variance, self.dof)
+        effect = (self.beta * c).sum(-1)
+        return effect, variance, _t(effect, variance)
 
     def f_contrast(self, rows: Any) -> FContrast:
         """Whether any of ``rows``, each as :meth:`contrast` takes it, differs from zero."""
