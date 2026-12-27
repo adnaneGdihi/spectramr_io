@@ -22,8 +22,8 @@ __all__ = ["Waveform"]
 #: Raster of the gradients, s; a change of slope below ``_ALIKE`` of the peak is none, and gradients that
 #: differ between lines by less than ``_SAME`` of it are one.
 _RASTER, _ALIKE, _SAME = 1e-6, 1e-6, 1e-3
-#: Pieces of the concomitant phase summed at once.
-_PIECES = 16
+#: Pieces of the concomitant phase summed at once, and how many values (line, piece, node, cell) at most.
+_PIECES, _VALUES = 16, 1 << 23
 
 
 class Waveform:
@@ -125,22 +125,28 @@ class Waveform:
             lines = 1  # no phase encoding at all
         whole, ahead = (where.new_zeros((lines, where.shape[1])) for _ in range(2))
         dt, early, two = on(dt[:lines]), on(early[:lines]), on(two[:lines])
-        for i in range(0, two.shape[1], _PIECES):
-            some = slice(i, i + _PIECES)
-            hz = concomitant_hz(two[:, some], where, larmor_hz, axis).mean(2)  # (line, piece, n)
-            whole += torch.einsum("lp,lpn->ln", dt[:, some], hz)
-            ahead += torch.einsum("lp,lpn->ln", early[:, some], hz)
+        block = max(1, _VALUES // (2 * _PIECES * lines))
+        for start in range(0, where.shape[1], block):
+            cells = slice(start, start + block)
+            for i in range(0, two.shape[1], _PIECES):
+                some = slice(i, i + _PIECES)
+                # (line, piece, cell)
+                hz = concomitant_hz(two[:, some], where[:, cells], larmor_hz, axis).mean(2)
+                whole[:, cells] += torch.einsum("lp,lpn->ln", dt[:, some], hz)
+                ahead[:, cells] += torch.einsum("lp,lpn->ln", early[:, some], hz)
         # No line has a phase encoding during its readout, so what is left is that of any.
         first, last = self.reads_s[0], self.reads_s[-1]
         t, g = self.nodes(self.reads_s)
         read = (t[0] >= first - 1e-12) & (t[0] <= last + 1e-12)
         dt, two = pieces(t[:1, read], g[:1, read])
-        hz = concomitant_hz(on(two[0]), where, larmor_hz, axis).mean(1)
-        since = torch.cat(
-            [where.new_zeros((1, where.shape[1])), (on(dt[0])[:, None] * hz).cumsum(0)]
-        )
-        at = np.searchsorted(t[0, read], self.reads_s - 1e-12)
-        along = since[torch.as_tensor(at, device=where.device)]
+        dt, two = on(dt[0])[:, None], on(two[0])
+        at = torch.as_tensor(np.searchsorted(t[0, read], self.reads_s - 1e-12), device=where.device)
+        along = where.new_empty((len(at), where.shape[1]))
+        block = max(1, _VALUES // (2 * len(two)))
+        for start in range(0, where.shape[1], block):
+            cells = slice(start, start + block)
+            turns = dt * concomitant_hz(two, where[:, cells], larmor_hz, axis).mean(1)
+            along[:, cells] = torch.cat([turns.new_zeros((1, turns.shape[1])), turns.cumsum(0)])[at]
         return _one(whole), _one(ahead), along - along[len(at) // 2]
 
 
