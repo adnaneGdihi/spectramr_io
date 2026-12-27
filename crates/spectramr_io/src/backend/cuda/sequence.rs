@@ -62,7 +62,7 @@ pub fn work_bytes(
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
 /// scratch and output buffers: `at` int32 `(occupied,)`, the cells that hold something, in order;
-/// `amp`, `next` `(held, 3, occupied)`, `cycles` `(cell,)`, `coef` float4 `(layers + 1, occupied)`,
+/// `amp`, `next` `(held, 3, evolved)`, `cycles` `(cell,)`, `coef` float4 `(layers + 1, evolved)`,
 /// the last row for the relaxation, `work` ([`work_bytes`]).
 #[derive(Clone, Copy)]
 pub struct Buffers {
@@ -84,6 +84,11 @@ pub struct Buffers {
     pub poses: u64,
     pub at: u64,
     pub occupied: usize,
+    /// The cells whose amplitudes are followed, int32 `(evolved,)`: `at` itself, or one for each set of
+    /// equal T1, T2, ADC and B1. `of` int32 `(occupied,)` then names the one a cell evolves as, else 0.
+    pub rep: u64,
+    pub evolved: usize,
+    pub of: u64,
     pub amp: u64,
     pub next: u64,
     pub cycles: u64,
@@ -207,8 +212,8 @@ fn run(
     let [t1, t2, pd, adc, ppm, b0, b1] = b.maps.map(Arg::P);
     // Every layer has its amplitudes; a step writes into the spare set, which then changes
     // places with the layer's.
-    let n = b.occupied;
-    let (per_occupied, at) = (grid_checked(n)?, Arg::P(b.at));
+    let n = b.evolved;
+    let (per_evolved, at) = (grid_checked(n)?, Arg::P(b.rep));
     let size = 3 * n * g.held * 8;
     let mut amps: Vec<u64> = (0..pass.layers.len())
         .map(|k| b.amp + (k * size) as u64)
@@ -227,7 +232,7 @@ fn run(
         return Ok(());
     }
     for &amp in &amps {
-        l.run("sq_start", per_occupied, BLOCK, &mut [Arg::P(amp), u(n)])?;
+        l.run("sq_start", per_evolved, BLOCK, &mut [Arg::P(amp), u(n)])?;
     }
     let f = Frame {
         l: &l,
@@ -290,7 +295,7 @@ fn run(
                     f.warp(pose),
                     f.warp(next_pose),
                 ];
-                l.run("sq_pose", per_occupied, BLOCK, &mut a)?;
+                l.run("sq_pose", per_evolved, BLOCK, &mut a)?;
             }
             pose = next_pose;
         }
@@ -302,7 +307,7 @@ fn run(
             }
             let b1 = f.block(b.maps[6], pose, 4);
             let mut a = [coef(k), b1, at, u(n), Arg::D(flip)];
-            l.run("sq_coef", per_occupied, BLOCK, &mut a)?;
+            l.run("sq_coef", per_evolved, BLOCK, &mut a)?;
         }
         if index == 0 || grid.concomitant.is_some() {
             cycles(0, 0, true, pose)?;
@@ -321,7 +326,7 @@ fn run(
                     // The lines hold the occupied cells, the direct sum reads all of them.
                     let (seen_at, cell_of) = match &sums {
                         Some(sums) => (sums.next(), Arg::P(0)),
-                        None => (Arg::P(b.work), at),
+                        None => (Arg::P(b.work), Arg::P(b.at)),
                     };
                     let kz = seen.k[2] + r.q.first().map_or(0.0, |q| q[2]);
                     for (k, (layer, &amp)) in pass.layers.iter().zip(&amps).enumerate() {
@@ -335,6 +340,8 @@ fn run(
                             seen_at,
                             coef(k),
                             cell_of,
+                            Arg::P(b.of),
+                            u(b.occupied),
                             u(n),
                             u(seen.state as usize),
                             u(seen.from as usize),
@@ -342,7 +349,7 @@ fn run(
                             Arg::F(share as f32),
                             Arg::U(u32::from(k > 0)),
                         ];
-                        l.run("sq_see", per_occupied, BLOCK, &mut a)?;
+                        l.run("sq_see", grid_checked(b.occupied)?, BLOCK, &mut a)?;
                     }
                     match &mut sums {
                         Some(sums) => sums.written()?,
@@ -361,7 +368,7 @@ fn run(
         let dt = period.dt_s;
         if grid.concomitant.is_some() || relaxed.replace(dt.to_bits()) != Some(dt.to_bits()) {
             let mut a = [relax, t1, t2, Arg::P(b.cycles), at, u(n), Arg::D(dt)];
-            l.run("sq_relax", per_occupied, BLOCK, &mut a)?;
+            l.run("sq_relax", per_evolved, BLOCK, &mut a)?;
         }
         let chunks = &steps.periods[index];
         let threads = chunks.len() * n;

@@ -58,10 +58,11 @@ fn gpu_sequence_work(
 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `at` the cells with a proton density above 0, `amp` and `next` hold
-/// `(states, 3, cells of at)`. `direct` sums the cells for every sample: the definition the matrix
-/// products are tested against.
+/// `(states, 3, cells of at)`. `same` is `(rep, of)`, int32: the cells of `rep` alone are followed, and
+/// cell i of `at` evolves as cell `of[i]` of them; its T1, T2, ADC and B1 must be equal. `direct` sums
+/// the cells for every sample: the definition the matrix products are tested against.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, same=None, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -80,6 +81,7 @@ fn gpu_sequence_play(
     work: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
+    same: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
     capacity: usize,
     warp: Option<Bound<'_, PyAny>>,
     readouts: Option<Vec<bool>>,
@@ -131,7 +133,18 @@ fn gpu_sequence_play(
     let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
     let seen = p.program.readouts.iter().zip(&p.graph.seen);
     let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
-    let amps = 3 * occupied * p.graph.held;
+    let evolved: usize = match &same {
+        Some((rep, _)) => rep.getattr("shape")?.get_item(0)?.extract()?,
+        None => occupied,
+    };
+    // These act on a cell by its place, not by its tissue.
+    let placed = warp.is_some() || !p.poses.poses.is_empty() || p.grid.concomitant.is_some();
+    if same.is_some() && (placed || occupied == 0 || evolved == 0) {
+        return Err(PyValueError::new_err(
+            "cells of one tissue differ under motion, a nonlinear gradient or concomitant fields",
+        ));
+    }
+    let amps = 3 * evolved * p.graph.held;
     let kept = |t: &Bound<'_, PyAny>, name: &str, dtype: &str, len: usize| match occupied {
         0 => Ok(0),
         _ => ptr(t, name, device, dtype, len),
@@ -139,6 +152,14 @@ fn gpu_sequence_play(
     if capacity == 0 {
         return Err(PyValueError::new_err("capacity must be 1 or more"));
     }
+    let at = kept(at, "at", "int32", occupied)?;
+    let (rep, of) = match &same {
+        Some((rep, of)) => (
+            ptr(rep, "rep", device, "int32", evolved)?,
+            ptr(of, "of", device, "int32", occupied)?,
+        ),
+        None => (at, 0),
+    };
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
@@ -166,12 +187,15 @@ fn gpu_sequence_play(
             4 * p.graph.keys.iter().map(Vec::len).sum::<usize>(),
         )?,
         poses: table("poses", "float64", 12 * count)?,
-        at: kept(at, "at", "int32", occupied)?,
+        at,
         occupied,
+        rep,
+        evolved,
+        of,
         amp: kept(amp, "amp", "complex64", capacity * amps)?,
         next: kept(next, "next", "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
-        coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * occupied)?,
+        coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * evolved)?,
         work: at_least(
             buf(work, "work", device, Some("|u1"))?,
             gpu_sequence_work(plan, n_coils, occupied, direct),
