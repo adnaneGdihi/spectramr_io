@@ -30,6 +30,7 @@ import numpy as np
 from spectramr_io import scanner_errors
 from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import _balanced, echo_moments, readout_gains, since_centre
+from spectramr_io.flow_pose import pose_changes, poses_of
 from spectramr_io.flow_sum import AtRest, Lines, Motion, by_line, lines_of, summed
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.sequence_read import read_roles
@@ -79,7 +80,6 @@ def check_flow(
     errors = scanner.errors or scanner_errors.ScannerErrors()
     bend = errors.gradient_nonlinearity
     beyond = {
-        "motion": errors.motion is not None,
         "gradient_nonlinearity": bend is not None and not bend.linear(),
         "a slice_profile": errors.slice_profile != "uniform",
     }
@@ -136,7 +136,7 @@ def closed_changes(
     import torch
 
     from spectramr_io.scanner_factor import Factor
-    from spectramr_io.scanner_lines import _played, cells_at, returned
+    from spectramr_io.scanner_lines import _moved, _played, cells_at, returned
 
     (coils, b0, b1), given_spread = fields, spread
     flow, device, first = flows[0], coils.device, layers[0]
@@ -151,13 +151,23 @@ def closed_changes(
     def on(values: Any) -> Any:
         return torch.as_tensor(np.asarray(values), device=device)
 
-    cells, _ = cells_at(
+    cells, magnetised = cells_at(
         a, layers, index, (b0, b1), matrix=matrix, z_mm=z_mm, scales=scales, t2_prime=t2_prime,
         adc_known=adc_known, ideal_spoiling=ideal_spoiling, checks=[],
     )  # fmt: skip
     errors = scanner.errors or scanner_errors.ScannerErrors()
     k, maxwell = _played(seq, a, errors, scanner, on)
-    factor = Factor(k, on(a["t"]), on(a["dephasing"]), poses=None, bend=None, maxwell=maxwell)
+    grid = (
+        os,
+        matrix,
+        first.fov_mm,
+        1,
+        len(layers),
+        layer_mm,
+        z_mm[0] + layer_mm * (len(layers) // 2),
+    )
+    poses = _moved(a, scanner, errors, seq, fields, grid, magnetised, on)
+    factor = Factor(k, on(a["t"]), on(a["dephasing"]), poses=poses, bend=None, maxwell=maxwell)
     every = torch.arange(nx, device=device)
     fade = None
     if spread is not None:
@@ -178,7 +188,7 @@ def closed_changes(
     t1_s = cells.tissue[0] * 1e-3
     # All lines of these scans are read alike.
     of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])
-    states, totals, widest, reach = [], [], None, None
+    states, totals, widest, reach, posed = [], [], None, None, []
     for f, total in zip(flows, out, strict=True):
         f = f.only(own)
         state, more, speeds, frames = _by_frame(f, a["events"], flips, t1_s, a["readouts"])
@@ -194,6 +204,11 @@ def closed_changes(
             else:  # one scan of an irregular rhythm, whose states are all here
                 rows = torch.stack(each)
                 reach = torch.stack([rows.amin(0), rows.amax(0)])
+        if poses is not None:
+            axis = speeds[:, vessel] * f.velocity_phase if each[0] is None else torch.stack(each)
+            sigma = None if wide[0] is None else torch.stack(wide)
+            posed.append((on(state), axis, more, sigma))
+            continue
         for i, speed in enumerate(speeds * f.velocity_phase):
             v = unit * (speed[vessel] if each[i] is None else each[i])
             held = torch.where(of.lost(line, cells.where, v), 0.0, more[i])
@@ -202,7 +217,11 @@ def closed_changes(
             states.append(Motion(speed, held.float(), some, wide[i], each[i]))
             totals.append(total)
     rows = None if per_line else lines_of(a["ky"], a["kz"], moments, device)
-    if rows is None:
+    if poses is not None:
+        lost = lambda where, v: of.lost(line, where, v)  # noqa: E731
+        gained = since_centre(k, on(a["t"]))
+        pose_changes(factor, cells, k, on(moments), gained, unit, lost, posed, out, base)
+    elif rows is None:
         place = lambda lines: _phasor(k[lines] @ cells.where)  # noqa: E731
         by_line(lambda lines: seen(lines, every) * place(lines), on(moments),
                 since_centre(k, on(a["t"])), unit, vessel, weights, states, totals, base)  # fmt: skip
@@ -233,7 +252,8 @@ def closed_changes(
                  at_rest, states, totals, beat, widest, reach, base)  # fmt: skip
     fov = first.fov_mm
     cell_m = on([fov[1] / w * 1e-3, fov[0] / h * 1e-3])
-    amount = returned(k, cell_m, layer_mm * 1e-3, weight / (os * os * math.sqrt(ny * nx)))
+    seen_k = k if poses is None else k @ poses[0][poses[2]]  # cells turn with the patient
+    amount = returned(seen_k, cell_m, layer_mm * 1e-3, weight / (os * os * math.sqrt(ny * nx)))
     turn = on(a["phase"])[:, None].expand_as(amount)
     last = torch.polar(amount.abs(), turn + math.pi * (amount < 0)).to(torch.complex64)
     out = [(o * last[:, None]).transpose(0, 1).contiguous() for o in out]
@@ -277,7 +297,7 @@ def _by_tile(
 
 
 def _factors(
-    flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray
+    flow: VolumeFlow, seq: Any, layers: Sequence[Any], b1: Any, lines: np.ndarray, poses: Any = None
 ) -> Iterator[tuple[np.ndarray, Any, np.ndarray]]:
     """``velocity_field._factors`` of a volume, with factors ``(P, L, h, w)``."""
     import torch
@@ -289,6 +309,8 @@ def _factors(
     moments = echo_moments(seq, float(layers[0].field_t))[0][lines]
     gains = readout_gains(seq, float(layers[0].field_t))
     gains = [gains[j] for j in lines]
+    if poses is not None:
+        moments, gains = poses.turned(moments, gains, lines)
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3
     t1_s = torch.where(t1_s > 0, t1_s, 1.0)
     flips = torch.deg2rad(events[0].flip_excitation_deg * b1.flatten()[flow.cells].double())
@@ -296,12 +318,17 @@ def _factors(
     if not flow.velocity_phase:
         moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     y, x = (v.flatten()[flow.cells % v.numel()] * 1e-3 for v in _positions(layers[0]))
-    of, where = edges(seq, float(layers[0].field_t)), torch.stack([x, y, 0.0 * x])
+    z = (flow.cells // layers[0].pd.numel() - len(layers) // 2) * float(layers[0].slice_mm) * 1e-3
+    of, where = edges(seq, float(layers[0].field_t)), torch.stack([x, y, z.to(x)])
     for i in range(len(more)):
         each = speed[i][flow.vessel] if flow.wall is None else flow.cell_cm_s(frames[i]) * 1e-2
         v = flow.unit.double() * each
         vmax = v.abs().amax(1).cpu().numpy()
-        apart = split(of, lines, np.flatnonzero(state == i), where, v * flow.velocity_phase)
+        chosen, place = np.flatnonzero(state == i), (where, v * flow.velocity_phase)
+        if poses is None:
+            apart = split(of, lines, chosen, *place)
+        else:
+            apart = split(of, lines, chosen, *poses.placed(*place), poses.of[lines[chosen]])
         wide = None if flow.spread is None else flow.spread_cm_s(frames[i]) * 1e-2
         if wide is not None:
             vmax = vmax + _TAIL * float(wide.max())
@@ -332,11 +359,14 @@ def played_frames(
 
     b1 = _layered("b1_scale", scanner.b1_scale, flows[0].shape, coils.device)
     taken = np.arange(len(seq.timeline())) if lines is None else np.asarray(lines, dtype=np.int64)
+    poses = poses_of(scanner, seq, float(layers[0].field_t))
     exact = replace(scanner, digitiser=None)
     still = run(seq, layers, exact, noise_seed=None)
 
     def moving(maps: Sequence[Any], given: Sequence[VolumeFlow], base: float) -> tuple:
-        parts = [list(_factors(f, seq, maps, b1, taken)) if len(f.cells) else [] for f in given]
+        parts = [
+            list(_factors(f, seq, maps, b1, taken, poses)) if len(f.cells) else [] for f in given
+        ]
         there = torch.zeros(math.prod(flows[0].shape), dtype=torch.bool, device=coils.device)
         there[given[0].cells] = True
         blood = [

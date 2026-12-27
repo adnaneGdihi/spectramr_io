@@ -140,7 +140,8 @@ not at all; navigator gating is not in it.
 `scan_moving_volume(seq, render, scanner, physiology, noise_seed=..., matrix=..., slab_mm=...)` does the
 same for a volume, with `render(phase)` returning its layers. `image` is `scan_volume` (default) or
 `play_volume`; only the lines of a phase are computed, and `condition(phase)` may give each phase its own
-scanner.
+scanner. `flow(phase)`, if given, returns the `VolumeFlow` of the layers of a phase, with the heartbeat of `physiology`:
+`flow=lambda phase: vessel_flow(render(phase), heartbeat=beat)`, best made once for each phase.
 
 ### Irregular beats, and a gate that errs (`heart_rhythm`, `rhythm_draws`)
 
@@ -371,7 +372,7 @@ chamber follows a half sine out and another back. `laminar` is `1 - (r/R)^2`, `r
 to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narrowing, peak_cm_s)` is a
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
-spins between cells from one excitation to the next, acceleration, motion (refused).
+spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -646,6 +647,24 @@ within 2e-6 of itself, the limit of single precision: the sum over all cells and
 
 96 x 96 x 16 voxels, 4 encodings, 8 phases, 4 coils take 0.3 s and 0.4 GiB on a P100 (the first scan
 2.6 s, which writes and reads the four sequences).
+
+### A patient who moves while blood flows (`flow_pose`)
+
+`ScannerErrors(motion=Motion(...))` works with the flow of a slice and of a volume, in `scan_volume`, `play_volume`, `play` and the
+phase-contrast scans. In the pose `R r + d` a cell of blood lies there in the scanner and moves with `R v`, so its phase
+is `(R^T M) . v` for the moment `M` of every sample; walls, turbulence, irregular beats and the edge of the readout follow, and
+the coils and B0 stay with the scanner. In a phase-contrast cine every phase and encoding goes through the same motion. A breath, which moves
+organs by different ways, is a volume of its own for each phase (`scan_moving_volume(flow=...)`).
+
+ASSUMPTIONS: the inflow history, and the B1 of its pulses, are those of the patient at rest, so the faces where fresh
+blood enters move with the patient (with a breath: as if the patient always was in that phase); a motion between two
+excitations gives no velocity phase, neither to blood nor to tissue. `play_volume(method="tissues")`, a bent gradient and a slice profile are refused.
+
+| Checked | |
+| --- | --- |
+| a quarter turn against the maps and the flow drawn turned, both engines, slice and volume | 2e-6 of what the blood adds |
+| 20, -15 and 30 degrees with a shift, against a sum over the blood with the gradients of the file | 9e-6 |
+| `scan_volume` against `play_volume` over several poses: laminar, turbulence, walls, irregular beats | within 5e-5 of what the blood adds; laminar 1e-6 to 1e-5 |
 
 ## Gas (`patient_susceptibility`)
 

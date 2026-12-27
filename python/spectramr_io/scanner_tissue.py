@@ -116,6 +116,8 @@ def play_stack_tissues(
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
     bend = errors.gradient_nonlinearity
+    if getattr(scanner, "factors", None) is not None:
+        raise refuse("flowing blood in a patient that moves is not in it")
     if scanner.concomitant or (bend is not None and not bend.linear()):
         raise refuse("concomitant fields and nonlinear gradients are not in it")
     if any(a for a, _ in errors.eddy) and errors.eddy_merge_per_m != _MERGE:

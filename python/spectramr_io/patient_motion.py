@@ -185,6 +185,15 @@ def _states(seq: PulseqSequence, physiology: Physiology) -> tuple[Any, Any, list
     return distinct, which.reshape(-1), [len(e.k) for e in events]
 
 
+def _flow_of(flow: Callable[..., Any], phase: tuple[float, float], physiology: Physiology) -> Any:
+    out = flow(phase)
+    if physiology.heartbeat is not None and out.heartbeat != physiology.heartbeat:
+        raise ValueError(
+            "scan_moving_volume: the flow needs the heartbeat of the physiology and no frame of its own"
+        )
+    return out
+
+
 def scan_moving_volume(
     seq: PulseqSequence,
     render: Callable[[tuple[float, float]], Any],
@@ -202,13 +211,20 @@ def scan_moving_volume(
 
     ``image`` is ``scan_volume``, the default, or ``play_volume``; their arguments follow.
     ``condition``, if given, returns the scanner of a phase, whose fields may follow the gas;
-    ``scanner`` sets the noise and the converter. ``lines`` as in ``scan_volume``."""
+    ``scanner`` sets the noise and the converter. ``lines`` as in ``scan_volume``.
+
+    ``flow``, if given, returns the ``VolumeFlow`` of the layers of a phase, with the heartbeat of ``physiology``: its
+    speeds then are those of the times of the readouts. ASSUMPTIONS: blood has the inflow history of a
+    patient who always was in that phase, and the breath itself adds no velocity."""
     from spectramr_io import scanner_twin
     from spectramr_io.scanner_closed import noisy, scan_volume
 
     image = scan_volume if image is None else image
-    if scan.get("flow") is not None:
-        raise ValueError("scan_moving_volume: flow in a patient that moves is not modelled")
+    flow = scan.pop("flow", None)
+    if flow is not None and not callable(flow):
+        raise TypeError(
+            "scan_moving_volume: flow must be a function of the phase (breath, beat), the flow of its layers"
+        )
     distinct, which, counts = _states(seq, physiology)
     if lines is not None:
         if noise_seed is not None:
@@ -226,7 +242,8 @@ def scan_moving_volume(
         phase = (float(state[0]), float(state[1]))
         at = replace(scanner if condition is None else condition(phase), digitiser=None)
         given = rows if lines is None else np.asarray(lines)[rows]
-        part = image(seq, render(phase), at, noise_seed=None, lines=given, **scan)
+        moving = {} if flow is None else {"flow": _flow_of(flow, phase, physiology)}
+        part = image(seq, render(phase), at, noise_seed=None, lines=given, **moving, **scan)
         if signal is None:
             out = part
             signal = part.signal.new_zeros((part.signal.shape[0], total, n))

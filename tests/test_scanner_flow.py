@@ -20,7 +20,7 @@ from spectramr_io.digitiser import Digitiser
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_closed import scan_flows, scan_volume
-from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.scanner_volume import play_volume
@@ -327,8 +327,6 @@ def test_a_flow_of_other_vessels_or_another_slab_is_refused():
 def test_what_is_not_modelled_is_refused_by_name():
     layers, seq = stack(), gradient_echo(dummies=2)
     flow = blood(layers)
-    count = excitations(seq)
-    moved = Motion(np.full((count, 3), 1.0), np.zeros((count, 3)))
     train = parsed_sequence(
         "fast_spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, partitions=NZ,
         tr_ms=2000.0, te_ms=40.0, echo_train=8, echo_spacing_ms=10.0, dummies=1,
@@ -343,7 +341,6 @@ def test_what_is_not_modelled_is_refused_by_name():
         for given, scanner, move, match in (
             (train, SCANNER, flow, "fast spin echo"),
             (echo, SCANNER, flow, "spin echo"),
-            (seq, errors(motion=moved), flow, "motion"),
             (seq, errors(gradient_nonlinearity=bent), flow, "gradient_nonlinearity"),
             (seq, errors(slice_profile="bloch"), flow, "slice_profile"),
             (seq, SCANNER, replace(flow, shape=(NZ, N, 4 * N)), "stack"),
@@ -356,7 +353,7 @@ def test_what_is_not_modelled_is_refused_by_name():
             image(seq, [replace(m, flow=flow) for m in layers], SCANNER, **KW)
         with pytest.raises(ValueError, match="after the lines"):
             image(seq, layers, SCANNER, flow=flow, lines=[1], **(KW | {"noise_seed": 1}))
-    with pytest.raises(ValueError, match="scan_moving_volume: flow"):
+    with pytest.raises(TypeError, match="scan_moving_volume: flow"):
         pm.scan_moving_volume(
             seq, lambda s: layers, SCANNER, pm.Physiology(), noise_seed=None, flow=flow,
             matrix=KW["matrix"], slab_mm=SLAB,

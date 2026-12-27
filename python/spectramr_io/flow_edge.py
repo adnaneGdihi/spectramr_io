@@ -75,17 +75,24 @@ def _edges(seq: Any, field_t: float) -> Edges:
 
 
 def split(
-    of: Edges, readouts: np.ndarray, chosen: np.ndarray, where_m: Any, v_m_s: Any
+    of: Edges, readouts: np.ndarray, chosen: np.ndarray, where_m: Any, v_m_s: Any, pose: Any = None
 ) -> Iterator[tuple[np.ndarray, Any]]:
     """``chosen`` in groups that lose the same cells, each with those cells, bool ``(n,)``.
-    ``readouts[chosen]`` are their numbers in the sequence."""
+    ``readouts[chosen]`` are their numbers in the sequence. With a ``pose`` for each of them ``where_m`` and
+    ``v_m_s`` are ``(P, 3, n)``."""
     import torch
 
     number = readouts[chosen]
     rows = np.column_stack([of.step, of.t_s, of.low])[number]
+    if pose is not None:
+        rows = np.column_stack([rows, pose])
     kinds, back = np.unique(rows.round(9), axis=0, return_inverse=True)
-    first = [int(number[np.flatnonzero(back.ravel() == i)[0]]) for i in range(len(kinds))]
-    masks = torch.stack([of.lost(j, where_m, v_m_s) for j in first])
+    first = [int(np.flatnonzero(back.ravel() == i)[0]) for i in range(len(kinds))]
+    if pose is None:
+        masks = torch.stack([of.lost(int(number[j]), where_m, v_m_s) for j in first])
+    else:
+        at = [(int(number[j]), int(pose[j])) for j in first]
+        masks = torch.stack([of.lost(j, where_m[p], v_m_s[p]) for j, p in at])
     if not bool(masks.any()):
         yield chosen, masks[0]
         return

@@ -148,6 +148,10 @@ def _play_stack(
             tensors[5] = seen_b0.flatten(0, 1).contiguous()
             tensors[6] = seen_b1.flatten(0, 1).contiguous()
             layer_coils = layer_coils.flatten(0, 1)
+        if (factors := getattr(scanner, "factors", None)) is not None:
+            own = factors if factors.ndim == 3 else factors[:, i]
+            seen = layer_coils.unflatten(0, (len(moves) or 1, 1, -1))
+            layer_coils = (seen * own[:, None]).flatten(0, 2)
         last = i == len(z_mm) - 1
         res = dispatch.op(
             PLAY,
