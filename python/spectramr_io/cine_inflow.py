@@ -42,8 +42,9 @@ _LEFT_OUT, _MODES = 5e-3, 24
 #: Phases that a repetition may leave in RF-spoiled blood, which are followed: of a spoiler of ``_SPREAD`` turns or more across
 #: the slice, and of a weaker one. Between ``_FINE`` cells are told apart.
 _PHASES, _SPREAD, _FINE = (16, 64), 3.0, 64
-#: Signal of a coherence other than the first, over that of the first, from which on a sample must not see it.
-_OTHER = 0.05
+#: Signal of a coherence other than the first, over that of the first, from which on a sample must not see it:
+#: 1.5 turns across a slice leave 0.21, 2.5 leave 0.13 and whole turns nothing.
+_OTHER = 0.15
 
 
 class Blood(NamedTuple):
@@ -171,7 +172,7 @@ class Inflow:
         if (s.seen(orders) & (np.asarray(size[1:]) > _OTHER * size[0])).any():
             raise ValueError(
                 "inflow: the spoiler of this RF-spoiled sequence is too weak: the readout sees more than one coherence. "
-                "Give it a whole turn or more across the slice, or two or more cycles per pixel along the readout"
+                "Give it one turn, or two and more, across the slice, or two or more cycles per pixel along the readout"
             )
 
     def render(self, phases: Sequence[tuple[float, float]]) -> list[Any]:

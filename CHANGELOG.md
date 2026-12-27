@@ -117,7 +117,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `chamber_flow`, `cine_inflow`, `cine_pulses`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
   Blood is spoiled as the file says, like the tissue: by the phase cycle of its pulses and its gradients, at their own times. It is
   ideally spoiled only in a file read with `ideal_spoiling=True` or without a phase cycle.
-  A spoiler too weak to leave one coherence is refused.
+  A spoiler too weak to leave one coherence is refused, as 1.5 turns across the slice.
 - Coherences that no sample sees are left out on the host: a cine of an RF-spoiled gradient echo of 200 frames at 128 takes
   0.3 s instead of 1.1 s on a V100. With maps of B0 and B1 the steady state is solved in blocks of cells: 0.5 GiB instead of 6.7 at 128,
   and 1.3 at 192, which did not fit in 16; same bits.

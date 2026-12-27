@@ -233,8 +233,12 @@ def test_the_spoiler_acts_when_the_file_plays_it():
     assert late > 0.55
 
 
-@pytest.mark.parametrize("cycles", [1.0, 3.0])
-def test_a_spoiler_along_the_readout_must_leave_one_coherence(cycles, monkeypatch):
+@pytest.mark.parametrize(
+    ("cycles", "turns", "enough"),
+    [(1.0, 0.0, False), (3.0, 0.0, True), (0.5, 1.5, False), (0.5, 2.5, True), (0.5, 5.5, True)],
+)
+def test_a_spoiler_must_leave_one_coherence(cycles, turns, enough, monkeypatch):
+    """``cycles`` per pixel along the readout and ``turns`` across the slice of 8 mm."""
     moments = [0.0, 0.0]
 
     def spoiler(self, turns, us=3000, y=0.0, z=0.0, most=0.0):
@@ -243,14 +247,14 @@ def test_a_spoiler_along_the_readout_must_leave_one_coherence(cycles, monkeypatc
     monkeypatch.setattr(Writer, "spoiler", spoiler)
     options = {"flip_deg": 20.0, "te_ms": 3.0, "tr_ms": 9.0}
     left = repetition(sequence("gradient_echo", **options), 1.5, (0.0, 0.0, 0.0)).q
-    moments[:] = [cycles * N / (FOV * 1e-3) - float(left[0]), -float(left[2])]
+    moments[:] = [cycles * N / (FOV * 1e-3) - float(left[0]), turns / 8e-3 - float(left[2])]
     seq = sequence("gradient_echo", **options)
-    if cycles < 2:
+    if enough:
+        assert max(cine(seq).record["inflow_gain"]) > 1.05
+    else:
         with pytest.raises(ValueError, match="more than one coherence"):
             cine(seq)
         assert cine(seq, inflow=False).kspace.abs().max() > 0
-    else:
-        assert max(cine(seq).record["inflow_gain"]) > 1.05
 
 
 @pytest.mark.parametrize("mode", ["real_time", "prospective"])
