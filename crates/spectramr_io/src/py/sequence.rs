@@ -29,6 +29,9 @@ pub(super) struct PySequencePlan {
     pub layers: Vec<engine::Layer>,
     /// The trajectory of the sequence as written, when the played one differs.
     nominal_k: Option<Vec<f64>>,
+    /// The routes as the device reads them, cut once for all plays.
+    #[cfg(feature = "cuda")]
+    pub steps: std::sync::OnceLock<crate::backend::cuda::sequence::Steps>,
 }
 
 impl PySequencePlan {
@@ -431,6 +434,8 @@ fn sequence_plan(
             poses,
             layers,
             nominal_k,
+            #[cfg(feature = "cuda")]
+            steps: std::sync::OnceLock::new(),
         })
     })
     .map_err(err)

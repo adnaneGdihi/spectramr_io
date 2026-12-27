@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import blood_flow, gpu, sequence_entries, sequence_library
+from spectramr_io import blood_flow, coverage, gpu, sequence_entries, sequence_library
 from spectramr_io import patient_twin as pt
 from spectramr_io.blood_flow import echo_moments
 from spectramr_io.patient_motion import Heartbeat
@@ -131,6 +131,34 @@ def test_a_cine_has_one_phase_per_frame_and_background_stays():
     bright = (bent.magnitude > 0.5 * bent.magnitude.max()) & ~bent.vessel_mask
     background = reconstruct_velocity(bent)[0, 0][bright]
     assert float(background.abs().max()) > 0.1, "eddy currents leave a velocity in static tissue"
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_heart_phases_share_the_plays_and_equal_their_own_scans(monkeypatch, device):
+    """Bit for bit what a scan of each frame gives, for one play of the object at rest and one of
+    the blood per encoding."""
+    maps, _ = vessel((20.0, 0.0, 40.0), device, alone=False)
+    v = (
+        maps.flow.velocity_cm_s
+        * torch.tensor([1.0, 0.5, -0.25], device=device)[:, None, None, None]
+    )
+    maps = replace(maps, flow=VelocityField(v, heartbeat=Heartbeat(900.0)))
+    kw = SCAN | {"venc_cm_s": 100.0, "axes": ("x", "z"), "dummies": 20, "noise_seed": 11}
+    plays = []
+    entry = coverage.TENSOR_OPS["scanner_twin:play"][device]
+    count = lambda *a, **k: plays.append(k["coils"].shape[0]) or entry(*a, **k)  # noqa: E731
+    with monkeypatch.context() as m:
+        m.setitem(coverage.TENSOR_OPS["scanner_twin:play"], device, count)
+        cine = acquire_phase_contrast(maps, SCANNER, **kw)
+    # The coils times the blood at rest and the factors of three frames, at least one each.
+    assert len(plays) == 2 * 3 and set(plays[::2]) == {2} and min(plays[1::2]) >= 2 * 4
+    for i in range(3):
+        flow = replace(maps.flow, heartbeat=None, frame=i)
+        own = acquire_phase_contrast(
+            replace(maps, flow=flow), SCANNER, **(kw | {"noise_seed": 11 + 3 * i})
+        )
+        assert torch.equal(cine.kspace[i], own.kspace[0]), i
+        assert torch.equal(cine.velocity_cm_s[i], own.velocity_cm_s[0])
 
 
 @pytest.mark.parametrize("device", DEVICES)
