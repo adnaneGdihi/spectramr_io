@@ -37,8 +37,9 @@ fn gpu_saturation_prepare(
         return Err(PyValueError::new_err(format!("maps must be {names:?}")));
     }
     let mut m = [0u64; 6];
-    for ((slot, t), name) in m.iter_mut().zip(&maps).zip(names) {
-        *slot = ptr(t, name, device, "float32", cells)?;
+    for (k, ((slot, t), name)) in m.iter_mut().zip(&maps).zip(names).enumerate() {
+        let rows = if k < 4 { 1 } else { s.field_rows() };
+        *slot = ptr(t, name, device, "float32", rows * cells)?;
     }
     let b = Buffers {
         spec: ptr(table, "table", device, "float64", s.flat().len())?,

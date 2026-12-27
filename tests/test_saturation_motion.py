@@ -109,8 +109,12 @@ def test_the_train_acts_with_the_field_where_the_head_lies(device, steady):
     there = plain(maps, b0_hz=b0 + 8.0, b1_scale=b1 + 0.016)
     want = prepared(maps, pools, there, CEST, images, **kw)
     assert torch.equal(got[0], rest[0])
-    assert float((got[1:] - want[1:])[..., :-5].abs().max()) < 2e-5
     assert float((want[1:] - rest[1:]).abs().max()) > 1e-3
+    apart = (got[1:] - want[1:])[..., :-5].abs().amax((1, 2))
+    if steady:
+        assert float(apart.max()) < 2e-5
+    else:  # the first image left its own, which fades
+        assert 1e-4 < float(apart[1]) < 0.5 * float(apart[0])
     # Half a turn about the isocentre, which is the centre of cell 32.5, turns the slope over.
     half = prepared(
         maps, pools, plain(maps, b1_scale=b1), CEST, images[:1], poses=[[0, 0, 180.0]], **kw
@@ -118,6 +122,21 @@ def test_the_train_acts_with_the_field_where_the_head_lies(device, steady):
     turned = plain(maps, b1_scale=b1.flip(1).roll(2, 1))
     want = prepared(maps, pools, turned, CEST, images[:1], **kw)
     assert float((half - want)[..., 4:-4].abs().max()) < 2e-5
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("steady", [True, False])
+def test_in_uniform_fields_the_motion_changes_no_weight(device, steady):
+    maps = patient(device)
+    pools = tissue_pools(maps)
+    images = [(o, 1.5) for o in (-300.0, 3.5, 2.0, -3.5)]
+    poses = draw_poses(HeadMotion(walk_mm=2.0, walk_deg=2.0), 4, 4)
+    kw = {"tr_ms": 5000.0, "flip_deg": 60.0, "steady": steady}
+    scalar = prepared(maps, pools, plain(maps, b0_hz=12.0, b1_scale=0.9), CEST, images, **kw)
+    ones = torch.ones_like(maps.pd)
+    even = plain(maps, b0_hz=12.0 * ones, b1_scale=0.9 * ones)
+    got = prepared(maps, pools, even, CEST, images, poses=poses, **kw)
+    assert float((got - scalar).abs().max()) < 1e-6
 
 
 def test_the_transfer_ratio_shows_the_motion_at_the_edges():

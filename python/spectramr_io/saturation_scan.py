@@ -76,41 +76,39 @@ def prepared(
     magnetisation before the excitation. ``steady``: each image in its steady state of ``tr_ms``, over
     that of a single pool without saturation; else one after the other from equilibrium, over it.
     ``poses`` is the ``(tx mm, ty mm, rz deg)`` of each image: B0 and B1+ stay with the scanner, so a cell
-    is saturated by those of the place it lies at. What an image leaves to the next is then taken as if
-    the head had always been where it lies in the next."""
+    is saturated and excited by those of the place it lies at in each image, and the state it leaves goes
+    on into the next."""
     import numpy as np
     import torch
 
     poses = check_poses(poses, len(images))
     check_patient(maps, pools, scanner)
     t1, t2, pd, _, ppm, b0, b1 = _object(maps, scanner)
-    lines = pools.by_line()
-
-    def solve(b0: Any, b1: Any, these: Sequence[tuple[float, float]]) -> Any:
-        spec = native_spec(
-            maps.field_t, pools.solutes, pools.lineshape, pools.bound_t1_ms, train, these, tr_ms,
-            flip_deg, steady,
-        )  # fmt: skip
-        return dispatch.op(PREPARE, t1, t2, pd, ppm, b0, b1, lines, spec=spec, threads=threads)
-
     varies = any(isinstance(v, torch.Tensor) for v in (scanner.b0_hz, scanner.b1_scale))
-    if not varies or not poses.any():
-        return solve(b0, b1, images)
-    matrix = tuple(n // maps.oversample for n in pd.shape)
-    where = positions(tuple(pd.shape), matrix, maps.fov_mm, device=pd.device)
-    grid = (maps.oversample, matrix, maps.fov_mm, 1, 1, float(maps.slice_mm), 0.0)
-    out = pd.new_empty((len(images), *pd.shape))
-    for pose in np.unique(poses, axis=0):
-        seen = torch.stack((b0, b1))
-        if pose.any():
-            move = scanner_errors.rotation((0.0, 0.0, pose[2])), np.array([*pose[:2], 0.0])
-            seen = scanner_errors.moved_fields(seen[:, None], where, [move], grid)[0].contiguous()
-        rows = np.flatnonzero((poses == pose).all(1)).tolist()
-        # In a steady state each image stands alone; else those before it are needed too.
-        done = rows if steady else range(rows[-1] + 1)
-        part = solve(*seen, [images[i] for i in done])
-        out[rows] = part if steady else part[rows]
-    return out
+    fields = None
+    if varies and poses.any():
+        matrix = tuple(n // maps.oversample for n in pd.shape)
+        where = positions(tuple(pd.shape), matrix, maps.fov_mm, device=pd.device)
+        grid = (maps.oversample, matrix, maps.fov_mm, 1, 1, float(maps.slice_mm), 0.0)
+        distinct, fields = np.unique(poses, axis=0, return_inverse=True)
+        fields = [int(i) for i in fields.reshape(-1)]
+        moves = [
+            (scanner_errors.rotation((0.0, 0.0, rz)), np.array([tx, ty, 0.0]))
+            for tx, ty, rz in distinct
+        ]
+        still = torch.stack((b0, b1))
+        seen = scanner_errors.moved_fields(still[:, None], where, moves, grid)
+        # At rest the fields are those given, without the rounding of interpolation.
+        for i in np.flatnonzero(~distinct.any(1)):
+            seen[i] = still
+        b0, b1 = seen.unbind(1)
+    spec = native_spec(
+        maps.field_t, pools.solutes, pools.lineshape, pools.bound_t1_ms, train, images, tr_ms,
+        flip_deg, steady, fields,
+    )  # fmt: skip
+    return dispatch.op(
+        PREPARE, t1, t2, pd, ppm, b0, b1, pools.by_line(), spec=spec, threads=threads
+    )
 
 
 def _played(run: Any, maps: Any, weight: Any, scanner: ScannerCondition, seed: int | None) -> Any:

@@ -46,7 +46,10 @@ def cells(n, device="cpu", solutes=8):
 
 def reference(maps, i, spec):
     """The magnetisation by the equations of M+, M- and Mz of every pool, for cell ``i``."""
-    t1, t2, _, ppm, b0, b1 = (float(m[i]) for m in maps[:6])
+    t1, t2, _, ppm = (float(m[i]) for m in maps[:4])
+    # Of each image, the fields where the cell lies.
+    place = spec.get("fields") or [0] * len(spec["images"])
+    b0s, b1s = (torch.atleast_2d(m)[place, i].tolist() for m in maps[4:6])
     row = maps[6][:, i].double().tolist()
     count = len(spec["solutes"])
     ratio = [1.0, *row[4::2], row[0]]
@@ -59,12 +62,12 @@ def reference(maps, i, spec):
     )
     r2 = [1e3 / t2, *(1 / s[2] for s in spec["solutes"])]
     larmor = GAMMA * spec["field_t"]
-    line = b0 + ppm * larmor
-    at = [line, *(line + s[0] * larmor for s in spec["solutes"])]
     pools, n = count + 2, 3 * (count + 1) + 1
     z = lambda p: 2 * (count + 1) + p  # noqa: E731
 
-    def generator(offset, amplitude):
+    def generator(offset, amplitude, b0, b1):
+        line = b0 + ppm * larmor
+        at = [line, *(line + s[0] * larmor for s in spec["solutes"])]
         w1 = 2 * math.pi * GAMMA * amplitude * b1
         a = torch.zeros((n + 1, n + 1), dtype=torch.complex128)
         for p in range(count + 1):
@@ -91,10 +94,13 @@ def reference(maps, i, spec):
     spoil = torch.eye(n + 1, dtype=torch.complex128)
     for q in range(2 * (count + 1)):
         spoil[q, q] = 0
-    cos = math.cos(math.radians(spec["flip_deg"] * b1))
-    turn = spoil.clone()
-    for p in range(count + 1):
-        turn[z(p), z(p)] = cos
+
+    def excitation(b1):
+        turn = spoil.clone()
+        for p in range(count + 1):
+            turn[z(p), z(p)] = math.cos(math.radians(spec["flip_deg"] * b1))
+        return turn
+
     pulse_s = spec["step_s"] * len(spec["pulse"])
     train_s = spec["pulses"] * pulse_s + (spec["pulses"] - 1) * spec["gap_s"]
     rest = spec["tr_s"] - train_s - spec["delay_s"]
@@ -103,21 +109,24 @@ def reference(maps, i, spec):
     out = []
     for e, (offset_ppm, amplitude) in enumerate(spec["images"]):
         offset = offset_ppm * larmor
-        free = generator(offset, 0.0)
+        here = (b0s[e], b1s[e])
+        free = generator(offset, 0.0, *here)
         train = spoil
         for p in range(spec["pulses"]):
             if p:
                 train = exp(free, spec["gap_s"]) @ train
             for v in spec["pulse"]:
-                train = exp(generator(offset, amplitude * v), spec["step_s"]) @ train
+                train = exp(generator(offset, amplitude * v, *here), spec["step_s"]) @ train
         ready = exp(free, spec["delay_s"]) @ spoil @ train
-        cycle = ready @ exp(free, rest) @ turn
+        # The excitation is that of the image before, where the cell lay in that one.
+        cycle = ready @ exp(free, rest) @ excitation(b1s[e if spec["steady"] else max(e - 1, 0)])
         if spec["steady"]:
             for _ in range(400):
                 state = cycle @ state
         else:
             state = (cycle if e else ready) @ state
         e1 = math.exp(-spec["tr_s"] * seen)
+        cos = math.cos(math.radians(spec["flip_deg"] * b1s[e]))
         over = (1 - e1) / (1 - cos * e1) if spec["steady"] else 1.0
         out.append(float(state[z(0)].real) / over)
     return out
@@ -163,6 +172,57 @@ def test_shaped_trains_agree_with_the_reference_over_field_offset_and_power(
         assert float((got[:, i] - want).abs().max()) < 1e-6, (i, got[:, i], want)
 
 
+def series(steady, solutes, pulse):
+    """Ten offsets, each image in other fields, but for two that share theirs with an earlier one.
+    One pulse of one step is a matrix on every device; two shaped pulses act on states."""
+    change = {"pulse": pulse, "step_s": 0.06 / len(pulse), "pulses": 2, "gap_s": 0.03, "tr_s": 0.7,
+              "flip_deg": 70.0, "steady": steady, "solutes": [list(s) for s in SOLUTES[:solutes]],
+              "images": [[100.0, 0.0], *([-4.0 + e, 1.5] for e in range(9))],
+              "fields": [0, 1, 2, 3, 1, 4, 5, 0, 6, 7]}  # fmt: skip
+    return {"field_t": 3.0, "bound_t1_s": 1.0, "lineshape": "super_lorentzian", "delay_s": 0.004,
+            **change}  # fmt: skip
+
+
+def in_fields(maps, rows):
+    """``maps`` with ``rows`` of random B0 and B1+."""
+    g = torch.Generator().manual_seed(8)
+    r = torch.rand((2, rows, maps[2].numel()), generator=g).to(maps[2].device)
+    return [*maps[:4], 160 * r[0] - 80, 0.7 + 0.6 * r[1], maps[6]]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("steady", [True, False])
+@pytest.mark.parametrize("solutes", [1, 8])
+@pytest.mark.parametrize("pulse", [[1.0], [0.3, 1.0, 1.7, 1.0, 0.3]])
+def test_a_series_in_changing_fields_agrees_with_the_reference(device, steady, solutes, pulse):
+    given = series(steady, solutes, pulse)
+    maps = in_fields(cells(4, device, solutes), 8)
+    got = dispatch.op(PREPARE, *maps, spec=_native.SaturationSpec(**given)).cpu()
+    host = [m.cpu() for m in maps]
+    for i in range(1, 4):
+        want = torch.tensor(reference(host, i, given), dtype=torch.float32)
+        assert float((got[:, i] - want).abs().max()) < 1e-6, (i, got[:, i], want)
+    if steady:
+        return
+    # What each image leaves is that of its own fields: those of the next give something else.
+    late = [reference(host, 1, given | {"images": given["images"][: e + 1],
+                                        "fields": [given["fields"][e]] * (e + 1)})[-1]
+            for e in range(3)]  # fmt: skip
+    assert max(abs(float(got[e, 1]) - late[e]) for e in range(3)) > 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("steady", [True, False])
+@pytest.mark.parametrize("pulse", [[1.0], [0.3, 1.0, 1.7, 1.0, 0.3]])
+def test_equal_rows_of_the_fields_are_one_field(device, steady, pulse):
+    given = series(steady, 3, pulse)
+    maps = cells(300, device, 3)
+    alike = [*maps[:4], *(m.expand(8, -1) for m in maps[4:6]), maps[6]]
+    got = dispatch.op(PREPARE, *alike, spec=_native.SaturationSpec(**given))
+    one = _native.SaturationSpec(**(given | {"fields": None}))
+    assert torch.equal(got, dispatch.op(PREPARE, *maps, spec=one))
+
+
 @pytest.mark.skipif("cuda" not in DEVICES, reason="needs a GPU")
 @pytest.mark.parametrize("solutes", [0, 1, 8])
 @pytest.mark.parametrize("steady", [True, False])
@@ -203,12 +263,20 @@ def test_cells_that_cannot_be_simulated_are_refused(device):
             maps[6][1] = 30.0
         with pytest.raises(ValueError, match=says):
             dispatch.op(PREPARE, *maps, spec=spec_of())
+    # In a row that only the last image lies in.
+    maps = in_fields(cells(40, device), 2)
+    maps[5][1, 5] = float("nan")
+    with pytest.raises(ValueError, match="non-finite"):
+        dispatch.op(PREPARE, *maps, spec=spec_of(fields=[0, 0, 0, 0, 0, 1]))
+    with pytest.raises(ValueError, match="cells|b0_hz"):
+        dispatch.op(PREPARE, *maps, spec=spec_of())
 
 
 @pytest.mark.parametrize("change, says", [
     ({"lineshape": "box"}, "unknown lineshape"), ({"tr_s": 0.1}, "do not fit in a TR"),
     ({"solutes": [[1.0, 1.0, 0.1]] * 9}, "at most 8"), ({"images": []}, "an image"),
     ({"images": [[1.0, -2.0]]}, "not negative"), ({"flip_deg": 200.0}, "flip"),
+    ({"fields": [0, 1]}, "each of the 6 images"), ({"fields": [0, 0, 0, 0, 0, 6]}, "row below 6"),
 ])  # fmt: skip
 def test_an_unphysical_specification_is_refused(change, says):
     with pytest.raises(ValueError, match=says):

@@ -38,9 +38,10 @@ _OPTIONS = {"t2_prime_ms", "offset_mm", "min_amplitude", "method"}
 def native_spec(
     field_t: float, solutes: Mapping[str, Any], lineshape: str, bound_t1_ms: float,
     train: SaturationTrain, images: Sequence[tuple[float, float]], tr_ms: float, flip_deg: float,
-    steady: bool,
+    steady: bool, fields: Sequence[int] | None = None,
 ) -> Any:  # fmt: skip
-    """The checked description of the cycles that the kernel solves."""
+    """The checked description of the cycles that the kernel solves; ``fields`` is the row of B0 and
+    B1+ of each image, None one for all."""
     steps = train.steps()
     return _native.SaturationSpec(
         field_t=float(field_t),
@@ -49,7 +50,7 @@ def native_spec(
         bound_t1_s=bound_t1_ms * 1e-3, lineshape=lineshape, pulse=steps,
         step_s=train.pulse_ms * 1e-3 / len(steps), pulses=train.pulses, gap_s=train.gap_ms * 1e-3,
         delay_s=train.delay_ms * 1e-3, tr_s=float(tr_ms) * 1e-3, flip_deg=float(flip_deg),
-        steady=bool(steady), images=[[float(o), float(a)] for o, a in images],
+        steady=bool(steady), images=[[float(o), float(a)] for o, a in images], fields=fields,
     )  # fmt: skip
 
 
