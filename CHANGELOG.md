@@ -96,6 +96,14 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   Levenberg-Marquardt engine now holds up to 8 parameters.
 - `spectramr_io.elastography`: wave harmonic, curl and high-pass filters, direct Helmholtz inversion
   to the complex shear modulus. CPU and CUDA. See `docs/elastography.md`.
+- `spectramr_io.diffusion.kurtosis`: diffusion kurtosis maps (MD, FA, MK, AK, RK). CPU and CUDA. See
+  `docs/diffusion.md`.
+- `spectramr_io.diffusion`: `fibre_response`, `csd` (constrained spherical deconvolution) and `peaks`.
+  CPU and CUDA.
+- `spectramr_io.diffusion`: deterministic (`track`) and probabilistic (`track_fod`) streamlines and
+  `write_tck`. CPU and CUDA; the writer is host only.
+- `spectramr_io.diffusion.noddi`: NODDI maps (intracellular fraction, orientation dispersion, free
+  water). CPU and CUDA.
 
 ## [0.1.0]
 

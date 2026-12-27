@@ -40,6 +40,11 @@ from spectramr_io.cleanup.susceptibility import (
     susceptibility_run,
     unwarp_run,
 )
+from spectramr_io.diffusion.csd import CSD, RESPONSE, csd_run, response_run
+from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
+from spectramr_io.diffusion.noddi import NODDI, noddi_run
+from spectramr_io.diffusion.peaks import PEAKS, peaks_run
+from spectramr_io.diffusion.tracking import TRACK, TRACK_FOD, track_fod_run, track_run
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
@@ -165,6 +170,14 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     UNRING: {"cpu": unring_run, "cuda": unring_run},
     SUSCEPTIBILITY: {"cpu": susceptibility_run, "cuda": susceptibility_run},
     UNWARP: {"cpu": unwarp_run, "cuda": unwarp_run},
+    # Diffusion beyond the tensor (``spectramr_io.diffusion``), likewise.
+    KURTOSIS: {"cpu": kurtosis_run, "cuda": kurtosis_run},
+    RESPONSE: {"cpu": response_run, "cuda": response_run},
+    CSD: {"cpu": csd_run, "cuda": csd_run},
+    PEAKS: {"cpu": peaks_run, "cuda": peaks_run},
+    NODDI: {"cpu": noddi_run, "cuda": noddi_run},
+    TRACK: {"cpu": track_run, "cuda": track_run},
+    TRACK_FOD: {"cpu": track_fod_run, "cuda": track_fod_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

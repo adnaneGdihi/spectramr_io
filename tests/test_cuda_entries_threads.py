@@ -69,6 +69,13 @@ NO_THREADS = {
     "cleanup:unring",
     "cleanup:susceptibility",
     "cleanup:unwarp",
+    "diffusion:kurtosis",
+    "diffusion:response",
+    "diffusion:csd",
+    "diffusion:peaks",
+    "diffusion:noddi",
+    "diffusion:track",
+    "diffusion:track_fod",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 
