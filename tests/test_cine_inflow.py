@@ -8,8 +8,9 @@ from spectramr_io.balanced_history import over_rest
 from spectramr_io.blood_flow import inflow_ratio
 from spectramr_io.chamber_flow import Track, chambers
 from spectramr_io.cine import acquire_cine
+from spectramr_io.cine_pulses import pulses_of
 from spectramr_io.heart_function import HeartFunction
-from spectramr_io.patient_twin import PatientSpec, render_phases
+from spectramr_io.patient_twin import PatientSpec, render_phases, render_slices
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_steady import balanced
@@ -145,8 +146,7 @@ def test_blood_keeps_the_volume_below_it_and_leaves_when_there_is_no_room():
             np.testing.assert_allclose(np.interp(row[there], chamber.z, below), volume[there], atol=2e-2)  # fmt: skip
         gone = volume[:-1] + 0.5 * t.one > t.held[:, None]
         assert not gone[0].any()  # room for all at end-diastole
-        # At mid-height only the left ventricle ejects so much that blood of the slice leaves it.
-        assert gone.any() == (name == "left")
+        assert gone.any(), name  # both eject so much that blood of the slice leaves them
         inside = np.diff(np.clip(t.heights[0], -4.0, 4.0)).astype(bool).sum()
         assert inside in (32, 33)
 
@@ -165,15 +165,38 @@ def test_blood_that_stays_changes_nothing(ssfp, device):
 
 
 @pytest.mark.parametrize("kind", ["ssfp", "spoiled"])
-def test_a_regular_beat_followed_pulse_by_pulse_is_the_periodic_one(ssfp, kind):
+@pytest.mark.parametrize("start", [0.1, 0.1033])
+def test_a_regular_beat_followed_pulse_by_pulse_is_the_periodic_one(ssfp, kind, start):
+    """Also where its pulses do not fall on the R wave."""
     seq = ssfp if kind == "ssfp" else sequence("gradient_echo", flip_deg=20.0, te_ms=2.0)
-    regular = cine(seq)
-    beats = pm.Heartbeat(900.0, 0.1, beats_ms=(900.0,) * 4, before=1)
+    regular = cine(seq, heart=pm.Heartbeat(900.0, start))
+    beats = pm.Heartbeat(900.0, start, beats_ms=(900.0,) * 4, before=1)
     listed = cine(seq, heart=beats)
-    off = cine(seq, inflow=False)
-    size = (regular.kspace - off.kspace).norm()
-    assert size > 0.02 * off.kspace.norm()
-    assert (regular.kspace - listed.kspace).norm() < 0.1 * size
+    size = (regular.kspace - cine(seq, heart=beats, inflow=False).kspace).norm()
+    assert size > 0.02 * regular.kspace.norm()
+    assert (regular.kspace - listed.kspace).norm() < 1e-3 * size
+
+
+@pytest.mark.parametrize("mode", ["real_time", "prospective"])
+def test_a_beat_that_is_no_whole_number_of_pulses_is_not_rounded(ssfp, mode):
+    """A lap of 150 or 151 pulses would be up to 0.02 of k-space off: the gain turns from pulse to pulse."""
+    gated = {"mode": mode, "acceleration": 1, "views": 4, "frames": 6}
+    more = {} if mode == "real_time" else gated
+    hearts = [pm.Heartbeat(903.0, 0.0, gate_ms=None if mode == "real_time" else 0.0, **listed)
+              for listed in ({}, {"beats_ms": (903.0,) * 40, "before": 1})]  # fmt: skip
+    regular, listed = (cine(ssfp, heart=h, **more) for h in hearts)
+    assert (regular.kspace - listed.kspace).norm() < 1e-6 * regular.kspace.norm()
+
+
+def test_the_pulses_of_a_scan_lie_on_its_readouts_and_go_on_between_its_groups():
+    reads = np.array([0.0, 0.006, 0.012, 0.903, 0.909, 0.915, 0.909])
+    at, which = pulses_of(reads, 0.006, 5)
+    np.testing.assert_allclose(at[which], reads, atol=1e-12)
+    np.testing.assert_allclose(at[:6], np.arange(-5, 1) * 0.006, atol=1e-12)
+    gaps = np.diff(at)
+    odd = np.abs(gaps - 0.006) > 1e-9
+    assert odd.sum() == 1 and 0.0029 < gaps[odd][0] < 0.0091
+    assert len(at) == 5 + round(0.903 / 0.006) + 3
 
 
 def test_both_methods_have_the_same_blood(ssfp):
@@ -251,3 +274,20 @@ def test_what_inflow_does_not_have_is_refused(ssfp):
         cine(ssfp, inflow_profile="laminar")
     with pytest.raises(ValueError, match="start_up: the inflow"):
         cine(ssfp, start_up=True)
+
+
+@pytest.mark.parametrize("method", ["steady", "stepped"])
+def test_a_slice_beyond_the_ventricles_is_as_without_inflow(ssfp, method):
+    def beyond(phases):
+        rows = [{"z_mm": 80.0, "phase": p} for p in phases]
+        return render_slices(SPEC, N, FOV, 1.5, 2, "cpu", rows, op="test")
+
+    on, off = (
+        acquire_cine(
+            ssfp, beyond, SCANNER, pm.Physiology(None, HEART), matrix=(N, N), frames=4,
+            acceleration=4, noise_seed=None, method=method, inflow=inflow,
+        )
+        for inflow in (True, False)
+    )  # fmt: skip
+    assert on.record["inflow_gain"] == [1.0] * 4
+    torch.testing.assert_close(on.kspace, off.kspace)

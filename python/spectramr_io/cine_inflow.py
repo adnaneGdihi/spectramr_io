@@ -18,7 +18,8 @@ import numpy as np
 
 from spectramr_io.balanced_history import over_rest
 from spectramr_io.chamber_flow import chambers
-from spectramr_io.heart_rhythm import Heartbeat, contraction, heart_state
+from spectramr_io.cine_pulses import Train, beat, earlier, nearest, pulses_of
+from spectramr_io.heart_rhythm import Heartbeat, heart_state
 from spectramr_io.patient_motion import Physiology, breathing_state
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
@@ -36,15 +37,6 @@ _BEFORE = 6.0
 _TURN, _FLIP = 2e-3, 5e-3
 #: The part of the gains' change that their modes may leave out, and the modes looked for at first.
 _LEFT_OUT, _MODES = 5e-3, 24
-
-
-class _Train(NamedTuple):
-    """The pulses of a history: contraction and height of the heart at each, and those that are asked for."""
-
-    beat: Any
-    lift: Any
-    wanted: Any
-    periodic: bool
 
 
 class Blood(NamedTuple):
@@ -88,7 +80,7 @@ class Inflow:
     def __init__(
         self, seq: Any, scanner: Any, render: Callable[..., Sequence[Any]], physiology: Physiology,
         clock: Heartbeat | None, *, matrix: tuple[int, int], tr_s: float, offset_mm: float,
-        times_s: Any, frames_s: Any, share: Any, states: Any, of: Any, threads: int | None,
+        times_s: Any, frames_s: Any, share: Any, gate_s: float, states: Any, of: Any, threads: int | None,
     ) -> None:  # fmt: skip
         if clock is None:
             raise ValueError("inflow: a heart that does not beat moves no blood")
@@ -111,33 +103,36 @@ class Inflow:
         self._t1, self._t2 = (float(getattr(rest, n)[blood][0]) * 1e-3 for n in ("t1_ms", "t2_ms"))
         self._ppm = float(rest.ppm[blood][0])
 
-        # A regular beat is one lap of pulses; else every pulse from long before the scan is followed.
+        height = (high[0], high[1] - high[0])
+        before = math.ceil(_BEFORE * self._t1 / tr_s)
         rr = clock.rr_ms * 1e-3
-        laps = round(rr / tr_s)
-        lap = _Train(contraction(np.arange(laps) / laps, clock.filling), np.full(laps, high[0]),
-                     np.arange(laps), True)  # fmt: skip
-        on_lap = lambda cycle: np.round(np.asarray(cycle) * laps).astype(int) % laps  # noqa: E731
-        moves = physiology.breathing is not None and abs(high[1] - high[0]) > 1e-6
-        self._trains = [lap]
-        if clock.regular and not moves:
-            read = on_lap(heart_state(times_s, clock, tr_s).cycle)
-            true = on_lap(heart_state(frames_s, clock, tr_s).cycle)
+        moves = physiology.breathing is not None and abs(height[1]) > 1e-6
+        # A pulse on the R wave is one of the beat that begins.
+        since = np.mod(heart_state(times_s, clock, tr_s).cycle + 1e-9, 1.0) * rr
+        late = np.append((since - since[0]) / tr_s, rr / tr_s)
+        if clock.regular and not moves and np.abs(late - np.round(late)).max() < 1e-5:
+            # Every beat has its pulses at the same times, so one that repeats has them all.
+            shown = (
+                np.mod(heart_state(frames_s, clock, tr_s).cycle, 1.0) if share is None else share
+            )
+            train, row = beat(
+                clock, tr_s, since[0], before, height[0], np.append(since, shown * rr)
+            )
+            self._trains, read, true = [train], row[: len(since)], row[len(since) :]
         else:
-            both = [times_s] if share is not None else [times_s, frames_s]
-            pulses, at_pulse = np.unique(np.round(np.concatenate(both) / tr_s).astype(int),
-                                   return_inverse=True)  # fmt: skip
-            before = math.ceil(_BEFORE * self._t1 / tr_s)
-            at = (np.arange(pulses[-1] + 1 + before) - before) * tr_s
-            clock = _earlier(clock, -float(at[0]))
-            breath = breathing_state(at, physiology.breathing)
-            self._trains.append(_Train(heart_state(at, clock, tr_s).contraction,
-                                       high[0] + (high[1] - high[0]) * breath, before + pulses, False))  # fmt: skip
-            read, true = laps + at_pulse[: len(times_s)], laps + at_pulse[len(times_s) :]
-        if share is not None:  # a gated cine's frames are of a regular beat in a breath-hold
-            true = on_lap(share)
-        if share is None and len(self._trains) > 1:  # nothing asks for the regular beat
-            self._trains = self._trains[1:]
-            read, true = read - laps, true - laps
+            at, wanted = pulses_of(times_s, tr_s, before)
+            clock = earlier(clock, -float(at[0]))
+            lift = height[0] + height[1] * breathing_state(at, physiology.breathing)
+            if share is None:
+                wanted = np.append(wanted, nearest(np.interp(frames_s, at, np.arange(len(at)))))
+            kept, row = np.unique(wanted, return_inverse=True)
+            level = heart_state(at, clock, tr_s).contraction
+            self._trains = [Train(level, lift, kept, False)]
+            read, true = row[: len(times_s)], row[len(times_s) :]
+            if share is not None:  # a gated cine's frames are of a regular beat in a breath-hold
+                train, row = beat(clock, tr_s, gate_s, before, height[0], share * rr)
+                self._trains.append(train)
+                true = len(kept) + row
         most = max(float(t.beat.max()) for t in self._trains)
         self._chambers = chambers(rest, full, most)
         self.states = [(float(b), float(c)) for b, c in states]
@@ -159,8 +154,12 @@ class Inflow:
         import torch
 
         place = torch.unique(torch.cat([v for c in self._cells for v in c]))
-        if not len(place):
-            raise ValueError("inflow: the slice holds no blood of the ventricles")
+        if not len(place):  # a slice beyond the ventricles, as the last of a stack: nothing changes
+            many = sum(len(t.wanted) for t in self._trains)
+            self._size = torch.zeros((many, 1), dtype=torch.complex64, device=place.device)
+            self._modes = self._size[:1]
+            self._which = place.new_zeros((len(self.states), math.prod(self._s.shape)))
+            return
         seen, of = self._followed(place)
         self._size, modes = _modes(seen.flatten(1) - 1)
         #: What every mode makes of a kind in either ventricle, and of all else, nothing; of each state, which of
@@ -295,18 +294,6 @@ def _modes(change: Any) -> tuple[Any, Any]:
     )  # what is left without mode i and those after
     keep = max(int((rest > 0.8 * _LEFT_OUT * size).sum()), 1)
     return (span @ u[:, :keep]) * s[:keep], v[:keep]
-
-
-def _earlier(clock: Heartbeat, seconds: float) -> Heartbeat:
-    """``clock`` with the regular beats before its list written out for ``seconds``."""
-    if clock.regular:
-        return clock
-    more = math.ceil(seconds * 1e3 / clock.rr_ms) + 1
-    return replace(
-        clock, beats_ms=(clock.rr_ms,) * more + clock.beats_ms, before=clock.before + more,
-        strengths=clock.strengths and (1.0,) * more + clock.strengths,
-        kicks=clock.kicks and (True,) * more + clock.kicks,
-    )  # fmt: skip
 
 
 def _blood(maps: Any) -> list[Any]:

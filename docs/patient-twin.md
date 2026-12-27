@@ -259,7 +259,7 @@ valve, which the library does not have, they must. In health the right one's eje
 0.57 +- 0.08 in men and 0.60 +- 0.07 in women, papillary muscle counted as volume [Kawel-Boehm 2020, table 10]. Its volume
 at end-diastole follows from that and the stroke volume; a heart that ejects more than 0.74 of it, the upper reference limit in women, gets a wider one, and one that ejects less than in health
 keeps its size. It shortens along its axis as much as the left one, an assumption. The image of the right ventricle, and the myocardium around it, therefore
-differ from those of a heart without the option, whose right ventricle ejects 0.36 of its volume on average.
+differ from those of a heart without the option, whose right ventricle ejects 0.36 of its volume on average: use `HeartFunction` where the function of the heart matters.
 
 **The truth** is computed from the same closed form as the image: masks of the cavity (papillary muscles included, as in clinical
 volumes) and of the wall, and per cell of the wall the change of its thickness and the circumferential strain, both
@@ -368,8 +368,9 @@ the table gives for it (`cine.history_error`): an estimate, not a bound. In a br
 With `inflow=True` and a patient with a `HeartFunction`, the volume of each ventricle moves its blood (`chamber_flow`): the apex is closed, so a layer
 of blood keeps the volume below it, going down as the ventricle fills and up as it empties; what the ventricle has no room for has
 left it, and blood at equilibrium takes its place. Parcels of equal volume, 512 in the slice, are followed pulse by pulse, all three
-components of their magnetisation and the slice profile included (`balanced_history`, `kernels/parcels.rs`). A regular beat in a
-breath-hold is one lap that repeats for ever; else every pulse is played from six T1 before the scan. The signal of the parcels over that of blood at
+components of their magnetisation and the slice profile included (`balanced_history`, `kernels/parcels.rs`). A regular beat that is a whole number of
+repetitions, in a breath-hold, is one lap that repeats for ever; else every pulse is played from six T1 before the scan, at the times the scan has them
+(`cine_pulses`): a balanced sequence turns the blood from pulse to pulse, so a beat rounded to whole pulses is up to 0.02 of k-space off. Between the groups of a gated scan the pulses go on. The signal of the parcels over that of blood at
 rest multiplies the blood in every line, at its own pulse, and in the true frames (`cine_inflow`), with both methods. No speed is given: it
 follows from the ejection fraction, the rhythm and the filling.
 

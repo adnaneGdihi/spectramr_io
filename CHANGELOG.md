@@ -56,7 +56,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   along z. Concomitant fields are those of the gradients with their eddy currents.
 - `acquire_cine(..., inflow=True)`: blood that enters the slice of a cine is fresh. The volume of the ventricles moves it, and every
   parcel is followed pulse by pulse, balanced or spoiled, on the CPU and CUDA (`balanced_history`,
-  `chamber_flow`, `cine_inflow`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
+  `chamber_flow`, `cine_inflow`, `cine_pulses`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
 - Changed: the right ventricle of a heart with a `HeartFunction` ejects the volume that the left one does, in every beat, with a published
   ejection fraction in health; before, it ejected 43 ml on average against 73 ml. `record["heart"]["right"]` has its
   volumes. A heart without the option is drawn as before.

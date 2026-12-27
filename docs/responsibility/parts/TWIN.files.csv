@@ -107,10 +107,11 @@ python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depen
 python/spectramr_io/balanced_history.py,85,py,impl,R-TWIN-007,Signal of moving blood over that of blood at rest
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/chamber_flow.py,138,py,impl,R-TWIN-007,Blood of the ventricles moved by their volume
-python/spectramr_io/cine.py,300,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
+python/spectramr_io/cine.py,301,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cine_errors.py,72,py,impl,R-TWIN-007,What a cine is off for what its lines forget
-python/spectramr_io/cine_inflow.py,329,py,impl,R-TWIN-007,Fresh blood in the slice of a cine
+python/spectramr_io/cine_inflow.py,316,py,impl,R-TWIN-007,Fresh blood in the slice of a cine
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
+python/spectramr_io/cine_pulses.py,67,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/flow_edge.py,123,py,impl,R-TWIN-016,Blood that has left the field of view along the readout

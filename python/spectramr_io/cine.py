@@ -213,6 +213,7 @@ def acquire_cine(
         enter = Inflow(
             seq, scanner, render, physiology, clock, matrix=(ny, nx), tr_s=tr_s, offset_mm=offset_mm,
             times_s=time, frames_s=frame_time, share=share, states=states, of=of, threads=threads,
+            gate_s=heart.gate_ms * 1e-3 if mode == "prospective" else 0.0,
         )  # fmt: skip
         render = enter.render
     place = {"offset_mm": offset_mm, "threads": threads}
