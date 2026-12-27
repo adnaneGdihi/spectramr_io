@@ -375,8 +375,43 @@ offsets (3e-4 of the signal maximum: gradient, spin, fast spin and planar echo) 
 (1e-3). A balanced steady state is approximate: within 0.04 percent of the maximum at a spread of 60 Hz
 and 1 percent at 200 Hz (TR 8 ms).
 Limits: the field is computed on 5 mm cells and interpolated, so the gradient at a gas boundary is smoothed
-and the loss there is a lower bound; the slice is taken as a box; no tissue T2' is assigned (none with a
-source was found), and `play` takes your own as `t2_prime_ms`.
+and the loss there is a lower bound; the slice is taken as a box. Tissue has no T2' of its own unless it is
+[given one](#t2-of-the-tissue-tissue_dephasing).
+
+### T2* of the tissue (`tissue_dephasing`)
+
+The maps hold T2, so a gradient echo of a patient decays with T2 and the field it is given: longer than
+measured. `with_r2_prime(maps)` gives every tissue its R2' (`TissueMaps.r2_prime`, 1/s by tissue) from the
+measured T2*, `R2' = 1/T2* - 1/T2` with the median T2 of the tissue in the maps, at least 0. It is off unless
+called, and then the scans are the same to the bit. `play`, `play_volume`, `scan`, `scan_volume`, `acquire_mt`,
+`acquire_cest` and `functional_series` take it. A `t2_prime_ms` that is given wins; the two never add. Give
+the function all slices of a patient together, before a contrast agent changes their T2.
+
+| Tissue | T2* at 1.5 T, ms | T2* at 3 T, ms | Source |
+|---|---|---|---|
+| cortex, white matter, deep grey | 89, 72, 59 | 60, 55, 46 | [functional twin](functional-twin.md#published-sizes), 0.5 to 7 T |
+| myocardium | 42.7 | 33.3 | 10.1002/jmri.20816, 20 people; others found 32 and 21 (10.1186/s12968-016-0259-9) |
+| liver | 25.5 | 14.5 | the same two; the second 26 and 17 |
+| kidney, cortex and medulla | 76.7, 60.7 | 52.0, 35.4 | 10.1097/rli.0b013e31828b9830, 17 people |
+| lung | 2.11 | 0.74 | 10.1002/mrm.22829, 5 people |
+| spleen | 63.5 | - | 10.1016/j.mri.2008.08.004, 7 people |
+| muscle | - | 24.4 | 10.1371/journal.pone.0049337, calf of 22 people |
+| cartilage | - | 26.7 | 10.1038/s41598-020-72299-7, patella of 18 people |
+| prostate, peripheral, transition, cancer | - | 35.9, 46.2, 38.5 | 10.1259/bjr.20210461, 145 patients |
+| liver lesion | 42.9 | - | 10.1371/journal.pone.0091751, 79 carcinomas |
+
+Outside the brain a value holds at its fields and between them, not beyond. Tissue without one (fat, marrow,
+meniscus, blood, cerebellum, bowel, fluids) has an ASSUMPTION, linear in the field: 3 1/s at 3 T, 4 in the
+cerebellum, 0.2 in fluid. `with_r2_prime(maps, "measured")` refuses maps that need one, by name.
+
+Lesions: those of multiple sclerosis have 0.85 of the R2' of white matter (8.5 and 7.7 against 9.5 1/s,
+10.1136/jnnp-2012-302541). Stroke, tumour and oedema keep that of white matter, an infarct that of the
+myocardium, damaged cartilage and a fatty liver that of the healthy organ: ASSUMPTIONS. The twin has no blood
+products, whose T2* is far shorter.
+
+`record["r2_prime"]` holds the rate, the source and `clipped` for each tissue. `clipped` says that the measured T2* is longer than
+the T2 of the twin, so R2' is 0 and T2* stays T2: white matter, spleen and renal cortex at 1.5 T.
+Two gradient echoes of the patient give the tabled T2* within 3 %, and the centre of a spin echo does not change (tests).
 
 `volume_b0(spec, slices=..., slice_mm=...)` is the field of a slab, `(slices, h, w)`, with a shim that also
 has terms along z.

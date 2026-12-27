@@ -6,8 +6,9 @@ from typing import Any
 
 from spectramr_io import _native, scanner_errors
 from spectramr_io.pulseq import PulseqSequence
-from spectramr_io.scanner_closed import _per_line, _run
+from spectramr_io.scanner_closed import _per_line, _run, noisy
 from spectramr_io.scanner_sequence import refuse
+from spectramr_io.tissue_maps import t2_prime_of
 
 __all__ = ["scan_slice"]
 
@@ -36,7 +37,7 @@ def scan_slice(
     noise_seed: int | None,
     threads: int | None,
 ) -> Any:
-    """``scan`` of one slice with a slice profile: the signal of the bins through the slice, summed
+    """``scan`` of one slice with a slice profile or an ``r2_prime``: the signal of the bins through the slice, summed
     before the transform. Returns a ``Scan`` whose method is ``closed``."""
     import numpy as np
     import torch
@@ -46,7 +47,7 @@ def scan_slice(
 
     if _per_line(scanner):
         raise refuse("gradient errors, motion and concomitant fields of a slice are not in it")
-    errors = scanner.errors
+    errors = scanner.errors or scanner_errors.ScannerErrors()
     events = seq.timeline()
     nx = len(events[0].k) if events else 0
     h, w = maps.pd.shape
@@ -54,19 +55,29 @@ def scan_slice(
         raise ValueError(f"closed form: the object grid {h} x {w} does not match {nx} samples")
     os = w // nx
     ny = h // os
-    width = float(maps.slice_mm) * errors.slice_extent
-    bins = errors.slice_bins
+    flat = errors.slice_profile == "uniform"
+    width = float(maps.slice_mm) * (1.0 if flat else errors.slice_extent)
+    bins = 1 if flat else errors.slice_bins
     dz = width / bins
     rel = (np.arange(bins) + 0.5) * dz - 0.5 * width
-    scales = scanner_errors.profile_scales(seq, errors.slice_profile, rel)
+    scales = None if flat else scanner_errors.profile_scales(seq, errors.slice_profile, rel)
     coils = _coils(scanner, maps, (1, h, w), (ny, nx), threads)
+    # A spin echo of a uniform slice as ``scan`` without r2_prime has it: without what survives the
+    # repetition, and the phases of the pulses and the receiver left out.
+    echo = flat and any(back for _, back in _native.sequence_pulse_roles(seq.native))
     kspace, a, std, _ = _run(
         seq, [maps] * bins, scanner, matrix=(ny, nx), z_mm=[float(v) for v in rel], layer_mm=dz, voxel_mm=float(maps.slice_mm),
         weight=dz / float(maps.slice_mm), scales=scales,
         coils=coils.expand(-1, bins, -1, -1),
         noise=tuple(_noise_std(seq, maps, scanner, (ny, nx), float(maps.slice_mm))),
-        noise_seed=noise_seed, t2_prime_ms=None, threads=threads,
+        noise_seed=None if echo else noise_seed, t2_prime_ms=t2_prime_of(maps, None), threads=threads,
+        ideal_spoiling=echo,
     )  # fmt: skip
+    if echo:
+        turn = torch.as_tensor(a["phase"], device=kspace.device)
+        kspace = kspace * torch.polar(torch.ones_like(turn), -turn).to(kspace.dtype)[:, None]
+        if noise_seed is not None:
+            kspace = noisy(kspace.flatten(1), std, noise_seed, threads).reshape(kspace.shape)
     rows = np.rint(a["ky"] * float(maps.fov_mm[0]) * 1e-3).astype(np.int64) + ny // 2
     pixel = _pixels_of(scanner, maps, (ny, nx), os, threads)
     event = a["events"][a["reference"]]

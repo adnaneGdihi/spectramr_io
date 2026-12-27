@@ -20,7 +20,7 @@ from typing import Any
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.pulseq import PulseqSequence
-from spectramr_io.tissue_maps import Slab
+from spectramr_io.tissue_maps import Slab, t2_prime_of
 
 __all__ = ["play_flows", "play_slice", "play_volume", "slab_layout"]
 
@@ -351,6 +351,7 @@ def play_volume(
             method=method, threads=threads,
         )[0]  # fmt: skip
     layers, per, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
+    t2_prime_ms = t2_prime_of(layers, t2_prime_ms)
     first = layers[0]
     dz = float(first.slice_mm)
     shape = (len(layers), *first.pd.shape)

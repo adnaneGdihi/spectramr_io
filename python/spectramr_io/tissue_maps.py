@@ -3,11 +3,15 @@ both import this module; it imports neither."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-__all__ = ["Slab", "TissueMaps", "slab"]
+__all__ = ["NONE_MS", "Slab", "TissueMaps", "slab", "t2_prime_of"]
+
+#: T2' of a cell without reversible dephasing, ms: ``play`` wants a positive number everywhere.
+NONE_MS = 1e12
 
 
 @dataclass(frozen=True)
@@ -18,6 +22,7 @@ class TissueMaps:
     meaningless, when ``adc_known`` is false); ``ppm`` the chemical shift; ``labels`` uint8
     indexing ``label_names``; ``lesion`` 1 inside a lesion. ``fov_mm`` is ``(y, x)``. ``flow``
     (a ``blood_flow.BloodFlow`` or ``velocity_field.VelocityField``) makes blood move; None: rests.
+    ``r2_prime`` ``{tissue: 1/s}`` is the reversible dephasing (``tissue_dephasing``); None: none.
     """
 
     t1_ms: Any
@@ -36,6 +41,7 @@ class TissueMaps:
     oversample: int = 2
     simulated: bool = True
     flow: Any = None
+    r2_prime: Any = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,8 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
     for name in ("adc_known", "field_t", "fov_mm", "slice_mm", "label_names", "oversample"):
         if len({getattr(m, name) for m in layers}) > 1:
             raise ValueError(f"slab: the layers differ in {name}")
+    if any(m.r2_prime != first.r2_prime for m in layers):
+        raise ValueError("slab: the layers differ in r2_prime")
     if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
         raise ValueError("slab: the layers differ in shape or device")
     pd = torch.stack([m.pd for m in layers])
@@ -79,3 +87,34 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
         "record": {**first.record, "layers": len(layers)},
     }
     return Slab(**given, layers=layers)
+
+
+def t2_prime_of(maps: Any, given: Any) -> Any:
+    """The ``t2_prime_ms`` of a play of ``maps``, one slice ``(h, w)`` or a sequence of layers
+    ``(L, h, w)``: ``given`` if there is one, else that of their ``r2_prime``, None if they have none."""
+    if given is not None:
+        return given
+    many = isinstance(maps, (list, tuple))
+    layers = list(maps) if many else [maps]
+    tables = [getattr(m, "r2_prime", None) for m in layers]
+    if all(t is None for t in tables):
+        return None
+    if any(t is None for t in tables):
+        raise ValueError("some layers have an r2_prime and others none; use with_r2_prime on all")
+    import torch
+
+    seen: dict[int, Any] = {}
+    for m, table in zip(layers, tables, strict=True):
+        if id(m) in seen:
+            continue
+        per = [float(table.get(name, math.nan)) for name in m.label_names]
+        rate = torch.tensor(per, dtype=torch.float32, device=m.labels.device)[m.labels.long()]
+        if bool((rate.isnan() & (m.pd > 0)).any()):
+            new = torch.unique(m.labels[rate.isnan() & (m.pd > 0)]).tolist()
+            raise ValueError(
+                f"r2_prime holds no {', '.join(m.label_names[i] for i in new)}: the maps changed "
+                "since with_r2_prime"
+            )
+        seen[id(m)] = torch.where(rate > 0, 1e3 / rate.clamp_min(1e-9), NONE_MS)
+    out = [seen[id(m)] for m in layers]
+    return torch.stack(out) if many else out[0]

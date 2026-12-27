@@ -31,7 +31,7 @@ response (default 0.8 1/s at 3 T, an ASSUMPTION), so the signal at echo time `TE
 
 | Part | Default (ASSUMPTION) |
 |---|---|
-| R2' of tissue without a measured T2* (`functional_tissue.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
+| R2' of tissue without a measured T2* (`tissue_dephasing.R2_PRIME_3T`, 1/s at 3 T, linear in field) | cerebellum 4, CSF 0.2, others 3; cortex, white matter and deep grey: [T2*](#t2-of-tissue) |
 | Response (`functional_paradigm.HRF`) | delays 6 s and 16 s, dispersions 1 s, undershoot 1/6, 10 % spread of each delay between regions |
 | Regions (`functional_regions`) | 3 irregular discs of radius 10 mm in cortical grey matter, one slice each, never in a lesion; or [networks](#networks-along-the-cortex) |
 | Resting state (`Rest`) | 2 networks of 2 regions, 0.01 to 0.1 Hz, correlation 0.7 |
@@ -102,9 +102,10 @@ The change in a 3 T scan at TE 35 ms (64 x 64, 224 mm, one 5 mm slice, `snr0` 12
 0.492 and 0.440, white matter 0.393 and 0.360, deep grey 0.445 and 0.372; image SNR 46 and 41, 36 and 33, 38 and 31;
 temporal SNR with physiological noise 41 and 38, 34 and 31, 35 and 29. The percent change of an activation is unchanged.
 
-Only `functional_series` gives tissue an R2'. Every other gradient echo or echo-planar play decays with the T2 of the
-maps and the field it is given, unless its caller passes `t2_prime_map` as `t2_prime_ms`: the tissue table has no R2'
-or T2*. So one patient has a shorter T2* in a functional series than in a gradient echo of another path.
+Every other scan of the patient decays with the T2 of the maps unless they have been given an R2' by
+`with_r2_prime` ([T2* of the tissue](patient-twin.md#t2-of-the-tissue-tissue_dephasing)), which reads the same table. A series of
+such maps takes theirs and refuses another `r2_prime`. Without it one patient has a shorter T2* in a functional series
+than in another gradient echo. Lesions follow the rules given there.
 
 The simulated air field takes only 1 to 3 ms off T2* at 3 T, where the measurement lost 11 to 13 ms. The shim of order 2 is
 fitted to each patient without error and the head has no sinuses or ear canals of real shape, so the twin's field is

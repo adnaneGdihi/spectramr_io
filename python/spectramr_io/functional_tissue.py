@@ -1,67 +1,39 @@
-"""Reversible dephasing R2' of brain tissue, for a gradient-echo or echo-planar readout.
+"""Reversible dephasing R2' of brain tissue in a functional series.
 
-``TissueMaps`` holds T2 and no R2', so without it a played gradient echo decays with T2 and the
-intravoxel field spread alone. :func:`t2_prime_map` gives the ``t2_prime_ms`` of
-``scanner_twin.play``; a play that is not given one is unchanged. The rates of :data:`R2_PRIME_3T` are
-ASSUMPTIONS; ``"published"`` takes the measured T2* of ``functional_values`` instead.
+:func:`t2_prime_map` gives the ``t2_prime_ms`` of ``scanner_twin.play``. ``"published"`` takes the rates of
+``tissue_dephasing``, from the measured T2* and its rules for lesions; without it the rates are the
+ASSUMPTIONS of ``R2_PRIME_3T``.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict
 from typing import Any
 
-from spectramr_io.functional_values import FIELDS_T, Value, value
+from spectramr_io.functional_values import FIELDS_T
+from spectramr_io.tissue_dephasing import OTHER_3T, R2_PRIME_3T, tissue_rates
+from spectramr_io.tissue_maps import NONE_MS, t2_prime_of
 from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = [
-    "R2_PRIME_3T", "check_r2_prime", "chosen_t2_prime", "published_r2_prime", "published_record",
-    "t2_prime_map",
+    "OTHER_3T", "R2_PRIME_3T", "check_r2_prime", "chosen_t2_prime", "published_record", "t2_prime_map",
 ]  # fmt: skip
-
-#: R2' in 1/s at 3 T; a tissue not listed has :data:`OTHER_3T`. Assumptions.
-R2_PRIME_3T = {
-    "cortical_grey": 4.0,
-    "deep_grey": 7.0,
-    "cerebellum_brainstem": 4.0,
-    "white_matter": 3.0,
-    "csf": 0.2,
-}
-OTHER_3T = 3.0
-#: T2' of a cell without reversible dephasing, ms: ``play`` wants a positive number everywhere.
-NONE_MS = 1e12
-
-
-def published_r2_prime(maps: Any) -> dict[str, tuple[float, Value]]:
-    """``{tissue: (R2' in 1/s at the field of the maps, its T2*)}`` of the tissues whose T2* was
-    measured: ``1 / T2*`` less one over the median T2 of the tissue in ``maps``, at least 0."""
-    import torch
-
-    names = ("cortical_grey", "deep_grey", "white_matter")
-    out = {}
-    for name in names:
-        star = value(f"t2_star_{name}", float(maps.field_t))
-        cells = maps.t2_ms[tissue_mask(maps, name)]
-        if len(cells):
-            t2 = float(torch.median(cells))
-            out[name] = (max(0.0, 1e3 / star.value - 1e3 / t2), star)
-    return out
 
 
 def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -> Any:
     """``t2_prime_ms`` float32 on the object grid of ``maps``. R2' is that of ``table`` (1/s at
     3 T, :data:`R2_PRIME_3T` without one) times ``maps.field_t / 3``: linear in the field, an
-    ASSUMPTION. ``table="published"`` takes :func:`published_r2_prime`, and the default for the tissues
-    without a measurement."""
+    ASSUMPTION. ``table="published"`` takes ``tissue_dephasing.tissue_rates``, and the default for the
+    tissues without a measurement."""
     import torch
 
     if isinstance(table, str) and table != "published":
         raise ValueError(f"t2_prime_map: table is a mapping or 'published', got {table!r}")
     scale = float(maps.field_t) / 3.0
     if table == "published":
-        known = {n: rate / scale for n, (rate, _) in published_r2_prime(maps).items()}
+        rates, note = tissue_rates([maps], "published")
+        known = {n: rates[n] / scale for n, v in note.items() if "value" in v or "grew_in" in v}
         table = {**R2_PRIME_3T, **known}
     table = R2_PRIME_3T if table is None else table
     if unknown := sorted(set(table) - set(maps.label_names)):
@@ -87,15 +59,21 @@ def check_r2_prime(r2_prime: Any, field_t: float) -> None:
 
 
 def chosen_t2_prime(maps: Any, r2_prime: Any) -> Any:
-    """The ``t2_prime_ms`` of a checked ``r2_prime``, None for False."""
+    """The ``t2_prime_ms`` of a checked ``r2_prime``, None for False. Maps that have an ``r2_prime`` of
+    their own (``with_r2_prime``) keep it, and refuse another choice than the default."""
+    if getattr(maps, "r2_prime", None) is not None:
+        if r2_prime != "published":
+            raise ValueError(f"r2_prime={r2_prime!r}: the maps have one already (with_r2_prime)")
+        return t2_prime_of(maps, None)
     if r2_prime is False:
         return None
     return t2_prime_map(maps, table=None if r2_prime == "assumed" else r2_prime)
 
 
 def published_record(maps: Sequence[Any]) -> list[dict]:
-    """The R2' of each slice, 1/s at the field, with the T2* it follows from."""
+    """What the R2' of each slice rests on, by tissue, 1/s at the field."""
+    own = [m.record.get("r2_prime") for m in maps]
     return [
-        {n: {"r2_prime_per_s": rate, "t2_star": asdict(v)} for n, (rate, v) in found.items()}
-        for found in map(published_r2_prime, maps)
+        tissue_rates([m], "published")[1] if given is None else given["tissues"]
+        for m, given in zip(maps, own, strict=True)
     ]

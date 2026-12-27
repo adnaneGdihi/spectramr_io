@@ -219,7 +219,7 @@ def test_published_nuisances():
     assert out.record["physiological_noise"]["status"] == "measured"
     assert out.record["r2_prime"] == "published"
     grey = out.record["r2_prime_published"][0]["cortical_grey"]
-    assert grey["t2_star"]["value"] == 59.7 and grey["r2_prime_per_s"] > 0
+    assert grey["value"] == 59.7 and grey["r2_prime_per_s"] > 0
 
 
 @pytest.mark.parametrize(

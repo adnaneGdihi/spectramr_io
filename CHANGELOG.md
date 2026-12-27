@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `with_r2_prime` gives the tissues of a patient their R2' from measured T2* (brain, heart, liver, kidney, lung,
+  spleen, muscle, cartilage, prostate), which `play`, `play_volume`, `scan`, `scan_volume`, the saturation scans
+  and `functional_series` take. Off by default: scans of maps without it are the same to the bit. In a
+  `functional_series` lesions now follow its rules: 0.85 of the R2' of white matter in multiple sclerosis (4 instead of 3 1/s at 3 T),
+  that of white matter in stroke, tumour and oedema (5 instead of 3).
 - `HRF.published()`, `onset_s` and spreads of the response between patients and regions, the true response of
   each region in the record, and `random_events` for event-related designs. Defaults are unchanged.
 - `FunctionalSpec(networks=...)`: default-mode, motor and visual regions that grow along the cortical ribbon,

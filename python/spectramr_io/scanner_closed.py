@@ -19,6 +19,7 @@ from typing import Any
 from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors, scanner_lines
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import echo_amplitude, read_cartesian, refuse, refuse_unsteady
+from spectramr_io.tissue_maps import t2_prime_of
 
 __all__ = ["noisy", "scan_flows", "scan_volume"]
 
@@ -309,6 +310,7 @@ def _volumes(
         raise ValueError("scan_volume: the noise is that of a whole scan; add it after the lines")
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
     layers, _, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
+    t2_prime_ms = t2_prime_of(layers, t2_prime_ms)
     first = layers[0]
     dz = float(first.slice_mm)
     flowing = [f for f in flows if f is not None]
