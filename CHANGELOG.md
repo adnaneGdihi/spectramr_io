@@ -152,6 +152,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   deformable, both directions and quality measures), `transfer_labels`, `fuse_labels` and
   `region_statistics`. CPU and CUDA. No lesion handling; research use.
 - Plane specs accept `RegisterToReference` and `BrainExtraction`, steps of the caller among the Python steps.
+- The transform plan accepts nine more Python steps on volumes and series: bias field, Gibbs ringing,
+  defacing, distortion, motion, slice timing, smoothing and template normalisation.
 - `spectramr_io.cleanup`: N4 bias field correction (`n4`) and Gibbs ringing removal by subvoxel shifts
   (`unring`), CPU and CUDA. See `docs/cleanup.md`.
 - `cleanup.deface` (geometric face removal), `cleanup.estimate_susceptibility` and `unwarp` (reversed
