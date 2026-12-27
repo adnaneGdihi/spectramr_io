@@ -185,7 +185,8 @@ task = FunctionalSpec(blocks(on_s=20, off_s=20, count=5), seed=1, networks=("mot
 and `visual` (2), at published MNI places (arXiv 1603.01077, arXiv 2611.17211). A region holds the grey cells within
 `radius_mm` of its node **along the ribbon**, through grey matter alone and into the neighbouring slices, so it follows
 the folds and does not jump a sulcus. Regions do not overlap and leave lesions out. `record["places"]` names each
-region with its place, and `moved_mm`, how far it lies from the node. Slices that do not hold a node (it lies more than
+region with its place, and `moved_mm`, how far it lies from the node. The visual nodes move most, by about 20 to 30 mm: the
+simulated head has cerebellum where they lie. Slices that do not hold a node (it lies more than
 half the reach above or below them) are refused by name: the motor nodes lie some 40 mm above the centre.
 `outside="drop"` leaves such a region empty, its row in the truth zero, and marks its place `dropped`; `outside="move"`
 puts it into the nearest cortex of the slices, which is then not motor cortex. In the thin ribbon few voxels are more than half active;
