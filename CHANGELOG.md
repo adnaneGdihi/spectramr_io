@@ -57,6 +57,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   (`scanner_at_rest.Encodings`).
 - Flowing blood follows the real beats of an irregular rhythm: what passes in a systole is the stroke of its
   beat, and the inflow history runs over the beats before it.
+- `PatientSpec(head_height_cv=...)` draws the height of a head, which was the same in every patient;
+  `patient_twin.HEAD_HEIGHT_CV` is a published spread. Without it every render is the same to the bit.
 - Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
   100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
   in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one

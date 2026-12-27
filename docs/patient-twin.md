@@ -41,6 +41,14 @@ assumptions.
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
+  Length and width differ between patients, the height does not: the pial surface reaches 79 mm above the
+  reference slice in all of them. `PatientSpec(head_height_cv=HEAD_HEIGHT_CV)` draws it, normal and clipped at
+  two deviations, by stretching the head with everything in it along z. 0.05 is the pooled spread of the height
+  of the brain in Tang et al. 2010 (110.7 +- 4.5 mm and 106.3 +- 6.1 mm, 35 men each).
+  Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
+  independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
+  slice is the same for every height, so the option shows in volumes and in the other slices.
+  `record["head_height_scale"]` holds the draw.
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
@@ -1194,6 +1202,8 @@ itself a secondary table.
 * [Hamilton-Craig 2021] Hamilton-Craig et al., Tomography, 2021, doi: 10.3390/tomography7030029.
 * [Kawel-Boehm 2020] Kawel-Boehm et al., J. Cardiovasc. Magn. Reson. 22:87, 2020, doi: 10.1186/s12968-020-00683-3.
 * [Muehling 2007] Muehling et al., Int. J. Cardiol., 2007, doi: 10.1016/j.ijcard.2006.08.036 (abstract read).
+* Tang Y. et al., The construction of a Chinese MRI brain atlas: A morphometric comparison study between
+  Chinese and Caucasian cohorts, NeuroImage 51 (2010) 33-41, doi:10.1016/j.neuroimage.2010.01.111.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 
