@@ -31,7 +31,7 @@ same call.
   `max_error` is the largest change found. One bright voxel therefore coarsens the whole volume. NaN,
   infinite and complex values raise.
 - **Identity.** Without `source` the patient and study elements are empty and the study is new. With
-  it, only the elements listed in `core/dicom_write_tags.rs` are copied: patient, study, frame of
+  it, only the elements whose keywords are in `write.DICOM_IDENTITY` are copied: patient, study, frame of
   reference, patient position and body part. Institution, operator, device, comments and private
   elements are not. Copying names a patient in the output; this is not a de-identification tool.
 - **Labels.** Every series and image gets a new UID and the image type `DERIVED\SECONDARY\OTHER`,

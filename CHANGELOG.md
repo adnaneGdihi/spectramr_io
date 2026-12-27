@@ -4,7 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
-- Changed: `dicom_series` items are (1, x, y, z) with the RAS affine of that array, as NIfTI items are.
+- Changed: `dicom_series` items are (1, x, y, z) with the RAS affine of that array, the axes and frame
+  of NIfTI items. The direction in which an axis runs is still that of the file, so a scan and its converted
+  NIfTI can be mirrored; `reorient.canonical_tensor` makes them equal, and the plan
+  table lists the Python step `CanonicalOrientation`, which applies it.
   They were (1, slice, row, column) beside an LPS affine of other axes, so results of runs on DICOM
   folders change. `quantitative` maps from DICOM folders are the same to the bit.
 - `dicom_series` reads one slice at the cost of that slice, and one volume of a folder that holds
@@ -16,6 +19,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   one person on two sides. They are now scanned by volume with the person's folder as the subject, from
   `external/nist_mrf/MRF_invivo_anon` and `external/zenodo_7789414/extracted`. Manifests of these two
   datasets change and must be rebuilt, and splits drawn from the old ones are not by person.
+- `read.list_dicom` also gives each volume's RAS `affine`, the `acquisition` values `write_dicom` takes, and
+  one source `file`. `write.DICOM_IDENTITY` holds the keywords `write_dicom` copies from a source.
 - `reader_cache_configure_memo` sets the budget of the metadata the readers keep per process.
 - `read.dicom_files` lists the files a read of a DICOM folder opens; `staged_first_use` gives them in place
   of the folder.

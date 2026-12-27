@@ -6,9 +6,11 @@ import spectramr_io as sio
 from spectramr_io import _native
 from spectramr_io.read import list_dicom, read_dicom_volumes
 from spectramr_io.testing.dicom import ds, rotation, write
+from spectramr_io.write import to_dicom_axes, write_dicom
 from test_dicom_compressed import RLE, rle
 
 pydicom = pytest.importorskip("pydicom")
+from _plain_items import item
 
 SHAPE = (6, 5)
 
@@ -184,6 +186,7 @@ def test_an_enhanced_file_with_two_echoes(tmp_path, ts):
     shared = Dataset()
     shared.PixelMeasuresSequence = seq(PixelSpacing=[1, 1], SliceThickness=2)
     shared.PlaneOrientationSequence = seq(ImageOrientationPatient=[1, 0, 0, 0, 1, 0])
+    shared.MRFOVGeometrySequence = seq(InPlanePhaseEncodingDirection="COLUMN")
     frames = []
     for z in range(3):
         for te in (3.0, 6.0):
@@ -207,9 +210,62 @@ def test_an_enhanced_file_with_two_echoes(tmp_path, ts):
     assert got["echo2"][1]["volume"]["echo_time"] == 6
     assert got["echo2"][1]["affine"][2, 2] == 2
     np.testing.assert_array_equal(_native.read_dicom(f.read_bytes(), volume="echo1")[0], px[::2])
+    one, two = list_dicom(f), list_dicom(f.read_bytes())
+    assert [v["acquisition"] for v in one] == [
+        {"echo_time": t, "phase_encode_direction": "COL"} for t in (3, 6)
+    ]
+    assert [v["file"] for v in one + two] == [f, f, None, None]
+    np.testing.assert_array_equal(one[1]["affine"], np.diag([-1, -1, 2, 1]))
 
 
 def test_the_listing_is_bounded(tmp_path):
     folder_of(tmp_path / "t", [{}] * 20, n=2)
     with pytest.raises(ValueError, match=r"20 volumes: t01, .*t12, and 8 more"):
         sio.load(tmp_path / "t")
+
+
+def test_the_listing_places_each_volume_and_says_what_writes_it_back(tmp_path):
+    timing = {"EchoTime": ds(5), "RepetitionTime": ds(20), "InPlanePhaseEncodingDirection": "COL"}
+    px = folder_of(tmp_path / "s", [timing, {"FlipAngle": ds(9)}], oblique=True)
+    for v, x in zip(list_dicom(tmp_path / "s"), px, strict=True):
+        image = item("dicom_series", tmp_path / "s", derived=[("volume", v["name"])])["image"]
+        np.testing.assert_array_equal(v["affine"], image.affine)
+        assert None not in v["acquisition"].values()
+        out = tmp_path / v["name"]
+        array, affine = to_dicom_axes(image.data[0].numpy(), v["affine"])
+        write_dicom(out, array, affine, source=v["file"], acquisition=v["acquisition"])
+        (back,) = list_dicom(out)
+        assert back["acquisition"] == v["acquisition"]
+        np.testing.assert_allclose(back["affine"], v["affine"], atol=1e-6)
+        first = pydicom.dcmread(v["file"]).pixel_array
+        np.testing.assert_array_equal(first, x[0])
+    want = {"echo_time": 5, "repetition_time": 20, "phase_encode_direction": "COL"}
+    assert list_dicom(tmp_path / "s")[0]["acquisition"] == want
+    assert "affine" not in sio.load(tmp_path / "s", key=v["name"]).attrs["volume"]
+
+
+def test_a_volume_of_bad_geometry_is_listed_without_an_affine(tmp_path):
+    folder_of(tmp_path / "s", [{"EchoTime": ds(t)} for t in (5, 10, 15, 20)], n=4)
+    for f in (tmp_path / "s").iterdir():
+        d = pydicom.dcmread(f)
+        z = d.ImagePositionPatient[2]
+        if d.EchoTime == 10 and z == 9:
+            d.ImagePositionPatient[2] = 11
+        if d.EchoTime == 15:
+            del d.ImagePositionPatient
+        d.save_as(f)
+    got = {v["echo_time"]: v for v in list_dicom(tmp_path / "s")}
+    assert {t: v["affine"] is None for t, v in got.items()} == {
+        5: False,
+        10: True,
+        15: True,
+        20: False,
+    }
+    assert all(v["file"].parent == tmp_path / "s" for v in got.values())
+    np.testing.assert_array_equal(got[5]["affine"], got[20]["affine"])
+
+
+def test_one_slice_volumes_have_their_own_thickness(tmp_path):
+    folder_of(tmp_path / "s", [{"EchoTime": ds(t), "SliceThickness": ds(t)} for t in (2, 4)], n=1)
+    got = [np.linalg.norm(v["affine"][:3, 2]) for v in list_dicom(tmp_path / "s")]
+    assert got == [2, 4]

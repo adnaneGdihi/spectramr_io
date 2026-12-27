@@ -20,7 +20,7 @@ crates/spectramr_io/src/core/cifti.rs,107,cpu,owner,R-CORE-106,CIFTI-2 dense mat
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
 crates/spectramr_io/src/core/convert.rs,40,cpu,impl,R-CORE-008,Sequential byte swap and NIfTI scale wrappers over cast_kernel
 crates/spectramr_io/src/core/dicom.rs,302,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
-crates/spectramr_io/src/core/dicom_acq.rs,176,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
+crates/spectramr_io/src/core/dicom_acq.rs,193,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,72,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,63,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
 crates/spectramr_io/src/core/dicom_codec.rs,198,cpu,owner,R-CORE-111,"Compressed syntaxes, frame sizes and fragments per frame"
@@ -51,8 +51,8 @@ crates/spectramr_io/src/core/dicom_split.rs,172,cpu,impl,R-CORE-112,Groups DICOM
 crates/spectramr_io/src/core/dicom_split_tests.rs,109,cpu,test-support,R-CORE-112,Tests of grouping and names
 crates/spectramr_io/src/core/dicom_tags.rs,293,cpu,owner,R-CORE-041,Tag access and Enhanced MR per-frame planes
 crates/spectramr_io/src/core/dicom_tests.rs,341,cpu,test-support,R-CORE-037;R-CORE-040,DICOM reader unit tests and synthetic file writers
-crates/spectramr_io/src/core/dicom_volumes.rs,239,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
-crates/spectramr_io/src/core/dicom_write_tags.rs,242,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
+crates/spectramr_io/src/core/dicom_volumes.rs,265,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
+crates/spectramr_io/src/core/dicom_write_tags.rs,249,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
 crates/spectramr_io/src/core/dicom_writer.rs,220,cpu,owner,R-CORE-114,Writes a volume as a DICOM MR series
 crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
 crates/spectramr_io/src/core/error.rs,94,shared,owner,R-CORE-002,One reader error type naming the Python exception class

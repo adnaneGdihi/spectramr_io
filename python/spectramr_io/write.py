@@ -1,6 +1,8 @@
 """Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's
 copy-through rewrite), ``append_h5`` (h5py mode ``"a"``) and ``write_image`` (PNG and WebP, with
-Pillow's ``thumbnail``), and ``write_dicom`` (a series of MR images), all in the compiled core."""
+Pillow's ``thumbnail``), and ``write_dicom`` (a series of MR images), all in the compiled core.
+
+``DICOM_IDENTITY`` holds the keywords of the elements ``write_dicom`` copies from its ``source``."""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io._native import (
+    DICOM_IDENTITY,
     append_h5,
     dicom_xyz_affine,
     rewrite_h5,
@@ -20,6 +23,7 @@ from spectramr_io._native import (
 )
 
 __all__ = [
+    "DICOM_IDENTITY",
     "append_h5",
     "rewrite_h5",
     "string_dtype",

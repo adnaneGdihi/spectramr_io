@@ -15,9 +15,10 @@ use super::dicom_source::Source;
 use super::dicom_tags::{err_at, text};
 use super::error::Error;
 use super::publish::random16;
+use dicom_core::dictionary::{DataDictionary, DataDictionaryEntry};
 use dicom_core::value::PrimitiveValue;
 use dicom_core::{DataElement, Tag, VR};
-use dicom_dictionary_std::{tags, uids};
+use dicom_dictionary_std::{StandardDataDictionary, tags, uids};
 use dicom_object::InMemDicomObject as Obj;
 
 type Res<T> = Result<T, Error>;
@@ -47,6 +48,12 @@ const COPIED: [Tag; 22] = [
     tags::BODY_PART_EXAMINED,
     tags::LATERALITY,
 ];
+
+/// The keywords of [`COPIED`].
+pub fn copied() -> Vec<&'static str> {
+    let entry = |&t: &Tag| StandardDataDictionary.by_tag(t);
+    COPIED.iter().filter_map(entry).map(|e| e.alias()).collect()
+}
 
 /// Single-valued Specific Character Sets the parser decodes.
 const CHARSETS: [&str; 17] = [

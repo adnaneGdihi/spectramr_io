@@ -9,14 +9,15 @@
 //! is applied.
 
 use super::dicom::{Error, Header, bad, pixel_samples, read_header, series_headers};
-use super::dicom_geometry::{Slice, dot, normal};
+use super::dicom_geometry::{Slice, dot, normal, volume, xyz_affine};
 use super::dicom_plan::{Float, Plan, no_ellipsis, not_bare, plan_files};
 use super::dicom_series::any_headers;
 use super::dicom_source::Source;
 use super::dicom_split::{Group, split};
-use super::reader::{Attr, Attrs, shape_attr};
+use super::geometry::Affine;
+use super::reader::{Attr, Attrs, f64_array, shape_attr};
 use super::select::{Ax, Selector};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
@@ -29,7 +30,7 @@ fn int(v: Option<i64>) -> Attr {
     v.map_or(Attr::None, Attr::Int)
 }
 
-/// The record of volume `g`: what `list_dicom` gives and `attrs["volume"]` holds.
+/// The record of volume `g`: what `attrs["volume"]` holds and `list_dicom` adds to.
 fn describe(files: &[Header], g: &Group) -> Attrs {
     let s = &g.slices[0];
     let h = &files[s.file];
@@ -94,6 +95,29 @@ impl Volume {
         self.slices.len()
     }
 
+    /// The RAS affine of its (x, y, z) array; none when its slices have no place or no uniform one.
+    fn place(&self) -> Option<Affine> {
+        let v = volume(&self.files, Some(self.slices.clone()), true).ok()?;
+        v.affine.map(|a| xyz_affine(&a))
+    }
+
+    /// The record, `affine` and `acquisition`, and the file of the first slice (none of a buffer).
+    fn listing(mut self) -> (Attrs, Option<PathBuf>) {
+        let affine = self
+            .place()
+            .map_or(Attr::None, |a| f64_array(&[4, 4], a.into_iter().flatten()));
+        let s = &self.slices[0];
+        let h = &self.files[s.file];
+        self.record.push(("affine".into(), affine));
+        self.record
+            .push(("acquisition".into(), Attr::Dict(h.acq(s.frame).writable())));
+        let file = match &h.src {
+            Source::Path(p) => Some(p.clone()),
+            Source::Bytes(_) => None,
+        };
+        (self.record, file)
+    }
+
     /// MagneticFieldStrength of its first slice, in tesla.
     pub fn field_strength(&self) -> Option<f64> {
         let s = self.slices.first()?;
@@ -131,10 +155,12 @@ fn headers(src: &Source) -> Res<(Arc<Vec<Header>>, Vec<Group>)> {
     Ok((files, groups))
 }
 
-/// The record of every volume of a file or folder, in the order of series and instance.
-pub fn list(src: &Source) -> Res<Vec<Attrs>> {
+/// The record and one file of every volume of a file or folder, in the order of series and
+/// instance. A volume whose slices form no stack is listed without an affine.
+pub fn list(src: &Source) -> Res<Vec<(Attrs, Option<PathBuf>)>> {
     let (files, groups) = headers(src)?;
-    Ok(groups.iter().map(|g| describe(&files, g)).collect())
+    let of = |g| Volume::of(&files, g, groups.len()).listing();
+    Ok(groups.iter().map(of).collect())
 }
 
 /// `volumes` in a message: at most a dozen names.
