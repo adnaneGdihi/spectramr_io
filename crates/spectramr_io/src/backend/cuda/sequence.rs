@@ -7,10 +7,13 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
 use crate::kernels::sequence::{Graph, Grid, Layer, Poses, combinable};
 use crate::pulseq::Program;
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::TAU;
 
+mod direct;
+mod lines;
 mod steps;
 mod tables;
+mod waves;
 pub use steps::Steps;
 pub use tables::{Tables, tables};
 
@@ -19,7 +22,8 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("runtime/rng.cu"),
         include_str!("sequence.cu"),
-        include_str!("sequence/step.cu")
+        include_str!("sequence/step.cu"),
+        include_str!("sequence/lines.cu")
     ),
     kernels: &[
         "sq_check",
@@ -32,32 +36,34 @@ pub(crate) static MODULE: Module = Module {
         "sq_step",
         "sq_readout",
         "sq_sum",
+        "sq_line",
+        "sq_basis",
+        "sq_put",
         "sq_noise",
     ],
 };
 
 const BLOCK: u32 = 256;
-/// `COIL_GROUP` of `sequence.cu`.
-const COIL_GROUP: usize = 8;
-/// Bound on the row sums held at once, in complex128 values (64 MB).
-const MAX_ROWS: usize = 1 << 22;
 
-/// Samples one readout launch takes. `rows` holds this times the coils and the object rows.
-fn samples_per_launch(p: &Program, grid: &Grid, n_coils: usize) -> usize {
-    let longest = p.readouts.iter().flat_map(|r| &r.segments);
-    let longest = longest.map(|s| s.end - s.first).max().unwrap_or(1);
-    longest.min(MAX_ROWS / (n_coils * grid.cells.0)).max(1)
-}
-
-/// The length of [`Buffers::rows`], in complex128 values.
-pub fn rows_len(p: &Program, grid: &Grid, n_coils: usize) -> usize {
-    samples_per_launch(p, grid, n_coils) * n_coils * grid.cells.0
+/// Bytes of the workspace a play needs, for the matrix products or the `direct` sum.
+pub fn work_bytes(
+    p: &Program,
+    g: &Graph,
+    grid: &Grid,
+    n_coils: usize,
+    occupied: usize,
+    direct: bool,
+) -> usize {
+    match direct {
+        true => direct::work_bytes(p, grid, n_coils),
+        false => lines::work_bytes(p, g, n_coils, occupied),
+    }
 }
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
 /// scratch and output buffers: `at` int32 `(occupied,)`, the cells that hold something, in order;
 /// `amp`, `next` `(held, 3, occupied)`, `cycles` `(cell,)`, `coef` float4 `(layers + 1, occupied)`,
-/// the last row for the relaxation, `seen` complex64 `(cell,)`, zeroed, `rows` ([`rows_len`]).
+/// the last row for the relaxation, `work` ([`work_bytes`]).
 #[derive(Clone, Copy)]
 pub struct Buffers {
     pub maps: [u64; 7],
@@ -82,22 +88,67 @@ pub struct Buffers {
     pub next: u64,
     pub cycles: u64,
     pub coef: u64,
-    pub seen: u64,
-    pub rows: u64,
+    pub work: u64,
     pub status: u64,
     pub out: u64,
 }
 
+/// What every launch of a pass shares.
+struct Frame<'a> {
+    l: &'a Launch,
+    device: i32,
+    p: &'a Program,
+    grid: &'a Grid,
+    motion: &'a Poses,
+    n_coils: usize,
+    /// Half the distance (m) of two mirrored layers that are summed with the readouts, or 0.
+    mirror: f64,
+    b: Buffers,
+}
+
+impl Frame<'_> {
+    fn cells(&self) -> usize {
+        self.grid.cells.0 * self.grid.cells.1
+    }
+
+    /// The table of pose `i`, 0 for a still object.
+    fn pose(&self, i: usize) -> Arg {
+        Arg::P(match self.motion.poses.is_empty() {
+            true => 0,
+            false => self.b.poses + (i * 96) as u64,
+        })
+    }
+
+    fn warp(&self, i: usize) -> Arg {
+        Arg::P(match self.b.warp {
+            0 => 0,
+            base => base + (i * 9 * self.cells() * 4) as u64,
+        })
+    }
+
+    /// Block `i` of a map of `size` bytes a cell: b0, b1 and the coils hold one per pose.
+    fn block(&self, base: u64, i: usize, size: usize) -> Arg {
+        Arg::P(base + (i * self.cells() * size) as u64)
+    }
+
+    fn samples(&self, row: usize) -> Arg {
+        Arg::P(self.b.samples + (row * 40) as u64)
+    }
+}
+
 /// The layers one pass carries through the program: `combine`d ahead of the readouts, or a single
 /// one whose mirrored pair is summed with the readouts.
+#[derive(Clone, Copy)]
 struct Pass<'a> {
     layers: &'a [Layer],
     combine: bool,
+    direct: bool,
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
 /// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`. `taken`
-/// names the readouts to sample, all by default; the samples of the others stay 0.
+/// names the readouts to sample, all by default; the samples of the others stay 0. `direct` sums the
+/// cells for every sample.
 #[allow(clippy::too_many_arguments)]
 pub fn play(
     p: &Program,
@@ -110,6 +161,7 @@ pub fn play(
     n_coils: usize,
     capacity: usize,
     taken: Option<&[bool]>,
+    direct: bool,
     b: Buffers,
 ) -> Result<()> {
     if layers.is_empty() {
@@ -120,6 +172,7 @@ pub fn play(
         let pass = Pass {
             layers: &own,
             combine: false,
+            direct,
         };
         return run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b);
     }
@@ -128,6 +181,7 @@ pub fn play(
         let pass = Pass {
             layers: chunk,
             combine,
+            direct,
         };
         run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b)?;
     }
@@ -175,16 +229,23 @@ fn run(
     for &amp in &amps {
         l.run("sq_start", per_occupied, BLOCK, &mut [Arg::P(amp), u(n)])?;
     }
-    // The pose table's address, 0 for a still object; b0, b1 and coils hold a block per pose.
-    let table = |i: usize| match motion.poses.is_empty() {
-        true => 0,
-        false => b.poses + (i * 96) as u64,
+    let f = Frame {
+        l: &l,
+        device,
+        p,
+        grid,
+        motion,
+        n_coils,
+        mirror,
+        b,
     };
-    let warp = |i: usize| match b.warp {
-        0 => Arg::P(0),
-        base => Arg::P(base + (i * 9 * cells * 4) as u64),
+    let mut sums = match pass.direct {
+        true => {
+            l.zero(b.work, cells * 8)?;
+            None
+        }
+        false => Some(lines::Sums::new(&f, g, taken)?),
     };
-    let block = |base: u64, i: usize, size: usize| Arg::P(base + (i * cells * size) as u64);
     let cycles = |first: usize, end: usize, reset: bool, pose: usize| -> Result<()> {
         if grid.concomitant.is_none() && !reset {
             return Ok(());
@@ -198,7 +259,7 @@ fn run(
             u(end),
             Arg::U(u32::from(reset)),
             Arg::P(b.place),
-            Arg::P(table(pose)),
+            f.pose(pose),
         ];
         l.run("sq_cycles", per_cell, BLOCK, &mut a)
     };
@@ -207,7 +268,6 @@ fn run(
     let mut turned: Vec<Option<(u64, usize)>> = vec![None; pass.layers.len()];
     let mut relaxed = None;
     let (mut node, mut sample, mut first) = (0, 0, 0);
-    let step = samples_per_launch(p, grid, n_coils);
     let mut pose = p.periods.first().and_then(|p| motion.of(p)).unwrap_or(0);
     let mut key = 0;
     let periods = p.periods.iter().zip(&g.keys);
@@ -219,16 +279,16 @@ fn run(
                     Arg::P(amp),
                     at,
                     u(n),
-                    block(b.maps[5], pose, 4),
-                    block(b.maps[5], next_pose, 4),
+                    f.block(b.maps[5], pose, 4),
+                    f.block(b.maps[5], next_pose, 4),
                     Arg::P(b.keys + (key * 32) as u64),
                     u(cells),
                     u(keys.len()),
-                    Arg::P(table(pose)),
-                    Arg::P(table(next_pose)),
+                    f.pose(pose),
+                    f.pose(next_pose),
                     Arg::P(b.place),
-                    warp(pose),
-                    warp(next_pose),
+                    f.warp(pose),
+                    f.warp(next_pose),
                 ];
                 l.run("sq_pose", per_occupied, BLOCK, &mut a)?;
             }
@@ -240,7 +300,7 @@ fn run(
             if turned[k].replace((flip.to_bits(), pose)) == Some((flip.to_bits(), pose)) {
                 continue;
             }
-            let b1 = block(b.maps[6], pose, 4);
+            let b1 = f.block(b.maps[6], pose, 4);
             let mut a = [coef(k), b1, at, u(n), Arg::D(flip)];
             l.run("sq_coef", per_occupied, BLOCK, &mut a)?;
         }
@@ -258,6 +318,11 @@ fn run(
                     continue;
                 }
                 for (j, seen) in g.seen[i].iter().enumerate() {
+                    // The lines hold the occupied cells, the direct sum reads all of them.
+                    let (seen_at, cell_of) = match &sums {
+                        Some(sums) => (sums.next(), Arg::P(0)),
+                        None => (Arg::P(b.work), at),
+                    };
                     let kz = seen.k[2] + r.q.first().map_or(0.0, |q| q[2]);
                     for (k, (layer, &amp)) in pass.layers.iter().zip(&amps).enumerate() {
                         let half = layer.mirror_mm * 1e-3;
@@ -267,9 +332,9 @@ fn run(
                         };
                         let mut a = [
                             Arg::P(amp),
-                            Arg::P(b.seen),
+                            seen_at,
                             coef(k),
-                            at,
+                            cell_of,
                             u(n),
                             u(seen.state as usize),
                             u(seen.from as usize),
@@ -279,58 +344,12 @@ fn run(
                         ];
                         l.run("sq_see", per_occupied, BLOCK, &mut a)?;
                     }
-                    let k = Arg::P(b.samples + ((sample + j * ns) * 40) as u64);
-                    for from in (s.first..s.end).step_by(step) {
-                        let count = step.min(s.end - from);
-                        let mut a = [
-                            Arg::P(b.seen),
-                            t2,
-                            pd,
-                            adc,
-                            ppm,
-                            block(b.maps[5], pose, 4),
-                            Arg::P(b.t2_prime),
-                            Arg::P(b.cycles),
-                            block(b.coils, pose * n_coils, 8),
-                            k,
-                            Arg::P(b.rows),
-                            u(cells),
-                            u(n_coils),
-                            u(from),
-                            u(count),
-                            Arg::D(seen.tau),
-                            Arg::D(seen.b),
-                            Arg::D(s.mid_s),
-                            Arg::D(s.grad[0]),
-                            Arg::D(s.grad[1]),
-                            Arg::D(s.grad[2]),
-                            Arg::D(FRAC_PI_2 - r.phase_rad),
-                            Arg::P(b.place),
-                            Arg::P(table(pose)),
-                            warp(pose),
-                            Arg::D(seen.bt[0]),
-                            Arg::D(seen.bt[1]),
-                            Arg::D(seen.bt[2]),
-                            Arg::D(seen.bt[3]),
-                            Arg::D(seen.bt[4]),
-                            Arg::D(seen.bt[5]),
-                            Arg::P(b.spread),
-                        ];
-                        let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
-                        l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;
-                        let mut a = [
-                            Arg::P(b.rows),
-                            k,
-                            Arg::P(b.out + (first * 8) as u64),
-                            u(grid.cells.0),
-                            u(n_coils),
-                            u(p.samples()),
-                            u(from),
-                            u(count),
-                            Arg::D(grid.scale()),
-                            Arg::D(mirror),
-                        ];
-                        l.run("sq_sum", grid_checked(n_coils * count)?, BLOCK, &mut a)?;
+                    match &mut sums {
+                        Some(sums) => sums.written()?,
+                        None => {
+                            let row = sample + j * ns;
+                            direct::add(&f, (r, s, seen), pose, (row, first))?;
+                        }
                     }
                 }
             }
@@ -362,7 +381,7 @@ fn run(
                 u(threads),
                 Arg::D(period.phase_rad),
                 Arg::P(b.route_bt),
-                warp(pose),
+                f.warp(pose),
             ];
             l.run("sq_step", grid_checked(threads)?, BLOCK, &mut a)?;
             std::mem::swap(amp, &mut spare);

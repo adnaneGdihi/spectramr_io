@@ -1,6 +1,7 @@
 //! CUDA bindings of the sequence engine (`--features cuda`): every argument is a torch tensor
 //! checked for device, contiguity, dtype and size. `spectramr_io.sequence_entries` owns them.
 
+use super::cuda_arg::{at_least, buf};
 use super::plane::err;
 use super::scanner_twin_cuda::ptr;
 use super::sequence::PySequencePlan;
@@ -35,18 +36,32 @@ fn gpu_sequence_tables<'py>(
     Ok(d)
 }
 
-/// The number of complex128 values the scratch `rows` of [`gpu_sequence_play`] must hold.
+/// The bytes the scratch `work` of [`gpu_sequence_play`] must hold for `occupied` cells.
 #[pyfunction]
-fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize {
+#[pyo3(signature = (plan, n_coils, occupied, direct=false))]
+fn gpu_sequence_work(
+    plan: &Bound<'_, PySequencePlan>,
+    n_coils: usize,
+    occupied: usize,
+    direct: bool,
+) -> usize {
     let p = plan.get();
-    cuda::rows_len(&p.program, &p.grid, n_coils.max(1))
+    cuda::work_bytes(
+        &p.program,
+        &p.graph,
+        &p.grid,
+        n_coils.max(1),
+        occupied,
+        direct,
+    )
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `at` the cells with a proton density above 0, `amp` and `next` hold
-/// `(states, 3, cells of at)`.
+/// `(states, 3, cells of at)`. `direct` sums the cells for every sample: the definition the matrix
+/// products are tested against.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None, readouts=None, spread=None))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -62,14 +77,14 @@ fn gpu_sequence_play(
     next: &Bound<'_, PyAny>,
     cycles: &Bound<'_, PyAny>,
     coef: &Bound<'_, PyAny>,
-    seen_state: &Bound<'_, PyAny>,
-    rows: &Bound<'_, PyAny>,
+    work: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     capacity: usize,
     warp: Option<Bound<'_, PyAny>>,
     readouts: Option<Vec<bool>>,
     spread: Option<Bound<'_, PyAny>>,
+    direct: bool,
 ) -> PyResult<()> {
     let p = plan.get();
     p.one_per_readout(readouts.as_deref())?;
@@ -157,13 +172,10 @@ fn gpu_sequence_play(
         next: kept(next, "next", "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
         coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * occupied)?,
-        seen: ptr(seen_state, "seen_state", device, "complex64", n)?,
-        rows: ptr(
-            rows,
-            "rows",
-            device,
-            "complex128",
-            cuda::rows_len(&p.program, &p.grid, n_coils.max(1)),
+        work: at_least(
+            buf(work, "work", device, Some("|u1"))?,
+            gpu_sequence_work(plan, n_coils, occupied, direct),
+            "work",
         )?,
         status: ptr(status, "status", device, "int32", 1)?,
         out: ptr(
@@ -189,6 +201,7 @@ fn gpu_sequence_play(
             n_coils,
             capacity,
             readouts.as_deref(),
+            direct,
             b,
         )
     })
@@ -215,7 +228,7 @@ fn gpu_sequence_noise(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_sequence_tables, m)?)?;
-    m.add_function(wrap_pyfunction!(gpu_sequence_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sequence_work, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_play, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_noise, m)?)
 }

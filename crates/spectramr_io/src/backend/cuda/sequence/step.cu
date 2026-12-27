@@ -55,8 +55,8 @@ __device__ __forceinline__ void sq_turned(float2 fa, float2 fb, float2 fz, const
 }
 
 // What a readout sees of one state just after the period's pulse: slot `from` (0 or 1), rotated,
-// times `share`. With `add` it is summed to what the layers before have left in `seen`, which is
-// (cell,) and 0 where nothing is.
+// times `share`. With `add` it is summed to what the layers before have left in `seen`: (cell,), 0
+// where nothing is, or without `at` one value per occupied cell.
 extern "C" __global__ void sq_see(const float2* amp, float2* seen, const float4* coef,
                                   const int* at, u32 occupied, u32 state, u32 from,
                                   double phase, float share, u32 add) {
@@ -65,8 +65,9 @@ extern "C" __global__ void sq_see(const float2* amp, float2* seen, const float4*
     const float2* a = amp + 3 * (size_t)state * occupied + i;
     float2 v[3];
     sq_turned(a[0], a[occupied], a[2 * (size_t)occupied], sq_pulse(phase), coef[i], v);
-    float2 sum = add ? seen[at[i]] : make_float2(0.0f, 0.0f);
-    seen[at[i]] = make_float2(sum.x + share * v[from].x, sum.y + share * v[from].y);
+    float2* to = seen + (at ? (u32)at[i] : i);
+    float2 sum = add ? *to : make_float2(0.0f, 0.0f);
+    *to = make_float2(sum.x + share * v[from].x, sum.y + share * v[from].y);
 }
 
 // `flags` of a route: its slot is `flags & 3`; ADD to the route before it, STORE the sum.

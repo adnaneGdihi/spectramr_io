@@ -18,6 +18,8 @@ from spectramr_io.dispatch import resolved
 #: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
 #: than that costs a pass of its own.
 _LAYER_BYTES = 6 << 30
+#: The CUDA player sums the cells for every sample instead of by matrix products; the tests set it.
+_DIRECT = False
 #: What ``scanner_errors`` and ``scanner_volume`` add to a plan.
 _EXTRA = (
     "gradient_delay_s",
@@ -175,10 +177,9 @@ def play_cuda(
         scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)
     coef = torch.empty((capacity + 1, len(at), 4), dtype=torch.float32, device=device)
-    seen = torch.zeros(cells, dtype=torch.complex64, device=device)
     n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
-    rows = _native.gpu_sequence_rows(plan, n_coils)
-    rows = torch.empty(rows, dtype=torch.complex128, device=device)
+    work = _native.gpu_sequence_work(plan, n_coils, len(at), _DIRECT)
+    work = torch.empty(work, dtype=torch.uint8, device=device)
     status = torch.zeros(1, dtype=torch.int32, device=device)
     size = (n_coils, len(info["t_s"]))
     out = torch.zeros(size, dtype=torch.complex64, device=device)
@@ -194,14 +195,14 @@ def play_cuda(
         scratch,
         cycles,
         coef,
-        seen,
-        rows,
+        work,
         status,
         out,
         capacity,
         kw.get("warp"),
         kw.get("readouts"),
         None if spread is None else resolved(spread.detach().contiguous()),
+        _DIRECT,
     )
     if flags := int(status.item()):
         what = (
