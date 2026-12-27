@@ -16,6 +16,7 @@ import math
 from dataclasses import replace
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.scanner_errors import held_at
 from spectramr_io.scanner_twin import play
 
@@ -63,18 +64,19 @@ def frames(basis: Any, courses: Any, sample_s: Any, orders: Any, pose: Any = Non
     if not courses.shape[2]:
         return out
     x = courses * sample_s[None, :, None]
-    for start in range(0, volumes, _BATCH):
-        part = x[start : start + _BATCH]
-        term = part
-        total = part.clone()
-        for m in range(2, int(max(orders)) + 1):
-            term = term * part / m
-            keep = torch.as_tensor([o >= m for o in orders], device=part.device)
-            total = total + term * keep
-        total = total.float().to(basis.dtype)
-        if still:
-            out[start : start + _BATCH] += torch.einsum("tsq,qcs->tcs", total, basis[1:])
-        else:
-            own = basis[pose[start : start + _BATCH], 1:]
-            out[start : start + _BATCH] += torch.einsum("tsq,tqcs->tcs", total, own)
+    with exact_products(out):
+        for start in range(0, volumes, _BATCH):
+            part = x[start : start + _BATCH]
+            term = part
+            total = part.clone()
+            for m in range(2, int(max(orders)) + 1):
+                term = term * part / m
+                keep = torch.as_tensor([o >= m for o in orders], device=part.device)
+                total = total + term * keep
+            total = total.float().to(basis.dtype)
+            if still:
+                out[start : start + _BATCH] += torch.einsum("tsq,qcs->tcs", total, basis[1:])
+            else:
+                own = basis[pose[start : start + _BATCH], 1:]
+                out[start : start + _BATCH] += torch.einsum("tsq,tqcs->tcs", total, own)
     return out

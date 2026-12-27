@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.dispatch import exact_products
 from spectramr_io.functional_networks import OUTSIDE, Veins, draw_networks, nodes_of
 from spectramr_io.functional_noise import spread_factor
 from spectramr_io.functional_paradigm import HRF, Events, Rest
@@ -242,9 +243,9 @@ def truth_maps(masks: Any, amplitude_per_s: Any, oversample: int) -> dict[str, A
     if region and (size == size[0]).all():
         mean, union = union * float(size[0]), union * float(size[0] != 0)
     else:
-        mean = torch.einsum(
-            "q,q...->...", torch.as_tensor(size, device=masks.device).float(), fraction
-        )
+        each = torch.as_tensor(size, device=masks.device).float()
+        with exact_products(fraction):
+            mean = torch.einsum("q,q...->...", each, fraction)
         union = fraction[active].sum(0)
     return {
         "region_fraction": fraction,

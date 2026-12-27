@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.dispatch import exact_products
 from spectramr_io.functional_values import NOISE_RATIOS, NOISE_SHARES, TISSUE_NOISE, Value, value
 from spectramr_io.patient_motion import draw_physiology
 from spectramr_io.tissue_ops import blur, tissue_mask
@@ -122,7 +123,8 @@ class NoiseDraw:
         size = [1.0 if flat else te_s / self.te_s for flat in self.of_signal]
         size = pd.new_tensor(np.asarray(size) * self.sizes)
         mean = pool(self.weights * pd) / pool(pd).clamp_min(1e-6)
-        return torch.einsum("q,qzyx->zyx", size**2, mean**2).sqrt()
+        with exact_products(mean):
+            return torch.einsum("q,qzyx->zyx", size**2, mean**2).sqrt()
 
 
 def spread_factor(relative: float, z: Any) -> Any:
