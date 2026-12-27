@@ -4,6 +4,21 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `phase_contrast_volume.acquire_volume_phase_contrast`: phase contrast of a slab over the heart phases
+  ("4-D flow"), with its truth; the `phase_contrast` family takes `partitions`.
+- A 3-D gradient echo with partitions too thin for its 1.5 ms spoiler takes a longer one instead of being
+  refused.
+- `scan_volume` and `play_volume` take `flow=`: inflow and velocity phase of blood in a spoiled 3-D
+  gradient echo, with the displacement along the readout. Fast spin echo volumes refuse flow. Scans without flow are the same to the bit.
+- Vessels as tubes through a stack of layers: `vessel_volume.vessel_flow`, `paint_vessels` and
+  `add_cerebral_paths`, with `Jet.centre_mm` and `length_mm` for a stenosis along the vessel.
+- Flowing blood of one slice (`BloodFlow`, `VelocityField`, `acquire_phase_contrast`) is displaced along
+  the readout by its velocity times the echo time: the first moment is taken at every sample, not at the
+  middle one alone. Scans without flow, or without flow along x, are the same to the bit. Of the shipped
+  vessels the middle cerebral arteries of `add_cerebral_vessels` change: at 80 cm/s they move by 2.8 mm
+  at a TE of 3.5 ms and 4 mm at 5 ms. In a phase contrast at 2.3 mm and 5 ms the velocity decoded in their
+  discs changes by 40 cm/s rms (at most 113), as most of the blood is imaged beside its disc. Blood that
+  leaves the field of view along the readout gives no signal, in a volume too, instead of folding.
 - `acquire_mt` and `acquire_cest` take `poses`, a shift and rotation of the head in the plane for each
   image, and return them as `motion`. Motion within an image is refused. See `docs/saturation-twin.md`.
 - The saturation solver takes B0 and B1+ per image (`SaturationSpec(fields=...)`) and carries the
@@ -146,7 +161,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   a spin echo of 128 lines at TR 487 ms. Counting excitations no longer samples every pulse, and threads that prepare different
   sequences no longer wait for each other.
 - `acquire_phase_contrast` and `FunctionalProtocol.sequence` keep the last parsed files
-  (`sequence_library.parsed_sequence`), and `blood_flow.echo_moments` its moments, so another scan of one
+  (`sequence_library.parsed_sequence`), and `flow_moments.echo_moments` its moments, so another scan of one
   protocol reads nothing anew and reuses its plan on CUDA. The pulses `echo_moments` returns hold
   `excitation` and `refocusing` only.
 - `PhaseContrast.noise_std`: the noise level of every line, given without a `noise_seed` too.

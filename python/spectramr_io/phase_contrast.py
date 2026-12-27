@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.blood_flow import echo_moments
+from spectramr_io.flow_moments import echo_moments
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.velocity_field import VelocityField, flowing_frames
@@ -32,7 +32,11 @@ class PhaseContrast:
     image grid; ``coil_maps`` ``(coil, ny * os, nx * os)``. ``venc_cm_s`` follows from the played
     first moments. ``encodings`` names the k-space entries, the reference first. ``noise_std`` float64
     ``(phase, encoding, ny)`` is the noise level of each line, as ``Played.noise_std``: what
-    ``noise_seed`` draws from, and given without a seed too."""
+    ``noise_seed`` draws from, and given without a seed too.
+
+    Of a volume (``phase_contrast_volume``) every image has a partition axis before ``ny``, as have
+    the lines of ``noise_std``; ``coil_maps`` are ``(coil, layer, ny * os, nx * os)``, and
+    ``sampling`` ``(phase, encoding, nz, ny)`` bool are the lines read: the others are 0."""
 
     kspace: Any
     velocity_cm_s: Any
@@ -46,22 +50,61 @@ class PhaseContrast:
     record: dict
     simulated: bool = True
     noise_std: Any = None
+    sampling: Any = None
 
 
 def _truth(maps: Any, velocity: Any, axes: tuple[str, ...]) -> tuple[Any, Any, Any]:
     """``(velocity (phase, axis, ny, nx), lumen share, mean pd)``."""
-    import torch
     from torch.nn import functional as F
 
-    os = maps.oversample
-    pool = lambda t: F.avg_pool2d(t, os)  # noqa: E731
     lumen = (velocity != 0).any(dim=0).any(dim=0) | (maps.labels == maps.label_names.index("blood"))
-    weight = torch.where(lumen, maps.pd, torch.zeros_like(maps.pd))
+    return pooled_truth(maps.pd, lumen, velocity, axes, lambda t: F.avg_pool2d(t, maps.oversample))
+
+
+def pooled_truth(
+    pd: Any, lumen: Any, velocity: Any, axes: tuple[str, ...], pool: Any
+) -> tuple[Any, Any, Any]:
+    """``(velocity (phase, axis, ...), lumen share, mean pd)`` on the voxels that ``pool`` averages
+    ``(n, channel, ...)`` cells to: the velocity is the mean over the lumen of a voxel."""
+    import torch
+
+    weight = torch.where(lumen, pd, torch.zeros_like(pd))
     total = pool(weight[None, None])[0, 0]
     chosen = velocity[:, ["xyz".index(a) for a in axes]]
     mean = pool(chosen * weight) / torch.where(total > 0, total, torch.ones_like(total))
     share = pool(lumen[None, None].float())[0, 0]
-    return mean, share, pool(maps.pd[None, None])[0, 0]
+    return mean, share, pool(pd[None, None])[0, 0]
+
+
+def encoding_files(
+    axes: tuple[str, ...], reference: str, sequence: dict, *, field_t: float, centre: int,
+    **family: Any,
+) -> tuple[list[Any], list[np.ndarray], list[float]]:  # fmt: skip
+    """The file of every encoding, the reference first, the first moments of its readout ``centre``,
+    and the ``venc`` of each axis in cm/s that they play."""
+    if not axes or len(set(axes)) != len(axes) or not set(axes) <= set("xyz"):
+        raise ValueError(f"axes must be distinct letters of 'xyz', got {axes!r}")
+    if reference not in ("compensated", "opposite"):
+        raise ValueError(f"unknown reference {reference!r}; known: ['compensated', 'opposite']")
+    if reference == "opposite" and len(axes) != 1:
+        raise ValueError("reference 'opposite' encodes one axis; use 'compensated' for more")
+    if taken := sorted({"venc_axis", "venc_state", "venc_reference"} & set(sequence)):
+        raise ValueError(f"acquire_phase_contrast sets {taken} itself")
+    states = [("reference", axes[0])] + [("encoded", a) for a in axes]
+    files = [
+        parsed_sequence(
+            "phase_contrast", venc_axis=axis, venc_state=state, venc_reference=reference,
+            **family, **sequence,
+        )
+        for state, axis in states
+    ]  # fmt: skip
+    # venc from the played moments: pi per venc of difference to the reference.
+    moments = [echo_moments(s, field_t)[0][centre] for s in files]
+    played = [
+        1.0 / (2.0 * abs(m - moments[0])[..., "xyz".index(a)]) * 100.0
+        for m, a in zip(moments[1:], axes, strict=True)
+    ]
+    return files, moments, played
 
 
 def acquire_phase_contrast(
@@ -81,33 +124,15 @@ def acquire_phase_contrast(
     if not isinstance(field, VelocityField):
         raise TypeError(f"acquire_phase_contrast: maps.flow must be a VelocityField, got {field!r}")
     axes = tuple(axes)
-    if not axes or len(set(axes)) != len(axes) or not set(axes) <= set("xyz"):
-        raise ValueError(f"axes must be distinct letters of 'xyz', got {axes!r}")
-    if reference not in ("compensated", "opposite"):
-        raise ValueError(f"unknown reference {reference!r}; known: ['compensated', 'opposite']")
-    if reference == "opposite" and len(axes) != 1:
-        raise ValueError("reference 'opposite' encodes one axis; use 'compensated' for more")
-    if taken := sorted({"venc_axis", "venc_state", "venc_reference"} & set(sequence)):
-        raise ValueError(f"acquire_phase_contrast sets {taken} itself")
     ny, nx = (int(n) for n in matrix)
     cells = (ny * maps.oversample, nx * maps.oversample)
     if tuple(maps.pd.shape) != cells:
         raise ValueError(f"matrix {matrix} does not fit maps of {tuple(maps.pd.shape)} cells")
-    states = [("reference", axes[0])] + [("encoded", a) for a in axes]
-    files = []
-    for state, axis in states:
-        seq = parsed_sequence(
-            "phase_contrast", matrix=(ny, nx), fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm),
-            tr_ms=tr_ms, te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s, venc_axis=axis,
-            venc_state=state, venc_reference=reference, **sequence,
-        )  # fmt: skip
-        files.append(seq)
-    # venc from the played moments: pi per venc of difference to the reference.
-    moments = [echo_moments(s, maps.field_t)[0][ny // 2] for s in files]
-    played = [
-        1.0 / (2.0 * abs(m - moments[0])[..., "xyz".index(a)]) * 100.0
-        for m, a in zip(moments[1:], axes, strict=True)
-    ]
+    files, moments, played = encoding_files(
+        axes, reference, sequence, field_t=maps.field_t, centre=ny // 2, matrix=(ny, nx),
+        fov_mm=maps.fov_mm, slice_mm=float(maps.slice_mm), tr_ms=tr_ms, te_ms=te_ms,
+        flip_deg=flip_deg, venc_cm_s=venc_cm_s,
+    )  # fmt: skip
     coils = object_coils(scanner, maps, (ny, nx), threads)
     fixed = replace(scanner, coil_maps=coils, coil_seed=None)
     frames = list(range(field.frames)) if field.heartbeat is not None else [field.frame]
@@ -149,32 +174,41 @@ def reconstruct_velocity(
 ) -> Any:  # fmt: skip
     """``(phase, axis, ny, nx)`` cm/s from a fully sampled :class:`PhaseContrast`: centred inverse
     FFT, ``pc_velocity``; with ``unwrap`` the ``pc_unwrap`` of the cine; with ``background_order``
-    the ``pc_background`` polynomial fitted on ``static`` (bool ``(ny, nx)``)."""
+    the ``pc_background`` polynomial fitted on ``static`` (bool ``(ny, nx)``). Of a volume every
+    image has a partition axis: each partition is unwrapped on its own, and the polynomial is that
+    of ``pc_background_3d``. Lines that were not read count as 0."""
     import torch
 
     from spectramr_io.solvers.api import solve
 
     if (background_order is None) != (static is None):
         raise ValueError("give background_order and static together")
-    dims = (-2, -1)
+    volume = scan.kspace.ndim == 6
+    dims = (-3, -2, -1) if volume else (-2, -1)
     images = torch.fft.fftshift(
-        torch.fft.ifft2(torch.fft.ifftshift(scan.kspace, dim=dims), norm="ortho"), dim=dims
+        torch.fft.ifftn(torch.fft.ifftshift(scan.kspace, dim=dims), dim=dims, norm="ortho"), dim=dims
     )
+    if volume:  # every partition is an image of its own, (partition * phase, encoding, coil, ...)
+        phases = images.shape[0]
+        images = images.movedim(3, 0).flatten(0, 1).contiguous()
     venc = torch.tensor([scan.venc_cm_s], dtype=torch.float32, device=images.device)
     out = []
     for i in range(len(scan.axes)):
         pair = images[:, [0, i + 1]]
         v = solve("pc_velocity", pair, arrays={"venc": venc}, scheme="two_point")
         v = v.outputs["velocity"][:, 0]
+        cines = v.split(phases) if volume else [v]
         if unwrap:
-            v = (
-                solve("pc_unwrap", v.to(torch.complex64), venc=scan.venc_cm_s)
+            cines = [
+                solve("pc_unwrap", c.to(torch.complex64), venc=scan.venc_cm_s)
                 .outputs["velocity"]
                 .real
-            )
+                for c in cines
+            ]
+        v = torch.stack(cines, dim=1) if volume else cines[0]
         if background_order is not None:
             fit = solve(
-                "pc_background", v.to(torch.complex64),
+                "pc_background_3d" if volume else "pc_background", v.to(torch.complex64),
                 mask=static.to(torch.float32).expand_as(v).contiguous(), order=background_order,
             )  # fmt: skip
             v = fit.outputs["corrected"].real

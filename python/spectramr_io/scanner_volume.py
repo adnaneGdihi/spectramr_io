@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
@@ -21,7 +22,7 @@ from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.tissue_maps import Slab
 
-__all__ = ["play_slice", "play_volume", "slab_layout"]
+__all__ = ["play_flows", "play_slice", "play_volume", "slab_layout"]
 
 
 def _layered(name: str, v: Any, shape: tuple[int, int, int], device: Any) -> Any:
@@ -292,7 +293,7 @@ def slab_layout(
         if len({getattr(m, name) for m in layers}) > 1:
             raise ValueError(f"volume: the layers differ in {name}")
     if any(getattr(m, "flow", None) is not None for m in layers):
-        raise ValueError("volume: flowing blood (maps.flow) is modelled for one slice only")
+        raise ValueError("volume: maps.flow is of one slice; give the flow of a slab as flow=")
     if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
         raise ValueError("volume: the layers differ in shape or device")
     dz = float(first.slice_mm)
@@ -323,6 +324,7 @@ def play_volume(
     lines: Sequence[int] | None = None,
     method: str = "cells",
     threads: int | None = None,
+    flow: Any = None,
 ) -> Any:
     """Play ``seq``, whose z gradients encode, through a stack of ``layers`` of tissue maps for an
     image of ``matrix`` ``(nz, ny, nx)`` over a slab of ``slab_mm``.
@@ -333,9 +335,16 @@ def play_volume(
     ``(coil, L, h, w)``. The signal is scaled for an orthonormal 3-D transform, and the noise is
     that of the whole acquisition with the voxel ``slab_mm / nz`` thick. ``lines`` picks readouts in
     play order: only they are sampled and returned, without noise. ``method`` is that of ``play``.
+    ``flow`` (``volume_flow.VolumeFlow``) makes blood of the layers move (``scanner_flow``).
     Returns a ``Played``.
     """
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
+    if flow is not None:
+        return play_flows(
+            seq, layers, scanner, [flow], [noise_seed], matrix=matrix, slab_mm=slab_mm,
+            t2_prime_ms=t2_prime_ms, offset_mm=offset_mm, min_amplitude=min_amplitude, lines=lines,
+            method=method, threads=threads,
+        )[0]  # fmt: skip
     layers, per, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     first = layers[0]
     dz = float(first.slice_mm)
@@ -359,6 +368,30 @@ def play_volume(
         readouts=_taken(seq, lines, noise_seed),
     )
     return out if lines is None else _only(out, lines, scanner)
+
+
+def play_flows(
+    seq: PulseqSequence, layers: Sequence[Any], scanner: Any, flows: Sequence[Any],
+    noise_seeds: Sequence[int | None], *, matrix: tuple[int, int, int], slab_mm: float,
+    offset_mm: float = 0.0, lines: Sequence[int] | None = None, threads: int | None = None,
+    **play: Any,
+) -> list[Any]:  # fmt: skip
+    """``play_volume`` for each of ``flows``, which share their cells, such as the heart phases of a
+    gated scan, with one play of the object at rest."""
+    from spectramr_io.scanner_flow import check_flow, played_frames
+
+    if lines is not None and any(s is not None for s in noise_seeds):
+        raise ValueError("volume: the noise is that of a whole scan; add it after the lines")
+    stack, _, voxel, _, _ = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
+    check_flow(seq, stack, scanner, flows, voxel)
+    run = partial(
+        play_volume, matrix=matrix, slab_mm=slab_mm, offset_mm=offset_mm, lines=lines,
+        threads=threads, **play,
+    )  # fmt: skip
+    coils = _coils(scanner, stack[0], (len(stack), *stack[0].pd.shape), matrix[1:], threads)
+    return played_frames(
+        run, seq, stack, scanner, flows, noise_seeds, coils=coils, lines=lines, threads=threads
+    )
 
 
 def _taken(seq: PulseqSequence, lines: Sequence[int] | None, noise_seed: int | None) -> Any:

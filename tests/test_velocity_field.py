@@ -7,18 +7,20 @@ from functools import partial
 
 import numpy as np
 import pytest
+from _flow_reference import readouts
 
 torch = pytest.importorskip("torch")
 
 from spectramr_io import gpu, velocity_field
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
-from spectramr_io.blood_flow import BloodFlow, echo_moments
+from spectramr_io.blood_flow import BloodFlow
+from spectramr_io.flow_moments import echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_library import write_sequence
-from spectramr_io.velocity_field import VelocityField, moment_nodes
+from spectramr_io.velocity_field import VelocityField, moment_nodes, sample_weights
 
 N, FOV = 32, 320.0
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -51,6 +53,18 @@ def test_the_interpolation_of_the_moments_is_the_phase_factor():
     assert np.abs(got - exact).max() < 1e-5
 
 
+def test_blood_that_does_not_move_along_the_readout_is_played_as_before():
+    """The nodes and weights are those of the middle samples, one row for each readout."""
+    seq, vmax = sequence(), np.array([0.0, 0.7, 1.2])
+    moments, gains = echo_moments(seq, 3.0)[0], readout_gains(seq, 3.0)
+    chosen = np.arange(3, N)
+    taken, nodes, weights = sample_weights(moments, gains, chosen, vmax)
+    want = moment_nodes(moments[chosen], vmax)
+    assert taken is chosen and np.array_equal(nodes, want[0]) and np.array_equal(weights, want[1])
+    taken, _, weights = sample_weights(moments, gains, chosen, vmax + 0.1)
+    assert taken.dtype == bool and taken.sum() == len(weights) == N * len(chosen)
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_moving_cells_are_the_direct_sum(device):
     """Identical tissue everywhere: the signal is one constant times the sum over the cells, with
@@ -70,17 +84,21 @@ def test_the_moving_cells_are_the_direct_sum(device):
     v = torch.where(keep, v.to(base.pd.device), torch.zeros(3, h, w, device=base.pd.device))
     still = played(seq, maps)
     got = played(seq, replace(maps, flow=VelocityField(v, inflow=False)))
-    moments, _ = echo_moments(seq, 3.0)
+    # Gradients integrated from the text of the file, with the moment of every sample.
+    text = write_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=20.0, te_ms=6.0,
+        flip_deg=20.0, dummies=0,
+    )  # fmt: skip
+    moments = readouts(text)[1].reshape(-1, 3)
     cell = FOV / N / maps.oversample
     at = lambda i: -(N // 2 + 0.5) * FOV / N + (i + 0.5) * cell  # noqa: E731
     cy, cx = np.nonzero(keep.cpu().numpy())
     r = np.stack([at(cx), at(cy), np.zeros(len(cx))], 1) * 1e-3
     vel = v.cpu().numpy()[:, cy, cx].T.astype(np.float64) * 1e-2
     k = np.asarray(still.k)
-    line = np.repeat(np.arange(len(still.samples)), still.samples)
     # T2 decays during the readout; all cells alike, so it is one factor per sample.
     rest = np.exp(-2j * np.pi * k @ r.T - np.asarray(still.t_s)[:, None] / 0.004)
-    moving = rest * np.exp(-2j * np.pi * (moments[line] @ vel.T))
+    moving = rest * np.exp(-2j * np.pi * (moments @ vel.T))
     static = still.signal.cpu().numpy()[0]
     scale = np.vdot(rest.sum(1), static) / np.vdot(rest.sum(1), rest.sum(1))
     top = np.abs(static).max()

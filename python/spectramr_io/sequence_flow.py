@@ -2,7 +2,7 @@ r"""The ``phase_contrast`` family: ``gradient_echo`` with a velocity-encoding gr
 
 One file is one encoding. A pair of lobes of opposite area after the excitation changes the first
 moment ``M1 = int g t dt`` of an axis and no other moment. A spin of velocity ``v`` gathers
-``-2 pi v M1`` (``blood_flow.echo_moments``), so two files whose moments differ by ``-1 / (2 venc)``
+``-2 pi v M1`` (``flow_moments.echo_moments``), so two files whose moments differ by ``-1 / (2 venc)``
 differ in phase by ``pi v / venc``:
 
 * ``venc_reference="compensated"``: the lobes of ``venc_state="reference"`` null ``M1`` of all three
@@ -10,6 +10,9 @@ differ in phase by ``pi v / venc``:
   phase encoding); ``"encoded"`` does the same and adds ``-1 / (2 venc)`` on ``venc_axis``.
 * ``venc_reference="opposite"``: ``+1 / (4 venc)`` (reference) and ``-1 / (4 venc)`` (encoded) are
   added on ``venc_axis``; nothing is compensated.
+
+``partitions`` makes it the 3-D acquisition of ``gradient_echo``; the central line is then that of the
+central partition, and off it ``z`` keeps the moment of the partition encoding.
 
 The moments are those of the played gradients, and the lobes are the shortest that every encoding
 of the same settings fits in, so all files share their timing.
@@ -32,12 +35,13 @@ _AXES = "xyz"
 
 def _trial(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
     """``M1`` (cycles s / m) at the central echo with the lobes' time left empty."""
-    from spectramr_io.blood_flow import echo_moments
+    from spectramr_io.flow_moments import echo_moments
 
     w = Writer(Geometry(**{**g.__dict__, "matrix": (2, g.matrix[1])}))
     w.after_excitation = lambda: w.wait(2 * lobe_us, "venc_cm_s")
+    # Of two lines, and of two partitions, the second is the centre.
     _gradient_echo(w, dummies=0, **timing)
-    return echo_moments(read_pulseq(w.text("trial").encode()), 3.0)[0][1]
+    return echo_moments(read_pulseq(w.text("trial").encode()), 3.0)[0][-1]
 
 
 def _added(moment: np.ndarray, venc: float, axis: int, reference: str) -> dict[str, np.ndarray]:
@@ -92,9 +96,10 @@ def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timi
 def _phase_contrast(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, venc_cm_s: float,
     venc_axis: str = "z", venc_state: str = "encoded", venc_reference: str = "compensated",
-    dummies: int | None = None, rf_spoil_deg: float = 117.0,
+    dummies: int | None = None, rf_spoil_deg: float = 117.0, partitions: int | None = None,
 ) -> None:  # fmt: skip
-    """A spoiled gradient echo of one slice with velocity encoding (``sequence_flow``)."""
+    """A spoiled gradient echo of a slice or, with ``partitions``, a slab with velocity encoding
+    (``sequence_flow``)."""
     if not (math.isfinite(venc_cm_s) and venc_cm_s > 0):
         raise ValueError(f"venc_cm_s must be positive, got {venc_cm_s}")
     for name, value, known in (
@@ -105,9 +110,11 @@ def _phase_contrast(
         if value not in known:
             raise ValueError(f"unknown {name} {value!r}; known: {list(known)}")
     timing = {"tr_ms": tr_ms, "te_ms": te_ms, "flip_deg": flip_deg, "rf_spoil_deg": rf_spoil_deg}
+    # The moment of the central echo does not depend on how many partitions there are.
+    trial = timing if partitions is None else {**timing, "partitions": 2}
     try:
         us, areas = _lobes(
-            w.g, venc_cm_s * 1e-2, _AXES.index(venc_axis), venc_state, venc_reference, timing
+            w.g, venc_cm_s * 1e-2, _AXES.index(venc_axis), venc_state, venc_reference, trial
         )
     except ValueError as err:
         if "te_ms" not in str(err) and "venc_cm_s" not in str(err):
@@ -123,4 +130,4 @@ def _phase_contrast(
             w.move(us, "venc_cm_s", x=x, y=y, z=z)
 
     w.after_excitation = lobes
-    _gradient_echo(w, dummies=dummies, **timing)
+    _gradient_echo(w, dummies=dummies, partitions=partitions, **timing)

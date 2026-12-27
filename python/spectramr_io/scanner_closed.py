@@ -20,7 +20,7 @@ from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors,
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import echo_amplitude, read_cartesian, refuse, refuse_unsteady
 
-__all__ = ["noisy", "scan_volume"]
+__all__ = ["noisy", "scan_flows", "scan_volume"]
 
 
 def _kspace(
@@ -153,6 +153,7 @@ def _run(
     threads: int | None,
     ideal_spoiling: bool = False,
     lines: Sequence[int] | None = None,
+    flows: Sequence[Any] = (),
 ) -> tuple[Any, dict, float, tuple[int, float]]:
     """``((coil, line, nx) k-space, what read_cartesian found, noise level of a sample, (transforms,
     error) of scanner_lines)``."""
@@ -215,11 +216,20 @@ def _run(
         )
     else:
         kspace = _kspace(a, layers, (coils, b0, b1), spread=spread, amplitude=amplitude, **given)
+    moved = None
+    if flows:
+        from spectramr_io.scanner_flow import closed_changes
+
+        moved = closed_changes(
+            seq, a, layers, (coils, b0, b1), scanner, flows, spread=spread,
+            per_line=_per_line(scanner), **given,
+        )  # fmt: skip
+        moved = [kspace + change for change in moved]
     level, size = noise
     gain = 1.0 / (level * math.sqrt(size * a["dwell"]))
     if noise_seed is not None:
         kspace = noisy(kspace.flatten(1), gain, noise_seed, threads).reshape(kspace.shape)
-    return kspace, a, gain, tuple(found)
+    return kspace if moved is None else moved, a, gain, tuple(found)
 
 
 def _per_line(scanner: Any) -> bool:
@@ -253,6 +263,7 @@ def scan_volume(
     threads: int | None = None,
     ideal_spoiling: bool = False,
     lines: Sequence[int] | None = None,
+    flow: Any = None,
 ) -> Any:
     """``play_volume`` in closed form: the same arguments, and a ``Played`` of the same samples.
 
@@ -262,8 +273,31 @@ def scan_volume(
     error; otherwise both are 0.
     A sequence whose transverse magnetisation survives its TR is refused (a short-TR gradient echo);
     ``ideal_spoiling=True`` gives it the signal of a perfectly spoiled one, which is not what a
-    played or measured sequence does.
+    played or measured sequence does. ``flow`` is that of ``play_volume``, of a gradient echo.
     """
+    return _volumes(
+        seq, layers, scanner, [flow], [noise_seed], matrix=matrix, slab_mm=slab_mm,
+        t2_prime_ms=t2_prime_ms, offset_mm=offset_mm, threads=threads,
+        ideal_spoiling=ideal_spoiling, lines=lines,
+    )[0]  # fmt: skip
+
+
+def scan_flows(
+    seq: PulseqSequence, layers: Sequence[Any], scanner: Any, flows: Sequence[Any],
+    noise_seeds: Sequence[int | None], **scan: Any,
+) -> list[Any]:  # fmt: skip
+    """``scan_volume`` for each of ``flows``, which share their cells, such as the heart phases of a
+    gated scan. The object at rest is scanned once."""
+    return _volumes(seq, layers, scanner, flows, noise_seeds, **scan)
+
+
+def _volumes(
+    seq: PulseqSequence, layers: Sequence[Any], scanner: Any, flows: Sequence[Any],
+    noise_seeds: Sequence[int | None], *, matrix: tuple[int, int, int], slab_mm: float,
+    t2_prime_ms: Any = None, offset_mm: float = 0.0, threads: int | None = None,
+    ideal_spoiling: bool = False, lines: Sequence[int] | None = None,
+) -> list[Any]:  # fmt: skip
+    """``scan_volume`` for each of ``flows``; ``[None]`` is the object at rest."""
     import numpy as np
 
     from spectramr_io.scanner_twin import Played, _convert
@@ -271,28 +305,38 @@ def scan_volume(
 
     if not isinstance(ideal_spoiling, bool):
         raise TypeError(f"scan_volume: ideal_spoiling must be a bool, got {ideal_spoiling!r}")
-    if lines is not None and noise_seed is not None:
+    if lines is not None and any(seed is not None for seed in noise_seeds):
         raise ValueError("scan_volume: the noise is that of a whole scan; add it after the lines")
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
     layers, _, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     first = layers[0]
     dz = float(first.slice_mm)
+    flowing = [f for f in flows if f is not None]
+    if flowing:
+        from spectramr_io.scanner_flow import check_flow
+
+        if len(flowing) != len(flows) or len(flows) != len(noise_seeds):
+            raise ValueError("scan_flows: give a flow and a noise seed (or None) for every scan")
+        check_flow(seq, layers, scanner, flowing, voxel)
     coils = _coils(scanner, first, (len(layers), *first.pd.shape), (ny, nx), threads)
     kspace, a, std, (states, dropped) = _run(
         seq, layers, scanner, matrix=(ny, nx), z_mm=z, layer_mm=dz, voxel_mm=voxel,
         weight=dz / voxel / math.sqrt(nz), scales=scales, coils=coils,
         noise=tuple(_noise_std(seq, first, scanner, matrix, voxel)),
-        noise_seed=noise_seed, t2_prime_ms=t2_prime_ms, threads=threads,
-        ideal_spoiling=ideal_spoiling, lines=lines,
+        noise_seed=None, t2_prime_ms=t2_prime_ms, threads=threads,
+        ideal_spoiling=ideal_spoiling, lines=lines, flows=flowing,
     )  # fmt: skip
-    readouts = len(a["phase"])
-    out = Played(
-        signal=kspace.flatten(1),
-        k=a["k"],
-        t_s=a["t_s"],
-        samples=[nx] * readouts,
-        noise_std=np.full(readouts, std),
-        states=states,
-        dropped=dropped,
-    )
-    return _convert(out, scanner)
+    readouts, scans = len(a["phase"]), []
+    for one, seed in zip(kspace if flowing else [kspace], noise_seeds, strict=True):
+        signal = one.flatten(1)
+        out = Played(
+            signal=signal if seed is None else noisy(signal, std, seed, threads),
+            k=a["k"],
+            t_s=a["t_s"],
+            samples=[nx] * readouts,
+            noise_std=np.full(readouts, std),
+            states=states,
+            dropped=dropped,
+        )
+        scans.append(_convert(out, scanner))
+    return scans

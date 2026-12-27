@@ -106,10 +106,10 @@ crates/spectramr_io/src/core/ismrmrd_heap.rs,133,cpu,impl,R-CORE-059,Variable-le
 crates/spectramr_io/src/core/ismrmrd_matrix.rs,158,cpu,impl,R-CORE-060,Encoded and recon matrix from first XML encoding
 crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisitions of one slice
 crates/spectramr_io/src/core/ismrmrd_xml.rs,285,cpu,owner,R-CORE-060,XML header scalar scanner
-crates/spectramr_io/src/core/jpeg_markers.rs,51,cpu,impl,R-CORE-111,Marker segments of a JPEG or JPEG-LS stream
 crates/spectramr_io/src/core/jcampdx.rs,184,cpu,owner,R-CORE-140,ParaVision parameter file: records and typed getters
 crates/spectramr_io/src/core/jcampdx_tests.rs,79,cpu,test-support,R-CORE-140,JCAMP-DX parser tests
 crates/spectramr_io/src/core/jcampdx_values.rs,136,cpu,impl,R-CORE-140,"Words, strings, structs and runs of one JCAMP-DX value"
+crates/spectramr_io/src/core/jpeg_markers.rs,51,cpu,impl,R-CORE-111,Marker segments of a JPEG or JPEG-LS stream
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
 crates/spectramr_io/src/core/limits.rs,47,shared,owner,R-CORE-012,Allocation bounds from file length
 crates/spectramr_io/src/core/m4raw_split.rs,175,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
@@ -133,9 +133,9 @@ crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
 crates/spectramr_io/src/core/names_texts_tests.rs,162,shared,test-support,R-CORE-096,Byte-for-byte unknown-name refusal texts per parser
-crates/spectramr_io/src/core/nifti.rs,316,cpu,owner,R-CORE-029,NIfTI header parse and layout plan
+crates/spectramr_io/src/core/nifti.rs,328,cpu,owner,R-CORE-029,NIfTI header parse and layout plan
 crates/spectramr_io/src/core/nifti_affine.rs,104,cpu,owner,R-CORE-030,"Slope, zooms and best affine"
-crates/spectramr_io/src/core/nifti_attrs.rs,66,cpu,owner,R-CORE-033,NIfTI header attrs beyond affine
+crates/spectramr_io/src/core/nifti_attrs.rs,68,cpu,owner,R-CORE-033,NIfTI header attrs beyond affine
 crates/spectramr_io/src/core/nifti_bytes.rs,49,cpu,impl,R-CORE-032,NIfTI read from an in-memory buffer
 crates/spectramr_io/src/core/nifti_bytes_tests.rs,62,cpu,test-support,R-CORE-032,Tests of in-memory NIfTI read
 crates/spectramr_io/src/core/nifti_complex.rs,60,cpu,impl,R-CORE-032,Scaled complex NIfTI to complex128
