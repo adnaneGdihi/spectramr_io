@@ -189,15 +189,19 @@ def test_a_beat_that_is_no_whole_number_of_pulses_is_not_rounded(ssfp, mode):
     assert (regular.kspace - listed.kspace).norm() < 1e-6 * regular.kspace.norm()
 
 
-def test_the_pulses_of_a_scan_lie_on_its_readouts_and_go_on_between_its_groups():
-    reads = np.array([0.0, 0.006, 0.012, 0.903, 0.909, 0.915, 0.909])
-    at, which = pulses_of(reads, 0.006, 5)
-    np.testing.assert_allclose(at[which], reads, atol=1e-12)
-    np.testing.assert_allclose(at[:6], np.arange(-5, 1) * 0.006, atol=1e-12)
+@pytest.mark.parametrize("rr_ms", [900.0, 901.5, 903.0, 904.5, 717.0])
+def test_the_pulses_of_a_scan_lie_on_its_readouts_and_go_on_between_its_groups(rr_ms):
+    """Every wait before a group is the same and one to two repetitions, also where RR is half a one off."""
+    groups = np.arange(8)[:, None] * (rr_ms * 1e-3) + np.arange(24) * TR + 0.0123
+    reads = groups[:, ::-1].reshape(-1)
+    at, which = pulses_of(reads, TR, 5)
+    np.testing.assert_allclose(at[which], reads, atol=2e-9)
+    np.testing.assert_allclose(at[:6], 0.0123 + np.arange(-5, 1) * TR, atol=1e-9)
     gaps = np.diff(at)
-    odd = np.abs(gaps - 0.006) > 1e-9
-    assert odd.sum() == 1 and 0.0029 < gaps[odd][0] < 0.0091
-    assert len(at) == 5 + round(0.903 / 0.006) + 3
+    last = np.diff(at)[which.reshape(8, 24).min(1)[1:] - 1]
+    np.testing.assert_allclose(last, last[0], atol=1e-8)
+    assert TR - 1e-8 <= last[0] < 2 * TR
+    assert (np.abs(gaps - TR) > 1e-7).sum() == (0 if abs(last[0] - TR) < 1e-8 else 7)
 
 
 def test_both_methods_have_the_same_blood(ssfp):

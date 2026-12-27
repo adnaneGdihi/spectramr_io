@@ -46,9 +46,9 @@ def beat(
 
 def pulses_of(times_s: Any, tr_s: float, before: int) -> tuple[Any, Any]:
     """When a scan that reads at ``times_s`` has its pulses, from ``before`` of them ahead of the first, and which of them each
-    time is. They go on between two groups of a gated scan; the last wait before a group is not a whole repetition."""
+    time is. They go on between two groups of a gated scan; the last wait before a group is one to two repetitions."""
     times, which = np.unique(np.round(np.asarray(times_s), 9), return_inverse=True)
-    many = np.append(np.maximum(np.round(np.diff(times) / tr_s).astype(int), 1), 1)
+    many = np.append(np.maximum(np.floor(np.diff(times) / tr_s + 1e-6).astype(int), 1), 1)
     first = np.cumsum(many) - many
     step = np.arange(many.sum()) - np.repeat(first, many)
     at = np.repeat(times, many) + step * tr_s

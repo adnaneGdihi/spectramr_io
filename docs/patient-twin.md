@@ -370,7 +370,7 @@ of blood keeps the volume below it, going down as the ventricle fills and up as 
 left it, and blood at equilibrium takes its place. Parcels of equal volume, 512 in the slice, are followed pulse by pulse, all three
 components of their magnetisation and the slice profile included (`balanced_history`, `kernels/parcels.rs`). A regular beat that is a whole number of
 repetitions, in a breath-hold, is one lap that repeats for ever; else every pulse is played from six T1 before the scan, at the times the scan has them
-(`cine_pulses`): a balanced sequence turns the blood from pulse to pulse, so a beat rounded to whole pulses is up to 0.02 of k-space off. Between the groups of a gated scan the pulses go on. The signal of the parcels over that of blood at
+(`cine_pulses`): a balanced sequence turns the blood from pulse to pulse, so a beat rounded to whole pulses is up to 0.02 of k-space off. Between the groups of a gated scan the pulses go on; the last wait before a group is one to two repetitions. The signal of the parcels over that of blood at
 rest multiplies the blood in every line, at its own pulse, and in the true frames (`cine_inflow`), with both methods. No speed is given: it
 follows from the ejection fraction, the rhythm and the filling.
 
@@ -382,7 +382,7 @@ got.record["inflow_gain"]  # of every frame: signal of the blood of the left ven
 Balanced, flip 50 degrees, TR 6 ms, 1.5 T, 8 mm: 1.17 to 1.77 over the frames, k-space 0.16 off that without inflow. A spoiled gradient echo of 20 degrees: 1.4
 to 9.9, 0.37. `states`, `maps` and `still` then have one row for every state and pulse that a frame shows. Checked against closed
 forms of one speed (1e-4, balanced and spoiled) and a plain recursion of its own in double precision (2e-4); 512 parcels, the
-rounding of off-resonance and flip angle, and the few modes that carry the gain are 0.0035 off a much finer cine at most.
+rounding of off-resonance and flip angle, and the few modes that carry the gain are about 0.004 off a much finer cine.
 
 Cost on a V100 for 200 frames, 36 states and 8 coils, without and with it: at 128, steady 0.20 and 0.75 s, stepped 2.8 and 3.2 s; at 192, 0.21 and 0.78 s, 5.9 and
 6.7 s. With maps of B0 and B1 the steady one takes 0.9 s at 128 and 2.1 s at 192, with breathing 1.4 and 2.4 s, most of it to play the blood once for each of about 35 modes of its gain;
@@ -392,7 +392,8 @@ What it leaves out: the speed is the same over each section (`inflow_profile="pl
 profile of the same flow through a round section, blood of one steady speed of 2 to 20 cm/s would be 3 to 5 % darker in the balanced sequence above and 4 to 10 % in
 the spoiled one. Nor is there the jet through the valve, vortices and mixing. The blood of the ventricles alone moves; that of the aorta in the
 slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
-seen in, and gets no phase from its velocity. With eddy
+seen in, and gets no phase from its velocity. The blood of a sequence that is not balanced is ideally spoiled, whatever the file plays: against particles with a phase cycle
+of 117 degrees and the spoiler of the file (TR 8 ms, one patient, one spoiler) its gain is 7 % off (rms) at a flip angle of 12 degrees and 17 % at 20 degrees. With eddy
 currents the blood takes the mean repetition, not each. Refused by name: `start_up`, a heart that does not beat, a patient without `HeartFunction`, and a balanced sequence with a
 spread of the field within a voxel.
 
