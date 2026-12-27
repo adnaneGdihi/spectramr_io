@@ -1,6 +1,8 @@
-//! Acting on states against the matrices of the same cycles.
+//! Acting on states against the matrices of the same cycles, and a series whose fields change.
 
+use super::tests::{T1, T2, continuous, near};
 use super::*;
+use std::f64::consts::PI;
 use std::time::Instant;
 
 const NOE: [f64; 5] = [-1.75, -2.25, -2.75, -3.25, -3.75];
@@ -47,11 +49,11 @@ fn compared(spec: &Spec, sizes: &[[f32; 2]]) -> (f64, f64, f64) {
             b1: &[0.93],
             pools: &pools,
         };
-        let cell = Cell::new(spec, &maps, 0).ok().flatten().unwrap();
+        let mut cell = Cell::new(spec, &maps, 0).ok().flatten().unwrap();
         let mut got = [vec![0f32; spec.images.len()], vec![0f32; spec.images.len()]];
         for ((acts, out), spent) in [true, false].iter().zip(&mut got).zip(&mut spent) {
             let from = Instant::now();
-            cell.run(spec, *acts, out);
+            cell.run(spec, &maps, 0, *acts, out);
             *spent += from.elapsed().as_secs_f64();
         }
         for (a, b) in got[0].iter().zip(&got[1]) {
@@ -94,6 +96,7 @@ fn states_agree_with_the_matrices() {
                         flip_deg: 20.0,
                         steady,
                         images,
+                        fields: vec![],
                     };
                     let (d, fast, dense) = compared(&spec, &sizes);
                     let what = format!("{count} lines {field_t} T {pulses} x {pulse_s} s {steady}");
@@ -110,4 +113,44 @@ fn states_agree_with_the_matrices() {
         }
     }
     assert!(worst.0 < 2e-7, "{worst:?}");
+}
+
+#[test]
+fn the_state_goes_on_where_the_fields_of_the_next_image_differ() {
+    // Without pools: full excitation by the share of B1+ of the image before, recovery, direct
+    // saturation where the next one lies.
+    let spec = Spec {
+        step_s: 1e-9,
+        tr_s: 0.7,
+        fields: vec![0, 1, 0],
+        ..continuous(vec![[2.0, 0.0]; 3])
+    };
+    let maps = |b1| Maps {
+        t1_ms: &[T1],
+        t2_ms: &[T2],
+        pd: &[1.0],
+        ppm: &[0.0],
+        b0_hz: &[0.0, 40.0],
+        b1,
+        pools: &[0.0; 4],
+    };
+    let got = prepare(&spec, &maps(&[1.0, 0.5]), 1).unwrap();
+    let e1 = (-0.7f64).exp();
+    let first = 1.0 - e1;
+    let second = 1.0 - e1 * (1.0 - first * (PI / 4.0).cos());
+    for (g, want) in got.iter().zip([1.0, first, second]) {
+        near(f64::from(*g), want, 1e-7);
+    }
+    let e = prepare(&spec, &maps(&[1.0]), 1).unwrap_err().to_string();
+    assert!(e.contains("the fields 2 rows"), "{e}");
+    let e = prepare(&spec, &maps(&[1.0, f32::NAN]), 1).unwrap_err();
+    assert!(e.to_string().contains("non-finite"), "{e}");
+    for fields in [vec![0, 1], vec![0, 0, 3]] {
+        let e = Spec {
+            fields,
+            ..spec.clone()
+        };
+        let e = e.check().unwrap_err().to_string();
+        assert!(e.contains("each of the 3 images"), "{e}");
+    }
 }

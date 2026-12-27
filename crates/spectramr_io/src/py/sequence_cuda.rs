@@ -1,6 +1,7 @@
 //! CUDA bindings of the sequence engine (`--features cuda`): every argument is a torch tensor
 //! checked for device, contiguity, dtype and size. `spectramr_io.sequence_entries` owns them.
 
+use super::cuda_arg::{at_least, buf};
 use super::plane::err;
 use super::scanner_twin_cuda::ptr;
 use super::sequence::PySequencePlan;
@@ -10,6 +11,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+fn steps(p: &PySequencePlan) -> &cuda::Steps {
+    p.steps.get_or_init(|| cuda::Steps::of(&p.graph))
+}
+
 /// The host tables the kernels read, by name; upload them unchanged.
 #[pyfunction]
 fn gpu_sequence_tables<'py>(
@@ -17,12 +22,13 @@ fn gpu_sequence_tables<'py>(
     plan: &Bound<'py, PySequencePlan>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let p = plan.get();
-    let t = py.detach(|| cuda::tables(&p.program, &p.graph, &p.grid, &p.poses));
+    let t = py.detach(|| cuda::tables(&p.program, &p.graph, steps(p), &p.grid, &p.poses));
     let d = PyDict::new(py);
     d.set_item("nodes", PyArray1::from_vec(py, t.nodes))?;
     d.set_item("routes", PyArray1::from_vec(py, t.routes))?;
     d.set_item("route_b", PyArray1::from_vec(py, t.route_b))?;
     d.set_item("route_bt", PyArray1::from_vec(py, t.route_bt))?;
+    d.set_item("chunks", PyArray1::from_vec(py, t.chunks))?;
     d.set_item("samples", PyArray1::from_vec(py, t.samples))?;
     d.set_item("place", PyArray1::from_vec(py, t.place))?;
     d.set_item("keys", PyArray1::from_vec(py, t.keys))?;
@@ -30,17 +36,33 @@ fn gpu_sequence_tables<'py>(
     Ok(d)
 }
 
-/// The number of complex128 values the scratch `rows` of [`gpu_sequence_play`] must hold.
+/// The bytes the scratch `work` of [`gpu_sequence_play`] must hold for `occupied` cells.
 #[pyfunction]
-fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize {
+#[pyo3(signature = (plan, n_coils, occupied, direct=false))]
+fn gpu_sequence_work(
+    plan: &Bound<'_, PySequencePlan>,
+    n_coils: usize,
+    occupied: usize,
+    direct: bool,
+) -> usize {
     let p = plan.get();
-    cuda::rows_len(&p.program, &p.grid, n_coils.max(1))
+    cuda::work_bytes(
+        &p.program,
+        &p.graph,
+        &p.grid,
+        n_coils.max(1),
+        occupied,
+        direct,
+    )
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
-/// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
+/// [`gpu_sequence_tables`], `at` the cells with a proton density above 0, `amp` and `next` hold
+/// `(states, 3, cells of at)`. `same` is `(rep, of)`, int32: the cells of `rep` alone are followed, and
+/// cell i of `at` evolves as cell `of[i]` of them; its T1, T2, ADC and B1 must be equal. `direct` sums
+/// the cells for every sample: the definition the matrix products are tested against.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None, readouts=None, spread=None))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, same=None, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -51,18 +73,20 @@ fn gpu_sequence_play(
     t2_prime: Option<Bound<'_, PyAny>>,
     coils: &Bound<'_, PyAny>,
     tables: &Bound<'_, PyDict>,
+    at: &Bound<'_, PyAny>,
     amp: &Bound<'_, PyAny>,
     next: &Bound<'_, PyAny>,
     cycles: &Bound<'_, PyAny>,
     coef: &Bound<'_, PyAny>,
-    seen_state: &Bound<'_, PyAny>,
-    rows: &Bound<'_, PyAny>,
+    work: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
+    same: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
     capacity: usize,
     warp: Option<Bound<'_, PyAny>>,
     readouts: Option<Vec<bool>>,
     spread: Option<Bound<'_, PyAny>>,
+    direct: bool,
 ) -> PyResult<()> {
     let p = plan.get();
     p.one_per_readout(readouts.as_deref())?;
@@ -102,14 +126,40 @@ fn gpu_sequence_play(
             ptr(&t, name, device, dtype, len)
         }
     };
-    let routes = cuda::route_rows(&p.graph);
+    // `n` counts all cells, `occupied` those the amplitudes are kept for.
+    let occupied: usize = at.getattr("shape")?.get_item(0)?.extract()?;
+    let steps = steps(p);
+    let routes = steps.rows.len();
     let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
     let seen = p.program.readouts.iter().zip(&p.graph.seen);
     let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
-    let amps = 3 * n * p.graph.held;
+    let evolved: usize = match &same {
+        Some((rep, _)) => rep.getattr("shape")?.get_item(0)?.extract()?,
+        None => occupied,
+    };
+    // These act on a cell by its place, not by its tissue.
+    let placed = warp.is_some() || !p.poses.poses.is_empty() || p.grid.concomitant.is_some();
+    if same.is_some() && (placed || occupied == 0 || evolved == 0) {
+        return Err(PyValueError::new_err(
+            "cells of one tissue differ under motion, a nonlinear gradient or concomitant fields",
+        ));
+    }
+    let amps = 3 * evolved * p.graph.held;
+    let kept = |t: &Bound<'_, PyAny>, name: &str, dtype: &str, len: usize| match occupied {
+        0 => Ok(0),
+        _ => ptr(t, name, device, dtype, len),
+    };
     if capacity == 0 {
         return Err(PyValueError::new_err("capacity must be 1 or more"));
     }
+    let at = kept(at, "at", "int32", occupied)?;
+    let (rep, of) = match &same {
+        Some((rep, of)) => (
+            ptr(rep, "rep", device, "int32", evolved)?,
+            ptr(of, "of", device, "int32", occupied)?,
+        ),
+        None => (at, 0),
+    };
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
@@ -123,6 +173,7 @@ fn gpu_sequence_play(
         routes: table("routes", "int32", 4 * routes)?,
         route_b: table("route_b", "float32", routes)?,
         route_bt: table("route_bt", "float32", 6 * routes)?,
+        chunks: table("chunks", "int32", steps.chunks.len())?,
         warp: warp
             .as_ref()
             .map(|t| ptr(t, "warp", device, "float32", count * 9 * n))
@@ -136,17 +187,19 @@ fn gpu_sequence_play(
             4 * p.graph.keys.iter().map(Vec::len).sum::<usize>(),
         )?,
         poses: table("poses", "float64", 12 * count)?,
-        amp: ptr(amp, "amp", device, "complex64", capacity * amps)?,
-        next: ptr(next, "next", device, "complex64", amps)?,
+        at,
+        occupied,
+        rep,
+        evolved,
+        of,
+        amp: kept(amp, "amp", "complex64", capacity * amps)?,
+        next: kept(next, "next", "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
-        coef: ptr(coef, "coef", device, "float32", 4 * capacity * n)?,
-        seen: ptr(seen_state, "seen_state", device, "complex64", n)?,
-        rows: ptr(
-            rows,
-            "rows",
-            device,
-            "complex128",
-            cuda::rows_len(&p.program, &p.grid, n_coils.max(1)),
+        coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * evolved)?,
+        work: at_least(
+            buf(work, "work", device, Some("|u1"))?,
+            gpu_sequence_work(plan, n_coils, occupied, direct),
+            "work",
         )?,
         status: ptr(status, "status", device, "int32", 1)?,
         out: ptr(
@@ -164,6 +217,7 @@ fn gpu_sequence_play(
         cuda::play(
             prog,
             graph,
+            steps,
             grid,
             poses,
             layers,
@@ -171,6 +225,7 @@ fn gpu_sequence_play(
             n_coils,
             capacity,
             readouts.as_deref(),
+            direct,
             b,
         )
     })
@@ -197,7 +252,7 @@ fn gpu_sequence_noise(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_sequence_tables, m)?)?;
-    m.add_function(wrap_pyfunction!(gpu_sequence_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sequence_work, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_play, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_noise, m)?)
 }

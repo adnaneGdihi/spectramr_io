@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import gpu, velocity_field
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io.blood_flow import BloodFlow, echo_moments
@@ -108,6 +109,22 @@ def test_a_field_of_rest_and_flow_off_are_bit_identical():
     still = played(seq, maps)
     zero = VelocityField(torch.zeros((3, *maps.pd.shape)))
     assert torch.equal(played(seq, replace(maps, flow=zero)).signal, still.signal)
+
+
+def test_many_factors_go_through_more_than_one_play_with_the_same_result(monkeypatch):
+    seq, maps = sequence(dummies=10), patient()
+    v = torch.zeros((2, 3, *maps.pd.shape))
+    v[0, 1, 20:30, 22:36], v[1, 0, 20:30, 22:36] = 60.0, -80.0
+    maps = replace(maps, flow=VelocityField(v, heartbeat=Heartbeat(900.0)))
+    want = played(seq, maps).signal
+    for sets in (1, 3):
+        monkeypatch.setattr(velocity_field, "_SETS", sets)
+        assert torch.equal(played(seq, maps).signal, want), sets
+    with pytest.raises(ValueError, match="share one"):
+        flows = [maps.flow, VelocityField(v.clone(), frame=1)]
+        velocity_field.flowing_frames(
+            partial(play, matrix=(N, N)), seq, maps, SCANNER, flows, [None, None]
+        )
 
 
 @pytest.mark.parametrize("anatomy", ["abdomen", "heart"])
