@@ -258,6 +258,35 @@ along kz; layers do not interact. The result is scaled for an orthonormal 3-D tr
 is uniform in z within a layer, and the slab is excited uniformly unless a `slice_profile` is set.
 `lines` samples some readouts only, without noise.
 
+## Perfect spoiling: `read_pulseq(..., ideal_spoiling=True)`
+
+A spin echo that leaves its phase encoding in place splits what is still transverse into a new state at
+every line. At a TR far below the T2 of fluid (2.2 s) those states multiply: a 64 x 64 spin echo of TE
+20 ms needs 113,574 of them at TR 200 ms and 28,973 at TR 500 ms (`min_amplitude=1e-4`; 14,650 and 2,727
+at `1e-3`), and more than 4096 are refused.
+
+A sequence read with `ideal_spoiling=True` (also `sequence_encoding.encode`) is played as if nothing
+transverse were left when an excitation starts, on the CPU and CUDA and with both methods. It is an
+assumption, which `seq.ideal_spoiling` records; no scanner does it. Refocusing pulses change nothing, so
+the echoes of an imperfect one stay, and so does what it stored along z. The same spin echo then needs
+fewer than 100 states. Off, every play is what it was to the bit.
+
+Checked on 16 x 16 and 8 x 8 spin echoes (TE 20 ms, B1 0.8, 1 and 1.2; none, a gradient delay, a step
+of 4 degrees and 3 mm, both), fluid in brain, relative L2 difference:
+
+| TR | from a play whose spoilers all differ, so that no echo of an earlier excitation forms | from the sequence as written |
+|---|---|---|
+| 200 ms | up to 1.6e-3 | 0.33 to 0.70 |
+| 300 ms | up to 8.6e-4 | 0.22 to 0.42 |
+| 500 ms | up to 4.0e-4 | 0.14 to 0.18 |
+| 1000 ms | up to 1.3e-5 | 0.07 to 0.09 |
+
+The second column is the size of the assumption: equal spoilers refocus the signal of earlier lines into
+later ones. At nominal B1 it is the closed form of `scan` to 1.2e-5. At another B1 the two differ (TR 200
+ms, B1 0.8: 0.1 to 0.2; TR 2000 ms: 0.02), because `scan` also leaves out what a refocusing pulse stores
+along z and the equal crushers of the next repetition bring back; with crushers that differ they agree to
+1.5e-5 there too.
+
 ## Closed form of a spoiled acquisition
 
 `scanner_closed.scan_volume` takes the arguments of `play_volume` for a Cartesian spin echo or

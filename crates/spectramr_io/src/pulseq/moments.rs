@@ -213,6 +213,7 @@ pub fn moments(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Program
             flip_deg: pulse.flip_deg,
             phase_rad: (pulse.phase_rad + phase(r.offset, field_t)).rem_euclid(TAU),
             dt_s: sec(t1 - t0),
+            spoiled: e.spoiled_after(s, i),
             q: moment(&mut cursor, t1 as f64),
             m1,
             b,

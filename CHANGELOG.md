@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `read_pulseq` and `sequence_encoding.encode` take `ideal_spoiling=True`: a play of the sequence drops the
+  transverse magnetisation left at each excitation, on the CPU and CUDA. A spin echo of short TR, which
+  needed more than the 4096 states of the phase graph, can then be played. Off by default, and plays
+  without it are unchanged. See `docs/scanner-twin.md`.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.
