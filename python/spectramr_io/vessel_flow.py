@@ -118,6 +118,25 @@ def waveform(vessel: Vessel, share: float) -> float:
     return vessel.diastolic_cm_s
 
 
+def speed_table(maps: Any, speeds: Mapping[str, Vessel] | None) -> tuple[dict[str, Vessel], dict]:
+    """The :class:`Vessel` of every name, and what a record says of it: :data:`VESSELS` times what the heart of
+    ``maps`` ejects over the same heart in health (``heart_function.stroke_share``), but for the ``speeds`` that the
+    caller gives."""
+    from spectramr_io.heart_function import stroke_share
+
+    given, share = dict(speeds or {}), stroke_share(maps)
+    if share == 1.0:
+        return VESSELS | given, {}
+    slower = {
+        name: replace(
+            v, systolic_cm_s=share * v.systolic_cm_s, diastolic_cm_s=share * v.diastolic_cm_s,
+            reversal_cm_s=share * v.reversal_cm_s,
+        )
+        for name, v in VESSELS.items()
+    }  # fmt: skip
+    return slower | given, {"stroke_share": share, "speeds_given": sorted(given)}
+
+
 def turning(table: Mapping[str, Vessel], names: Iterable[str]) -> dict:
     """``{"reversal_cm_s": ...}`` of the ``triphasic`` ones among ``names``, for a record."""
     back = {n: table[n].reversal_cm_s for n in names if table[n].shape == "triphasic"}
@@ -273,7 +292,7 @@ def vessel_velocity(
 ) -> VelocityField:
     """The velocity of the blood of ``maps``, ``frames`` frames over a beat, on their device.
     ``profile`` is ``laminar`` (``1 - (r/R)^2`` of the axis speed) or ``plug``. ``speeds`` replaces
-    entries of :data:`VESSELS`. Use ``dataclasses.replace(maps, flow=...)``; ``.record`` states what was used.
+    entries of :data:`VESSELS`, which follow the stroke volume of a heart with a ``HeartFunction``. Use ``dataclasses.replace(maps, flow=...)``; ``.record`` states what was used.
     ``turbulence`` spreads the velocities behind the stenosis of a vessel along a path or of a net; a slice through
     a disc is at the throat, where there is none."""
     import torch
@@ -282,7 +301,7 @@ def vessel_velocity(
         raise ValueError(f"vessel_velocity: profile {profile!r} is not 'laminar' or 'plug'")
     if not isinstance(frames, int) or frames < 1:
         raise ValueError(f"vessel_velocity: frames must be a positive int, got {frames!r}")
-    table, own_paths = VESSELS | dict(speeds or {}), maps.record.get("vessel_paths", {})
+    (table, ejected), own_paths = speed_table(maps, speeds), maps.record.get("vessel_paths", {})
     paths = {**own_paths, **maps.record.get("vessel_nets", {})}
     if unknown := sorted(set(speeds or {}) - set(VESSELS) - set(paths)):
         raise ValueError(f"vessel_velocity: unknown vessels {unknown}; known: {sorted(VESSELS)}")
@@ -340,7 +359,7 @@ def vessel_velocity(
         for n in (*names, *paths)
     }
     record = {"status": "assumption", "profile": profile, "vessels": used}
-    record |= turning(table, used)
+    record |= turning(table, used) | ejected
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.peak_cm_s]
     if along is not None:

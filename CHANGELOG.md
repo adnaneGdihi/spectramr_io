@@ -11,6 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `vessel_flow(walls=Walls())`: arteries that widen with every beat by published strains, with the blood they take up, a
   volume flow that falls along the vessel by it, and an inflow history that follows the wall. The truth of
   a volume cine then has a phase axis; `PhaseContrast.volume_flow_ml_s` is the flow through each partition.
+- Speeds that `vessel_flow` and `vessel_velocity` draw follow the stroke volume of a heart with a `HeartFunction`.
 - `turbulence.Turbulence` for `vessel_flow` and `vessel_velocity`: the velocity spread behind a stenosis, the signal it
   costs in slices and volumes, its truth in `PhaseContrast.spread_cm_s`, and the pressure drop over every stenosis.
 - Vessels that branch and join: `vessel_net.VesselNet` (smooth lumen, conserved flow, loops, stenoses that narrow the

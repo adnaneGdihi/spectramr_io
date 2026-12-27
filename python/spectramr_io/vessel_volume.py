@@ -44,6 +44,7 @@ from spectramr_io.vessel_flow import (
     _positions,
     _regions,
     _wall_share,
+    speed_table,
     turning,
     waveform,
 )  # fmt: skip
@@ -275,7 +276,7 @@ def vessel_flow(
         raise ValueError(f"vessel_flow: frames must be a positive int, got {frames!r}")
     layers = _checked(layers)
     ref = layers[len(layers) // 2]
-    paths, table = ref.record.get("vessel_paths", {}), VESSELS | dict(speeds or {})
+    paths, (table, ejected) = ref.record.get("vessel_paths", {}), speed_table(ref, speeds)
     nets = ref.record.get("vessel_nets", {})
     if unknown := sorted(set(speeds or {}) - set(VESSELS) - set(paths) - set(nets)):
         raise ValueError(f"vessel_flow: unknown vessels {unknown}; known: {sorted(table)}")
@@ -329,7 +330,7 @@ def vessel_flow(
         "paths": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()},
         "at_rest": sorted(set(drawn) - set(tubes)), "stack": stack_identity(layers),
     }  # fmt: skip
-    record |= turning(table, tubes)
+    record |= turning(table, tubes) | ejected
     if nets:
         record["nets"] = {n: net.record() | carries[n] for n, net in nets.items()}
     if jet is not None:

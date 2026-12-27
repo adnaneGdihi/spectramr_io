@@ -228,8 +228,9 @@ Without `heart` every render is identical to the bit to what it was. With it:
 
 **What is ejected.** `heart_function.stroke_share(maps)`, also in the truth, is the volume a regular beat ejects over that
 of the same heart in health: 0.5 at half the ejection fraction, 1 when a ventricle 1.26 times as wide makes up for it. The speed that
-`blood_outflow` draws scales with it, and a speed the caller gives stays as given. The velocity of `BloodFlow`
-and of a `VelocityField` is the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
+`blood_outflow` draws scales with it, and a speed the caller gives stays as given. So do the speeds that
+`vessel_velocity` and `vessel_flow` take from `VESSELS`. The velocity of `BloodFlow` and of a `VelocityField` you fill yourself is
+the caller's: multiply it by `stroke_share`, and by `HeartState.stroke` for one beat. That mean speed goes
 with the ejected volume, at a fixed area of the vessel and a fixed time of ejection, is an assumption.
 
 **What is conserved.** The ventricle is an ellipsoid whose radii depend on the angle. With the option it also

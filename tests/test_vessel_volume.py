@@ -341,3 +341,32 @@ def test_refusals():
     ):  # fmt: skip
         with pytest.raises(ValueError, match=match):
             call()
+
+
+def test_drawn_speeds_follow_what_the_heart_ejects():
+    from spectramr_io.heart_function import HeartFunction, stroke_share
+
+    path = {"aorta": Path([[30.0, -60.0, -60.0], [30.0, -60.0, 60.0]], 14.0)}
+    got = {}
+    for name, heart in (
+        ("weak", HeartFunction(ejection_fraction=0.3)),
+        ("own", HeartFunction()),
+        ("none", None),
+    ):
+        maps = list(render_volume(
+            pt.PatientSpec("heart", "healthy", 1, heart=heart), matrix=64, fov_mm=320.0, slices=4,
+            slice_mm=6.0, field_t=3.0,
+        ))  # fmt: skip
+        share, tube = stroke_share(maps[0]), vv.paint_vessels(maps, path)
+        flow = vv.vessel_flow(tube, frames=4)
+        slab = vf.vessel_velocity(maps[2], frames=4)
+        given = vv.vessel_flow(tube, frames=4, speeds={"aorta": vf.VESSELS["aorta"]})
+        got[name] = share, flow, slab, given
+    (share, weak, weak_slab, given), (one, own, own_slab, _), (_, none, none_slab, _) = got.values()
+    print("stroke share", share)
+    assert share < 0.8 and one == 1.0 and weak.record["stroke_share"] == share
+    assert np.allclose(weak.waves_cm_s, share * own.waves_cm_s) and "stroke_share" not in own.record
+    assert np.array_equal(given.waves_cm_s, own.waves_cm_s), "a speed that is given stays"
+    assert np.array_equal(own.waves_cm_s, none.waves_cm_s)
+    top = lambda f: float(f.velocity_cm_s.abs().max())  # noqa: E731
+    assert top(weak_slab) == pytest.approx(share * top(own_slab), rel=0.02) and top(none_slab) > 0
