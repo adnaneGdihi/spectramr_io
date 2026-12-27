@@ -32,6 +32,11 @@ impl Shape {
         (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
     }
 
+    /// The last two dims of the method's array `name`, the plane of one that has at least two.
+    pub fn plane_of(&self, name: &str) -> Option<&[usize]> {
+        self.array(name).map(|d| &d[d.len() - 2..])
+    }
+
     /// Samples per coil and frame where `m` takes data off the grid.
     pub fn samples(&self, m: &SolverMeta) -> Option<usize> {
         samples(m, self.array("trajectory"))

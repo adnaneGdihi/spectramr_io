@@ -7,10 +7,12 @@ import numpy as np
 import pytest
 import torch
 from _twin_helpers import image, uniform_maps
+from spectramr_io import _native
+from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
-from spectramr_io.sequence_library import families, family_options, write_sequence
+from spectramr_io.sequence_library import families, family_options, parsed_sequence, write_sequence
 
 N, FOV = 32, (224.0, 224.0)
 GEOMETRY = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
@@ -43,8 +45,8 @@ def centre(family, maps, **options):
 
 
 def test_every_family_covers_the_grid_once_with_its_stated_timing():
-    assert set(OPTIONS) == set(families())
-    for family in families():
+    assert set(OPTIONS) == set(families()) - {"radial", "spiral"}  # test_sequence_noncartesian
+    for family in sorted(OPTIONS):
         code = encode(written(family))
         assert code.sequence.signature == "verified", family
         samples = torch.arange(len(code.k), dtype=torch.float32)[None].to(torch.complex64)
@@ -103,8 +105,8 @@ def test_the_signals_follow_their_closed_forms():
 
 
 def test_what_a_family_cannot_play_is_refused_by_name():
-    with pytest.raises(ValueError, match=r"unknown sequence family 'spiral'"):
-        write_sequence("spiral")
+    with pytest.raises(ValueError, match=r"unknown sequence family 'rosette'"):
+        write_sequence("rosette")
     with pytest.raises(ValueError, match=r"gradient_echo has no option \['ti_ms'\]"):
         written("gradient_echo", ti_ms=100.0)
     assert "ti_ms" in family_options("inversion_recovery")
@@ -156,3 +158,28 @@ def test_a_kept_placement_is_not_changed_by_its_caller():
     mask.zero_()
     again, kept = played_kspace(signal, code, (N, N), FOV)
     assert torch.equal(first, again) and kept.all()
+
+
+@pytest.mark.parametrize("family", sorted(OPTIONS))
+def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
+    native = read_pulseq(written(family).encode()).native
+    pulses = _native.sequence_pulses(native)
+    roles = _native.sequence_pulse_roles(native)
+    assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
+    refocused = {"spin_echo", "fast_spin_echo", "inversion_recovery"}
+    assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)
+
+
+def test_a_parsed_sequence_is_kept_per_option_and_not_changed_by_its_caller():
+    options = GEOMETRY | OPTIONS["gradient_echo"]
+    first = parsed_sequence("gradient_echo", dummies=1, **options)
+    again = parsed_sequence("gradient_echo", dummies=1, **options)
+    assert again.native is first.native
+    assert first == read_pulseq(written("gradient_echo", dummies=1).encode())
+    first.definitions["FOV"] = "changed"
+    assert parsed_sequence("gradient_echo", dummies=1, **options) == again
+    other = parsed_sequence("gradient_echo", dummies=2, **options)
+    assert other.native is not again.native and other.md5 != again.md5
+    # Equal to 1 as a key, and refused by the family.
+    with pytest.raises(ValueError, match="dummies"):
+        parsed_sequence("gradient_echo", dummies=True, **options)

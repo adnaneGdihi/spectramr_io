@@ -30,6 +30,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept
 from spectramr_io.patient_motion import END_SYSTOLE, Heartbeat, in_systole
 from spectramr_io.tissue_maps import Slab, slab
 
@@ -130,19 +131,28 @@ def inflow_ratio(
     return np.where(moving, (r * body + last * edge) / steady, 1.0)
 
 
+_MOMENTS = Kept(32)
+
+
 def echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[dict]]:
     """``((readout, 3), pulses)``: ``int g_eff(t) t dt`` (cycles s / m) from the excitation to the
-    middle sample of each readout, and the RF pulses of ``seq``. A spin of velocity ``v`` has
-    gathered ``-2 pi v . moment`` there."""
-    pulses = _native.sequence_pulses(seq.native)
-    periods, readouts = _native.sequence_periods(seq.native, float(field_t))
+    middle sample of each readout, and whether each RF pulse of ``seq`` is an ``excitation`` and
+    ``refocusing``. A spin of velocity ``v`` has gathered ``-2 pi v . moment`` there."""
+    field_t = float(field_t)
+    out, roles = _MOMENTS.of(seq.native, field_t, lambda: _echo_moments(seq, field_t))
+    return out.copy(), [{"excitation": e, "refocusing": r} for e, r in roles]
+
+
+def _echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[tuple[bool, bool]]]:
+    roles = _native.sequence_pulse_roles(seq.native)
+    periods, readouts = _native.sequence_periods(seq.native, field_t)
     of_period: list[list[int]] = [[] for _ in periods]
     for i, r in enumerate(readouts):
         of_period[r["period"]].append(i)
     out = np.zeros((len(readouts), 3))
     q, moment, time = np.zeros(3), np.zeros(3), 0.0
-    for pulse, period, inside in zip(pulses, periods, of_period, strict=True):
-        if pulse["refocusing"]:
+    for (_, refocusing), period, inside in zip(roles, periods, of_period, strict=True):
+        if refocusing:
             q, moment = -q, -moment
         else:  # an excitation or a preparation starts anew
             q, moment, time = np.zeros(3), np.zeros(3), 0.0
@@ -154,16 +164,16 @@ def echo_moments(seq: Any, field_t: float) -> tuple[np.ndarray, list[dict]]:
         dt, total = period["dt_s"], np.asarray(period["q"])
         moment = moment + time * total + dt * total - np.asarray(period["m1"])
         q, time = q + total, time + dt
-    return out, pulses
+    return out, roles
 
 
 def _balanced(seq: Any, field_t: float, voxel_mm: float) -> bool:
     """Whether every repetition but the last has no net gradient moment."""
-    pulses = _native.sequence_pulses(seq.native)
+    roles = _native.sequence_pulse_roles(seq.native)
     periods, _ = _native.sequence_periods(seq.native, float(field_t))
     nets: list[np.ndarray] = []
-    for pulse, period in zip(pulses, periods, strict=True):
-        if pulse["excitation"]:
+    for (excitation, _), period in zip(roles, periods, strict=True):
+        if excitation:
             nets.append(np.zeros(3))
         if nets:
             nets[-1] += np.asarray(period["q"])

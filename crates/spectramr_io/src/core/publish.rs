@@ -52,17 +52,22 @@ fn host() -> String {
     name.split('.').next().unwrap_or("host").to_owned()
 }
 
-fn token() -> Result<String> {
+/// Sixteen bytes from the kernel's random source.
+pub(super) fn random16() -> Result<[u8; 16]> {
     let mut b = [0u8; 16];
     // SAFETY: `b` is writable for its length.
     let n = unsafe { libc::getrandom(b.as_mut_ptr().cast(), b.len(), 0) };
     if n != b.len() as isize {
         return Err(Error::Io(format!(
-            "getrandom for the temp name failed: {}",
+            "getrandom failed: {}",
             io::Error::last_os_error()
         )));
     }
-    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+    Ok(b)
+}
+
+fn token() -> Result<String> {
+    Ok(random16()?.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 /// The unique temp sibling of `path` (the owner's `_temp_sibling`).
@@ -80,7 +85,7 @@ fn io_err(what: &str, path: &Path, e: io::Error) -> Error {
     Error::Io(format!("{what} {}: {e}", path.display()))
 }
 
-/// A written temp sibling of `path`, fsynced but for [`publish_checked`]. Dropping it removes the
+/// A written temp sibling of `path`, a file (fsynced but for [`publish_checked`]) or a folder. Dropping it removes the
 /// temp (a panic in the encoder included) unless [`Staged::commit`] renamed it.
 struct Staged<'p> {
     temp: PathBuf,
@@ -91,7 +96,10 @@ struct Staged<'p> {
 impl Drop for Staged<'_> {
     fn drop(&mut self) {
         if !self.published {
-            let _ = fs::remove_file(&self.temp);
+            let _ = match self.temp.is_dir() {
+                true => fs::remove_dir_all(&self.temp),
+                false => fs::remove_file(&self.temp),
+            };
         }
     }
 }
@@ -160,6 +168,23 @@ pub fn publish_pair(
     let h = stage(head, write_head, true)?;
     stage(data, write_data, true)?.commit()?;
     h.commit()
+}
+
+/// A folder published whole: `write` fills a hidden sibling, fsyncing its files itself, which is
+/// then renamed onto `path`, a missing or empty folder.
+pub fn publish_dir<T>(path: &Path, write: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let io = |at: &Path, e| Error::Io(format!("{}: {e}", at.display()));
+    let temp = temp_sibling(path)?;
+    fs::create_dir_all(&temp).map_err(|e| io(&temp, e))?;
+    let mut staged = Staged {
+        temp,
+        path,
+        published: false,
+    };
+    let done = write(&staged.temp)?;
+    fs::rename(&staged.temp, path).map_err(|e| io(path, e))?;
+    staged.published = true;
+    Ok(done)
 }
 
 /// A writer that counts the bytes it passes on and, for a zip member, their CRC-32 (a `u64`

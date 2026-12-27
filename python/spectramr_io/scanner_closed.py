@@ -197,9 +197,9 @@ def _run(
     if scales is None:
         scales = [[1.0, 1.0]] * len(layers)
     else:
-        pulses = _native.sequence_pulses(seq.native)
-        exc = next(i for i, p in enumerate(pulses) if p["excitation"])
-        ref = next((i for i, p in enumerate(pulses) if p["refocusing"]), exc)
+        roles = _native.sequence_pulse_roles(seq.native)
+        exc = next(i for i, (excites, _) in enumerate(roles) if excites)
+        ref = next((i for i, (_, refocuses) in enumerate(roles) if refocuses), exc)
         scales = [[float(row[exc]), float(row[ref])] for row in scales]
     given = {
         "matrix": matrix, "z_mm": z_mm, "layer_mm": layer_mm, "weight": weight, "scales": scales,

@@ -1,11 +1,11 @@
 //! Python bindings of `pulseq`: a parsed sequence with its timeline, and the spin-echo writer.
 
 use super::super::pulseq::{
-    Axis, Sequence, SpinEchoProtocol, Timeline, read, timeline, write_spin_echo,
+    Axis, Sequence, SpinEchoProtocol, Timeline, gradients, read, timeline, write_spin_echo,
 };
 use super::plane::err;
 use numpy::ndarray::Array2;
-use numpy::{IntoPyArray, PyArray1};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 
@@ -45,6 +45,21 @@ impl PySeq {
     #[getter]
     fn duration_s(&self) -> f64 {
         self.seq.duration_s()
+    }
+
+    /// `(n, 3)` gradients in Hz/m at `start_s + i dt_s`.
+    fn gradients<'py>(
+        &self,
+        py: Python<'py>,
+        start_s: f64,
+        dt_s: f64,
+        n: usize,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let g = py
+            .detach(|| gradients(&self.seq, start_s, dt_s, n))
+            .map_err(err)?;
+        let flat = Array2::from_shape_vec((n, 3), g.into_flattened());
+        Ok(flat.expect("three values per sample").into_pyarray(py))
     }
 
     /// One dict per ADC event in play order.

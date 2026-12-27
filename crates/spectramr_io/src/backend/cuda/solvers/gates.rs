@@ -24,6 +24,7 @@ pub(in crate::backend::cuda) fn modules() -> impl Iterator<Item = &'static Modul
         krylov::MODULES,
         qmri_smooth::MODULES,
         sparsity::MODULES,
+        contrast::MODULES,
         stencil::MODULES,
     ]
     .into_iter()
@@ -53,6 +54,7 @@ pub(in crate::backend::cuda) fn precision() -> impl Iterator<Item = Row> {
         krylov::PRECISION,
         qmri_smooth::PRECISION,
         sparsity::PRECISION,
+        contrast::PRECISION,
         stencil::PRECISION,
     ]
     .into_iter()

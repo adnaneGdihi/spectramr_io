@@ -121,6 +121,7 @@ def _attr_image(tmp_path, version):
     h.set_dim_info(freq=0, phase=1, slice=2)
     h["slice_code"] = 2
     h["slice_duration"] = 0.04
+    h["slice_start"], h["slice_end"] = 1, 4
     h.set_zooms((1.5, 1.5, 3.0, 2.5))
     h["qform_code"] = 1
     h["sform_code"] = 2
@@ -144,6 +145,7 @@ def test_header_attrs_match_nibabel(tmp_path, version):
     assert tuple(meta["dim_info"]) == hdr.get_dim_info()
     assert meta["slice_code"] == int(hdr["slice_code"])
     assert meta["slice_duration"] == pytest.approx(float(hdr["slice_duration"]))
+    assert (meta["slice_start"], meta["slice_end"]) == (1, 4)
     assert meta["tr"] == pytest.approx(float(hdr.get_zooms()[3]))
     assert meta["qform_code"] == int(hdr["qform_code"])
     assert meta["sform_code"] == int(hdr["sform_code"])

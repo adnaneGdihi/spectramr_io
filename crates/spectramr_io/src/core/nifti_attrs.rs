@@ -58,6 +58,8 @@ pub fn header_attrs(h: &Header, extensions: &[(i64, i64)]) -> Attrs {
         ("dim_info".into(), dim_info(h.dim_info)),
         ("slice_code".into(), Attr::Int(h.slice_code)),
         ("slice_duration".into(), Attr::Float(h.slice_duration)),
+        ("slice_start".into(), Attr::Int(h.slice_start)),
+        ("slice_end".into(), Attr::Int(h.slice_end)),
         ("tr".into(), tr),
         ("qform_code".into(), Attr::Int(h.qform_raw)),
         ("sform_code".into(), Attr::Int(h.sform_raw)),

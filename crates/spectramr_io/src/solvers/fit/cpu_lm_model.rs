@@ -7,6 +7,14 @@ pub type Theta = [f64; MAX_LM];
 pub type Carry = [f64; 2];
 pub type Normal = [[f64; MAX_P]; MAX_P];
 
+/// The first four of a [`Theta`], the rest 0.
+#[inline(always)]
+pub fn wide(v: [f64; 4]) -> Theta {
+    let mut t = [0.0; MAX_LM];
+    t[..4].copy_from_slice(&v);
+    t
+}
+
 /// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
 pub trait Model: Copy + Sync {
     const P: usize;

@@ -19,7 +19,7 @@ crates/spectramr_io/src/plan/read_plan.rs,198,shared,owner,R-SAMP-029,Read-plan 
 crates/spectramr_io/src/plan/read_plan_tests.rs,147,shared,test-support,R-SAMP-029,Planted shapes for read_plan::check.
 crates/spectramr_io/src/plan/rules.rs,35,shared,owner,R-SAMP-027,Plane rules table built from parse-site names.
 crates/spectramr_io/src/plan/spec.rs,319,shared,owner,R-SAMP-026,Checks a serialised PlaneSpec against the listing.
-crates/spectramr_io/src/plan/table.rs,181,shared,owner,R-SAMP-028,"plane_table(): what the plane serves per (area, kind)."
+crates/spectramr_io/src/plan/table.rs,182,shared,owner,R-SAMP-028,"plane_table(): what the plane serves per (area, kind)."
 crates/spectramr_io/src/plan/tests.rs,303,shared,test-support,R-SAMP-026;R-SAMP-028;R-SAMP-027,"Tests of plan table, spec and rules."
 crates/spectramr_io/src/rng/draw.rs,189,cpu,owner,R-SAMP-004,Variable-word-count draws on per-draw sub-streams.
 crates/spectramr_io/src/rng/id.rs,156,cpu,owner,R-SAMP-002,DrawId: the one spelling of a draw key.
@@ -62,7 +62,7 @@ crates/spectramr_io/src/sample/cast_output.rs,231,shared,owner,R-SAMP-018,numpy-
 crates/spectramr_io/src/sample/cast_output_oracle_tests.rs,253,shared,test-support,R-SAMP-018,Oracle element-path tests for output cast.
 crates/spectramr_io/src/sample/cast_output_tests.rs,160,shared,test-support,R-SAMP-018,Output cast tests.
 crates/spectramr_io/src/sample/concat.rs,83,shared,owner,R-SAMP-019,torch.cat of float arrays with promotion.
-crates/spectramr_io/src/sample/geometry.rs,134,shared,owner,R-SAMP-014,"Spacing, origin, orientation from affine."
+crates/spectramr_io/src/sample/geometry.rs,131,shared,owner,R-SAMP-014,"Spacing, origin, orientation from affine."
 crates/spectramr_io/src/sample/image.rs,185,shared,owner,R-SAMP-012,"Image: 4-D array plus affine, kind, domain."
 crates/spectramr_io/src/sample/itk_grid.rs,83,shared,impl,R-SAMP-014,SimpleITK LPS grid and affine round-trip.
 crates/spectramr_io/src/sample/layout.rs,231,shared,owner,R-SAMP-015,"Volume layouts, conversions, complex encodings."

@@ -34,13 +34,17 @@ sio.save("scan.npy", volume)
 first_two = sio.load("scan.npy", selector=(slice(0, 2),)).array    # reads only those slices
 ```
 
-`sio.FORMATS_READ` and `sio.FORMATS_WRITE` list the formats. Three cases need more than a path:
+`sio.FORMATS_READ` and `sio.FORMATS_WRITE` list the formats. These cases need more than a path:
 
 | File | Call |
 |---|---|
 | DICOM series | `sio.load("series_dir")`: pass the directory |
+| DICOM folder of several volumes | `spectramr_io.read.list_dicom("dir")` names them; `sio.load("dir", key="echo1")` |
 | ISMRMRD | `sio.load("k.h5", format="ismrmrd", key="dataset")`: it shares the `.h5` suffix with plain HDF5 |
 | HDF5, `.mat` or `.npz` with several arrays | `sio.load("k.h5", key="kspace")` |
+
+A volume goes out as DICOM with `sio.save("new_dir", array, format="dicom", affine=affine)`; see
+[writers](writers.md#dicom-series) for its axes and for what is copied from a source file.
 
 `save` does not cover HDF5. Use `write_h5`:
 

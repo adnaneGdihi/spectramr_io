@@ -47,6 +47,7 @@ CASES = {
     "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
+    "saturation:prepare": ((X,), {"spec": None}),
     "scanner_twin:noise": ((X, torch.zeros(4)), {"seed": 0}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
@@ -63,6 +64,18 @@ NO_THREADS = {
     "spatial:deform",
     "spatial:mask",
     "spatial:brain",
+    "cleanup:deface",
+    "cleanup:n4",
+    "cleanup:unring",
+    "cleanup:susceptibility",
+    "cleanup:unwarp",
+    "diffusion:kurtosis",
+    "diffusion:response",
+    "diffusion:csd",
+    "diffusion:peaks",
+    "diffusion:noddi",
+    "diffusion:track",
+    "diffusion:track_fod",
 } | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 

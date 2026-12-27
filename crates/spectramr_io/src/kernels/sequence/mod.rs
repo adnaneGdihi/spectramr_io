@@ -15,8 +15,9 @@
 //! States whose largest amplitude over the [`graph::REFERENCES`] falls below `min_amplitude` are
 //! dropped. Gradient delay and eddy currents are in the program (`pulseq::Gradients`), rigid motion
 //! in [`Poses`] and a slice profile in the caller's stack of layers. Not modelled: RF pulse
-//! duration, magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow.
+//! duration, exchange (`kernels/saturation`), perfusion, anisotropic diffusion, flow.
 
+mod amps;
 mod field;
 mod graph;
 mod lanes;

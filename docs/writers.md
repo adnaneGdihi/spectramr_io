@@ -2,6 +2,48 @@
 
 The file writers, their parity and throughput.
 
+## DICOM series
+
+```python
+import spectramr_io as sio
+from spectramr_io.write import write_dicom
+
+array, attrs = sio.load("series_dir")                        # (slice, row, column), LPS affine
+info = write_dicom(
+    "denoised_series", network(array), attrs["affine"],
+    source="series_dir/IM0001.dcm",                          # patient and study; omit for none
+    description="denoised", series_number=901, acquisition=attrs["acquisition"],
+)
+info["max_error"], info["error_bound"]
+```
+
+`write_dicom` (`core/dicom_writer.rs`) writes one MR image (MR Image Storage, explicit VR little
+endian) per slice into a new folder, or one slice to a `.dcm` path. The folder appears complete or not
+at all, and one that holds files is refused. `save(path, array, format="dicom", affine=...)` is the
+same call.
+
+- **Axes.** The array is (slice, row, column) and the affine maps (row, column, slice) to LPS
+  millimetres, as the reader returns them. `write.to_dicom_axes(array, affine)` turns an (x, y, z)
+  array with a RAS affine, as NIfTI readers give, into that form. A sheared affine raises.
+- **Values.** `uint8`, `uint16`, `int16`, and integers that fit 16 bits, are stored exactly. Floats are
+  stored as 16-bit integers with one slope for the volume and intercept 0: `max / 65535` when nothing
+  is negative, else `max |x| / 32767`. No value moves by more than half a slope (`error_bound`), and
+  `max_error` is the largest change found. One bright voxel therefore coarsens the whole volume. NaN,
+  infinite and complex values raise.
+- **Identity.** Without `source` the patient and study elements are empty and the study is new. With
+  it, only the elements listed in `core/dicom_write_tags.rs` are copied: patient, study, frame of
+  reference, patient position and body part. Institution, operator, device, comments and private
+  elements are not. Copying names a patient in the output; this is not a de-identification tool.
+- **Labels.** Every series and image gets a new UID and the image type `DERIVED\SECONDARY\OTHER`,
+  or `M`, `P`, `R` or `I` as the third value for `part=`. `acquisition` takes the names of `attrs["acquisition"]`; nothing is
+  filled in that was not given.
+
+RescaleSlope in an MR image makes it a Standard Extended object, as vendors' own rescaled images are.
+Not written: Enhanced MR, compressed pixels, links to the source images, and window settings. Files
+were read back with pydicom and GDCM; no clinical archive (PACS) or `dciodvfy` has checked them.
+
+References: DICOM PS3.3 A.4, C.7.6.2, C.8.3.1, C.11.1; PS3.5 6.2, B.2.
+
 ## Writers (`core/*_writer.rs`, `py/writers*.rs`, `plane/writers/`, not wired)
 
 One row per feature the Python owners offer (`data/writers/`, `data/nifti_export.py`, the write

@@ -44,8 +44,8 @@ def is_echo_train(seq: PulseqSequence) -> bool:
 
 def _is_echo_train(seq: PulseqSequence) -> bool:
     count = 0
-    for p in _native.sequence_pulses(seq.native):
-        count = 0 if p["excitation"] else count + bool(p["refocusing"])
+    for excitation, refocusing in _native.sequence_pulse_roles(seq.native):
+        count = 0 if excitation else count + refocusing
         if count > 1:
             return True
     return False

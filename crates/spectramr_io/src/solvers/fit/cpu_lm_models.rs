@@ -1,7 +1,7 @@
 //! The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 
 use super::super::space::C32;
-use super::cpu_lm::{Carry, Model, Theta};
+use super::cpu_lm::{Carry, Model, Theta, wide};
 use super::jobs::{MAX_E, MAX_LM, MAX_P};
 use std::f64::consts::TAU;
 
@@ -82,7 +82,7 @@ impl R2StarB0<'_> {
             0.0
         };
         let (cr, ci) = self.amplitude(z, r2, f);
-        *theta = [cr, ci, r2, f];
+        *theta = wide([cr, ci, r2, f]);
         if !theta.iter().all(|v| v.is_finite()) {
             *theta = [0.0; MAX_LM];
             return false;
@@ -117,8 +117,8 @@ impl Model for R2StarB0<'_> {
         let (sin, cos) = (TAU * th[3] * t).sin_cos();
         let (br, bi) = (a * cos, a * sin);
         let (sr, si) = (th[0] * br - th[1] * bi, th[0] * bi + th[1] * br);
-        jac[0] = [br, -bi, -t * sr, TAU * t * -si];
-        jac[1] = [bi, br, -t * si, TAU * t * sr];
+        jac[0] = wide([br, -bi, -t * sr, TAU * t * -si]);
+        jac[1] = wide([bi, br, -t * si, TAU * t * sr]);
         [sr, si]
     }
 
@@ -155,7 +155,7 @@ impl Model for R2StarB0<'_> {
     /// `r2` (1/ms), `f` (Hz), `|c|`, `angle c` (rad).
     fn maps(&self, th: &Theta, scale: f64, maps: &mut Theta) {
         let size = th[0].hypot(th[1]);
-        *maps = [th[2], 1e3 * th[3], scale * size, th[1].atan2(th[0])];
+        *maps = wide([th[2], 1e3 * th[3], scale * size, th[1].atan2(th[0])]);
     }
 
     fn variances(&self, th: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta) {
@@ -163,12 +163,12 @@ impl Model for R2StarB0<'_> {
         let (u, v) = (th[0] / size, th[1] / size);
         let along =
             |x: f64, y: f64| x * x * cov[0][0] + 2.0 * x * y * cov[1][0] + y * y * cov[1][1];
-        *var = [
+        *var = wide([
             cov[2][2],
             1e6 * cov[3][3],
             scale * scale * along(u, v),
             along(-v, u) / (size * size),
-        ];
+        ]);
     }
 }
 
@@ -248,7 +248,7 @@ impl Model for Vfa<'_> {
             let (mut top, mut bottom) = (0.0, 0.0);
             for (m, &s) in z.iter().enumerate() {
                 let unit = self.sample(
-                    &[1.0, theta[1], 0.0, 0.0],
+                    &wide([1.0, theta[1], 0.0, 0.0]),
                     m,
                     &mut Carry::default(),
                     &mut [[0.0; MAX_LM]; 2],
@@ -268,7 +268,7 @@ impl Model for Vfa<'_> {
         let below = 1.0 - e * cos;
         let unit = sin / below;
         let value = th[0] * unit;
-        jac[0] = [unit, -self.tr * e * value * cos / below, 0.0, 0.0];
+        jac[0] = wide([unit, -self.tr * e * value * cos / below, 0.0, 0.0]);
         [value, 0.0]
     }
 
@@ -278,7 +278,7 @@ impl Model for Vfa<'_> {
             true => (1.0 / th[1], scale * th[0] / -(-self.tr * th[1]).exp_m1()),
             false => (f64::INFINITY, f64::INFINITY),
         };
-        *maps = [t1, m0, th[1], 0.0];
+        *maps = wide([t1, m0, th[1], 0.0]);
     }
 
     fn variances(&self, th: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta) {
@@ -289,11 +289,11 @@ impl Model for Vfa<'_> {
         );
         let m0 = da * da * cov[0][0] + 2.0 * da * dr * cov[1][0] + dr * dr * cov[1][1];
         let beyond = |v: f64| if th[1] > 0.0 { v } else { f64::INFINITY };
-        *var = [
+        *var = wide([
             beyond(cov[1][1] / th[1].powi(4)),
             beyond(scale * scale * m0),
             cov[1][1],
             0.0,
-        ];
+        ]);
     }
 }
