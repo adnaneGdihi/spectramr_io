@@ -494,15 +494,15 @@ crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit t
 crates/spectramr_io/src/core/cifti.rs,107,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
 crates/spectramr_io/src/core/convert.rs,40,cpu,impl,R-CORE-008,Sequential byte swap and NIfTI scale wrappers over cast_kernel
-crates/spectramr_io/src/core/dicom.rs,297,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
-crates/spectramr_io/src/core/dicom_acq.rs,176,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
+crates/spectramr_io/src/core/dicom.rs,302,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
+crates/spectramr_io/src/core/dicom_acq.rs,193,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,72,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,63,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
 crates/spectramr_io/src/core/dicom_codec.rs,198,cpu,owner,R-CORE-111,"Compressed syntaxes, frame sizes and fragments per frame"
 crates/spectramr_io/src/core/dicom_codec_tests.rs,105,cpu,test-support,R-CORE-111,"Known streams, truncation and corruption of the DICOM decoders"
 crates/spectramr_io/src/core/dicom_elements.rs,120,cpu,owner,R-CORE-043,Named DICOM elements without pixels
 crates/spectramr_io/src/core/dicom_fill.rs,61,cpu,impl,R-CORE-040,Parallel decode of the picked DICOM slices into one buffer
-crates/spectramr_io/src/core/dicom_geometry.rs,182,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
+crates/spectramr_io/src/core/dicom_geometry.rs,201,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
 crates/spectramr_io/src/core/dicom_j2k.rs,83,cpu,impl,R-CORE-111,JPEG 2000 lossless frames over hayro-jpeg2000
 crates/spectramr_io/src/core/dicom_jpeg.rs,70,cpu,impl,R-CORE-111,"JPEG lossless frames over jpeg-decoder, with the checks it lacks"
 crates/spectramr_io/src/core/dicom_jpegls.rs,104,cpu,impl,R-CORE-111,JPEG-LS markers and coding parameters
@@ -510,24 +510,26 @@ crates/spectramr_io/src/core/dicom_jpegls_scan.rs,293,cpu,impl,R-CORE-111,JPEG-L
 crates/spectramr_io/src/core/dicom_label.rs,130,cpu,impl,R-CORE-112,"Image type, part, time position and acquisition number of a frame"
 crates/spectramr_io/src/core/dicom_mosaic.rs,114,cpu,owner,R-CORE-113,Siemens mosaic tiles and their positions
 crates/spectramr_io/src/core/dicom_names.rs,192,cpu,impl,R-CORE-112,Volume names from the factors that differ
+crates/spectramr_io/src/core/dicom_one.rs,56,cpu,owner,R-CORE-115,"One volume or one slice of a DICOM folder for a dataset, its headers kept in the reader cache"
+crates/spectramr_io/src/core/dicom_one_tests.rs,92,cpu,test-support,R-CORE-115,"Slice reads against the volume, and rewritten or added files"
 crates/spectramr_io/src/core/dicom_pixel_at.rs,181,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
 crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,105,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
 crates/spectramr_io/src/core/dicom_pixels.rs,144,cpu,owner,R-CORE-039,"Stored samples to output samples with mask, sign, rescale"
 crates/spectramr_io/src/core/dicom_plan.rs,300,cpu,owner,R-CORE-040,"DICOM read plan, indexing and parallel decode"
 crates/spectramr_io/src/core/dicom_quantise.rs,231,cpu,impl,R-CORE-114,Array values to 8- or 16-bit samples with a slope and its error
 crates/spectramr_io/src/core/dicom_rle.rs,73,cpu,impl,R-CORE-111,RLE frames (PS3.5 Annex G)
-crates/spectramr_io/src/core/dicom_series.rs,129,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
+crates/spectramr_io/src/core/dicom_series.rs,140,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,145,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
-crates/spectramr_io/src/core/dicom_source.rs,174,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
+crates/spectramr_io/src/core/dicom_source.rs,184,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
 crates/spectramr_io/src/core/dicom_split.rs,172,cpu,impl,R-CORE-112,Groups DICOM frames into volumes and time points
 crates/spectramr_io/src/core/dicom_split_tests.rs,109,cpu,test-support,R-CORE-112,Tests of grouping and names
 crates/spectramr_io/src/core/dicom_tags.rs,293,cpu,owner,R-CORE-041,Tag access and Enhanced MR per-frame planes
 crates/spectramr_io/src/core/dicom_tests.rs,341,cpu,test-support,R-CORE-037;R-CORE-040,DICOM reader unit tests and synthetic file writers
-crates/spectramr_io/src/core/dicom_volumes.rs,178,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
-crates/spectramr_io/src/core/dicom_write_tags.rs,242,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
+crates/spectramr_io/src/core/dicom_volumes.rs,265,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
+crates/spectramr_io/src/core/dicom_write_tags.rs,249,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
 crates/spectramr_io/src/core/dicom_writer.rs,220,cpu,owner,R-CORE-114,Writes a volume as a DICOM MR series
-crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
+crates/spectramr_io/src/core/dtype.rs,229,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
 crates/spectramr_io/src/core/error.rs,94,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader
@@ -604,7 +606,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,258,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,259,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -694,7 +696,7 @@ crates/spectramr_io/src/core/read_cache_device.rs,160,cpu,impl,R-CORE-016,Device
 crates/spectramr_io/src/core/read_cache_device_items.rs,219,cpu,owner,R-CORE-016,Device item tier bookkeeping
 crates/spectramr_io/src/core/read_cache_device_tests.rs,115,cpu,test-support,R-CORE-016,Device tier tests
 crates/spectramr_io/src/core/read_cache_items.rs,214,cpu,owner,R-CORE-015,Item tier with Belady or LRU
-crates/spectramr_io/src/core/read_cache_memo.rs,128,cpu,owner,R-CORE-017,Memo slot for derived values
+crates/spectramr_io/src/core/read_cache_memo.rs,131,cpu,owner,R-CORE-017,Memo slot for derived values
 crates/spectramr_io/src/core/read_cache_memo_tests.rs,170,cpu,test-support,R-CORE-017,Memo slot tests
 crates/spectramr_io/src/core/read_cache_plan.rs,150,cpu,impl,R-CORE-015,Loader schedule and cursor
 crates/spectramr_io/src/core/read_cache_racy.rs,66,cpu,impl,R-CORE-014,Racy-timestamp fingerprint rule
@@ -791,7 +793,7 @@ crates/spectramr_io/src/datasets/pde_item.rs,168,cpu,impl,R-DATA-014,"Shared by 
 crates/spectramr_io/src/datasets/planned.rs,182,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
 crates/spectramr_io/src/datasets/png_pair.rs,63,cpu,impl,R-DATA-011,PngPairedDataset: LR/HR PNG pair and optional lesion map
 crates/spectramr_io/src/datasets/preprocessed.rs,282,cpu,owner,R-DATA-011,PreprocessedMRIDataset item from the owner's record
-crates/spectramr_io/src/datasets/quantitative.rs,176,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
+crates/spectramr_io/src/datasets/quantitative.rs,184,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
 crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
@@ -814,7 +816,7 @@ crates/spectramr_io/src/datasets/tests_bart_radial.rs,179,cpu,test-support,R-DAT
 crates/spectramr_io/src/datasets/tests_cine.rs,204,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_clean_refs.rs,103,cpu,test-support,R-DATA-011,Tests for R-DATA-011
 crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA-007,Tests for R-DATA-007
-crates/spectramr_io/src/datasets/tests_files.rs,141,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_files.rs,152,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,283,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
@@ -823,7 +825,7 @@ crates/spectramr_io/src/datasets/tests_heads_faults.rs,110,cpu,test-support,R-DA
 crates/spectramr_io/src/datasets/tests_heads_member.rs,108,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_held.rs,112,cpu,test-support,R-DATA-006,Tests for R-DATA-006
 crates/spectramr_io/src/datasets/tests_ismrmrd.rs,262,cpu,test-support,R-DATA-008,Tests for R-DATA-008
-crates/spectramr_io/src/datasets/tests_kinds.rs,254,cpu,test-support,R-DATA-002,Tests for R-DATA-002
+crates/spectramr_io/src/datasets/tests_kinds.rs,286,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_kinds_table.rs,139,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_kinds_volume.rs,88,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
 crates/spectramr_io/src/datasets/tests_option_table.rs,256,cpu,test-support,R-DATA-001,Tests for R-DATA-001
@@ -833,10 +835,10 @@ crates/spectramr_io/src/datasets/tests_quantitative.rs,269,cpu,test-support,R-DA
 crates/spectramr_io/src/datasets/tests_sources.rs,169,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_steps.rs,43,cpu,test-support,R-DATA-005,Tests for R-DATA-005
 crates/spectramr_io/src/datasets/tests_synthetic.rs,227,cpu,test-support,R-DATA-014,Tests for R-DATA-014
-crates/spectramr_io/src/datasets/tests_universal_dicom.rs,114,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_universal_dicom.rs,134,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_unpaired.rs,179,cpu,test-support,R-DATA-012,Tests for R-DATA-012
-crates/spectramr_io/src/datasets/universal_dicom.rs,76,cpu,impl,R-DATA-010,dicom_series: DICOM file/series read through the NIfTI reader
-crates/spectramr_io/src/datasets/universal_image.rs,131,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
+crates/spectramr_io/src/datasets/universal_dicom.rs,54,cpu,impl,R-DATA-010,"dicom_series: one DICOM volume or slice as (1, X, Y, Z) with its RAS affine"
+crates/spectramr_io/src/datasets/universal_image.rs,189,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
 crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussian blur
 crates/spectramr_io/src/degrade/burst.rs,120,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
@@ -1022,11 +1024,12 @@ crates/spectramr_io/src/kernels/math/log1p.rs,57,cpu,impl,R-KERN-019,"log1p comp
 crates/spectramr_io/src/kernels/math/log1p64.rs,290,cpu,impl,R-KERN-019,"log1p for float64, correctly rounded (ties to even)"
 crates/spectramr_io/src/kernels/math/log1p64_dd.rs,109,cpu,impl,R-KERN-019,Double-double arithmetic for log1p64.
 crates/spectramr_io/src/kernels/math/log1p64_tables.rs,275,cpu,impl,R-KERN-019,Tables and constants of log1p64
-crates/spectramr_io/src/kernels/math/mod.rs,241,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
+crates/spectramr_io/src/kernels/math/mod.rs,245,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
 crates/spectramr_io/src/kernels/math/pad.rs,251,cpu,impl,R-KERN-026,"Crop, pad and flip as axis maps for [gather](super::gather)."
 crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar real/imaginary runs and interleaved complex values
-crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
-crates/spectramr_io/src/kernels/math/permute_blocks.rs,174,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
+crates/spectramr_io/src/kernels/math/permute.rs,254,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
+crates/spectramr_io/src/kernels/math/permute_blocks.rs,194,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
+crates/spectramr_io/src/kernels/math/permute_pack.rs,212,cpu,impl,R-KERN-028,The large transposes of [super::permute]'s walk: blocks copied into a buffer inside L2 and transposed there in registers.
 crates/spectramr_io/src/kernels/math/phasor.rs,129,cpu,owner,R-KERN-023,"The unit phasor polar(1, angle(z)) of complex64 z, and the in-phase add z + d u(z) the magnetisation-preparation residuals use..."
 crates/spectramr_io/src/kernels/math/powpos.rs,182,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
 crates/spectramr_io/src/kernels/math/powpos_tab.rs,332,cpu,impl,R-KERN-021,"Generated tables of powpos's fast path (bit patterns), shared with runtime/powpos_tab.cuh"
@@ -1044,8 +1047,9 @@ crates/spectramr_io/src/kernels/math/tests_exact_cases.rs,284,cpu,test-support,R
 crates/spectramr_io/src/kernels/math/tests_gather_fold.rs,124,cpu,test-support,R-KERN-026,The gather's folded path (a one-index innermost map) against index arithmetic
 crates/spectramr_io/src/kernels/math/tests_log1p64.rs,132,cpu,test-support,R-KERN-019,"log1p64 bitwise against values computed in 300-bit arithmetic outside the crate (tests_log1p64_cases), on the dispatched path and..."
 crates/spectramr_io/src/kernels/math/tests_log1p64_cases.rs,247,cpu,test-support,R-KERN-019,"float64 log1p cases, correctly rounded by 300-bit mpmath outside the crate"
-crates/spectramr_io/src/kernels/math/tests_permute.rs,63,cpu,test-support,R-KERN-028,The tiled permute walk against index arithmetic
-crates/spectramr_io/src/kernels/math/tests_permute_blocks.rs,115,cpu,test-support,R-KERN-028,The blocked transpose (permute_blocks::walk_block) against index arithmetic
+crates/spectramr_io/src/kernels/math/tests_permute.rs,65,cpu,test-support,R-KERN-028,The tiled permute walk against index arithmetic
+crates/spectramr_io/src/kernels/math/tests_permute_blocks.rs,96,cpu,test-support,R-KERN-028,The blocked transpose (permute_blocks::walk_block) against index arithmetic
+crates/spectramr_io/src/kernels/math/tests_permute_pack.rs,153,cpu,test-support,R-KERN-028,"The packed transposes (permute_pack.rs) against a plain loop, every element type and a set of casts"
 crates/spectramr_io/src/kernels/math/tests_powfast.rs,229,cpu,test-support,R-KERN-021,"powpos's fast path: its tables are their definitions, and pow_row with it is bitwise the exact per-lane definition (pow_slow) on a..."
 crates/spectramr_io/src/kernels/math/tests_powpos.rs,133,cpu,test-support,R-KERN-021,"powpos against float64 powf rounded to float32 (correctly rounded but for a midpoint tie, which float64 resolves)"
 crates/spectramr_io/src/kernels/math/tests_reduce.rs,250,cpu,test-support,R-KERN-025,"Arithmetic kernels: scalar references across chunk boundaries, bitwise thread independence."
@@ -1150,6 +1154,10 @@ crates/spectramr_io/src/kernels/window/tests.rs,180,cpu,test-support,R-KERN-054,
 crates/spectramr_io/src/kernels/window/tests_half.rs,96,cpu,test-support,R-KERN-054,"The float16 pairs: the 3-D owner's float16 buffer (float32 product and add, rounded to float16) and the 2-D owner's float32 buffer..."
 crates/spectramr_io/src/kernels/window/tests_stitch.rs,254,cpu,test-support,R-KERN-054,Unit tests: Sliding-window inference host plan
 crates/spectramr_io/src/lib.rs,27,shared,glue,R-CORE-101,Crate root and PyO3 module registration
+crates/spectramr_io/src/manifest/scan/dicom.rs,224,cpu,owner,R-DATA-046,One record per volume of the DICOM folders of a tree
+crates/spectramr_io/src/manifest/scan/measure.rs,84,cpu,impl,R-DATA-046,"What a listed row takes from its files: size, time, and a DICOM folder's volume and slices"
+crates/spectramr_io/src/manifest/scan_kind.rs,250,cpu,impl,R-DATA-046,"The strict scan block of a profile: kinds, folder levels, excluded directories"
+crates/spectramr_io/src/manifest/tests_dicom.rs,120,cpu,test-support,R-DATA-046,Folder and profile rules of the dicom scan
 crates/spectramr_io/src/masks/band_lines.rs,36,cpu,impl,R-MASKCOIL-004,Centred ACS band plus capped outer-line budget for Cartesian degradations
 crates/spectramr_io/src/masks/bernoulli.rs,23,cpu,impl,R-MASKCOIL-006;R-MASKCOIL-001,D4 2-D Bernoulli point mask with whole centre block
 crates/spectramr_io/src/masks/budget.rs,292,cpu,owner,R-MASKCOIL-010,Acquired-line budget over a fixed ranking per rung
@@ -1208,7 +1216,7 @@ crates/spectramr_io/src/patient/cartilage.rs,100,cpu,impl,R-TWIN-003,Focal carti
 crates/spectramr_io/src/patient/draw.rs,98,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
 crates/spectramr_io/src/patient/heart.rs,275,cpu,impl,R-TWIN-003,Short-axis heart and infarct
 crates/spectramr_io/src/patient/knee.rs,176,cpu,impl,R-TWIN-003,The analytic knee
-crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/mod.rs,310,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/prostate.rs,119,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
@@ -1346,7 +1354,7 @@ crates/spectramr_io/src/py/degrade_twin.rs,179,py,shim,R-DEG-039,"Python binding
 crates/spectramr_io/src/py/degrade_twin_cuda.rs,91,py,shim,R-DEG-039,CUDA binding of one planned twin call with its side outputs
 crates/spectramr_io/src/py/degrade_volume.rs,158,py,shim,R-DEG-041,Python binding of the volume degradation
 crates/spectramr_io/src/py/degrade_volume_cuda.rs,121,py,shim,R-DEG-041,CUDA bindings of the volume degradations
-crates/spectramr_io/src/py/dicom.rs,236,py,owner,R-PYAPI-095,Python surface of the DICOM reader and writer
+crates/spectramr_io/src/py/dicom.rs,267,py,owner,R-PYAPI-095,Python surface of the DICOM reader and writer
 crates/spectramr_io/src/py/eigh_cuda.rs,49,py,shim,R-PYAPI-036;R-KERN-003,"CUDA binding of the batched Jacobi eigh: data_ptr() integers, torch's ordinal and raw stream."
 crates/spectramr_io/src/py/fft.rs,278,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
@@ -1401,7 +1409,7 @@ crates/spectramr_io/src/py/pt.rs,149,py,owner,R-PYAPI-015,"Python shims of the `
 crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
 crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
-crates/spectramr_io/src/py/read_cache.rs,131,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
+crates/spectramr_io/src/py/read_cache.rs,140,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
 crates/spectramr_io/src/py/readers.rs,167,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."
@@ -1415,9 +1423,9 @@ crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings
 crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
-crates/spectramr_io/src/py/sequence.rs,485,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
+crates/spectramr_io/src/py/sequence.rs,493,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
 crates/spectramr_io/src/py/sequence_cuda.rs,258,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
-crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
+crates/spectramr_io/src/py/sequence_lines.rs,166,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
 crates/spectramr_io/src/py/solver_probe.rs,180,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/py/solver_steps.rs,114,cpu,shim,R-SOLVERS-005,Bindings: a stepped solve on the host
@@ -2153,8 +2161,8 @@ crates/spectramr_io/src/transforms/stage/tests_tokens.rs,70,cpu,test-support,R-T
 crates/spectramr_io/src/transforms/stage/warp.rs,280,cpu,owner,R-TRDEV-011,Affine/Elastic stages (random versions).
 crates/spectramr_io/src/transforms/stage/warp_spec.rs,191,cpu,impl,R-TRDEV-011,Warp stage option builds.
 crates/spectramr_io/src/transforms/stage/warp_spec_tests.rs,114,cpu,test-support,R-TRDEV-011,Warp build/refusal tests.
-crates/spectramr_io/src/transforms/stage_kinds.rs,212,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
-crates/spectramr_io/src/transforms/stage_kinds_tests.rs,86,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
+crates/spectramr_io/src/transforms/stage_kinds.rs,278,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
+crates/spectramr_io/src/transforms/stage_kinds_tests.rs,94,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
 crates/spectramr_io/src/transforms/stage_table.rs,188,cpu,impl,R-TRDEV-001,Rows of the stage table.
 crates/spectramr_io/src/transforms/testkit.rs,17,cpu,test-support,R-TRDEV-003,Fixtures shared by stage and project tests.
 crates/spectramr_io/src/transforms/tests.rs,169,cpu,test-support,R-TRDEV-003;R-TRDEV-006,Transforms module tests.
@@ -2237,8 +2245,8 @@ python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depen
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
-python/spectramr_io/cine.py,239,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
-python/spectramr_io/cine_order.py,136,py,impl,R-TWIN-007,When each line of a cine is read
+python/spectramr_io/cine.py,280,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
+python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
 python/spectramr_io/cleanup/bspline.py,31,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
 python/spectramr_io/cleanup/deface.py,85,py,owner,R-CLEANUP-003,The plane against the brain mask
@@ -2266,9 +2274,10 @@ python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file 
 python/spectramr_io/diffusion/tracking.py,273,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/dispatch.py,321,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/elastography.py,181,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
-python/spectramr_io/flow_moments.py,127,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
+python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/flow_pose.py,116,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,401,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
 python/spectramr_io/flow_trace.py,116,py,impl,R-TWIN-016,Way of the blood of a vessel net through its slab, followed from face to face
@@ -2282,7 +2291,7 @@ python/spectramr_io/fmri/quality.py,95,py,owner,R-FMRI-005,"tSNR, displacement, 
 python/spectramr_io/fmri/slice_timing.py,101,py,owner,R-FMRI-001,Header slice times and the phase-shift correction
 python/spectramr_io/fmri/smoothing.py,46,py,owner,R-FMRI-007,"Smoothing by full width at half maximum, inside a mask"
 python/spectramr_io/fmri/thresholds.py,120,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"
-python/spectramr_io/gated_volume.py,107,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
+python/spectramr_io/gated_volume.py,121,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
@@ -2292,7 +2301,7 @@ python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations o
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
-python/spectramr_io/heart_function.py,168,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
+python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
 python/spectramr_io/heart_rhythm.py,270,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
@@ -2335,22 +2344,24 @@ python/spectramr_io/patient_susceptibility.py,279,py,owner,R-TWIN-008,Field of t
 python/spectramr_io/patient_treatments.py,117,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,267,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,52,py,impl,R-TWIN-003,A virtual patient as a stack of slices
-python/spectramr_io/phase_contrast_volume.py,191,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
-python/spectramr_io/pool_spread.py,295,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
+python/spectramr_io/phase_contrast_volume.py,219,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
+python/spectramr_io/pool_spread.py,325,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
+python/spectramr_io/pool_values.py,186,py,impl,R-TWIN-021,Values of the exchanging pools of the brain and the solutes
+python/spectramr_io/pool_values_organs.py,191,py,impl,R-TWIN-021,Values of the exchanging pools outside the brain
 python/spectramr_io/pulseq.py,142,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
-python/spectramr_io/read.py,29,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
+python/spectramr_io/read.py,32,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
-python/spectramr_io/repetition_errors.py,123,py,impl,R-TWIN-002,Moments and phases that late and imperfect gradients add in one repetition
+python/spectramr_io/repetition_errors.py,156,py,impl,R-TWIN-002,Phases that concomitant fields add in one repetition of each line
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/rhythm_draws.py,148,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
-python/spectramr_io/running_errors.py,110,py,impl,R-TWIN-002,"Steady state with eddy currents, concomitant fields and bent gradients"
-python/spectramr_io/running_slice.py,213,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
+python/spectramr_io/running_errors.py,110,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
+python/spectramr_io/running_slice.py,229,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
 python/spectramr_io/saturation_check.py,197,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
-python/spectramr_io/saturation_scan.py,217,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
+python/spectramr_io/saturation_scan.py,222,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
 python/spectramr_io/scanner_at_rest.py,186,py,impl,R-TWIN-001,Closed-form k-space of layers at rest for one sequence or all encodings of a protocol
 python/spectramr_io/scanner_closed.py,246,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,276,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
@@ -2359,22 +2370,22 @@ python/spectramr_io/scanner_entries.py,136,py,glue,R-TWIN-001,The entries of the
 python/spectramr_io/scanner_errors.py,313,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,178,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
 python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
-python/spectramr_io/scanner_flow.py,453,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
+python/spectramr_io/scanner_flow.py,470,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
-python/spectramr_io/scanner_lines.py,324,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
+python/spectramr_io/scanner_lines.py,326,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_running.py,214,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
 python/spectramr_io/scanner_sequence.py,211,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
 python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
 python/spectramr_io/scanner_steady.py,234,py,impl,R-TWIN-002,The steady state of one repetition and the way to it
 python/spectramr_io/scanner_twin.py,397,py,impl,R-TWIN-001,The scanner twin
-python/spectramr_io/scanner_volume.py,440,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
+python/spectramr_io/scanner_volume.py,445,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
 python/spectramr_io/sequence_blocks.py,306,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,308,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
-python/spectramr_io/sequence_read.py,34,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
+python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
 python/spectramr_io/sequence_safety.py,177,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
 python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
@@ -2407,7 +2418,7 @@ python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves withi
 python/spectramr_io/tissue_maps.py,81,py,impl,R-TWIN-013,The object a scanner images
 python/spectramr_io/tissue_micro.py,176,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
 python/spectramr_io/tissue_ops.py,182,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
-python/spectramr_io/tissue_pools.py,314,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
+python/spectramr_io/tissue_pools.py,281,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/toeplitz_entries.py,164,py,shim,R-KERN-041;R-PYAPI-082,The nufft:toeplitz_kernel and nufft:toeplitz_apply ops of coverage.TENSOR_OPS: one adapter per backend
 python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
 python/spectramr_io/tumour_growth.py,278,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
@@ -2416,12 +2427,12 @@ python/spectramr_io/vessel_anatomy.py,276,py,impl,R-TWIN-016,Circle of Willis, b
 python/spectramr_io/vessel_net.py,539,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,350,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_volume.py,422,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/vessel_wall.py,408,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
+python/spectramr_io/vessel_wall.py,411,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
 python/spectramr_io/volume_flow.py,547,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/write.py,117,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
+python/spectramr_io/write.py,122,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
 tests/_krylov_problems.py,26,py,test-support,R-SOLVERS-007,Dense total-variation operators of the Krylov tests
 tests/_spectro_problems.py,131,py,test-support,R-SOLVERS-007,Simulated proton spectra from a density-matrix simulation.
 tests/_spectro_reference.py,171,py,test-support,R-SOLVERS-007,SciPy references of the metabolite basis fits.

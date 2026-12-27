@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.cine_order import retrospective_lines, retrospective_plan
+from spectramr_io.cine_order import played, retrospective_plan
 from spectramr_io.eddy_order import in_turn
 from spectramr_io.volume_flow import Instant, VolumeFlow, instants
 
@@ -115,5 +115,7 @@ def plan(flow: VolumeFlow, read: np.ndarray, views: Any, tr_s: float) -> Readout
     )
     times, number = np.empty((flow.frames, len(taken))), np.empty((flow.frames, len(taken)), int)
     times[frame, line], number[frame, line] = time, readout
-    order = retrospective_lines(len(taken), encodings * tr_s, int(views), h)
+    order, _ = played(
+        "retrospective", line, time, encodings * tr_s, (len(taken), int(views), h)
+    )
     return Readouts(taken, read[0, 0].size, times, number, tr_s, encodings, order)

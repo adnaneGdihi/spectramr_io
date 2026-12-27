@@ -7,12 +7,19 @@ import pytest
 import torch
 from _error_problems import relative
 from spectramr_io import patient_motion as pm
-from spectramr_io.cine import acquire_cine, history_error, measured_phase, retrospective_plan
+from spectramr_io.cine import (
+    _order_error,
+    acquire_cine,
+    history_error,
+    measured_phase,
+    retrospective_plan,
+)
 from spectramr_io.cine_order import rows_of
 from spectramr_io.heart_rhythm import true_waves
 from spectramr_io.patient_twin import PatientSpec, render_phases
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_library import write_sequence
@@ -289,7 +296,8 @@ def test_the_record_says_how_far_the_heart_goes_through_the_slice(seq):
 
 
 def test_the_errors_of_the_scanner_are_in_a_cine(seq):
-    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(eddy=((0.02, 1.0),)))
+    bend = GradientNonlinearity(x={"x3-3xy2": 2.0}, y={"x3-3xy2": 1.5}, radius_mm=100.0)
+    bent = replace(SCANNER, concomitant=True, errors=ScannerErrors(gradient_nonlinearity=bend))
     given = {"frames": 2, "matrix": (N, N), "noise_seed": None}
     physiology = pm.Physiology(BREATH, HEART, levels=3)
     plain, got = (acquire_cine(seq, painter(), s, physiology, **given) for s in (SCANNER, bent))
@@ -297,3 +305,30 @@ def test_the_errors_of_the_scanner_are_in_a_cine(seq):
     own = play_running(seq, [maps], bent, matrix=(N, N)).signal[0]
     assert relative(got.true_kspace()[1], own[:, rows_of(seq, N, FOV)[0].tolist()]) < 1e-5
     assert relative(got.kspace, plain.kspace) > 0.02
+
+
+@pytest.mark.parametrize(
+    ("scan", "balanced", "axis", "want"),
+    [
+        ((48, 3.4e-3, 1, None), True, "z", 0.0014),
+        ((48, 3.4e-3, 4, None), True, "x", 0.002),
+        ((96, 5e-3, 1, 8), True, "x", 0.0061),
+        ((96, 8e-3, 4, None), False, "z", 0.0181),
+        # Beyond what was measured: more lines, a shorter TR, a wider comb, shorter segments.
+        ((128, 5e-3, 1, None), True, "x", None),
+        ((96, 3.4e-3, 1, None), True, "x", None),
+        ((48, 3.4e-3, 8, None), True, "z", None),
+        ((48, 3.4e-3, 1, 4), True, "z", None),
+    ],
+)
+def test_the_error_of_the_line_order_is_stated_where_it_was_measured(scan, balanced, axis, want):
+    found, case = _order_error(replace(SCANNER, concomitant=True, b0_axis=axis), balanced, *scan)
+    assert found == want and ("not measured" in case) == (want is None)
+    assert _order_error(SCANNER, balanced, *scan)[0] == 0.0
+
+
+def test_the_record_holds_the_error_of_the_line_order(seq):
+    physiology, given = pm.Physiology(None, HEART, levels=2), {"matrix": (N, N), "noise_seed": None}
+    bent = replace(SCANNER, concomitant=True)
+    got = acquire_cine(seq, painter(), bent, physiology, frames=2, **given).record
+    assert got["order_error"] == 0.0014 and got["order_case"] == "measured at 48 lines, TR 3.4 ms"

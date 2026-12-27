@@ -10,8 +10,9 @@ use super::dicom_mosaic;
 use super::dicom_pixel_at::pixel_at;
 pub use super::dicom_pixel_at::{Samples, pixel_samples};
 pub use super::dicom_series::series_headers;
-use super::dicom_source::{Handle, Source};
+use super::dicom_source::{Handle, Head, Source};
 use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, top_plane, uint};
+use super::read_cache::FileId;
 use super::shape::count;
 use dicom_dictionary_std::tags;
 use dicom_object::DefaultDicomObject;
@@ -40,6 +41,8 @@ pub struct Header {
     /// Where the file is, and how its bytes are framed for the parser.
     pub src: Source,
     pub framing: Framing,
+    /// The file the header was read from, taken before it was parsed; none for a buffer.
+    pub id: Option<FileId>,
     pub ts: String,
     pub instance: Option<i64>,
     pub rows: usize,
@@ -173,6 +176,7 @@ fn header_of(
     Header {
         src: h.src.clone(),
         framing: framing.clone(),
+        id: None,
         ts,
         instance,
         rows,
@@ -263,17 +267,18 @@ impl Header {
 /// The header of one DICOM file; `force` relaxes the framing (`dicom_bytes.rs`).
 pub fn read_header(src: &Source, force: bool) -> Res<Header> {
     let h = src.open()?;
-    let (head, have) = h.head()?;
-    header_in(&h, &head, have, force)
+    header_in(&h, &h.head()?, force)
 }
 
 /// Parse up to PixelData under the first framing that works, then bound the declared size by the
 /// source's length.
-pub(super) fn header_in(h: &Handle<'_>, head: &[u8], have: u64, force: bool) -> Res<Header> {
-    first_framing(h, head, force, |framing| {
+pub(super) fn header_in(h: &Handle<'_>, head: &Head, force: bool) -> Res<Header> {
+    let have = head.len;
+    first_framing(h, &head.bytes, force, |framing| {
         let obj = parse(h, framing, true)?;
         check_syntax(h.label(), obj.meta().transfer_syntax())?;
         let mut hd = header_of(&obj, h, framing, have)?;
+        hd.id = head.id;
         if let Some((at, swapped)) = pixel_at(h, have, &hd) {
             (hd.pixel_at, hd.swapped_pairs) = (Some(at), swapped);
         }

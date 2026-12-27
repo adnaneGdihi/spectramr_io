@@ -35,9 +35,9 @@ _WATER = 3e-9
 @dataclass(frozen=True)
 class Repetition:
     """The pulses of a sequence: ``before`` the first readout (``flip``, ``phase``, ``dt_s`` each) and, once,
-    the one that each line repeats. ``before`` is None where the pulses ahead leave another moment. ``q`` is the moment it leaves, cycles/m along x, y and z, and
-    ``k`` ``(line, sample, 3)`` that of the samples since their pulse at the times ``t_s``. ``turn`` is the
-    phase of the first line's pulse over the one before, which grows by ``step`` turns a repetition;
+    the one that each line repeats. ``before`` is None where the pulses ahead leave another moment.
+    ``q`` is the moment it leaves, cycles/m along x, y and z, and ``k`` ``(line, sample, 3)`` that of the
+    samples since their pulse at the times ``t_s``. ``turn`` is the phase of the first line's pulse over the one before, which grows by ``step`` turns a repetition;
     ``receive`` the phase of a pulse over that of its receiver. ``spoiled``: nothing transverse is left."""
 
     flip: float

@@ -32,6 +32,19 @@ _THROUGH = (0.0, 4.0, 8.0)
 _HISTORY = {True: (0.015, 0.056, 0.125), False: (0.002, 0.049, 0.113)}
 
 
+#: Relative error of k-space because each line is taken as repeated for ever, as measured (docs/patient-twin.md):
+#: balanced or not, B0 across the bore or not (None: either), at most so many lines, at least so many ms of TR,
+#: and the error with the lines in order, as a comb of up to 4 and in segments of 8 or more. It grows with the
+#: lines and with a shorter TR, so nothing is said beyond.
+_ORDER = (
+    (True, False, 48, 3.4, (0.0014, 0.0014, 0.0014)),
+    (True, True, 48, 3.4, (0.0016, 0.002, 0.0028)),
+    (True, True, 96, 5.0, (0.0025, 0.0035, 0.0061)),
+    (False, None, 48, 8.0, (0.006, 0.006, 0.006)),
+    (False, None, 96, 8.0, (0.0066, 0.0181, 0.0112)),
+)
+
+
 @dataclass(frozen=True)
 class Cine:
     """``kspace`` ``(frame, coil, ny, nx)`` complex64, centred, 0 where ``sampling`` ``(frame, ny)`` is
@@ -78,6 +91,30 @@ def history_error(through_mm: float, balanced: bool) -> float:
         slope = (known[-1] - known[-2]) / (_THROUGH[-1] - _THROUGH[-2])
         return known[-1] + slope * (through_mm - _THROUGH[-1])
     return float(np.interp(through_mm, _THROUGH, known))
+
+
+def _order_error(
+    scanner: Any, balanced: bool, lines: int, tr_s: float, step: int, views: int | None
+) -> tuple[float | None, str]:
+    """About how far k-space is off because a line remembers the one before, and the case it was measured in;
+    None outside of what was."""
+    errors = scanner.errors
+    bend = errors is not None and errors.gradient_nonlinearity is not None
+    eddy = errors is not None and any(a for a, _ in errors.eddy)
+    if not (scanner.concomitant or bend or eddy):
+        return 0.0, "no error of the scanner that a line remembers"
+    across = bool(scanner.concomitant and scanner.b0_axis != "z")
+    order = min(step - 1, 1) if views is None else 2
+    if step <= 4 and (views is None or views >= 8):
+        for flat, side, most, least, found in _ORDER:
+            if (
+                flat == balanced
+                and side in (None, across)
+                and lines <= most
+                and tr_s * 1e3 >= least
+            ):
+                return found[order], f"measured at {most} lines, TR {least:g} ms"
+    return None, "not measured with so many lines, so short a TR or this order of the lines"
 
 
 def _height(maps: Any) -> float:
@@ -220,9 +257,13 @@ def acquire_cine(
 
     met = [_height(maps[i]) for i in np.unique(of[: len(time)])]
     through = max(met) - min(met)
+    off, case = _order_error(
+        scanner, flat, ny, tr_s, acceleration, None if mode == "real_time" else views
+    )
     record = {
         "mode": mode, "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),
+        "order_error": off, "order_case": case,
         "tr_ms": tr_s * 1e3, "states": len(states), "levels": physiology.levels,
         "acceleration": acceleration, "views": None if mode == "real_time" else views,
         "scan_s": float(time.max() + tr_s),

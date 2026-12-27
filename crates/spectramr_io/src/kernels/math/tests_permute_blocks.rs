@@ -3,30 +3,11 @@
 //! axes, partial last blocks, odd sizes), through the copy, byte and mapped entries, at 1..7
 //! threads, with planted near misses the comparison must see.
 
-use super::super::super::core::shape::c_strides;
 use super::permute::{permute_bytes, permute_map_threads, permute_threads};
 use super::permute_blocks::blocks;
+use super::tests_permute::{plain, ramp};
 
 const THREADS: [usize; 4] = [1, 2, 3, 7];
-
-fn ramp(n: usize) -> Vec<u64> {
-    (0..n as u64)
-        .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15))
-        .collect()
-}
-
-/// `src.permute(p)` element by element: output index `f` reads source index `at(f)`.
-fn naive<T: Copy>(src: &[T], shape: &[usize], p: &[usize]) -> Vec<T> {
-    let st = c_strides(shape);
-    let out: Vec<usize> = p.iter().map(|&a| shape[a]).collect();
-    let ost = c_strides(&out);
-    let at = |f: usize| -> usize {
-        (0..p.len())
-            .map(|a| ((f / ost[a]) % out[a]) * st[p[a]])
-            .sum()
-    };
-    (0..src.len()).map(|f| src[at(f)]).collect()
-}
 
 /// Shapes in the block class: `(S, C, H, W, q)` to `(C, q, H, W, S)` and variants.
 const CASES: [(&[usize], &[usize]); 10] = [
@@ -46,7 +27,7 @@ const CASES: [(&[usize], &[usize]); 10] = [
 fn blocked_shapes_match_index_arithmetic_through_every_entry() {
     for (shape, p) in CASES {
         let src = ramp(shape.iter().product());
-        let want = naive(&src, shape, p);
+        let want = plain(&src, shape, p, |v| v);
         for t in THREADS {
             let mut got = vec![0u64; src.len()];
             permute_threads(&src, shape, p, &mut got, t).unwrap();
@@ -54,7 +35,7 @@ fn blocked_shapes_match_index_arithmetic_through_every_entry() {
         }
         // f32 through the byte entry, and a cast through the mapped entry.
         let f: Vec<f32> = src.iter().map(|&v| (v >> 40) as f32).collect();
-        let want_f = naive(&f, shape, p);
+        let want_f = plain(&f, shape, p, |v| v);
         let mut got_b = vec![0u8; 4 * f.len()];
         let bytes: Vec<u8> = f.iter().flat_map(|v| v.to_ne_bytes()).collect();
         permute_bytes(&bytes, 4, shape, p, &mut got_b, 3).unwrap();
@@ -96,7 +77,7 @@ fn the_production_shape_takes_the_block_path() {
 fn planted_near_misses_differ_from_the_definition() {
     let (shape, p) = CASES[1];
     let src = ramp(shape.iter().product());
-    let want = naive(&src, shape, p);
+    let want = plain(&src, shape, p, |v| v);
     let mut got = vec![0u64; src.len()];
     permute_threads(&src, shape, p, &mut got, 1).unwrap();
     assert_eq!(got, want);

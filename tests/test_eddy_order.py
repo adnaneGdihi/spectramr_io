@@ -14,7 +14,7 @@ torch = pytest.importorskip("torch")
 lfilter = pytest.importorskip("scipy.signal").lfilter
 
 from spectramr_io import eddy_order, gpu, scanner_lines
-from spectramr_io.cine_order import retrospective_lines, retrospective_plan
+from spectramr_io.cine_order import played, retrospective_plan
 from spectramr_io.flow_moments import echo_moments, readout_gains
 from spectramr_io.heart_rhythm import Heartbeat
 from spectramr_io.phase_contrast import acquire_phase_contrast
@@ -23,7 +23,6 @@ from spectramr_io.scanner_errors import Motion, ScannerErrors
 from spectramr_io.scanner_sequence import read_cartesian
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.sequence_library import parsed_sequence, write_sequence
-
 from test_gated_volume import RHYTHM, SCAN, patient
 from test_phase_contrast import SCAN as SLICE
 from test_phase_contrast import vessel
@@ -165,7 +164,7 @@ def test_real_beats_have_the_eddy_currents_of_the_lines_read_before():
         3 * 7e-3,
         5,
     )
-    lines = retrospective_lines(12, step, views, beat)
+    lines, _ = played("retrospective", None, np.zeros(1), step, (12, views, beat))
     frame, line, _, readout = retrospective_plan(12, 2, step, views, beat)
     np.testing.assert_array_equal(lines[readout], line)
     assert len(lines) > 2 * 24
@@ -354,13 +353,13 @@ def test_a_motion_of_zeros_is_no_motion(way):
     if way == "slice":
         maps, _ = vessel()
         shots = SLICE["dummies"] + 32
-        run = lambda s: acquire_phase_contrast(maps, s, venc_cm_s=150.0, **SLICE)
+        run = lambda s: acquire_phase_contrast(maps, s, venc_cm_s=150.0, **SLICE)  # noqa: E731
     else:
         layers, flow = patient()
         shots = 96 + 6
         kw = SCAN | {"tr_ms": 60.0, "dummies": 6, "method": way}
         layers = quick(layers)
-        run = lambda s: acquire_volume_phase_contrast(
+        run = lambda s: acquire_volume_phase_contrast(  # noqa: E731
             layers, s, flow=replace(flow, frame=0), **kw
         )
     nothing = ScannerErrors(motion=Motion(np.zeros((shots, 3)), np.zeros((shots, 3))))

@@ -203,10 +203,11 @@ def play_slice(
     readouts: list[bool] | None,
     threads: int | None,
     method: str = "cells",
+    densities: Any = None,
     states: Sequence[Any] = (),
 ) -> Any:
-    """``play`` of one slice under ``scanner.errors``. ``states`` are played together in place of
-    ``maps``, the first of them (``scanner_states``)."""
+    """``play`` of one slice under ``scanner.errors``. ``densities`` as in ``scanner_tissue``. ``states`` are
+    played together in place of ``maps``, the first of them (``scanner_states``)."""
     import numpy as np
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
@@ -217,6 +218,9 @@ def play_slice(
                 "play: a 2-D slice cannot move out of its plane (translation z, rotation x, y); "
                 "use play_volume"
             )
+    if densities is not None and method != "tissues":
+        raise ValueError("play: densities are served by method 'tissues' alone")
+    given = {} if densities is None else {"densities": densities}
     coils = _coils(scanner, maps, (1, *maps.pd.shape), matrix, threads)
     bins = 1 if errors.slice_profile == "uniform" else errors.slice_bins
     width = float(maps.slice_mm) * (1.0 if bins == 1 else errors.slice_extent)
@@ -268,6 +272,7 @@ def play_slice(
         coils=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
         readouts=readouts,
+        **given,
         **more,
     )
 

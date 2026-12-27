@@ -8,11 +8,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+import numpy as np
+
+from spectramr_io import _native
+from spectramr_io.functional_noise import spread_factor
 from spectramr_io.functional_paradigm import HRF, Events, Rest
+from spectramr_io.functional_values import value
 from spectramr_io.lesion_insert import irregular_mask, random_site
 from spectramr_io.tissue_ops import tissue_mask
 
-__all__ = ["FunctionalSpec", "draw_regions", "truth_maps"]
+__all__ = ["PATIENT_SPREAD", "FunctionalSpec", "draw_regions", "truth_maps"]
+
+#: Relative standard deviation of the fall of R2* between patients: 0.08 of 0.98 1/s at 3 T, taken as
+#: the standard error of six people (10.1016/j.neuroimage.2009.05.015), which it does not say.
+PATIENT_SPREAD = 0.2
 
 
 @dataclass(frozen=True)
@@ -22,7 +31,11 @@ class FunctionalSpec:
     ``paradigm`` is a tuple of :class:`Events` (one per condition; region ``q`` follows condition
     ``q`` modulo their number) or a :class:`Rest`, which sets the number of regions itself.
     ``amplitude_per_s`` is the fall of R2* in 1/s at 3 T for sustained activity (rest: its standard
-    deviation), scaled with ``field / 3``; an ASSUMPTION. ``masks`` bool ``(region, slices, h, w)``
+    deviation), scaled with ``field / 3``; the default is an ASSUMPTION, within the 0.5 to 1.0 measured
+    at 3 T. ``"published"`` takes the measured fall of a task at the field (``functional_values``) and
+    is refused with a :class:`Rest`. ``amplitude_spread`` is the relative standard deviation of the
+    amplitude between patients and between the regions of one, log-normal of mean 1:
+    :data:`PATIENT_SPREAD` is an estimate of the first. ``masks`` bool ``(region, slices, h, w)``
     on the object grid replaces the drawn regions; its cells in a lesion are removed. ``regions``
     (default 3) and ``radius_mm`` (default 10) describe the drawn regions of a task: they are
     refused with ``masks``, and ``regions`` with a :class:`Rest`."""
@@ -31,9 +44,10 @@ class FunctionalSpec:
     seed: int
     regions: int | None = None
     radius_mm: float | None = None
-    amplitude_per_s: float = 0.8
+    amplitude_per_s: float | str = 0.8
     hrf: HRF = field(default_factory=HRF)
     masks: Any = None
+    amplitude_spread: tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         p = self.paradigm
@@ -53,8 +67,38 @@ class FunctionalSpec:
             raise ValueError(f"FunctionalSpec: regions must be an int >= 0, got {self.regions!r}")
         if self.radius_mm is not None and not self.radius_mm > 0:
             raise ValueError(f"FunctionalSpec: radius_mm must be positive, got {self.radius_mm}")
-        if not (math.isfinite(self.amplitude_per_s) and self.amplitude_per_s >= 0):
+        size = self.amplitude_per_s
+        if isinstance(size, str):
+            if size != "published" or isinstance(self.paradigm, Rest):
+                raise ValueError(
+                    f"FunctionalSpec: amplitude_per_s is a number or, for a task, 'published', got {size!r}"
+                )
+        elif not (math.isfinite(size) and size >= 0):
             raise ValueError("FunctionalSpec: amplitude_per_s must be finite and at least 0")
+        spread = tuple(float(v) for v in self.amplitude_spread)
+        if len(spread) != 2 or not all(0 <= v < 1 for v in spread):
+            raise ValueError(
+                "FunctionalSpec: amplitude_spread is (patient, region), each in [0, 1)"
+            )
+        object.__setattr__(self, "amplitude_spread", spread)
+
+    def amplitudes(self, field_t: float) -> tuple[np.ndarray, dict]:
+        """The fall of R2* of each region at ``field_t``, 1/s, and where its size comes from."""
+        if self.amplitude_per_s == "published":
+            found = value("bold_r2_star", field_t)
+            size, record = found.value, {"status": found.status, "doi": found.doi}
+        else:
+            size = self.amplitude_per_s * float(field_t) / 3.0
+            record = {"status": "assumption", "doi": ()}
+        out = np.full(self.region_count, size)
+        if any(self.amplitude_spread):
+            seed = _native.derive_seed(int(self.seed), "activation_amplitude", [])
+            z = np.clip(
+                np.random.default_rng(seed).standard_normal(1 + self.region_count), -2.5, 2.5
+            )
+            patient, region = self.amplitude_spread
+            out = out * spread_factor(patient, z[0]) * spread_factor(region, z[1:])
+        return out, {**record, "per_region": out.tolist()}
 
     def conditions(self, count: int) -> list[int]:
         """The condition or network that each of ``count`` regions follows."""
@@ -107,10 +151,10 @@ def draw_regions(maps: Sequence[Any], spec: FunctionalSpec) -> Any:
     return out
 
 
-def truth_maps(masks: Any, amplitude_per_s: float, oversample: int) -> dict[str, Any]:
+def truth_maps(masks: Any, amplitude_per_s: Any, oversample: int) -> dict[str, Any]:
     """On the image grid ``(slices, ny, nx)``: ``region_fraction`` ``(region, ...)``, the share of
     a voxel in each region; ``amplitude_per_s``, the fall of R2* at sustained activity averaged
-    over the voxel; ``activation``, bool, voxels more than half active."""
+    over the voxel, from that of each region (or one for all); ``activation``, bool, voxels more than half active."""
     import torch
 
     region, slices, h, w = masks.shape
@@ -118,9 +162,18 @@ def truth_maps(masks: Any, amplitude_per_s: float, oversample: int) -> dict[str,
     if region:
         flat = torch.nn.functional.avg_pool2d(flat, oversample)
     fraction = flat.reshape(region, slices, h // oversample, w // oversample)
+    size = np.zeros(region) + np.asarray(amplitude_per_s, dtype=np.float64)
+    active = torch.as_tensor(size != 0, device=masks.device)
     union = fraction.sum(0)
+    if region and (size == size[0]).all():
+        mean, union = union * float(size[0]), union * float(size[0] != 0)
+    else:
+        mean = torch.einsum(
+            "q,q...->...", torch.as_tensor(size, device=masks.device).float(), fraction
+        )
+        union = fraction[active].sum(0)
     return {
         "region_fraction": fraction,
-        "amplitude_per_s": union * float(amplitude_per_s),
-        "activation": (union > 0.5) & (amplitude_per_s > 0),
+        "amplitude_per_s": mean,
+        "activation": union > 0.5,
     }

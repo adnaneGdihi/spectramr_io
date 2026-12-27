@@ -34,6 +34,7 @@ pub mod pad;
 pub mod pairs;
 pub mod permute;
 mod permute_blocks;
+mod permute_pack;
 pub mod phasor;
 pub mod powpos;
 mod powpos_tab;
@@ -66,17 +67,20 @@ mod tests_permute;
 #[cfg(test)]
 mod tests_permute_blocks;
 #[cfg(test)]
+mod tests_permute_pack;
+#[cfg(test)]
 mod tests_powfast;
 #[cfg(test)]
 mod tests_powpos;
 #[cfg(test)]
 mod tests_reduce;
 
+use super::super::core::dtype::Sample;
 use std::ops::{Add, Div, Mul, Sub};
 
 /// float32 and float64, the two compute precisions.
 pub trait Real:
-    Copy
+    Sample
     + Send
     + Sync
     + PartialOrd

@@ -7,10 +7,12 @@ import pytest
 import torch
 from _bloch_lines import lines, materials, shots
 from _error_problems import relative
+from spectramr_io import repetition_errors
 from spectramr_io.patient_twin import PatientSpec, render_patient, render_phases
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_errors import Motion, ScannerErrors
+from spectramr_io.scanner_factor import concomitant_hz
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_running import play_running
 from spectramr_io.scanner_states import play_states
@@ -114,10 +116,9 @@ FULL = {"eddy": ((0.01, 1.0),), "slice_profile": "bloch", "slice_bins": 9}
         (GRE, {"concomitant": True}, 2e-4),
         (SSFP, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
         (GRE, {"errors": ScannerErrors(gradient_nonlinearity=BENT)}, 2e-4),
-        (SSFP, {"errors": ScannerErrors(eddy=((0.01, 100.0),), eddy_merge_per_m=0.2)}, 1e-3),
         (GRE, {"errors": ScannerErrors(**FULL, gradient_delay_us=(2.0, 0.0, 0.0))}, 1e-3),
         # Every line has another concomitant phase per repetition, and remembers that of the one before.
-        (SSFP, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 8e-3),
+        (SSFP, {"concomitant": True, "field_t": 0.55, "b0_axis": "x"}, 3e-3),
         (GRE, {"concomitant": True, "field_t": 0.064, "b0_axis": "x"}, 5e-4),
     ],
 )  # fmt: skip
@@ -135,23 +136,61 @@ def test_bent_and_late_gradients_are_those_of_a_long_play(device, kind, change, 
 
 
 def test_an_eddy_current_of_the_phase_encoding_reaches_into_the_readout():
-    """A long one after 5 ms, ideally spoiled, so the engine can follow it."""
+    """Of 5 ms, ideally spoiled, so the engine can follow it."""
     seq, maps = sequence(*GRE, ideal=True, dummies=60), short(heart())
     scanner = replace(SCANNER, errors=ScannerErrors(eddy=((0.02, 5.0),)))
     want = play(seq, maps, scanner, matrix=(N, N), noise_seed=None).signal.unflatten(1, (N, N))
-    assert relative(run(seq, maps, scanner).signal[0], want) < 6e-3
-    with pytest.raises(ValueError, match="start_up"):
-        run(seq, maps, scanner, start=(np.zeros(4, int), np.arange(4)))
+    got = run(seq, maps, scanner).signal[0]
+    assert relative(got, want) < 6e-3
+    # The first line comes after dummies without a phase encoding: a jump of half of k-space.
+    assert relative(got[:, 0], want[:, 0]) < 0.05
 
 
 def test_a_periodic_eddy_current_leaves_no_moment():
     seq = sequence(*GRE)
     rep = repetition(seq, 1.5, (0.0, 0.0, 0.0))
     wave = Waveform(seq, rep, (0.0, 0.0, 0.0))
-    wave.samples = np.arange(len(wave.t))
+    times = np.linspace(0.0, rep.tr_s, 50)
     for tau in (1e-4, 1e-3, 0.1):
-        more = wave.eddy([(0.01, tau)])
-        assert np.abs(more).max() > 0.01 and np.abs(more[-1]).max() < 1e-6 * np.abs(more).max()
+        more = np.abs(wave.eddy([(0.01, tau)], times))
+        assert more.max() > 0.01 and more[:, -1].max() < 1e-6 * more.max()
+
+
+@pytest.mark.parametrize("device", devices())
+@pytest.mark.parametrize(("tr_ms", "n"), [(3.4, 48), (3.4, 64), (3.4, 128), (5.0, 112)])
+def test_lines_may_differ_in_the_shape_of_their_gradients(device, tr_ms, n):
+    """Large phase encodings have longer ramps and small ones a plateau. A few cells weigh every line alike."""
+    text = write_sequence(
+        "balanced_ssfp", matrix=(n, n), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=tr_ms, dwell_us=4.0,
+        pulse_ms=0.6, flip_deg=50.0, dummies=80,
+    )  # fmt: skip
+    seq = read_pulseq(text.encode())
+    whole = Waveform(seq, repetition(seq, 1.5, (0.0, 0.0, 0.0)), (0.0, 0.0, 0.0)).whole
+    ky = np.abs(np.arange(n) - n // 2)[:, None] / (n // 2)
+    lobes = np.abs(np.abs(whole[..., 1]) - ky * np.abs(whole[0, :, 1]))
+    assert lobes.max() > 5e-3 * np.abs(whole).max()
+    if device == "cpu" and n > 48:
+        return  # minutes on the CPU
+    spec = PatientSpec("heart", "healthy", 3)
+    maps = short(render_patient(spec, matrix=n, fov_mm=FOV, field_t=1.5, device=device), t2=10.0)
+    cells = torch.randperm(maps.pd.numel(), generator=torch.Generator().manual_seed(1))[:40]
+    few = torch.zeros(maps.pd.numel())
+    few[cells] = 1.0
+    maps = replace(maps, pd=few.reshape(maps.pd.shape).to(device))
+    bent = ScannerCondition(1.5, 1, coil_seed=3, snr0=50.0, concomitant=True)
+    want, plain = (
+        play(seq, maps, v, matrix=(n, n), noise_seed=None).signal.unflatten(1, (n, n)).cpu()
+        for v in (bent, replace(bent, concomitant=False))
+    )
+    got = play_running(seq, [maps], bent, matrix=(n, n)).signal[0].cpu()
+    off = ((got - want).abs().square().sum((0, 2)) / want.abs().square().sum((0, 2))).sqrt()
+    assert float(off.max()) < 1e-4 < 0.01 < relative(want, plain)
+
+
+def test_a_start_with_bent_fields_is_refused():
+    with pytest.raises(ValueError, match="start_up"):
+        run(sequence(*GRE), heart(), replace(SCANNER, concomitant=True),
+            start=(np.zeros(4, int), np.arange(4)))  # fmt: skip
 
 
 def test_states_played_together_are_those_played_alone_and_dummies_do_not_matter():
@@ -198,8 +237,58 @@ def test_without_a_step_of_phase_the_coherences_sum_to_the_closed_form():
         ({"errors": ScannerErrors(motion=Motion(np.ones((N + 20, 3)), np.zeros((N + 20, 3))))},
          "motion"),
         ({"field_t": 3.0}, "field_t"),
+        ({"errors": ScannerErrors(eddy=((0.01, 1.0),))}, "play_moving"),
     ],
 )  # fmt: skip
 def test_what_it_does_not_have_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
-        run(sequence(*GRE), heart(), replace(SCANNER, **change))
+        run(
+            sequence(*(SSFP if message == "play_moving" else GRE)),
+            heart(),
+            replace(SCANNER, **change),
+        )
+
+
+def test_the_concomitant_phase_is_summed_in_blocks_of_a_bounded_size(monkeypatch):
+    seq, maps = sequence(*SSFP), heart()
+    whole = run(seq, maps, replace(SCANNER, concomitant=True)).signal
+    sizes = []
+
+    def watched(g, r, *rest):
+        sizes.append(g[..., 0].numel() * r.shape[-1])
+        return concomitant_hz(g, r, *rest)
+
+    monkeypatch.setattr(repetition_errors, "_VALUES", 1 << 18)
+    monkeypatch.setattr(repetition_errors, "concomitant_hz", watched)
+    assert relative(run(seq, maps, replace(SCANNER, concomitant=True)).signal, whole) < 1e-6
+    assert len(sizes) > 10 and max(sizes) <= 1 << 18
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_a_balanced_scan_at_low_field_with_b0_across_is_refused(axis):
+    """Its lines remember the concomitant phase of those before."""
+    maps, across = heart(), replace(SCANNER, concomitant=True, b0_axis=axis)
+    for field in (0.064, 0.3):
+        with pytest.raises(ValueError, match=f"at {field} T with B0 across the bore"):
+            run(sequence(*SSFP), replace(maps, field_t=field), replace(across, field_t=field))
+    run(sequence(*SSFP), replace(maps, field_t=0.55), replace(across, field_t=0.55))
+    run(sequence(*GRE), replace(maps, field_t=0.3), replace(across, field_t=0.3))
+    along = replace(across, field_t=0.3, b0_axis="z")
+    run(sequence(*SSFP), replace(maps, field_t=0.3), along)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_the_errors_of_the_scanner_take_a_bounded_memory():
+    """8.3 GiB at this size when the phase of every line and cell is summed at once."""
+    n, shape = 128, {"fov_mm": (FOV, FOV), "slice_mm": 8.0, "dummies": 2}
+    seq = read_pulseq(write_sequence(SSFP[0], matrix=(n, n), **shape, **SSFP[1]).encode())
+    maps = render_patient(
+        PatientSpec("heart", "healthy", 3), matrix=n, fov_mm=FOV, field_t=1.5, device="cuda"
+    )
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+    before = torch.cuda.memory_allocated()
+    errors = ScannerErrors(gradient_nonlinearity=BENT)
+    scanner = replace(SCANNER, n_coils=8, concomitant=True, errors=errors)
+    play_running(seq, [maps], scanner, matrix=(n, n))
+    assert torch.cuda.max_memory_allocated() - before < 1.5 * 2**30

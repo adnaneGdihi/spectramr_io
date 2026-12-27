@@ -125,9 +125,10 @@ def ventricle_truth(maps: Any) -> dict[str, Any]:
     grid and device: bool ``cavity`` and ``wall``, and, 0 outside the wall, ``thickening`` (the wall's
     thickness on the ray of each cell over that at end-diastole, less 1) and ``circumferential`` (the
     length of the arc around the ventricle through the cell over what it was at end-diastole, less 1;
-    tissue keeps its share of the wall and its angle, so an arc that leaves the circle is longer). Papillary muscles lie in the cavity, as in clinical contours. The numbers
-    beside them are those of the record: ``ejection_fraction``, ``stroke_share`` (:func:`stroke_share`), ``volume_ml``, ``area_mm2`` and
-    ``contraction``."""
+    tissue keeps its share of the wall and its angle, so an arc that leaves the circle is longer).
+    Papillary muscles lie in the cavity, as in clinical contours. The numbers beside them are those of
+    the record: ``ejection_fraction``, ``stroke_share`` (:func:`stroke_share`), ``volume_ml``,
+    ``area_mm2`` and ``contraction``."""
     import torch
 
     from spectramr_io.lesion_carry import cell_positions
