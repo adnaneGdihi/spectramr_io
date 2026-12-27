@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from spectramr_io.patient_motion import END_SYSTOLE, Heartbeat
 from spectramr_io.velocity_field import VelocityField
 
@@ -54,17 +56,34 @@ class Jet:
     """A stenosis of ``vessel``: the flow passes a core of radius ``(1 - narrowing) R`` about the
     axis and rests between it and the wall (the slow region). ``peak_cm_s`` is the systolic speed
     on the axis; None: that of the vessel over ``(1 - narrowing)^2`` (the same volume flow). The
-    lumen of the maps is not narrowed."""
+    lumen of the maps is not narrowed.
+
+    A slice is at the throat. In a slab (``vessel_volume``) the core narrows to it over ``length_mm``
+    in all, about ``centre_mm``: the height z of a vessel through the layers (None: the reference
+    layer) or the way along a painted path (None: its middle)."""
 
     vessel: str
     narrowing: float
     peak_cm_s: float | None = None
+    centre_mm: float | None = None
+    length_mm: float = 30.0
 
     def __post_init__(self) -> None:
         if not 0 < self.narrowing < 0.95:
             raise ValueError(f"Jet narrowing must be in (0, 0.95), got {self.narrowing}")
         if self.peak_cm_s is not None and not self.peak_cm_s > 0:
             raise ValueError(f"Jet peak_cm_s must be positive, got {self.peak_cm_s}")
+        if not (math.isfinite(self.length_mm) and self.length_mm > 0):
+            raise ValueError(f"Jet length_mm must be positive, got {self.length_mm}")
+        if self.centre_mm is not None and not math.isfinite(self.centre_mm):
+            raise ValueError(f"Jet centre_mm must be finite, got {self.centre_mm}")
+
+    def scale(self, distance_mm: Any) -> tuple[Any, Any]:
+        """The radius of the core over that of the vessel ``distance_mm`` from the throat, a squared
+        cosine, and its slope per mm."""
+        u = np.clip(np.asarray(distance_mm, dtype=np.float64) * 2 / self.length_mm, -1.0, 1.0)
+        rho = 1.0 - self.narrowing * np.cos(math.pi * u / 2) ** 2
+        return rho, self.narrowing * math.pi / self.length_mm * np.sin(math.pi * u)
 
 
 def waveform(vessel: Vessel, share: float) -> float:
@@ -152,12 +171,22 @@ def _name(maps: Any, region: Any, y: Any, x: Any) -> str:
     )
 
 
+def _blood_values(field_t: float) -> dict[str, float]:
+    """The maps of the blood in the heart of a patient at ``field_t``."""
+    from spectramr_io import patient_twin as pt
+
+    heart = pt.render_patient(
+        pt.PatientSpec("heart", "healthy", 0, tissue_cv=0.0),
+        matrix=128, fov_mm=400.0, field_t=field_t,
+    )  # fmt: skip
+    cell = (heart.labels == heart.label_names.index("blood")).nonzero()[0]
+    return {n: getattr(heart, n)[cell[0], cell[1]].item() for n in _BLOOD_MAPS}
+
+
 def add_cerebral_vessels(maps: Any) -> Any:
     """``maps`` of a brain with four large vessels labelled blood, with the blood values of the
     heart at the same field. Their positions ``(x, y)`` and radii are ASSUMPTIONS."""
     import torch
-
-    from spectramr_io import patient_twin as pt
 
     if maps.record.get("anatomy") != "brain":
         raise ValueError("add_cerebral_vessels needs a brain")
@@ -168,13 +197,7 @@ def add_cerebral_vessels(maps: Any) -> Any:
         "anterior_cerebral": (0.0, -0.45 * ay, 2.0),
         "sagittal_sinus": (0.0, ay - 2.0, 4.5),
     }
-    heart = pt.render_patient(
-        pt.PatientSpec("heart", "healthy", 0, tissue_cv=0.0),
-        matrix=128, fov_mm=400.0, field_t=maps.field_t,
-    )  # fmt: skip
-    code = heart.label_names.index("blood")
-    cell = (heart.labels == code).nonzero()[0]
-    values = {n: getattr(heart, n)[cell[0], cell[1]].item() for n in _BLOOD_MAPS}
+    values, code = _blood_values(maps.field_t), maps.label_names.index("blood")
     y, x = _positions(maps)
     mask = torch.zeros_like(maps.labels, dtype=torch.bool)
     for px, py, radius in placed.values():

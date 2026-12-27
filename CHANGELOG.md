@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Vessels as tubes through a stack of layers: `vessel_volume.vessel_flow`, `paint_vessels` and
+  `add_cerebral_paths`, with `Jet.centre_mm` and `length_mm` for a stenosis along the vessel.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.

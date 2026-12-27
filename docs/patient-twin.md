@@ -166,7 +166,7 @@ The blood is run a second time on its own, so a scan with flow costs about one m
 cells. Not modelled: velocity within a readout, the history that earlier repetitions leave in moving
 transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
 gradient echo (refused), vessels in plane beyond one direction (see the velocity per cell below),
-turbulence, 3-D acquisitions (refused).
+turbulence. A 3-D acquisition takes the flow of a slab instead (below).
 Checked: inflow against 4000 spins followed one by one (2e-3 relative), the moment of a pair of gradient
 lobes against area times distance (1e-6), the laminar loss against its closed form (2e-3).
 
@@ -174,7 +174,7 @@ lobes against area times distance (1e-6), the laminar loss against its closed fo
 
 `replace(maps, flow=VelocityField(v))` gives each cell its own velocity, `v` float32 `(3, h, w)` or
 `(T, 3, h, w)` in cm/s along x, y, z, `T` frames over a beat. `play` serves it; `scan` and the volume
-players refuse it. A cell carries `exp(-2 pi i v . M1)` with the first moment of the played gradients
+players refuse it (a slab has its own flow, below). A cell carries `exp(-2 pi i v . M1)` with the first moment of the played gradients
 of each readout; readouts differ in `M1` (phase encoding), so the moving cells are played at a few
 moments and combined by interpolation (phase factor within 1e-6). This costs a few extra plays.
 
@@ -200,6 +200,36 @@ to the wall of the connected region of blood; `plug` is flat. `Jet(vessel, narro
 stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak by default the vessel's
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. Not modelled: wall motion, transport of
 spins between cells, velocity within a readout, acceleration, turbulence, motion (refused).
+
+### Vessels through a slab (`vessel_volume`, `volume_flow`)
+
+`vessel_volume.vessel_flow(layers, frames=16, profile="laminar", speeds=None, jet=None, heartbeat=None,
+inflow=True)` follows the vessels of a stack of layers as tubes and gives a `VolumeFlow`, the `flow=` of
+the [volume scans](scanner-twin.md#flowing-blood-in-a-volume). Speeds, waveforms and profiles are those
+of the table above, all **assumptions**. Two kinds of tube flow:
+
+* the vessels that the anatomy draws through the layers: `aorta`, `vena_cava`, `anterior_cerebral` and
+  `sagittal_sinus`. In the reference layer (`layers // 2`), and so in a slab of one layer, the velocity
+  through the layer is that of `vessel_velocity` to the bit;
+* the vessels painted along a path of points in mm, in any direction: `paint_vessels(layers, {name:
+  Path(points_mm, radius_mm)})`, with a `Vessel` for a new name in `speeds`. A brain needs
+  `add_cerebral_paths(layers)`, which paints the four vessels of `add_cerebral_vessels` as tubes in space.
+
+Blood stays at its place `u` in a section of scale `rho` and moves with `w(t) g(u) / rho^2` along the path
+and `rho' / rho` of that away from the axis, a field without divergence with one volume flow in every
+section. `Jet(vessel, narrowing, centre_mm=None, length_mm=30)` is a stenosis with `rho = 1 - narrowing
+cos^2` over `length_mm` about `centre_mm` along the path (default its middle); its speed follows from the
+flow, so `peak_cm_s` is refused.
+
+Other blood rests and is named in `record["at_rest"]`: the chambers of the heart and the veins of the
+liver. Refused: flow that reverses, tubes that meet. Not modelled: branches, moving walls, the longer way
+round the outside of a bend, secondary flow.
+
+| Checked on the grid (64 x 64 cells x 2, 16 layers) | |
+| --- | --- |
+| volume flow per layer, drawn vessels, also through a stenosis of 0.5 | constant to 1e-6 |
+| the same, painted vessels, 12 mm radius, tilted or curved | within 5 % of the lumen's, 8 % through a stenosis of 0.4 |
+| rms divergence x radius / speed: tilted, curved, stenosis of 0.3 | below 0.02, 0.08, 0.12 |
 
 ## Phase contrast
 
