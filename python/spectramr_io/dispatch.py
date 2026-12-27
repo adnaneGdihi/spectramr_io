@@ -114,11 +114,12 @@ def exact_products(t: Any) -> Iterator[None]:
     autocasts to float16. Both settings are restored."""
     import torch
 
-    flags = torch.backends.cuda.matmul
-    before = flags.allow_tf32
-    flags.allow_tf32 = False
+    flags, kind = torch.backends.cuda.matmul, t.device.type
+    if not (flags.allow_tf32 or torch.is_autocast_enabled(kind)):
+        return (yield)  # nothing to switch off: a guard inside another costs next to nothing
+    before, flags.allow_tf32 = flags.allow_tf32, False
     try:
-        with torch.autocast(t.device.type, enabled=False):
+        with torch.autocast(kind, enabled=False):
             yield
     finally:
         flags.allow_tf32 = before
