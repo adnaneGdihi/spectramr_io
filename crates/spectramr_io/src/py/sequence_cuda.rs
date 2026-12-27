@@ -10,6 +10,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+fn steps(p: &PySequencePlan) -> &cuda::Steps {
+    p.steps.get_or_init(|| cuda::Steps::of(&p.graph))
+}
+
 /// The host tables the kernels read, by name; upload them unchanged.
 #[pyfunction]
 fn gpu_sequence_tables<'py>(
@@ -17,12 +21,13 @@ fn gpu_sequence_tables<'py>(
     plan: &Bound<'py, PySequencePlan>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let p = plan.get();
-    let t = py.detach(|| cuda::tables(&p.program, &p.graph, &p.grid, &p.poses));
+    let t = py.detach(|| cuda::tables(&p.program, &p.graph, steps(p), &p.grid, &p.poses));
     let d = PyDict::new(py);
     d.set_item("nodes", PyArray1::from_vec(py, t.nodes))?;
     d.set_item("routes", PyArray1::from_vec(py, t.routes))?;
     d.set_item("route_b", PyArray1::from_vec(py, t.route_b))?;
     d.set_item("route_bt", PyArray1::from_vec(py, t.route_bt))?;
+    d.set_item("chunks", PyArray1::from_vec(py, t.chunks))?;
     d.set_item("samples", PyArray1::from_vec(py, t.samples))?;
     d.set_item("place", PyArray1::from_vec(py, t.place))?;
     d.set_item("keys", PyArray1::from_vec(py, t.keys))?;
@@ -38,9 +43,10 @@ fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize 
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
-/// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
+/// [`gpu_sequence_tables`], `at` the cells with a proton density above 0, `amp` and `next` hold
+/// `(states, 3, cells of at)`.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None, readouts=None, spread=None))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, seen_state, rows, status, out, capacity=1, warp=None, readouts=None, spread=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -51,6 +57,7 @@ fn gpu_sequence_play(
     t2_prime: Option<Bound<'_, PyAny>>,
     coils: &Bound<'_, PyAny>,
     tables: &Bound<'_, PyDict>,
+    at: &Bound<'_, PyAny>,
     amp: &Bound<'_, PyAny>,
     next: &Bound<'_, PyAny>,
     cycles: &Bound<'_, PyAny>,
@@ -102,11 +109,18 @@ fn gpu_sequence_play(
             ptr(&t, name, device, dtype, len)
         }
     };
-    let routes = cuda::route_rows(&p.graph);
+    // `n` counts all cells, `occupied` those the amplitudes are kept for.
+    let occupied: usize = at.getattr("shape")?.get_item(0)?.extract()?;
+    let steps = steps(p);
+    let routes = steps.rows.len();
     let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
     let seen = p.program.readouts.iter().zip(&p.graph.seen);
     let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
-    let amps = 3 * n * p.graph.held;
+    let amps = 3 * occupied * p.graph.held;
+    let kept = |t: &Bound<'_, PyAny>, name: &str, dtype: &str, len: usize| match occupied {
+        0 => Ok(0),
+        _ => ptr(t, name, device, dtype, len),
+    };
     if capacity == 0 {
         return Err(PyValueError::new_err("capacity must be 1 or more"));
     }
@@ -123,6 +137,7 @@ fn gpu_sequence_play(
         routes: table("routes", "int32", 4 * routes)?,
         route_b: table("route_b", "float32", routes)?,
         route_bt: table("route_bt", "float32", 6 * routes)?,
+        chunks: table("chunks", "int32", steps.chunks.len())?,
         warp: warp
             .as_ref()
             .map(|t| ptr(t, "warp", device, "float32", count * 9 * n))
@@ -136,10 +151,12 @@ fn gpu_sequence_play(
             4 * p.graph.keys.iter().map(Vec::len).sum::<usize>(),
         )?,
         poses: table("poses", "float64", 12 * count)?,
-        amp: ptr(amp, "amp", device, "complex64", capacity * amps)?,
-        next: ptr(next, "next", device, "complex64", amps)?,
+        at: kept(at, "at", "int32", occupied)?,
+        occupied,
+        amp: kept(amp, "amp", "complex64", capacity * amps)?,
+        next: kept(next, "next", "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
-        coef: ptr(coef, "coef", device, "float32", 4 * capacity * n)?,
+        coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * occupied)?,
         seen: ptr(seen_state, "seen_state", device, "complex64", n)?,
         rows: ptr(
             rows,
@@ -164,6 +181,7 @@ fn gpu_sequence_play(
         cuda::play(
             prog,
             graph,
+            steps,
             grid,
             poses,
             layers,

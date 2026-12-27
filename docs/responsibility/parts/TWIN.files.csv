@@ -5,8 +5,11 @@ crates/spectramr_io/src/backend/cuda/patient/mod.rs,56,cuda,glue,R-TWIN-003,The 
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,128,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,172,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
-crates/spectramr_io/src/backend/cuda/sequence.cu,334,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.rs,481,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence.cu,230,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.rs,394,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence/step.cu,124,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
+crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
+crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
 crates/spectramr_io/src/kernels/scanner_twin/coils.rs,61,cpu,impl,R-TWIN-001,Coil sensitivities of the scanner
 crates/spectramr_io/src/kernels/scanner_twin/kspace.rs,147,cpu,impl,R-TWIN-001,The k-space sums
 crates/spectramr_io/src/kernels/scanner_twin/mod.rs,134,cpu,owner,R-TWIN-001,Spin-echo scan in closed form
@@ -69,7 +72,7 @@ crates/spectramr_io/src/py/pulseq.rs,127,cpu,glue,R-TWIN-009,Python bindings of 
 crates/spectramr_io/src/py/scanner_twin.rs,200,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,151,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
 crates/spectramr_io/src/py/sequence.rs,439,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
-crates/spectramr_io/src/py/sequence_cuda.rs,203,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence_cuda.rs,221,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,147,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 python/spectramr_io/_kept.py,42,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/blood_flow.py,253,py,owner,R-TWIN-016,Flowing blood

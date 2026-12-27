@@ -234,7 +234,7 @@ with `merged` at `5e-5`; `1e-3` was off by `1.6e-3` and `1.2e-2`. A smaller `min
 
 It also costs more, as the states multiply with the turns. `min_amplitude` bounds them: over 4096 in the
 sequence itself or 65536 ways are refused, but below that the memory grows with states times cells. On
-CUDA the amplitudes take 48 bytes per cell and state that leads to a readout (9651 of the 21787 below),
+CUDA the amplitudes take 48 bytes per occupied cell and state that leads to a readout (9651 of the 21787 below),
 and a play for which the device has no room is refused with the states, the cells and the GiB it asked
 for. On the CPU they take up to 0.1 MB per such state and thread, and nothing is refused: the cost is
 time. A 64 x 64 unspoiled gradient echo (128 x 128 cells) that turns at every excitation took, on a V100
