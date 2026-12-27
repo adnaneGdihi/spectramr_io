@@ -111,8 +111,8 @@ crates/spectramr_io/src/transforms/stage/tests_tokens.rs,70,cpu,test-support,R-T
 crates/spectramr_io/src/transforms/stage/warp.rs,280,cpu,owner,R-TRDEV-011,Affine/Elastic stages (random versions).
 crates/spectramr_io/src/transforms/stage/warp_spec.rs,191,cpu,impl,R-TRDEV-011,Warp stage option builds.
 crates/spectramr_io/src/transforms/stage/warp_spec_tests.rs,114,cpu,test-support,R-TRDEV-011,Warp build/refusal tests.
-crates/spectramr_io/src/transforms/stage_kinds.rs,212,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
-crates/spectramr_io/src/transforms/stage_kinds_tests.rs,86,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
+crates/spectramr_io/src/transforms/stage_kinds.rs,278,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
+crates/spectramr_io/src/transforms/stage_kinds_tests.rs,94,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
 crates/spectramr_io/src/transforms/stage_table.rs,188,cpu,impl,R-TRDEV-001,Rows of the stage table.
 crates/spectramr_io/src/transforms/testkit.rs,17,cpu,test-support,R-TRDEV-003,Fixtures shared by stage and project tests.
 crates/spectramr_io/src/transforms/tests.rs,169,cpu,test-support,R-TRDEV-003;R-TRDEV-006,Transforms module tests.
