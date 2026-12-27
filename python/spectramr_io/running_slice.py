@@ -143,14 +143,17 @@ class SliceStates:
         """The coherences ``orders``, of which a kind of matter holds ``size`` ``(order, bin)`` at most,
         that the samples see."""
         out, bound = [], []
-        for order, most in zip(orders, size, strict=True):
+        orders, seen = np.asarray(orders), np.full(len(orders), True)
+        for k, q, cell in zip((self.kx, self.ky), self.rep.q, self.cell, strict=False):
+            # On the host: a repetition has hundreds of coherences, of which the samples reach a few.
+            off = np.abs((k.cpu().numpy() + orders[:, None] * float(q)) * cell)
+            seen &= (off <= 0.5 * (1 + 1e-9)).any(1)
+        for order, most in zip(orders[seen].tolist(), np.asarray(size)[seen], strict=True):
             sees = [
                 ((k + order * float(q)) * cell).abs() <= 0.5 * (1 + 1e-9)
                 for k, q, cell in zip((self.kx, self.ky), self.rep.q, self.cell, strict=False)
             ]
             share = self.share(order)
-            if not all(bool(v.any()) for v in sees):
-                continue
             line = np.arange(len(self.ky))
             turns = order * (self.rep.turn + line * float(self.rep.step))
             phase = self.on(-2 * math.pi * (turns - np.round(turns)))

@@ -18,7 +18,8 @@ pub struct Scan<'a> {
     pub kinds: &'a [f64],
     /// `(level, edge)`: the height of each edge, a parcel more than the parcels of every group.
     pub table: &'a [f32],
-    /// `(pulse, 2 + group)`: the level, how much higher the heart is, and the volume a group holds.
+    /// `(pulse, 3 + group)`: the level, how much higher the heart is, the volume a group holds, and last the turns
+    /// that the phase of the pulse gains on the one before.
     pub train: &'a [f32],
     /// `(group, 3)`: its parcels, the volume below the first and that of one.
     pub groups: &'a [f32],
@@ -32,6 +33,8 @@ pub struct Scan<'a> {
     /// The lower end of the slice and the thickness of a bin.
     pub low: f32,
     pub width: f32,
+    /// Turns per unit of height that the gradients leave in a repetition.
+    pub spoil: f32,
 }
 
 impl Scan<'_> {
@@ -54,6 +57,12 @@ impl Scan<'_> {
 
     pub fn nkind(&self) -> usize {
         self.kinds.len() / (3 + 4 * self.bins)
+    }
+
+    /// Whether the pulses' phases or the gradients turn a parcel, beside what its kind does.
+    pub fn turns(&self) -> bool {
+        let last = 2 + self.ngroup();
+        self.spoil != 0.0 || self.train.chunks_exact(last + 1).any(|p| p[last] != 0.0)
     }
 
     /// Values of the result `(kind, wanted, group, 4)`: the signal of the parcels and that of blood at rest (re, im
@@ -92,16 +101,22 @@ impl Scan<'_> {
         {
             return bad("kinds must hold (kind, 3 + 4 bins) values");
         }
-        if self.train.len() != pulses * (2 + self.ngroup()) {
-            return bad("the train must hold (pulse, 2 + group) values");
+        if self.train.len() != pulses * (3 + self.ngroup()) {
+            return bad("the train must hold (pulse, 3 + group) values");
         }
         let top = (self.levels - 1) as f32;
         if self
             .train
-            .chunks_exact(2 + self.ngroup())
+            .chunks_exact(3 + self.ngroup())
             .any(|p| !(p[0] >= 0.0 && p[0] <= top))
         {
             return bad("a level lies outside the table");
+        }
+        if !self.spoil.is_finite() || self.train.iter().any(|v| !v.is_finite()) {
+            return bad("the turns must be finite");
+        }
+        if self.periodic && self.turns() {
+            return bad("a lap of a train whose pulses change their phase does not repeat");
         }
         if self
             .due
@@ -138,9 +153,12 @@ fn parcels(s: &Scan) -> Vec<Parcel> {
     out
 }
 
-/// `(bin or -1, gone, length in the slice)` of every parcel at `pulse`.
-fn place(s: &Scan, own: &[Parcel], pulse: usize, to: &mut [(i32, bool, f32)]) {
-    let now = &s.train[pulse * (2 + s.ngroup())..][..2 + s.ngroup()];
+/// Where a parcel is at a pulse: its bin or -1, whether the ventricle has no room for it, its length in the slice and
+/// its height.
+type Place = (i32, bool, f32, f32);
+
+fn place(s: &Scan, own: &[Parcel], pulse: usize, to: &mut [Place]) {
+    let now = &s.train[pulse * (3 + s.ngroup())..][..3 + s.ngroup()];
     let row = (now[0] as usize).min(s.levels - 2);
     let (on, edges) = (now[0] - row as f32, s.edges());
     let (a, b) = s.table[row * edges..][..2 * edges].split_at(edges);
@@ -149,11 +167,13 @@ fn place(s: &Scan, own: &[Parcel], pulse: usize, to: &mut [(i32, bool, f32)]) {
         let at = |e: usize| a[e] + (b[e] - a[e]) * on + now[1];
         let (below, above) = (at(p.edge), at(p.edge + 1));
         let gone = p.middle > now[2 + p.group];
-        let bin = (0.5 * (below + above) - s.low) / s.width;
+        let height = 0.5 * (below + above);
+        let bin = (height - s.low) / s.width;
         *to = if gone || !(bin >= 0.0 && bin < s.bins as f32) {
-            (-1, gone, 0.0)
+            (-1, gone, 0.0, height)
         } else {
-            (bin as i32, false, above.min(high) - below.max(s.low))
+            let length = above.min(high) - below.max(s.low);
+            (bin as i32, false, length, height)
         };
     }
 }
@@ -181,6 +201,12 @@ macro_rules! step {
 }
 step!(step32, f32);
 step!(step64, f64);
+
+/// The transverse part of `m` turned by `-turns`, as a pulse whose phase has grown by them sees it.
+fn turn(m: &mut [f32; 3], turns: f32) {
+    let (s, c) = (-std::f32::consts::TAU * (turns - turns.round())).sin_cos();
+    (m[0], m[1]) = (m[0] * c - m[1] * s, m[0] * s + m[1] * c);
+}
 
 /// What a lap that made `lap` of the unit vectors and `own` of nothing repeats for ever. `I - lap` is
 /// far from singular on its diagonal: a lap shrinks every vector.
@@ -214,9 +240,11 @@ pub fn follow(s: &Scan, threads: usize) -> Result<Vec<f32>> {
         return Ok(out);
     }
     let own = parcels(s);
+    let turns = s.turns();
     let (each, width) = (s.wanted * s.ngroup() * 4, 3 + 4 * s.bins);
     scoped_par::try_for_each_run(&mut out, each, threads, |first, run| {
-        let mut at = vec![(-1, false, 0f32); own.len()];
+        let mut at = vec![(-1, false, 0f32, 0f32); own.len()];
+        let mut before = Vec::new();
         for (k, out) in run.chunks_exact_mut(each).enumerate() {
             let kind = &s.kinds[(first + k) * width..][..width];
             let mut m = vec![[0f32, 0.0, 1.0]; own.len()];
@@ -225,7 +253,7 @@ pub fn follow(s: &Scan, threads: usize) -> Result<Vec<f32>> {
                 let mut laps = vec![unit; own.len()];
                 for q in 0..s.due.len() {
                     place(s, &own, q, &mut at);
-                    for (lap, &(bin, gone, _)) in laps.iter_mut().zip(&at) {
+                    for (lap, &(bin, gone, ..)) in laps.iter_mut().zip(&at) {
                         for (j, v) in lap.iter_mut().enumerate() {
                             step64(v, kind, bin, gone, f64::from(u8::from(j == 3)));
                         }
@@ -236,9 +264,18 @@ pub fn follow(s: &Scan, threads: usize) -> Result<Vec<f32>> {
                 }
             }
             for (q, &due) in s.due.iter().enumerate() {
+                if turns {
+                    before.clone_from(&at);
+                }
                 place(s, &own, q, &mut at);
+                if turns && q > 0 {
+                    let grown = s.train[q * (3 + s.ngroup()) + 2 + s.ngroup()];
+                    for ((m, now), last) in m.iter_mut().zip(&at).zip(&before) {
+                        turn(m, grown + s.spoil * 0.5 * (now.3 + last.3));
+                    }
+                }
                 let mut sum = [[0f64; 4]; GROUPS];
-                for ((m, &(bin, gone, length)), p) in m.iter_mut().zip(&at).zip(&own) {
+                for ((m, &(bin, gone, length, _)), p) in m.iter_mut().zip(&at).zip(&own) {
                     step32(m, kind, bin, gone, 1.0);
                     if due >= 0 && bin >= 0 {
                         let rest = &kind[5 + 4 * bin as usize..][..2];
@@ -278,6 +315,7 @@ mod tests {
             periodic: false,
             low: -1.0,
             width: 2.0,
+            spoil: 0.0,
         }
     }
 
@@ -285,7 +323,7 @@ mod tests {
     fn fresh_blood_gives_the_sine_and_rest_is_what_was_given() {
         // Two parcels of which the second has no room: only the first counts.
         let kind = [0.9, 0.0, 0.0, 0.6, 0.8, 0.25, -0.5];
-        let s = scan(&kind, &[2.0, 0.0, 1.0], &[0.0, 0.0, 1.0], &[0]);
+        let s = scan(&kind, &[2.0, 0.0, 1.0], &[0.0, 0.0, 1.0, 0.0], &[0]);
         let out = follow(&s, 1).unwrap();
         for (got, want) in out.iter().zip([0.8, 0.0, 0.25, -0.5]) {
             assert!((got - want).abs() < 1e-6, "{out:?}");
@@ -293,9 +331,28 @@ mod tests {
     }
 
     #[test]
+    fn a_pulse_sees_what_is_left_turned_by_its_phase_and_by_the_gradient() {
+        // A 90 degree pulse, then one of 0 degrees after a quarter turn of its phase and one of the gradient
+        // at the height 0.5: the first parcel alone counts, and half a turn takes x to -x.
+        let kind = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0];
+        let train = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.375];
+        let mut s = scan(&kind, &[2.0, 0.0, 1.0], &train, &[0, -1]);
+        assert!((follow(&s, 1).unwrap()[0] - 1.0).abs() < 1e-6);
+        let mut m = [1.0, 0.0, 0.0];
+        turn(&mut m, 0.25);
+        assert!((m[1] + 1.0).abs() < 1e-6 && m[0].abs() < 1e-6, "{m:?}");
+        // The heights are -0.5 and 0.5 before and after: their mean is 0 and only the phase turns.
+        s.due = &[-1, 0];
+        s.spoil = 7.0;
+        let out = follow(&s, 1).unwrap();
+        let y = -(std::f32::consts::TAU * 0.375).sin();
+        assert!((out[1] - y).abs() < 1e-5, "{out:?}");
+    }
+
+    #[test]
     fn arrays_that_do_not_fit_are_refused() {
         let kind = [0.9, 0.0, 0.0, 0.6, 0.8, 0.25, -0.5];
-        let good = scan(&kind, &[2.0, 0.0, 1.0], &[0.0, 0.0, 1.0], &[0]);
+        let good = scan(&kind, &[2.0, 0.0, 1.0], &[0.0, 0.0, 1.0, 0.0], &[0]);
         assert!(good.check().is_ok());
         let bad = [
             Scan {
@@ -315,11 +372,11 @@ mod tests {
                 ..good
             },
             Scan {
-                train: &[2.0, 0.0, 1.0],
+                train: &[2.0, 0.0, 1.0, 0.0],
                 ..good
             },
             Scan {
-                train: &[f32::NAN, 0.0, 1.0],
+                train: &[f32::NAN, 0.0, 1.0, 0.0],
                 ..good
             },
             Scan {
@@ -329,6 +386,15 @@ mod tests {
             Scan { due: &[1], ..good },
             Scan { width: 0.0, ..good },
             Scan { levels: 1, ..good },
+            Scan {
+                spoil: f32::NAN,
+                ..good
+            },
+            Scan {
+                spoil: 1.0,
+                periodic: true,
+                ..good
+            },
         ];
         for (i, s) in bad.iter().enumerate() {
             assert!(s.check().is_err(), "case {i}");

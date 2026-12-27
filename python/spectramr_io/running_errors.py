@@ -9,6 +9,7 @@ import math
 from itertools import product
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.scanner_steady import balanced, coherences
@@ -106,17 +107,18 @@ def bent_steady(s: Any, scanner: Any, errors: Any, seq: Any, gains: Any = None) 
                 spots, lag = nodes(places, float(late.abs().max()))
                 lag = lag[:, torch.searchsorted(places, y)]
                 parts = [(lag[i].float(), turned(late * spots[i])) for i in range(len(spots))]
-            for i, mine in enumerate(s.members):
-                for some in mine.split(_CELLS):
-                    held = coils[:, s.place[some]] * s.pd[some].float()
-                    into = [(out[i], held)]
-                    if gains is not None:
-                        into = [
-                            (o, held * g[s.place[some]])
-                            for o, g in zip(out[i], gains[i], strict=True)
-                        ]
-                    for (to, held), (lag_of, after) in product(into, parts):
-                        own = held if lag_of is None else held * lag_of[some]
-                        got = (left[:, some] * own[:, None]) @ right[:, some].T
-                        to += got if after is None else got * after
+            with exact_products(out):
+                for i, mine in enumerate(s.members):
+                    for some in mine.split(_CELLS):
+                        held = coils[:, s.place[some]] * s.pd[some].float()
+                        into = [(out[i], held)]
+                        if gains is not None:
+                            into = [
+                                (o, held * g[s.place[some]])
+                                for o, g in zip(out[i], gains[i], strict=True)
+                            ]
+                        for (to, held), (lag_of, after) in product(into, parts):
+                            own = held if lag_of is None else held * lag_of[some]
+                            got = (left[:, some] * own[:, None]) @ right[:, some].T
+                            to += got if after is None else got * after
     return out * s.scale

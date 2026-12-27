@@ -15,7 +15,7 @@ mod ms;
 pub mod prostate;
 mod relaxation;
 pub mod render;
-mod right;
+pub mod right;
 mod rows;
 pub mod shape;
 mod spread;

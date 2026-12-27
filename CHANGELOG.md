@@ -103,6 +103,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `acquire_cine(..., inflow=True)`: blood that enters the slice of a cine is fresh. The volume of the ventricles moves it, and every
   parcel is followed pulse by pulse, balanced or spoiled, on the CPU and CUDA (`balanced_history`,
   `chamber_flow`, `cine_inflow`, `cine_pulses`). `play_running` takes `gains` of the cells. Off by default, with the same bits.
+  Blood is spoiled as the file says, like the tissue: by the phase cycle of its pulses and the spoiler along the slice. It is
+  ideally spoiled only in a file read with `ideal_spoiling=True` or without a phase cycle.
+- Coherences that no sample sees are left out on the host: a cine of an RF-spoiled gradient echo of 200 frames at 128 takes
+  0.38 s instead of 1.13 s on a V100.
+- Products of `play_running`, `play_cine` and `acquire_cine` in single precision are exact also where a training allows TF32.
 - Changed: the right ventricle of a heart with a `HeartFunction` ejects the volume that the left one does, in every beat, with a published
   ejection fraction in health; before, it ejected 43 ml on average against 73 ml. `record["heart"]["right"]` has its
   volumes. A heart without the option is drawn as before.

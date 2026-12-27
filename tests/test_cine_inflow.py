@@ -78,20 +78,24 @@ def test_blood_of_one_speed_is_that_of_the_closed_form(crossing, t2, device):
     assert abs(complex(got[0, 0, 0]) - float(want)) < 1e-4 * float(want)
 
 
-def plain(tracks, level, lift, wanted, k, low, width, laps):
+def plain(tracks, level, lift, wanted, k, low, width, laps, grown=None, spoil=0.0):
     """``over_rest`` parcel by parcel and pulse by pulse in double precision, ``laps`` times over."""
     k = {n: v.cpu().numpy() for n, v in k.items()}
     out = np.ones((len(wanted), len(tracks), len(k["e1"])), complex)
     fall = k["e2"] * np.exp(-2j * np.pi * k["turns"])
     for g, t in enumerate(tracks):
         m = np.zeros((t.heights.shape[1] - 1, len(fall)), complex)
-        z = np.ones(m.shape)
+        z, last = np.ones(m.shape), 0.0
         middle = t.first + (np.arange(len(m)) + 0.5) * t.one
         for i in range(laps * len(level)):
             q = i % len(level)
             row = min(int(level[q]), len(t.heights) - 2)
             at = t.heights[row] + (t.heights[row + 1] - t.heights[row]) * (level[q] - row) + lift[q]
             m, z = m * fall, 1 + (z - 1) * k["e1"]
+            height = 0.5 * (at[1:] + at[:-1])
+            if grown is not None and i:
+                m = m * np.exp(-2j * np.pi * (grown[q] + 0.5 * spoil * (height + last)))[:, None]
+            last = height
             gone = middle > t.held[q]
             m[gone], z[gone] = 0, 1
             place = np.floor((0.5 * (at[1:] + at[:-1]) - low) / width).astype(int)
@@ -124,6 +128,24 @@ def test_the_kernel_is_the_plain_recursion(periodic, device):
     want = plain(tracks, level, lift, wanted, k, -6.0, 4.0, 12 if periodic else 1)
     assert got.shape == want.shape == (4, 2, 2)
     np.testing.assert_allclose(got.cpu().numpy(), want, rtol=2e-4)
+
+
+@pytest.mark.parametrize("device", devices())
+def test_the_kernel_turns_the_blood_by_the_phase_of_the_pulses_and_the_spoiler(device):
+    rest, full = painter()([(0.0, 0.0), (0.0, 1.0)])
+    share = np.arange(90) / 60
+    beat, lift = pm.contraction(share), 3.0 * np.sin(2 * np.pi * share)
+    both = chambers(rest, full, 1.0)
+    tracks = [c.track(beat, lift, (-6.0, 6.0), 20) for c in both.values()]
+    k = kinds(device, 0.2, [[0.3, 0.2], [0.9, 0.6], [0.3, 0.2]], [0.5, 0.31])
+    k["still"] = k["still"].clone() + 0.1
+    more = {"grown": np.arange(90) * 13 / 40 % 1, "spoil": 0.755}
+    level, wanted = both["left"].level(beat), [0, 7, 61, 89]
+    got = over_rest(tracks, level, lift, wanted, **k, low=-6.0, width=4.0, periodic=False, **more)
+    want = plain(tracks, level, lift, wanted, k, -6.0, 4.0, 1, **more)
+    np.testing.assert_allclose(got.cpu().numpy(), want, atol=3e-4 * np.abs(want).max())
+    with pytest.raises(ValueError, match="does not repeat"):
+        over_rest(tracks, level, lift, wanted, **k, low=-6.0, width=4.0, periodic=True, **more)
 
 
 @pytest.mark.parametrize("stage", [None, "chronic"])
@@ -176,6 +198,20 @@ def test_a_regular_beat_followed_pulse_by_pulse_is_the_periodic_one(ssfp, kind, 
     size = (regular.kspace - cine(seq, heart=beats, inflow=False).kspace).norm()
     assert size > 0.02 * regular.kspace.norm()
     assert (regular.kspace - listed.kspace).norm() < 1e-3 * size
+
+
+@pytest.mark.parametrize("device", devices())
+def test_blood_is_spoiled_as_the_file_says(device):
+    """The phase cycle of the pulses changes fresh blood; ``ideal_spoiling`` leaves nothing for it to change."""
+    options = {"matrix": (N, N), "fov_mm": (FOV, FOV), "slice_mm": 8.0, "tr_ms": 1e3 * TR, "te_ms": 2.0,
+               "flip_deg": 20.0, "dummies": 4}  # fmt: skip
+    text = write_sequence("gradient_echo", **options).encode()
+    played, ideal = (read_pulseq(text, ideal_spoiling=v) for v in (False, True))
+    fresh, rest = (
+        [cine(q, device, inflow=v).kspace for q in (played, ideal)] for v in (True, False)
+    )
+    change = [f - r for f, r in zip(fresh, rest, strict=True)]
+    assert 0.02 < float((change[0] - change[1]).norm() / change[1].norm()) < 0.5
 
 
 @pytest.mark.parametrize("mode", ["real_time", "prospective"])

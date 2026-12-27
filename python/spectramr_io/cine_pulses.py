@@ -21,6 +21,8 @@ class Train(NamedTuple):
     lift: Any
     wanted: Any
     periodic: bool
+    #: The pulse that is the scan's first.
+    first: int = 0
 
 
 def nearest(place: Any) -> Any:
@@ -29,19 +31,25 @@ def nearest(place: Any) -> Any:
 
 
 def beat(
-    clock: Heartbeat, tr_s: float, first_s: float, before: int, lift: float, at_s: Any
+    clock: Heartbeat,
+    tr_s: float,
+    first_s: float,
+    before: int,
+    lift: float,
+    at_s: Any,
+    repeats: bool = True,
 ) -> tuple[Train, Any]:
     """The pulses of a regular beat, one of them ``first_s`` after its R wave, and which of those it keeps is nearest to each of
-    the times ``at_s``. Where the beat is a whole number of pulses it is one lap; else ``before`` pulses lead to it."""
+    the times ``at_s``. Where the beat is a whole number of pulses and the pulses repeat, it is one lap; else ``before`` pulses lead to it."""
     rr = clock.rr_ms * 1e-3
     count = round(rr / tr_s)
-    lap = abs(rr / tr_s - count) < 1e-5
+    lap = repeats and abs(rr / tr_s - count) < 1e-5
     at = nearest((np.mod(at_s, rr) - first_s) / tr_s)
     at = at % count if lap else at + before
     pulses = np.arange(count) if lap else np.arange(int(at.max()) + 1) - before
     kept, row = np.unique(at, return_inverse=True)
     level = contraction((first_s + pulses * tr_s) / rr, clock.filling)
-    return Train(level, np.full(len(pulses), lift), kept, lap), row
+    return Train(level, np.full(len(pulses), lift), kept, lap, 0 if lap else before), row
 
 
 def pulses_of(times_s: Any, tr_s: float, before: int) -> tuple[Any, Any]:

@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform, lagged
 from spectramr_io.running_errors import turned
@@ -165,43 +166,46 @@ def play_ordered(
         right = turned(sample, fine)
         held, kept = m.new_empty((min(room, len(wanted)), len(m))), []
         due = set(wanted.tolist())
-        for i in range(len(rows)):
-            if i in due:
-                held[len(kept)] = m
-                kept.append(i)
-                if len(kept) == len(held) or i == wanted[-1]:
-                    slot = np.full(len(rows), -1)
-                    slot[kept] = np.arange(len(kept))
-                    ready = np.flatnonzero(slot[reads] >= 0)
-                    for one in np.unique(state[ready]).tolist():
-                        r = ready[state[ready] == one]
-                        at, slots = on(reads[r]).long(), on(slot[reads[r]]).long()
-                        line, to = on(rows[reads[r]]).long(), on(r).long()
-                        most = max(1, _PRODUCT // (len(r) * len(coils)))
-                        for cells in s.members[one].split(most):
-                            turns = ky[at][:, None] * seen[1, cells] + own(ahead, line)[..., cells]
-                            for k, (_, slope) in enumerate(slopes):
-                                size = on(apart[reads[r], k])[:, None]
-                                turns = turns + size * own(slope, line)[..., cells]
-                            left = held[slots[:, None], cells] * turned(turns)
-                            size = None if gain is None else gain(r, one, s.place[cells])
-                            if size is not None:
-                                left = left * size
-                            weight = coils[:, s.place[cells]] * s.pd[cells].float()
-                            spokes = [(None, None)]
-                            if interpolated:
-                                spokes = [(lag, turned(late[at] * p))
-                                          for lag, p in zip(share, spots, strict=True)]  # fmt: skip
-                            for lag, turn in spokes:
-                                mine = weight if lag is None else weight * lag[cells]
-                                got = (left * mine[:, None]) @ right[:, cells].T
-                                out[to] += (got if turn is None else got * turn).transpose(0, 1)
-                    kept = []
-                    if i == wanted[-1]:
-                        break
-            m = m * torch.polar(e2, turning(i, angle, moved))
-            z = 1 + (z - 1) * e1
-            m, z = torch.complex(c * m.real + si * z, m.imag), c * z - si * m.real
+        with exact_products(out):
+            for i in range(len(rows)):
+                if i in due:
+                    held[len(kept)] = m
+                    kept.append(i)
+                    if len(kept) == len(held) or i == wanted[-1]:
+                        slot = np.full(len(rows), -1)
+                        slot[kept] = np.arange(len(kept))
+                        ready = np.flatnonzero(slot[reads] >= 0)
+                        for one in np.unique(state[ready]).tolist():
+                            r = ready[state[ready] == one]
+                            at, slots = on(reads[r]).long(), on(slot[reads[r]]).long()
+                            line, to = on(rows[reads[r]]).long(), on(r).long()
+                            most = max(1, _PRODUCT // (len(r) * len(coils)))
+                            for cells in s.members[one].split(most):
+                                turns = (
+                                    ky[at][:, None] * seen[1, cells] + own(ahead, line)[..., cells]
+                                )
+                                for k, (_, slope) in enumerate(slopes):
+                                    size = on(apart[reads[r], k])[:, None]
+                                    turns = turns + size * own(slope, line)[..., cells]
+                                left = held[slots[:, None], cells] * turned(turns)
+                                size = None if gain is None else gain(r, one, s.place[cells])
+                                if size is not None:
+                                    left = left * size
+                                weight = coils[:, s.place[cells]] * s.pd[cells].float()
+                                spokes = [(None, None)]
+                                if interpolated:
+                                    spokes = [(lag, turned(late[at] * p))
+                                              for lag, p in zip(share, spots, strict=True)]  # fmt: skip
+                                for lag, turn in spokes:
+                                    mine = weight if lag is None else weight * lag[cells]
+                                    got = (left * mine[:, None]) @ right[:, cells].T
+                                    out[to] += (got if turn is None else got * turn).transpose(0, 1)
+                        kept = []
+                        if i == wanted[-1]:
+                            break
+                m = m * torch.polar(e2, turning(i, angle, moved))
+                z = 1 + (z - 1) * e1
+                m, z = torch.complex(c * m.real + si * z, m.imag), c * z - si * m.real
     return out * s.scale, s.noise_std
 
 
