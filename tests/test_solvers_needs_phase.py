@@ -64,6 +64,7 @@ MP2RAGE = {"ti1": 800.0, "ti2": 2700.0, "tr": 6000.0, "tr_flash": 6.7}
 MP2RAGE |= {"flip1": 4.0, "flip2": 5.0, "shots_pre": 35, "shots_post": 72}
 CYCLES = np.arange(8) * 45.0
 FID = np.exp((2j * np.pi * 40 - 20) * np.arange(32)[:, None, None] * 1e-3) * RAMP * np.exp(1j)
+LINE = np.exp((2j * np.pi * 39 - 10) * np.arange(32)[None] * 1e-3).astype(np.complex64)
 
 
 def noisy(shape=(TIME.size, H, W)):
@@ -128,6 +129,19 @@ CALLS = {
     "gamma_variate_fit": lambda: (noisy(), {"time": TIME}, {}),
     "dsc_svd": lambda: (noisy(), {"time": TIME, "aif": AIF}, {}),
     "amares": lambda: (FID, {"initial": [[38.0, 6.0]]}, {"dt": 1e-3}),
+    "quest": lambda: (FID, {"basis": LINE}, {"dt": 1e-3}),
+    "spectrum_basis_fit": lambda: (
+        FID,
+        {"basis": LINE},
+        {
+            "dt": 1e-3,
+            "f0_mhz": 100.0,
+            "ppm_centre": 0.0,
+            "ppm_min": -4.0,
+            "ppm_max": 4.0,
+            "knot_spacing": 1.0,
+        },
+    ),
     "b1_dam": lambda: (
         turned(np.stack([np.sin(PAST), np.sin(2 * PAST)])),
         {},
@@ -154,10 +168,54 @@ CALLS = {
         {},
         {"k_bs": 74.0, "b1_nominal": 0.1, **SIGMA},
     ),
+    "ideal_smooth": lambda: (
+        echoes([1.2, 2.0, 2.8], shares=(1.0, 0.4)),
+        {"te": [1.2, 2.0, 2.8], **FAT},
+        SIGMA,
+    ),
     "bssfp_planet": lambda: (
         cycled(),
         {"phase_cycle": CYCLES},
         {"tr": 8.0, "flip_angle": 30.0, **SIGMA},
+    ),
+}
+SPECTRUM = np.array([-300.0, -6.0, -4.0, -3.5, -2.0, -1.0, 0.0, 1.0, 2.0, 3.5, 4.0, 6.0])
+LINES = 1 - sum(a / (1 + (SPECTRUM - c) ** 2) for a, c in ((0.8, 0.0), (0.1, 3.5), (0.1, -3.5)))
+ZSERIES = np.multiply.outer(np.where(SPECTRUM < -100, 1.0, LINES), 1 + RAMP)
+ASL = {"labelling": "pcasl", "tau": 1.8, "t1_blood": 1.65}
+
+
+def pcasl_curve(delay, att, tau=1.8, t1=1.3):
+    """``dM`` of the kinetic model at unit M0 and flow, the bolus still arriving below ``att``."""
+    after = delay - att
+    body = 1 - np.exp(-(delay + tau - att) / t1) if after < 0 else 1 - np.exp(-tau / t1)
+    return 2 * 0.85 / 0.9 * t1 * np.exp(-att / 1.65) * body * np.exp(-max(after, 0) / t1)
+
+
+CALLS |= {
+    "asl_cbf": lambda: (
+        turned(np.stack([1 + RAMP, RAMP])),
+        {"label": [1.0, -1.0], "m0": 2 + RAMP},
+        {"delay": 1.8, **ASL},
+    ),
+    "asl_buxton": lambda: (
+        turned(np.stack([pcasl_curve(d, 1.2) * 0.005 * RAMP for d in (0.4, 0.8, 1.6, 2.0)])),
+        {"delay": [0.4, 0.8, 1.6, 2.0], "m0": 2 + RAMP},
+        ASL,
+    ),
+    "mtr": lambda: (turned(np.stack([2 + RAMP, 1 + RAMP])), {}, {}),
+    "mtsat": lambda: (
+        turned(np.stack([1 + RAMP, 2 + RAMP, 0.5 + RAMP])),
+        {"flip_angle": [6.0, 20.0, 6.0], "tr": [25.0, 18.0, 25.0]},
+        {},
+    ),
+    "cest_asym": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {"offset": 3.5}),
+    "wassr": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {}),
+    "cest_lorentzian": lambda: (turned(ZSERIES), {"offsets": SPECTRUM}, {}),
+    "prf_temperature": lambda: (
+        coils(echoes([2.0, 4.0, 6.0])),
+        {},
+        {"te": 10.0, "b0": 3.0},
     ),
 }
 CALLS["ivim_lm"], CALLS["t1_vfa_lm"] = CALLS["ivim_segmented"], CALLS["t1_vfa"]

@@ -3,9 +3,11 @@
 //! `false` is `"x"` (a column, dim -1). Rankings are the owner's draws, as in `points.rs`.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::rank::{ensure_budget, scatter_lines, scatter_points, stable_by_key};
 use super::rep::for_chosen;
 use super::rules::{AcsRule, acs_lines, center_patch, lines_of, plane, py_round, radius_grid};
+use std::ops::Range;
 
 /// `UniformCartesianKSpaceAccelerator`: the centred band of `center_fraction` (the caller's
 /// current, possibly shrunk, value), then lines of `perm` (a permutation of the lines outside
@@ -84,6 +86,41 @@ pub fn check_pf_fraction(pf_fraction: f64) -> Result<()> {
 /// The k-space half `partial_fourier` keeps: line indices from DC (`n // 2`) up to `n - 1`.
 pub const PARTIAL_FOURIER_SIDE: &str = "positive";
 
+/// The half of k-space a partial-Fourier block keeps whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// From DC to the last line.
+    Positive,
+    /// From the first line to DC.
+    Negative,
+}
+
+impl Side {
+    pub const NAMES: Names<Side> = Names::pairs(
+        &[
+            (PARTIAL_FOURIER_SIDE, Side::Positive),
+            ("negative", Side::Negative),
+        ],
+        "partial_fourier: unknown side {name:?}; one of {legal}",
+        List::Plain,
+    );
+}
+
+/// The one run of `max(round(|acquired| pf), the half through dc)` lines a partial-Fourier scan
+/// takes of the `acquired` ones, from the edge of its `side`. `acquired` must hold `dc`.
+pub fn partial_fourier_lines(
+    acquired: Range<usize>,
+    dc: usize,
+    pf: f64,
+    side: Side,
+) -> Range<usize> {
+    let k = py_round(acquired.len() as f64 * pf) as usize;
+    match side {
+        Side::Positive => acquired.end - k.max(acquired.end - dc)..acquired.end,
+        Side::Negative => acquired.start..acquired.start + k.max(dc + 1 - acquired.start),
+    }
+}
+
 /// `PartialFourierKSpaceAccelerator` ("Half Scan", a contiguous block resting on Hermitian
 /// symmetry): the `k = max(round(n pf), n - n // 2)` lines `[n - k, n)`, i.e. the positive half
 /// from its edge through DC plus an overlap of `k - (n - n // 2)` lines below DC (`k` rounds up to
@@ -102,9 +139,10 @@ pub fn partial_fourier(
     plane(out, h, w)?;
     check_pf_fraction(pf_fraction)?;
     let (n, _) = lines_of(h, w, rows);
-    let k = (py_round(n as f64 * pf_fraction) as usize).max(n - n / 2);
-    let lines: Vec<i64> = (n - k..n).map(|l| l as i64).collect();
-    scatter_lines(out, h, w, rows, &lines, k)?;
+    let lines: Vec<i64> = partial_fourier_lines(0..n, n / 2, pf_fraction, Side::Positive)
+        .map(|l| l as i64)
+        .collect();
+    scatter_lines(out, h, w, rows, &lines, lines.len())?;
     center_patch(out, h, w, center_fraction).map(|_| ())
 }
 

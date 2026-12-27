@@ -1,18 +1,14 @@
 //! `converged` means converged: the true residual, empty data, steps below float32 and a norm that
 //! is no underestimate.
 
-use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
 use super::super::meta::{Input, Sampling, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
-use super::super::ops::Operator;
 use super::super::params;
 use super::super::run_cpu::solve;
-use super::super::space::{C32, Space};
-use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::super::space::C32;
 use super::certificate_splitting::OWN;
 use super::{C64, Problem, draw, norm, wide};
-use crate::core::error::Result;
 use crate::core::meta::Meta;
 
 fn at(r: &[f64], k: Stat, i: usize) -> f64 {
@@ -87,7 +83,7 @@ fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
     }
 }
 
-/// Those of `tol`, `max_iter` and a required `lam` that the row declares.
+/// Those of `tol`, `max_iter` and a required `lam` or `seed` that the row declares.
 fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
     let differences = m
         .regularisers
@@ -98,10 +94,13 @@ fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
         ("tol", Meta::Float(1e-3)),
         ("max_iter", Meta::Int(300)),
         ("lam", Meta::Float(lam)),
+        ("seed", Meta::Int(0)),
     ]
     .into_iter()
     .filter(|(k, _)| {
-        (m.specs()).any(|s| s.name == *k && (*k != "lam" || s.default == params::Default::Required))
+        (m.specs()).any(|s| {
+            s.name == *k && (!["lam", "seed"].contains(k) || s.default == params::Default::Required)
+        })
     })
     .collect()
 }
@@ -200,69 +199,4 @@ fn a_step_is_neither_too_long_nor_too_short_to_count() {
         "a step of nothing is no convergence"
     );
     assert!(at(&r, Stat::Residual, 0) > 1e-3);
-}
-
-/// `diag(d)` without a closed bound.
-struct Diagonal(Vec<f32>);
-
-impl<'a> Operator<CpuSpace<'a>> for Diagonal {
-    fn image_len(&self) -> usize {
-        self.0.len()
-    }
-    fn data_len(&self) -> usize {
-        self.0.len()
-    }
-    fn forward(&mut self, _: &CpuSpace, _: &CpuVector, _: &mut CpuVector) -> Result<()> {
-        unreachable!()
-    }
-    fn adjoint(&mut self, _: &CpuSpace, _: &CpuVector, _: &mut CpuVector) -> Result<()> {
-        unreachable!()
-    }
-    fn normal(&mut self, _: &CpuSpace, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
-        let CpuVector::Own(y) = y else { unreachable!() };
-        (y.iter_mut().zip(x.get()).zip(&self.0)).for_each(|((y, x), d)| *y = x * d);
-        Ok(())
-    }
-    fn misfit(
-        &mut self,
-        _: &CpuSpace<'a>,
-        _: Option<&CpuVector<'a>>,
-        _: &CpuVector<'a>,
-        _: &<CpuSpace<'a> as Space>::Scalars,
-    ) -> Result<()> {
-        unreachable!()
-    }
-    fn bound(&mut self, _: &CpuSpace<'a>, _: &<CpuSpace<'a> as Space>::Scalars) -> Result<bool> {
-        Ok(false)
-    }
-}
-
-/// One eigenvalue 1 over 10^5 at 0.9 is out of the reach of 30 rounds.
-#[test]
-fn an_estimated_norm_is_not_below_the_norm_of_a_clustered_spectrum() {
-    let s = CpuSpace::new(1, 1);
-    let out = s.scalars(0.0).unwrap();
-    let n = 100_000;
-    let ramp = move |e: usize| (e as f32 + 1.0) / n as f32;
-    type Entry = Box<dyn Fn(usize) -> f32>;
-    let spectra: [(&str, Entry); 3] = [
-        (
-            "one over a cluster",
-            Box::new(|e| if e == 7 { 1.0 } else { 0.9 }),
-        ),
-        ("even", Box::new(ramp)),
-        ("one alone", Box::new(|e| if e == 7 { 1.0 } else { 0.0 })),
-    ];
-    for (what, d) in spectra {
-        for seed in 0..5 {
-            let mut a = Diagonal((0..n).map(&d).collect());
-            assert_eq!(
-                norm2(&s, &mut a, seed, &out).unwrap(),
-                Source::PowerIteration
-            );
-            let got = out.get()[0];
-            println!("{what}: {got:.3}");
-            assert!((1.0..1.45).contains(&got), "{what}: {got}");
-        }
-    }
 }

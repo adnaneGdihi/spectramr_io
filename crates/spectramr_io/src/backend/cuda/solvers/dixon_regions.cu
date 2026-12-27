@@ -1,12 +1,10 @@
-// The results of `solvers/qmri/cpu_dixon_regions.rs`: the maximum spanning forest, here in
-// Boruvka's rounds, and the votes of its trees in fixed point. A forest holds the parent of a
-// voxel and whether the voxel takes the other candidate than its parent.
+// The results of `solvers/qmri/cpu_dixon_regions.rs`: the forest of `forest.cuh` over the pairs
+// that settle a choice, and the votes of its trees in fixed point. The number of a voxel is odd
+// where it takes the other candidate than its root.
 
 #define DX_NOISE 2.0
 #define DX_JOIN 0.5
 #define DX_LEAD 0.05
-#define DX_MIX 0x9E3779B1u
-#define DX_UNMIX 0x0E8B2F51u
 #define DX_ONE 4294967296.0
 
 __device__ __forceinline__ double dx_along(float2 a, float2 b) {
@@ -23,67 +21,35 @@ __device__ __forceinline__ ULL dx_step(unsigned d, unsigned w) {
     return d < 2 ? d + 1 : (ULL)(d - 1) * w;
 }
 
-extern "C" __global__ void dx_forest_start(uint2* forest, unsigned long long hw, unsigned items) {
-    ULL v = SV_E;
-    if (v >= hw) return;
-    SV_ITEMS(it, items) forest[(ULL)it * hw + v] = make_uint2((unsigned)v, 0u);
-}
+// The pairs with the next and second next voxel of the row and of the column.
+struct DxPairs {
+    enum { EDGES = 4 };
+    const float2* both;
+    ULL hw;
+    unsigned h, w;
+    __device__ __forceinline__ bool end(ULL v, unsigned d, ULL* u) const {
+        *u = v + dx_step(d, w);
+        return d < 2 ? v % w + d + 1 < w : v / w + d - 1 < h;
+    }
+    __device__ __forceinline__ double relation(unsigned it, ULL v, ULL u) const {
+        return dx_relation(both + (ULL)it * 2 * hw, hw, v, u);
+    }
+    __device__ __forceinline__ ULL key(unsigned it, ULL v, ULL u, unsigned id) const {
+        double k = fabs(relation(it, v, u));
+        return k > DX_JOIN ? fo_key((unsigned)(k * 1073741824.0), id) : 0;
+    }
+    __device__ __forceinline__ int turn(unsigned it, ULL v, ULL u) const {
+        return relation(it, v, u) < 0.0;
+    }
+};
 
-// The strongest pair that leaves each tree, at its root.
 extern "C" __global__ void dx_forest_best(const float2* both, const uint2* forest, ULL* best,
                                           unsigned h, unsigned w, unsigned items) {
-    ULL v = SV_E, hw = (ULL)h * w;
-    if (v >= hw) return;
-    unsigned y = (unsigned)(v / w), x = (unsigned)(v % w);
-    SV_ITEMS(it, items) {
-        const uint2* f = forest + (ULL)it * hw;
-        for (unsigned d = 0; d < 4; d++) {
-            if (d < 2 ? x + d + 1 >= w : y + d - 1 >= h) continue;
-            ULL u = v + dx_step(d, w);
-            unsigned a = f[v].x, b = f[u].x;
-            if (a == b) continue;
-            double k = fabs(dx_relation(both + (ULL)it * 2 * hw, hw, v, u));
-            if (!(k > DX_JOIN)) continue;
-            ULL key = ((ULL)(k * 1073741824.0) << 32) | ((unsigned)(4 * v + d) * DX_MIX);
-            atomicMax(best + (ULL)it * hw + a, key);
-            atomicMax(best + (ULL)it * hw + b, key);
-        }
-    }
+    fo_best(DxPairs{both, (ULL)h * w, h, w}, forest, best, (ULL)h * w, items);
 }
-
-// Each root joins the tree across its pair; of two that chose the same pair the smaller stays.
 extern "C" __global__ void dx_forest_hook(const float2* both, const uint2* forest, const ULL* best,
                                           uint2* next, unsigned h, unsigned w, unsigned items) {
-    ULL v = SV_E, hw = (ULL)h * w;
-    if (v >= hw) return;
-    SV_ITEMS(it, items) {
-        const uint2* f = forest + (ULL)it * hw;
-        const ULL* b = best + (ULL)it * hw;
-        uint2 to = f[v];
-        if (to.x == v && b[v]) {
-            unsigned edge = (unsigned)b[v] * DX_UNMIX;
-            ULL p = edge / 4, q = p + dx_step(edge % 4, w);
-            unsigned other = f[p].x == v ? f[q].x : f[p].x;
-            if (b[other] != b[v] || other < v) {
-                unsigned differ = dx_relation(both + (ULL)it * 2 * hw, hw, p, q) < 0.0;
-                to = make_uint2(other, f[p].y ^ f[q].y ^ differ);
-            }
-        }
-        next[(ULL)it * hw + v] = to;
-    }
-}
-
-// Every voxel straight under its root.
-extern "C" __global__ void dx_forest_flat(const uint2* next, uint2* forest, unsigned long long hw,
-                                          unsigned items) {
-    ULL v = SV_E;
-    if (v >= hw) return;
-    SV_ITEMS(it, items) {
-        const uint2* n = next + (ULL)it * hw;
-        uint2 at = n[v];
-        while (n[at.x].x != at.x) at = make_uint2(n[at.x].x, at.y ^ n[at.x].y);
-        forest[(ULL)it * hw + v] = at;
-    }
+    fo_hook(DxPairs{both, (ULL)h * w, h, w}, forest, best, next, (ULL)h * w, items);
 }
 
 // The votes of a tree for the first candidate of its root, and the most there could be. Without
@@ -107,7 +73,7 @@ extern "C" __global__ void dx_votes(const float2* both, const uint2* forest, con
         double toward = total > 0.0 ? (d.x * g.x + d.y * g.y) / total : 0.0;
         long long n = llrint(toward * DX_ONE);
         uint2 f = forest[at + v];
-        atomicAdd((ULL*)votes + at + f.x, (ULL)(f.y ? -n : n));
+        atomicAdd((ULL*)votes + at + f.x, (ULL)(f.y & 1 ? -n : n));
         atomicAdd((ULL*)most + at + f.x, (ULL)llrint(sqrt(cx_size2(d)) * DX_ONE));
     }
 }
@@ -123,7 +89,7 @@ extern "C" __global__ void dx_decide(const float2* both, const uint2* forest,
         uint2 f = forest[at + v];
         long long n = votes[at + f.x];
         bool none = (double)llabs(n) <= DX_LEAD * (double)most[at + f.x];
-        bool first = (n > 0) != (f.y != 0);
+        bool first = (n > 0) != ((f.y & 1) != 0);
         chosen[at + v] = none ? make_float2(0.f, 0.f) : both[2 * at + (first ? 0 : hw) + v];
     }
 }

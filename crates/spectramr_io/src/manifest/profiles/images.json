@@ -259,24 +259,25 @@
   },
   {
    "key": "zenodo_7789414",
-   "path": "external/zenodo_7789414",
+   "path": "external/zenodo_7789414/extracted",
    "scan": {
-    "kind": "files",
-    "subject": "stem"
+    "kind": "dicom",
+    "folders": [
+     "subject"
+    ]
    },
    "dataset": {
     "name": "zenodo_7789414",
     "kind": "zenodo_7789414",
-    "description": "from cardiac-bSSFP / Uecker batch; not yet characterized",
+    "description": "DICOM series of 8 volunteers and a phantom, with Dixon, MEGRE and phase-cycled bSSFP folders",
     "source": {
      "origin": "Zenodo 7789414 (pending characterization)",
      "url": "https://zenodo.org/records/7789414",
      "access_tier": "open (Zenodo)"
     },
-    "domain": "phantom + in-vivo (unknown, pending)",
+    "domain": "phantom + in-vivo (anatomy not recorded)",
     "standards": [
-     "dicom",
-     "nifti"
+     "dicom"
     ],
     "data_kinds": [
      "image",
@@ -301,12 +302,11 @@
     },
     "requirements": {
      "readers": [
-      "dicom",
-      "nifti"
+      "dicom"
      ],
      "needs_extraction": false,
      "approx_disk_gb": 4.9,
-     "notes": "SOURCE.json role=unknown raw_kspace=None anatomy=unknown; absent from _LOCATIONS.json; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+     "notes": "one record per volume, subject from the first folder (V1 to V8, PHANTOM): 1,212 records of 9 subjects; Scan and Rescan of a volunteer are one subject; the nifti folder holds conversions and gives no record; PHANTOM is a subject of its own, leave it out with exclude_dirs for in-vivo work; vendors, sites and field strengths not summarised here; pairing unverified (recorded as none)"
     },
     "counts": {},
     "splits": {
@@ -317,11 +317,7 @@
    "layout": {
     "container": "per_volume",
     "files": {
-     "extension_set": [
-      ".dcm",
-      ".ima",
-      ".nii.gz"
-     ]
+     "extension_set": []
     },
     "array": {}
    }

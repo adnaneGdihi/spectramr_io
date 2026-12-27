@@ -5,9 +5,24 @@ use super::super::space::{Coils, Grid, Lead, num};
 use super::calib::Calib;
 use super::geometry::Block;
 use super::nullspace::Ops;
+use super::poles;
 use super::spirit_op::kernel_coils;
 use crate::core::error::Result;
 use crate::solvers::lowrank::dense::{h, n};
+
+/// Bytes the two stacks of [`Penalty`] may take, beyond one matrix per item.
+const STACK: usize = 512 << 20;
+
+/// The `(e_j, w_j)` with `sum_j w_j e_j (G + e_j I)^-1 = ((G + e I) / e)^-q` for eigenvalues of `G`
+/// up to 10 (the first iterate's are at most 1).
+pub(super) fn shifts(e: f64, q: f64) -> Vec<(f64, f64)> {
+    if q == 1.0 {
+        return vec![(e, 1.0)];
+    }
+    (poles::power(q, 1.0 + 10.0 / e).into_iter())
+        .map(|(s, w)| (e * (1.0 + s), w / (1.0 + s)))
+        .collect()
+}
 
 /// `R(x) = tr(H T(x)^H T(x)) = sum_i ||H^(1/2) windows of w_i x||^2` and what makes `H`.
 pub(super) struct Penalty<S: Ops> {
@@ -30,10 +45,13 @@ pub(super) struct Penalty<S: Ops> {
     work: S::Work,
     narrow: S::Vector,
     top: S::Scalars,
+    /// The matrices and roots of [`Ops::shifted_inverses`] where a power is a sum of them.
+    stacks: Option<(S::Mat, S::Mat)>,
 }
 
 impl<S: Ops> Penalty<S> {
-    pub fn new(s: &S, data: Coils, kernel: usize, gradient: bool) -> Result<Self> {
+    /// `power`: whether [`Penalty::reweigh`] is to be called with `q < 1`.
+    pub fn new(s: &S, data: Coils, kernel: usize, gradient: bool, power: bool) -> Result<Self> {
         let (g, coils) = (data.grid, data.coils);
         let calib = Calib {
             coils,
@@ -63,7 +81,15 @@ impl<S: Ops> Penalty<S> {
                 Some(s.weights(&frequency(true))?),
             ],
         };
+        let stacks = if power && S::PARALLEL_INVERSES {
+            let side_by_side = (STACK / (32 * u * u * g.items)).clamp(1, poles::POLES);
+            let count = g.items * side_by_side;
+            Some((s.mat(count, u, u)?, s.mat(count, u, u)?))
+        } else {
+            None
+        };
         Ok(Penalty {
+            stacks,
             c: kernel_coils(data),
             kernels: s.vector(all)?,
             wide: s.vector(all)?,
@@ -123,9 +149,10 @@ impl<S: Ops> Penalty<S> {
             v,
             values,
             scaled,
+            stacks,
             ..
         } = self;
-        if first || q != 1.0 {
+        if first || (q != 1.0 && stacks.is_none()) {
             s.eigh(&self.work, gram, values, v, None)?;
             if first {
                 s.entry(values, self.calib.unknowns() - 1, &self.top)?;
@@ -137,9 +164,14 @@ impl<S: Ops> Penalty<S> {
                 s.gemm(&self.work, 1.0, n(scaled, at), h(scaled, at), 0.0, to)?;
             }
         } else {
-            // An inverse, a fraction of the cost of the decomposition.
-            let shift = (&self.top, e);
-            s.shifted_inverse(&self.work, gram, shift, (scaled, v), &mut self.weights)?;
+            // Inverses, a fraction of the cost of the decomposition.
+            let shifts = shifts(e, q);
+            let scratch = match stacks {
+                Some((shifted, roots)) => (shifted, roots),
+                None => (scaled, v),
+            };
+            let (work, out) = (&self.work, &mut self.weights);
+            s.shifted_inverses(work, gram, &self.top, &shifts, scratch, out)?;
         }
         let (c, out) = (&self.calib, &mut self.kernels);
         s.difference_kernels(c, &self.weights, &mut self.narrow, out)?;

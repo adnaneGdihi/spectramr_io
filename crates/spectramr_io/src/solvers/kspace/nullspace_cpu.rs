@@ -135,29 +135,37 @@ impl Ops for CpuSpace<'_> {
         Ok(())
     }
 
-    fn shifted_inverse(
+    fn shifted_inverses(
         &self,
         _: &(),
         gram: &HostMat,
-        (top, e): (&CpuScalars, f64),
+        top: &CpuScalars,
+        shifts: &[(f64, f64)],
         _: (&mut HostMat, &mut HostMat),
         out: &mut HostMat,
     ) -> Result<()> {
         let n = (gram.data.len() / self.items()).isqrt();
-        let threads = threads_for(16 * n * gram.data.len(), self.threads());
+        let threads = threads_for(16 * n * gram.data.len() * shifts.len(), self.threads());
         try_for_each_run(&mut out.data, n * n, threads, |first, run| {
             for (k, out) in run.chunks_mut(n * n).enumerate() {
-                let unit = e * top.at(first + k);
-                if unit == 0.0 {
-                    out.fill(C64::default());
-                    out.iter_mut().step_by(n + 1).for_each(|v| v.re = 1.0);
-                    continue;
-                }
-                let mut a = gram.data[(first + k) * n * n..][..n * n].to_vec();
-                a.iter_mut().step_by(n + 1).for_each(|v| *v += unit);
-                match Spd::new(a, n) {
-                    Some(l) => l.inverse(unit, out),
-                    None => out.fill(C64::new(f64::NAN, f64::NAN)),
+                let mut one = vec![C64::default(); if shifts.len() > 1 { n * n } else { 0 }];
+                for (j, &(e, weight)) in shifts.iter().enumerate() {
+                    let to = if j == 0 { &mut *out } else { &mut one[..] };
+                    let unit = e * top.at(first + k);
+                    if unit == 0.0 {
+                        to.fill(C64::default());
+                        to.iter_mut().step_by(n + 1).for_each(|v| v.re = weight);
+                    } else {
+                        let mut a = gram.data[(first + k) * n * n..][..n * n].to_vec();
+                        a.iter_mut().step_by(n + 1).for_each(|v| *v += unit);
+                        match Spd::new(a, n) {
+                            Some(l) => l.inverse(weight * unit, to),
+                            None => to.fill(C64::new(f64::NAN, f64::NAN)),
+                        }
+                    }
+                    if j > 0 {
+                        out.iter_mut().zip(&one).for_each(|(o, v)| *o += v);
+                    }
                 }
             }
             Ok::<_, Error>(())

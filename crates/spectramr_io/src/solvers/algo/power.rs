@@ -33,12 +33,22 @@ pub fn norm2<S: Space>(
     if a.bound(s, out)? {
         return Ok(Source::Bound);
     }
+    estimate(s, a, seed, out)?;
+    Ok(Source::PowerIteration)
+}
+
+/// [`norm2`] by the power iteration even where the operator knows a bound.
+pub fn estimate<S: Space>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    seed: u64,
+    out: &S::Scalars,
+) -> Result<()> {
     let n = a.image_len();
     let growth = s.scalars(((n as f64).sqrt() / MISS).powf(1.0 / ROUNDS as f64))?;
     let apply = |s: &S, x: &S::Vector, y: &mut S::Vector| a.normal(s, x, y);
     iterate(s, n, (ROUNDS, seed), apply, (out, Some(&growth)))?;
-    s.map(Op::Add, per(&growth), num(0.0), out)?;
-    Ok(Source::PowerIteration)
+    s.map(Op::Add, per(&growth), num(0.0), out)
 }
 
 /// `out = ||N v|| / ||v||` after `rounds` of `v = N v / ||N v||`, for `apply(v, N v)` on vectors

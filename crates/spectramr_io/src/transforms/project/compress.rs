@@ -11,7 +11,7 @@
 //! Peak memory: the sliced input and output (when `S > 1`), the bases and one output per image.
 
 use super::super::super::coils::compress::{Solver, apply_bases_threads, fit_bases_threads};
-use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{DType, Sample};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::linalg::{Planes, PlanesMut};
 use super::super::super::kernels::math::Real;
@@ -53,7 +53,7 @@ pub struct SvdCompression {
 }
 
 /// `_slices`: `x` `(Ch, H, W, S)` as `(S, Ch, H, W)`; borrowed when `S == 1`.
-fn slices<'a, E: Copy + Send + Sync>(x: &'a [E], sh: &[usize], t: usize) -> Result<Cow<'a, [E]>> {
+fn slices<'a, E: Sample + Send + Sync>(x: &'a [E], sh: &[usize], t: usize) -> Result<Cow<'a, [E]>> {
     if sh[3] == 1 {
         return Ok(Cow::Borrowed(x));
     }
@@ -63,7 +63,7 @@ fn slices<'a, E: Copy + Send + Sync>(x: &'a [E], sh: &[usize], t: usize) -> Resu
 }
 
 /// `_unslice`: `y` `(S, K, H, W)` back to `(K, H, W, S)`.
-fn unslice<E: Copy + Send + Sync>(y: Vec<E>, sliced: [usize; 4], t: usize) -> Result<Vec<E>> {
+fn unslice<E: Sample + Send + Sync>(y: Vec<E>, sliced: [usize; 4], t: usize) -> Result<Vec<E>> {
     if sliced[0] == 1 {
         return Ok(y);
     }

@@ -7,7 +7,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _dynamic_problems import dft2
-from _prior_problems import details, fista, flat, haar, iht_steps, off, problem, system
+from _prior_problems import details, fista, flat, haar, iht_steps, off, problem, soft, system
 from _solver_problems import rel
 from spectramr_io import solvers
 
@@ -20,10 +20,6 @@ def case():
     k, mask, maps, truth = problem()
     a, y = system(k, mask, maps)
     return k, {"mask": mask, "maps": maps}, a, y, truth
-
-
-def soft(v, t):
-    return v * np.maximum(1 - t / np.maximum(np.abs(v), 1e-300), 0)
 
 
 SETS = {

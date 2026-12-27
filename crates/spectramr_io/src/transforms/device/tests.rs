@@ -195,11 +195,11 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
     owes_reasons("Planted", &Plan::default(), &[]).unwrap();
     owes_reasons("Planted", &planted, &[(4, 9, "b"), (1, 3, "a")]).unwrap();
     owes_reasons("Planted", &planted, &[(-2, -1, "w"), (1, 3, "a")]).unwrap();
-    let e = reason("ComplementaryRepMasking", 10)
+    let e = reason("ComplementaryRepMasking", 11)
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("ComplementaryRepMasking: status code 10 is in none"),
+        e.contains("ComplementaryRepMasking: status code 11 is in none"),
         "{e}"
     );
     assert!(reason("KeptMeasurementCheck", 2).is_err());

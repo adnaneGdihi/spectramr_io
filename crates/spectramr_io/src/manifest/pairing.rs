@@ -2,7 +2,7 @@
 //! `pairing.input_contrasts` is joined to the record of the same subject whose contrast is the
 //! one at the same position in `pairing.target_contrasts`. A record with no such target is
 //! stamped with the second of `pairing.status_values`; with one, the first, and it carries the
-//! target's path and contrast. When both records name a session the sessions must agree.
+//! target's path, volume and contrast. When both records name a session the sessions must agree.
 //! One target may serve several inputs only where the profile sets `pairing.target_reuse`
 //! (sessions or runs of one contrast), in the scan and in `from_pairs` alike; elsewhere two
 //! inputs sharing a target raise. Two targets for one input always raise. `declared` validates the profile's
@@ -126,11 +126,14 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
         stamps.push((i, first));
     }
     for (i, t) in stamps {
-        let target = t.map(|j| (records[j].path.clone(), records[j].contrast.clone()));
+        let target = t.map(|j| {
+            let r = &records[j];
+            (r.path.clone(), r.volume.clone(), r.contrast.clone())
+        });
         let r = &mut records[i];
         r.pairing_status = Some(status[usize::from(target.is_none())].clone());
-        (r.target_path, r.target_contrast) =
-            target.map_or((None, None), |(p, c)| (Some(p), Some(c)));
+        (r.target_path, r.target_volume, r.target_contrast) =
+            target.map_or((None, None, None), |(p, v, c)| (Some(p), v, Some(c)));
     }
     Ok(())
 }

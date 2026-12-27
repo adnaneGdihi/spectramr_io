@@ -15,24 +15,79 @@ pub const LSQR: Algorithm = Algorithm {
     takes: Takes::Quadratic,
 };
 
-/// The state between two iterations; the iterate is the caller's `x`.
-pub struct Lsqr<S: Space> {
-    pub gate: Gate<S>,
+/// The Golub-Kahan bidiagonalisation `beta u = A v - alpha u`, `alpha v = A^H u - beta v` and the
+/// normal residual of an iterate, which LSQR and LSMR share.
+pub struct Bidiagonal<S: Space> {
     u: S::Vector,
-    v: S::Vector,
-    w: S::Vector,
+    pub v: S::Vector,
     data: S::Vector,
     image: S::Vector,
     /// `A^H y + mu x_ref`, which the normal residual is taken against.
     target: S::Vector,
-    mu: S::Scalars,
-    alpha: S::Scalars,
-    beta: S::Scalars,
-    phibar: S::Scalars,
-    rhobar: S::Scalars,
-    /// `rho1`, `c1`, `rho`, `c`, `s`, `theta`, `phi`.
-    q: [S::Scalars; 7],
-    one: S::Scalars,
+    pub mu: S::Scalars,
+    pub alpha: S::Scalars,
+    pub beta: S::Scalars,
+    spare: S::Scalars,
+}
+
+impl<S: Space> Bidiagonal<S> {
+    /// From the data `u0`, with the first `u` and `v`.
+    pub fn start(
+        s: &S,
+        a: &mut impl Operator<S>,
+        u0: S::Vector,
+        (mu, target): (&S::Scalars, S::Vector),
+    ) -> Result<Self> {
+        let n = a.image_len();
+        let mut f = Bidiagonal {
+            u: u0,
+            v: s.vector(n)?,
+            data: s.vector(a.data_len())?,
+            image: s.vector(n)?,
+            target,
+            mu: s.scalars(0.0)?,
+            alpha: s.scalars(0.0)?,
+            beta: s.scalars(0.0)?,
+            spare: s.scalars(0.0)?,
+        };
+        s.map(Op::Add, per(mu), num(0.0), &f.mu)?;
+        normalise(s, &mut f.u, &f.beta, &f.spare)?;
+        a.adjoint(s, &f.u, &mut f.v)?;
+        normalise(s, &mut f.v, &f.alpha, &f.spare)?;
+        Ok(f)
+    }
+
+    pub fn next(&mut self, s: &S, a: &mut impl Operator<S>) -> Result<()> {
+        a.forward(s, &self.v, &mut self.data)?;
+        s.axpby(num(1.0), &self.data, neg(&self.alpha), &mut self.u)?;
+        normalise(s, &mut self.u, &self.beta, &self.spare)?;
+        a.adjoint(s, &self.u, &mut self.image)?;
+        s.axpby(num(1.0), &self.image, neg(&self.beta), &mut self.v)?;
+        normalise(s, &mut self.v, &self.alpha, &self.spare)
+    }
+
+    /// `||target - (A^H A + mu) x||^2` of the active items into the gate; `spare` is scratch.
+    pub fn residual(
+        &mut self,
+        s: &S,
+        a: &mut impl Operator<S>,
+        x: &S::Vector,
+        (g, spare): (&Gate<S>, &S::Scalars),
+    ) -> Result<()> {
+        a.normal(s, x, &mut self.image)?;
+        s.axpby(per(&self.mu), x, num(1.0), &mut self.image)?;
+        s.axpby(num(-1.0), &self.target, num(1.0), &mut self.image)?;
+        s.dot(&self.image, &self.image, &self.spare)?;
+        g.keep(s, &self.spare, spare)
+    }
+
+    /// The gate's reference and the normal residual `(alpha beta)^2` at the start, tested.
+    pub fn first(&self, s: &S, g: &Gate<S>, reference2: &S::Scalars) -> Result<()> {
+        s.map(Op::Add, per(reference2), num(0.0), &g.reference2)?;
+        s.map(Op::Mul, per(&self.alpha), per(&self.beta), &g.size2)?;
+        s.map(Op::Mul, per(&g.size2), per(&g.size2), &g.size2)?;
+        g.judge(s, |_, _| Ok(()))
+    }
 }
 
 /// `v /= ||v||` and `||v||` into `norm`; a zero vector stays.
@@ -48,6 +103,18 @@ fn normalise<S: Space>(
     s.scale(per(tmp), v)
 }
 
+/// The state between two iterations; the iterate is the caller's `x`.
+pub struct Lsqr<S: Space> {
+    pub gate: Gate<S>,
+    bi: Bidiagonal<S>,
+    w: S::Vector,
+    phibar: S::Scalars,
+    rhobar: S::Scalars,
+    /// `rho1`, `c1`, `rho`, `c`, `s`, `theta`, `phi`.
+    q: [S::Scalars; 7],
+    one: S::Scalars,
+}
+
 impl<S: Space> Lsqr<S> {
     /// The start for data `u0 = M (y - A x)` at the caller's `x`, damped by `mu` per item.
     pub fn start(
@@ -57,18 +124,10 @@ impl<S: Space> Lsqr<S> {
         u0: S::Vector,
         (mu, reference2, target): (&S::Scalars, &S::Scalars, S::Vector),
     ) -> Result<Self> {
-        let n = a.image_len();
         let mut f = Lsqr {
             gate: Gate::new(s, rule)?,
-            u: u0,
-            v: s.vector(n)?,
-            w: s.vector(n)?,
-            data: s.vector(a.data_len())?,
-            image: s.vector(n)?,
-            target,
-            mu: s.scalars(0.0)?,
-            alpha: s.scalars(0.0)?,
-            beta: s.scalars(0.0)?,
+            w: s.vector(a.image_len())?,
+            bi: Bidiagonal::start(s, a, u0, (mu, target))?,
             phibar: s.scalars(0.0)?,
             rhobar: s.scalars(0.0)?,
             q: [
@@ -82,19 +141,10 @@ impl<S: Space> Lsqr<S> {
             ],
             one: s.scalars(0.0)?,
         };
-        s.map(Op::Add, per(mu), num(0.0), &f.mu)?;
-        normalise(s, &mut f.u, &f.beta, &f.one)?;
-        a.adjoint(s, &f.u, &mut f.v)?;
-        normalise(s, &mut f.v, &f.alpha, &f.one)?;
-        s.copy(&f.v, &mut f.w)?;
-        s.map(Op::Add, per(&f.beta), num(0.0), &f.phibar)?;
-        s.map(Op::Add, per(&f.alpha), num(0.0), &f.rhobar)?;
-        let g = &f.gate;
-        s.map(Op::Add, per(reference2), num(0.0), &g.reference2)?;
-        // The normal residual at the start, (alpha beta)^2.
-        s.map(Op::Mul, per(&f.alpha), per(&f.beta), &g.size2)?;
-        s.map(Op::Mul, per(&g.size2), per(&g.size2), &g.size2)?;
-        g.judge(s, |_, _| Ok(()))?;
+        s.copy(&f.bi.v, &mut f.w)?;
+        s.map(Op::Add, per(&f.bi.beta), num(0.0), &f.phibar)?;
+        s.map(Op::Add, per(&f.bi.alpha), num(0.0), &f.rhobar)?;
+        f.bi.first(s, &f.gate, reference2)?;
         Ok(f)
     }
 
@@ -107,11 +157,11 @@ impl<S: Space> Lsqr<S> {
         x: &mut S::Vector,
     ) -> Result<bool> {
         for _ in 0..self.gate.left(n) {
-            self.bidiagonalise(s, a)?;
+            self.bi.next(s, a)?;
             self.rotate(s, x)?;
             // The recurrence's residual drifts in float32, so a test reads the iterate's own.
             if self.gate.due_next() {
-                self.residual(s, a, x)?;
+                self.bi.residual(s, a, x, (&self.gate, &self.q[6]))?;
             }
             if !self.gate.round(s, |_, _| Ok(()))? {
                 return Ok(false);
@@ -120,33 +170,13 @@ impl<S: Space> Lsqr<S> {
         Ok(self.gate.left(1) > 0)
     }
 
-    /// `||target - (A^H A + mu) x||^2` of the active items into the gate.
-    fn residual(&mut self, s: &S, a: &mut impl Operator<S>, x: &S::Vector) -> Result<()> {
-        a.normal(s, x, &mut self.image)?;
-        s.axpby(per(&self.mu), x, num(1.0), &mut self.image)?;
-        s.axpby(num(-1.0), &self.target, num(1.0), &mut self.image)?;
-        let (g, part, held) = (&self.gate, &self.one, &self.q[6]);
-        s.dot(&self.image, &self.image, part)?;
-        g.keep(s, part, held)
-    }
-
-    /// `beta u = A v - alpha u`, `alpha v = A^H u - beta v`.
-    fn bidiagonalise(&mut self, s: &S, a: &mut impl Operator<S>) -> Result<()> {
-        a.forward(s, &self.v, &mut self.data)?;
-        s.axpby(num(1.0), &self.data, neg(&self.alpha), &mut self.u)?;
-        normalise(s, &mut self.u, &self.beta, &self.one)?;
-        a.adjoint(s, &self.u, &mut self.image)?;
-        s.axpby(num(1.0), &self.image, neg(&self.beta), &mut self.v)?;
-        normalise(s, &mut self.v, &self.alpha, &self.one)
-    }
-
     /// The damping rotation and the one that removes `beta`, then the step of `x` and `w`.
     fn rotate(&mut self, s: &S, x: &mut S::Vector) -> Result<()> {
         let [rho1, c1, rho, c, sn, theta, phi] = &self.q;
-        let (alpha, beta) = (&self.alpha, &self.beta);
+        let (alpha, beta) = (&self.bi.alpha, &self.bi.beta);
         let (phibar, rhobar, tmp) = (&self.phibar, &self.rhobar, &self.one);
         s.map(Op::Mul, per(rhobar), per(rhobar), rho1)?;
-        s.map(Op::Add, per(rho1), per(&self.mu), rho1)?;
+        s.map(Op::Add, per(rho1), per(&self.bi.mu), rho1)?;
         s.map(Op::Sqrt, per(rho1), num(0.0), rho1)?;
         s.map(Op::Div, per(rhobar), per(rho1), c1)?;
         s.map(Op::Mul, per(phibar), per(c1), phibar)?;
@@ -165,7 +195,7 @@ impl<S: Space> Lsqr<S> {
         s.map(Op::Gate, per(phi), per(&self.gate.active), phi)?;
         s.axpby(per(phi), &self.w, num(1.0), x)?;
         s.map(Op::Div, per(theta), per(rho), theta)?;
-        s.axpby(num(1.0), &self.v, neg(theta), &mut self.w)?;
+        s.axpby(num(1.0), &self.bi.v, neg(theta), &mut self.w)?;
         // (phibar alpha c)^2 of the active items.
         let g = &self.gate;
         s.map(Op::Mul, per(phibar), per(alpha), tmp)?;

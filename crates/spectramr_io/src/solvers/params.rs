@@ -94,6 +94,13 @@ pub const fn stop(max_iter: i64, tol: f64, least: f64) -> [ParamSpec; 4] {
     ]
 }
 
+/// [`stop`] that tests every iteration: for methods whose iterations are few and long.
+pub const fn stop_each(max_iter: i64, tol: f64, least: f64) -> [ParamSpec; 4] {
+    let mut p = stop(max_iter, tol, least);
+    p[2].default = Default::Int(1);
+    p
+}
+
 /// What a relative weight is relative to.
 pub const SCALE: ParamSpec = ParamSpec {
     name: "lambda_scale",

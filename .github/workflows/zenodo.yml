@@ -1,7 +1,8 @@
 name: zenodo
 
-# Run by hand after the tag has created the GitHub release and before the waiting `pypi` job is
-# approved (docs/releasing.md). It archives that release's own files and builds nothing.
+# Fallback, run by hand only for a release that Zenodo's own GitHub link missed: that link archives
+# every release by itself, and running this too would add the version twice (docs/releasing.md).
+# It archives the release's own files and builds nothing.
 
 on:
   workflow_dispatch:

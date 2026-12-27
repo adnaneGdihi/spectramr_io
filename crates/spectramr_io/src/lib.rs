@@ -14,7 +14,9 @@ pub mod degrade;
 pub mod kernels;
 pub mod manifest;
 pub mod masks;
+pub mod patient;
 pub mod plan;
+pub mod pulseq;
 #[cfg(feature = "python")]
 mod py;
 pub mod rng;

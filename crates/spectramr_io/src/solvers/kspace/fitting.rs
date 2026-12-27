@@ -206,7 +206,7 @@ pub(super) fn geometries(
 
 /// The buffers of the fits of several masks, sized for the largest.
 pub(super) struct Buffers<S: Ops> {
-    gram: S::Wide,
+    pub gram: S::Wide,
     scratch: S::Wide,
     windows: S::Wide,
     /// The window whose Gram matrix of shared calibration data `gram` holds.
@@ -245,6 +245,18 @@ impl<S: Ops> Buffers<S> {
             s.share_wide(calib.unknowns() * calib.unknowns(), &mut self.gram)?;
             self.held = Some(calib.window);
         }
+        self.solve_held(s, calib, (sys, ids), items, lam)
+    }
+
+    /// The ridge solves with the Gram matrices `gram` holds.
+    pub fn solve_held(
+        &mut self,
+        s: &S,
+        calib: &Calib,
+        (sys, ids): (&Systems, &Uploaded<S::Indices>),
+        items: Range<usize>,
+        lam: f64,
+    ) -> Result<()> {
         s.ridge_solve(
             (sys, ids),
             (calib.unknowns(), lam),

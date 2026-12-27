@@ -9,6 +9,7 @@ use super::super::space::{Coils, Op, num, per};
 use super::super::splitting::pocs::{POCS, Pocs};
 use super::super::splitting::pocs_pf::Data;
 use super::KSPACE;
+use super::calib::Ops;
 use super::fitting::Source;
 use super::geometry::geometry;
 use super::noise::{G_FACTOR, REDUCTION, amplification};
@@ -110,6 +111,28 @@ impl<S: Backend> Prox<S> for Predict<S> {
     }
 }
 
+/// The kernels of `KERNEL`'s options as [`kernels`] returns them, with the g-factor of the mask's
+/// interpolation weights in the record.
+pub(in crate::solvers) fn fitted<S: Ops>(
+    name: &str,
+    s: &S,
+    i: &Inputs<S>,
+    p: &Params,
+    rec: &Record<S>,
+) -> Result<S::Vector> {
+    let (c, y) = (i.coils, i.y.kspace()?);
+    let masks = i.mask.1.items * i.mask.1.frames;
+    let window = (p.count("window_h")?, p.count("window_w")?);
+    let lam = p.number("lam_kernel")?;
+    let g = kernels(name, s, c, y, (i.geometry, masks), window, lam)?;
+    let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
+        .map(|mask| geometry(mask, (c.grid.h, c.grid.w), (None, None)))
+        .collect();
+    let gain = amplification(s, c, &Source::own(y), &geos, lam)?;
+    rec.put(s, Stat::GFactorP95, per(&gain))?;
+    Ok(g)
+}
+
 /// The cycles of both methods; `between` runs after the prediction and before the data.
 pub fn solve<S: Backend, E: Prox<S>>(
     name: &str,
@@ -124,15 +147,7 @@ pub fn solve<S: Backend, E: Prox<S>>(
     let c = i.coils;
     let plane = (c.grid.h, c.grid.w);
     let y = i.y.kspace()?;
-    let masks = i.mask.1.items * i.mask.1.frames;
-    let window = (p.count("window_h")?, p.count("window_w")?);
-    let lam = p.number("lam_kernel")?;
-    let g = kernels(name, s, c, y, (i.geometry, masks), window, lam)?;
-    let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
-        .map(|mask| geometry(mask, plane, (None, None)))
-        .collect();
-    let gain = amplification(s, c, &Source::own(y), &geos, lam)?;
-    rec.put(s, Stat::GFactorP95, per(&gain))?;
+    let g = fitted(name, s, &i, p, rec)?;
     let mut my = s.vector(c.data())?;
     s.copy(y, &mut my)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut my)?;

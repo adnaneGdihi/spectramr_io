@@ -14,6 +14,7 @@ static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("complex.cuh"),
         include_str!("dixon.cu"),
+        include_str!("forest.cuh"),
         include_str!("dixon_regions.cu")
     ),
     kernels: &[
@@ -21,10 +22,10 @@ static MODULE: Module = Module {
         "dx_row_sums",
         "dx_choose",
         "dx_separate",
-        "dx_forest_start",
         "dx_forest_best",
         "dx_forest_hook",
-        "dx_forest_flat",
+        "fo_start",
+        "fo_flat",
         "dx_votes",
         "dx_decide",
     ],
@@ -103,21 +104,14 @@ impl Maps for CudaSpace {
         super::same("best pairs", best.len, regions.len)?;
         super::same("next forest", next.len, regions.len)?;
         let (count, plane) = (u(self.items), (hw, self.items));
-        let mut a = [Arg::P(regions.ptr), Arg::L(hw as u64), count];
-        self.run_in(&MODULE, "dx_forest_start", plane, &mut a)?;
-        // Each round at least halves the trees that still join another.
-        for _ in 0..hw.next_power_of_two().trailing_zeros() {
-            self.zero(best)?;
+        self.forest_rounds(&MODULE, (hw, &*regions, best, next), |best, next| {
             let (both, forest) = (Arg::P(both.ptr), Arg::P(regions.ptr));
             let mut a = [both, forest, Arg::P(best.ptr), u(h), u(w), count];
             self.run_in(&MODULE, "dx_forest_best", plane, &mut a)?;
             let (best, next) = (Arg::P(best.ptr), Arg::P(next.ptr));
             let mut a = [both, forest, best, next, u(h), u(w), count];
-            self.run_in(&MODULE, "dx_forest_hook", plane, &mut a)?;
-            let mut a = [next, forest, Arg::L(hw as u64), count];
-            self.run_in(&MODULE, "dx_forest_flat", plane, &mut a)?;
-        }
-        Ok(())
+            self.run_in(&MODULE, "dx_forest_hook", plane, &mut a)
+        })
     }
 
     fn dixon_decide(

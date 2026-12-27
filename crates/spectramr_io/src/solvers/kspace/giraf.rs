@@ -193,7 +193,13 @@ pub fn run<S: Ops>(
     s.weigh(&c, mask, &mut data)?;
     let others: Vec<f32> = i.geometry.iter().map(|v| 1.0 - v).collect();
     let free = (s.weights(&others)?, i.mask.1);
-    let mut a = Penalty::new(s, c, p.count("kernel")?, p.text("lifting")? == "gradient")?;
+    let mut a = Penalty::new(
+        s,
+        c,
+        p.count("kernel")?,
+        p.text("lifting")? == "gradient",
+        q != 1.0,
+    )?;
     // The unknown is the unsampled part when the samples are held, else all of k-space.
     let (mut z, mut b, mut old) = (s.vector(len)?, s.vector(len)?, s.vector(len)?);
     let mut own = s.vector(if held { 0 } else { len })?;

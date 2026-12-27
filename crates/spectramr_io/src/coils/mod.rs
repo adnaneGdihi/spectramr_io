@@ -22,6 +22,7 @@ pub mod kspace;
 pub mod maps_seeded;
 pub mod noisefit;
 pub mod power_iter;
+mod power_iter_band;
 pub mod sense;
 
 #[cfg(test)]

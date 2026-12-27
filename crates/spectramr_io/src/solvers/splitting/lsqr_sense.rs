@@ -1,18 +1,19 @@
 //! `lsqr_sense`: the problem of `cg_sense` by LSQR.
 
+use super::super::algo::stop::{Gate, Rule};
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat, absolute};
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::{Prox, l2, l2::L2};
-use super::super::space::{Op, num, per};
+use super::super::space::{Op, Space, num, per};
 use super::lsqr::{LSQR, Lsqr};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 
-const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
-const WEIGHT: &[ParamSpec] = &[
+pub(in crate::solvers) const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
+pub(in crate::solvers) const WEIGHT: &[ParamSpec] = &[
     ParamSpec {
         name: "mu",
         ty: Ty::Number,
@@ -68,7 +69,31 @@ pub fn run<S: Backend>(
     out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
-    let x = &mut out[0];
+    solve(s, i, p, &mut out[0], rec, |s, rule, a, u, from, x| {
+        let mut f = Lsqr::start(s, rule, a, u, from)?;
+        f.advance(s, rule.max_iter, a, x)?;
+        Ok(f.gate)
+    })
+}
+
+/// What a bidiagonalisation method starts from besides the data `M (y - A x)`: `mu`, `||A^H y||^2`
+/// and `A^H y + mu x_ref`.
+pub(in crate::solvers) type From<'a, S> = (
+    &'a <S as Space>::Scalars,
+    &'a <S as Space>::Scalars,
+    <S as Space>::Vector,
+);
+
+/// The problem of `cg_sense` for `iterate(space, rule, A, M (y - A x), from, x)`, which returns the
+/// gate it stopped by.
+pub(in crate::solvers) fn solve<S: Backend>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+    iterate: impl FnOnce(&S, Rule, &mut Sense<S>, S::Vector, From<S>, &mut S::Vector) -> Result<Gate<S>>,
+) -> Result<()> {
     let y = i.y.kspace()?;
     // u = M y: what the operator's forward is compared with.
     let mut u = s.vector(i.coils.data())?;
@@ -96,9 +121,8 @@ pub fn run<S: Backend>(
     let rule = p.rule(S::HOST)?;
     // Here x is x_ref or 0.
     s.axpby(per(&mu), x, num(1.0), &mut b)?;
-    let mut f = Lsqr::start(s, rule, &mut a, u, (&mu, &reference2, b))?;
-    f.advance(s, rule.max_iter, &mut a, x)?;
-    rec.gate(s, &f.gate)?;
+    let gate = iterate(s, rule, &mut a, u, (&mu, &reference2, b), x)?;
+    rec.gate(s, &gate)?;
     let mut d = s.vector(n)?;
     s.copy(x, &mut d)?;
     if let Some(r) = x_ref {

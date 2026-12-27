@@ -10,8 +10,10 @@ with no backend (ROCm, XPU, TPU, ...) raises the same way. The chosen backend is
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 #: device type -> launcher(name, batch, items, **kwargs); only CUDA is built.
@@ -72,6 +74,10 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
     """
     import torch
 
+    if device is None and len(tensors) == 1 and isinstance(tensors[0], torch.Tensor):
+        dev = tensors[0].device  # the common call: one tensor on a CPU or an indexed device
+        if dev.type == "cpu" or (dev.type in _BACKENDS and dev.index is not None):
+            return dev
     found = [t for t in tensors if t is not None]
     for t in found:
         if not isinstance(t, torch.Tensor):
@@ -93,6 +99,32 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
     return dev
 
 
+def by_backend(t: Any, values: Mapping[str, Any]) -> Any:
+    """The entry of ``values`` for the backend of ``t``, such as a measured cost: ``{"cuda": 1000,
+    "cpu": 250}``. A backend without one raises."""
+    kind = device_of(t, op="by_backend").type
+    if kind not in values:
+        raise NotImplementedError(f"no value for the {kind} backend, only for {sorted(values)}")
+    return values[kind]
+
+
+@contextmanager
+def exact_products(t: Any) -> Iterator[None]:
+    """Products of float32 on ``t``'s device as they are, also where a training allows TF32 or
+    autocasts to float16. Both settings are restored."""
+    import torch
+
+    flags, kind = torch.backends.cuda.matmul, t.device.type
+    if not (flags.allow_tf32 or torch._C._is_any_autocast_enabled()):  # one device only from torch 2.4
+        return (yield)  # nothing to switch off: a guard inside another costs next to nothing
+    before, flags.allow_tf32 = flags.allow_tf32, False
+    try:
+        with torch.autocast(kind, enabled=False):
+            yield
+    finally:
+        flags.allow_tf32 = before
+
+
 def normalise(dev: Any) -> Any:
     """``dev`` with an index-less CUDA device resolved to the current ordinal: the one spelling."""
     import torch
@@ -107,7 +139,7 @@ def frame(device: Any) -> tuple[int, int]:
     launch uses (``_cuda_getCurrentRawStream``; ``current_stream().cuda_stream`` costs ~15 us)."""
     import torch
 
-    dev = normalise(torch.device(device))
+    dev = normalise(device if isinstance(device, torch.device) else torch.device(device))
     if dev.type != "cuda":
         raise ValueError(f"frame() needs a CUDA device, got {dev}")
     return dev.index, int(torch._C._cuda_getCurrentRawStream(dev.index))
@@ -156,12 +188,12 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     """A detached contiguous CUDA tensor, or a raise naming ``op``: a device entry never uploads."""
     import torch
 
+    if isinstance(t, torch.Tensor) and t.is_cuda:
+        return resolved(t.detach().contiguous())  # the common call; refusals are below
     if not isinstance(t, torch.Tensor):
         raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
-    dev = device_of(t, op=op)
-    if dev.type != "cuda":
-        raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
-    return resolved(t.detach().contiguous())
+    dev = device_of(t, op=op)  # refuses a device type with no backend by name
+    raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
 
 
 def place_on(t: Any, x: Any, op: str = "op", name: str = "argument") -> Any:
@@ -234,6 +266,14 @@ def device_type(batch: Mapping[str, Any], op: str = "apply") -> str:
     return device_of(*ts, op=op).type
 
 
+@cache
+def _op_modules() -> tuple[Any, Any, Any]:
+    import spectramr_io
+    from spectramr_io import coverage, gpu
+
+    return spectramr_io, coverage, gpu
+
+
 def op(
     name: str,
     *tensors: Any,
@@ -248,14 +288,13 @@ def op(
     ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without the CUDA backend,
     raises naming the op: nothing is copied to the host.
     """
-    import spectramr_io
-    from spectramr_io import coverage
-
-    if name not in coverage.TENSOR_OPS:
-        raise KeyError(f"unknown op {name!r}; the table lists {sorted(coverage.TENSOR_OPS)}")
+    spectramr_io, coverage, gpu = _op_modules()
+    table = coverage.TENSOR_OPS
+    if name not in table:
+        raise KeyError(f"unknown op {name!r}; the table lists {sorted(table)}")
     dev = device_of(*tensors, device=device, op=name)
     require_no_grad(*tensors, op=name)
-    entry = coverage.TENSOR_OPS[name].get(dev.type)
+    entry = table[name].get(dev.type)
     if entry is None:
         raise NotImplementedError(
             f"{name} has no {dev.type} path; a CUDA tensor never falls back to the host"
@@ -264,8 +303,6 @@ def op(
     if dev.type == "cuda":
         if name not in coverage.CUDA_THREADS:  # before gpu.init: a refusal needs no GPU
             refuse_host_threads(name, kw.get("threads", getattr(kw.get("req"), "threads", None)))
-        from spectramr_io import gpu
-
         if not gpu.available():
             raise NotImplementedError(
                 f"{name}: the tensors are on CUDA and this spectramr_io was built without the "

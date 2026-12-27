@@ -11,6 +11,8 @@ use crate::solvers::lowrank::Mirror;
 use crate::solvers::lowrank::dense::Dense;
 
 pub trait Ops: calib::Ops + Mirror {
+    /// Whether many inverses of one matrix are cheaper than its decomposition.
+    const PARALLEL_INVERSES: bool = false;
     /// The scratch of [`Ops::null_kernels`] for systems of `u` unknowns.
     fn null_scratch(&self, u: usize) -> Result<Self::Wide>;
     /// For every item: the eigenvectors of `gram (u, u)` whose eigenvalue is under
@@ -43,14 +45,16 @@ pub trait Ops: calib::Ops + Mirror {
         q: f64,
         d: &mut Self::Real,
     ) -> Result<()>;
-    /// `out = e top (gram + e top I)^-1` by a Cholesky factorisation, the identity for an item
-    /// whose `top` is 0 and NaN for one that is not positive definite. The lower triangle of `gram`
-    /// is read.
-    fn shifted_inverse(
+    /// `out = sum_j w_j e_j top (gram + e_j top I)^-1` over the `shifts (e_j, w_j)` by Cholesky
+    /// factorisations, `sum_j w_j I` for an item whose `top` is 0 and NaN for one that is not
+    /// positive definite. The lower triangle of `gram` is read. Both `scratch` stacks hold the
+    /// items' matrices of as many shifts as are to run side by side.
+    fn shifted_inverses(
         &self,
         work: &<Self as Dense>::Work,
         gram: &<Self as Dense>::Mat,
-        shift: (&Self::Scalars, f64),
+        top: &Self::Scalars,
+        shifts: &[(f64, f64)],
         scratch: (&mut <Self as Dense>::Mat, &mut <Self as Dense>::Mat),
         out: &mut <Self as Dense>::Mat,
     ) -> Result<()>;

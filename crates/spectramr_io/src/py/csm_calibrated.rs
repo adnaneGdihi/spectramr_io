@@ -25,15 +25,9 @@ fn csm_calibrated_methods() -> Vec<&'static str> {
     METHODS.iter().map(|(n, _)| *n).collect()
 }
 
-type Io<'a, 'py> = (
-    &'a Bound<'py, PyAny>,
-    Option<&'a Bound<'py, PyAny>>,
-    &'a Bound<'py, PyAny>,
-);
-
 fn run_t<T: CalReal + Element>(
     py: Python<'_>,
-    (kspace, start, out): Io<'_, '_>,
+    (kspace, out): (&Bound<'_, PyAny>, &Bound<'_, PyAny>),
     shape: [usize; 4],
     cal: Calibrated,
     t: usize,
@@ -42,28 +36,21 @@ where
     Complex<T>: Element + Elem<R = T>,
 {
     let kr: PyReadonlyArrayDyn<'_, Complex<T>> = kspace.extract()?;
-    let sr: Option<PyReadonlyArrayDyn<'_, Complex<T>>> = start.map(|s| s.extract()).transpose()?;
     let mut ow: PyReadwriteArrayDyn<'_, Complex<T>> = out.extract()?;
     let k = super::c_slice("kspace", &kr)?;
-    let v = match &sr {
-        Some(s) => super::c_slice("start", s)?,
-        None => &[],
-    };
     let o = super::c_slice_mut("maps", &mut ow)?;
-    py.detach(|| calibrated_threads(k, shape, v, &cal, o, t))
+    py.detach(|| calibrated_threads(k, shape, &cal, o, t))
         .map_err(err)
 }
 
 /// `estimate_smaps_calibrated(kspace, log_scaled=, method=, kernel_size=, acs_size=,
-/// eigen_threshold=, eps=)` for a computed `method` into `out` (the k-space's shape and dtype);
-/// `start` is `csm_power_start` of seed 0 for `power_iter` and is not read otherwise.
+/// eigen_threshold=, eps=)` for a computed `method` into `out` (the k-space's shape and dtype).
 #[pyfunction]
-#[pyo3(signature = (kspace, start, out, method, log_scaled, acs_size=(24, 24), kernel_size=6, eigen_threshold=0.95, eps=1e-8, threads=None))]
+#[pyo3(signature = (kspace, out, method, log_scaled, acs_size=(24, 24), kernel_size=6, eigen_threshold=0.95, eps=1e-8, threads=None))]
 #[allow(clippy::too_many_arguments)]
 fn csm_calibrated_into(
     py: Python<'_>,
     kspace: &Bound<'_, PyAny>,
-    start: Option<&Bound<'_, PyAny>>,
     out: &Bound<'_, PyAny>,
     method: &str,
     log_scaled: bool,
@@ -76,7 +63,6 @@ fn csm_calibrated_into(
     let method = Method::named(method).map_err(err)?;
     no_overlap(py, kspace, out)?;
     let shape = shape4("kspace", &shape_of(kspace)?)?;
-    let [b, c, h, w] = shape;
     let dt = dtype_name("kspace", kspace)?;
     if shape_of(out)? != shape || dtype_name("out", out)? != dt {
         return Err(PyValueError::new_err(format!(
@@ -84,21 +70,6 @@ fn csm_calibrated_into(
             shape_of(out)?,
             dtype_name("out", out)?
         )));
-    }
-    match (method, start) {
-        (Method::PowerIter, None) => {
-            return Err(PyValueError::new_err("power_iter needs its start vector"));
-        }
-        (Method::PowerIter, Some(s)) => {
-            no_overlap(py, s, out)?;
-            if shape_of(s)? != [b, h, w, c] || dtype_name("start", s)? != dt {
-                return Err(PyValueError::new_err(format!(
-                    "the start must be {:?} {dt}",
-                    [b, h, w, c]
-                )));
-            }
-        }
-        _ => {}
     }
     let cal = Calibrated {
         method,
@@ -109,7 +80,7 @@ fn csm_calibrated_into(
         eps,
     };
     let t = threads_of(threads)?;
-    let io = (kspace, start, out);
+    let io = (kspace, out);
     match dt.as_str() {
         "complex64" => run_t::<f32>(py, io, shape, cal, t),
         "complex128" => run_t::<f64>(py, io, shape, cal, t),

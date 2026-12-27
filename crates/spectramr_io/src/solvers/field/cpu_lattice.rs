@@ -11,7 +11,7 @@ pub fn held(v: f64) -> C32 {
     C32::new(f32::from_bits(b as u32), f32::from_bits((b >> 32) as u32))
 }
 
-fn value(c: C32) -> f64 {
+pub fn value(c: C32) -> f64 {
     f64::from_bits(u64::from(c.re.to_bits()) | u64::from(c.im.to_bits()) << 32)
 }
 

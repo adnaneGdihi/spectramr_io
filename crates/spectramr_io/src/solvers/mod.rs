@@ -20,7 +20,7 @@
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
 //! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
-//! [`fit`], [`dynamic`], [`qmri`]) owns one directory here and
+//! [`fit`], [`dynamic`], [`qmri`], [`sparsity`], [`contrast`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -53,12 +53,15 @@
 //! iterate. An item with all-zero data or maps is [`methods::run`]'s to report.
 pub mod algo;
 pub mod check;
+pub mod contrast;
 mod cpu_loops;
 pub mod denoised;
 pub mod dynamic;
 pub mod field;
 pub mod fit;
+mod forest;
 pub mod gfactor;
+pub mod krylov;
 pub mod kspace;
 pub mod lowrank;
 pub mod measure;
@@ -76,6 +79,7 @@ pub mod run_cpu;
 pub mod signal;
 pub mod space;
 pub mod space_cpu;
+pub mod sparsity;
 pub mod splitting;
 mod types;
 
@@ -87,13 +91,19 @@ pub trait Backend:
     + noncart::Ops
     + nonlinear::Ops
     + signal::Ops
+    + contrast::Ops
     + field::Ops
+    + field::Regions
     + fit::Ops
     + dynamic::Ops
     + fit::Search
+    + fit::lcm::Mixtures
     + qmri::Ops
     + qmri::Maps
     + qmri::Bssfp
+    + krylov::bands::Bands
+    + qmri::Smooth
+    + sparsity::Ops
 {
 }
 
@@ -104,13 +114,19 @@ impl<S> Backend for S where
         + noncart::Ops
         + nonlinear::Ops
         + signal::Ops
+        + contrast::Ops
         + field::Ops
+        + field::Regions
         + fit::Ops
         + dynamic::Ops
         + fit::Search
+        + fit::lcm::Mixtures
         + qmri::Ops
         + qmri::Maps
         + qmri::Bssfp
+        + krylov::bands::Bands
+        + qmri::Smooth
+        + sparsity::Ops
 {
 }
 

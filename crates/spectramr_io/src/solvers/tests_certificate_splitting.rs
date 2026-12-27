@@ -1,7 +1,8 @@
 //! The certificates of the splitting rows the shared one does not fit. A primal-dual or split
 //! method reports a residual of variables it does not return, so `converged` is held against the
 //! image: at `lam = 0` it solves the least squares problem, at `lam > 0` it is near the objective
-//! of a long run, both computed here in float64.
+//! of a long run, both computed here in float64. `prox_newton_l1_wavelet_tv` is held to its own
+//! gradient mapping in `krylov/tests.rs`.
 
 use super::super::check::{Shape, hard, solver};
 use super::super::meta::Input;
@@ -23,13 +24,29 @@ pub const OWN: &[&str] = &[
     "pcg_sense",
     "homodyne",
     "pocs_pf",
+    "spdhg_tv_sense",
+    "prox_newton_l1_wavelet_tv",
+    "uwt_sense_pdhg",
+    "uwt_sense_admm",
+    "shearlet_sense_pdhg",
+    "shearlet_sense_admm",
+    // Non-convex: it never reports `converged`; its steps are held in `tests/test_solvers_sparsity.py`.
+    "dlmri",
 ];
 
-const TV: [&str; 4] = [
+const FRAMES: [&str; 4] = [
+    "uwt_sense_pdhg",
+    "uwt_sense_admm",
+    "shearlet_sense_pdhg",
+    "shearlet_sense_admm",
+];
+
+const TV: [&str; 5] = [
     "tv_sense_pdhg",
     "tv_sense_admm",
     "split_bregman_tv",
     "condat_vu_tv",
+    "spdhg_tv_sense",
 ];
 const SIDE: usize = 16;
 const N: usize = SIDE * SIDE;
@@ -45,9 +62,12 @@ struct Run {
 /// `name` on `p`, from a start `1e4` times the data's size when `far`.
 fn run(name: &str, p: &Problem, given: &[(&str, Meta)], far: bool, maps: bool) -> Run {
     let m = solver(name).unwrap();
-    let given: Vec<(String, Meta)> = (given.iter())
+    let mut given: Vec<(String, Meta)> = (given.iter())
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
+    if m.draws {
+        given.push(("seed".into(), Meta::Int(3)));
+    }
     let start: Vec<C32> = draw(77, N).iter().map(|z| z * 1e4).collect();
     let mut shape: Shape = p.shape();
     let mut a = p.slices();
@@ -121,7 +141,7 @@ fn options(lam: Option<f64>, max_iter: i64) -> Vec<(&'static str, Meta)> {
 #[test]
 fn converged_splitting_rows_solve_the_least_squares_problem() {
     let p = Problem::new((1, 3, 1), (SIDE, SIDE));
-    let penalised = TV.iter().chain(&["tgv_sense_pdhg", "joint_l1_wavelet"]);
+    let penalised = (TV.iter().chain(&FRAMES)).chain(&["tgv_sense_pdhg", "joint_l1_wavelet"]);
     let rows = penalised
         .map(|&n| (n, Some(0.0), 2.0))
         .chain([("pcg_sense", None, 10.0)]);

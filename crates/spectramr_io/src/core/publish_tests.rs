@@ -96,3 +96,20 @@ fn a_pair_whose_data_fails_keeps_the_old_head() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_folder_is_published_whole_or_not_at_all() {
+    let dir = scratch("dir");
+    let path = dir.join("series");
+    let fill = |t: &Path| fs::write(t.join("a"), b"abc").map_err(write_err("a"));
+    let e = publish_dir(&path, |t| {
+        fill(t)?;
+        Err::<(), _>(Error::Value("planted".into()))
+    });
+    assert!(e.unwrap_err().to_string().contains("planted"));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    publish_dir(&path, fill).unwrap();
+    assert_eq!(fs::read(path.join("a")).unwrap(), b"abc");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}

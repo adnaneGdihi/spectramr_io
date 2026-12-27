@@ -82,6 +82,10 @@ def iht_steps(a, y, lam, size, basis, steps):
     return x, margin
 
 
+def soft(v, t):
+    return v * np.maximum(1 - t / np.maximum(np.abs(v), 1e-300), 0)
+
+
 def flat(image):
     return image.cpu().numpy().astype(np.complex128).ravel()
 

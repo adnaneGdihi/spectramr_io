@@ -195,6 +195,16 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// All of `file`, `what` in the error when it is longer than `max` bytes.
+pub fn read_bounded(file: File, max: u64, what: &str) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    file.take(max + 1).read_to_end(&mut out)?;
+    if out.len() as u64 > max {
+        return Err(Error::Value(format!("{what} is larger than {max} bytes")));
+    }
+    Ok(out)
+}
+
 /// `id`, or the identity of the source when `id` is a registered copy's.
 pub fn source_id(id: FileId) -> FileId {
     if !active() {

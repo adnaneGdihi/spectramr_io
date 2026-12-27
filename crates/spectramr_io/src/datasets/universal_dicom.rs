@@ -1,17 +1,23 @@
-//! `dicom_series`, the `dicom` route of `UniversalMRIDataset` under its own name (V28): the
-//! instantiator builds it with `io_strategy="nifti"`, so `NiftiStrategy.load` reads a DICOM file or
-//! series directory through the reader facade (the crate's DICOM reader: raw samples, float64
-//! where a slice is rescaled, slices along the slice normal), holds it as `.to(float_dtype(read))`
-//! and lays it out by rank as for NIfTI, without the axis reversal: `(H, W)` -> `(1, H, W, 1)`,
-//! `(D, H, W)` -> `(1, D, H, W)`, after a slice `(A, B, C)` -> `(C, A, B, 1)`, `(A, B, C, E)` ->
-//! `(E, A, B, C)`. The family is `universal_image::DicomSeries`, `universal_nifti`'s over this
-//! read.
-//! The affine is the reader's (LPS). A file without one (a single slice, a legacy multi-frame
-//! file) and a read of 5 or more axes are refused by name; a sliced series is refused by the
-//! reader's selector check, as in the owner. Equivalence: bitwise against the owner on the native
-//! reader backend for unsliced series.
+//! `dicom_series`, the `dicom` route of `UniversalMRIDataset` under its own name (V28): one volume of
+//! a DICOM file or series folder, or one slice of it, in the axes and frame every image family
+//! serves. The family is `universal_image::DicomSeries`, `universal_nifti`'s over this read; the
+//! map folders of `quantitative` are read here too.
+//!
+//! - Array: `(1, X, Y, Z)` = (1, column, row, slice), slices ascending along the slice normal; after
+//!   a slice `(1, X, Y, 1)`. The slice is the last axis and only its file is read (`dicom_one.rs`).
+//!   Raw samples, or float64 where a slice of the volume is rescaled, held as
+//!   `.to(float_dtype(read))`.
+//! - Affine: RAS, of the whole volume on a slice too, as `nifti_volume` gives the header's.
+//! - Volumes: a folder of several (echoes, b-values, parts, time points, series) needs the entry to
+//!   name one; without a name it raises with the names (`dicom_volumes.rs`).
+//! - Refused by name: a volume without position, orientation, pixel spacing or (one slice) slice
+//!   thickness, since its voxels have no place; colour images, by the reader.
+//!
+//! Equivalence: bitwise the reader's samples, permuted. Peak memory: the read selection plus
+//! one converted copy.
 
-use super::super::core::dicom_plan::Plan;
+use super::super::core::dicom_geometry::{PLACE, xyz_affine};
+use super::super::core::dicom_one;
 use super::super::core::error::Result;
 use super::super::core::geometry::Affine;
 use super::super::core::reader::Reader;
@@ -19,58 +25,30 @@ use super::super::core::refusal::Refusal;
 use super::super::sample::Array;
 use super::super::sample::precision::PrecisionPlan;
 use super::held::held_permuted;
-use super::nifti_volume::select;
+use super::universal_image::Pick;
 use std::path::Path;
 
-/// One DICOM file's or series' selection as `NiftiStrategy.load` holds and lays it out, with its
-/// affine.
-pub(super) fn volume(
-    path: &str,
-    slice: Option<i64>,
-    plan: &PrecisionPlan,
-) -> Result<(Array<'static>, Affine)> {
-    let (x, affine) = image(path, slice, plan)?;
-    let affine = affine.ok_or_else(|| {
-        Refusal::unserved(
-            "UniversalMRIDataset",
-            format!(
-                "the DICOM read of {path:?} has no affine (data/datasets/universal_dataset.py \
-                 serves it)"
-            ),
-        )
-    })?;
-    Ok((x, affine))
-}
+const CLASS: &str = "UniversalMRIDataset";
 
-/// The one DICOM read of the plane: `volume`'s array and the reader's affine, if it has one.
-/// `quantitative` (a `volume` member) reads its map directories here and serves no affine.
-pub(super) fn image(
-    path: &str,
-    slice: Option<i64>,
-    plan: &PrecisionPlan,
-) -> Result<(Array<'static>, Option<Affine>)> {
-    let src = Plan::open(Path::new(path), &select(slice))?;
-    let affine = src.affine;
+/// One volume's selection as `(1, X, Y, Z)`, with its RAS affine.
+pub(super) fn volume(p: &Pick<'_>, plan: &PrecisionPlan) -> Result<(Array<'static>, Affine)> {
+    let src = dicom_one::open(Path::new(p.path), p.volume, p.slice)?;
+    let Some(affine) = src.affine else {
+        let what = format!("{:?}, a DICOM volume without {PLACE},", p.path);
+        return Err(Refusal::not_served(CLASS, &what, None).into());
+    };
     let lay = src.layout();
     let mut raw = Array::zeros_of(lay.dtype, &lay.shape)?;
     src.read_into(raw.bytes_mut()?)?;
-    let (shape, perm): (Vec<usize>, Vec<usize>) = match *lay.shape {
-        [a, b] => (vec![1, a, b, 1], vec![0, 1]),
-        [a, b, c] if slice.is_none() => (vec![1, a, b, c], vec![0, 1, 2]),
-        [a, b, c] => (vec![c, a, b, 1], vec![2, 0, 1]),
-        [a, b, c, e] => (vec![e, a, b, c], vec![3, 0, 1, 2]),
+    let (shape, perm) = match *raw.shape() {
+        [r, c] => ([1, c, r, 1], vec![1, 0]),
+        [s, r, c] => ([1, c, r, s], vec![2, 1, 0]),
         ref s => {
-            return Err(Refusal::not_ported(
-                "UniversalMRIDataset",
-                "universal_dataset.py",
-                &format!("a {}-D DICOM read (shape {s:?})", s.len()),
-            )
-            .into());
+            let what = format!("a DICOM volume of shape {s:?}");
+            return Err(Refusal::not_served(CLASS, &what, None).into());
         }
     };
-    let to = plan.float_dtype(lay.dtype);
-    Ok((
-        held_permuted(raw, None, to, &perm)?.reshaped(&shape)?,
-        affine,
-    ))
+    let to = plan.float_dtype(raw.dtype());
+    let out = held_permuted(raw, None, to, &perm)?.reshaped(&shape)?;
+    Ok((out, xyz_affine(&affine)))
 }

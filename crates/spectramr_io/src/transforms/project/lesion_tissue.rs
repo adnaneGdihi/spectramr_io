@@ -13,8 +13,8 @@ use super::super::super::kernels::select::quantile::quantile_torch;
 use super::super::super::sample::subject::Meta;
 
 /// `(rho, T1 ms, T2 ms)` of the owner's `_TISSUE_TABLE_3T`.
-const WM: (f32, f32, f32) = (0.65, 832.0, 79.6);
-const GM: (f32, f32, f32) = (0.78, 1331.0, 110.0);
+pub(crate) const WM: (f32, f32, f32) = (0.65, 832.0, 79.6);
+pub(crate) const GM: (f32, f32, f32) = (0.78, 1331.0, 110.0);
 const CSF: (f32, f32, f32) = (1.0, 4000.0, 2000.0);
 const BACKGROUND: (f32, f32, f32) = (0.0, 1.0, 1.0);
 

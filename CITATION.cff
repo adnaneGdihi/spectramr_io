@@ -7,7 +7,8 @@ authors:
     family-names: Gdihi
     orcid: "https://orcid.org/0009-0006-6266-7769"
 # No `version`: release.yml compares pyproject.toml with Cargo.toml, and nothing would check a third.
-# `doi` is added after the first Zenodo deposit (docs/releasing.md); it is the concept DOI.
+# `doi` is the concept DOI: it stands for all versions.
+doi: "10.5281/zenodo.25610808"
 license: Apache-2.0
 repository-code: "https://github.com/adnaneGdihi/spectramr_io"
 url: "https://github.com/adnaneGdihi/spectramr_io"

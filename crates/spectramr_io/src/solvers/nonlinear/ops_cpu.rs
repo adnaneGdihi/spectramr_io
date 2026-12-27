@@ -40,7 +40,7 @@ fn windows(
 }
 
 /// `V^H r` over the vectors of `kept`, each of `r`'s length, the chunks on `threads`.
-fn coefficients(kept: &[C32], r: &[C32], threads: usize) -> Vec<C32> {
+pub(in crate::solvers) fn coefficients(kept: &[C32], r: &[C32], threads: usize) -> Vec<(f64, f64)> {
     let n = r.len().max(1);
     let parts: Vec<(usize, usize)> = (0..kept.len() / n)
         .flat_map(|j| (0..n).step_by(BLOCK).map(move |k| (j, k)))
@@ -58,9 +58,25 @@ fn coefficients(kept: &[C32], r: &[C32], threads: usize) -> Vec<C32> {
     for (&(j, _), v) in parts.iter().zip(sums.iter().flatten()) {
         acc[j] = (acc[j].0 + v.0, acc[j].1 + v.1);
     }
-    (acc.iter())
-        .map(|&(re, im)| C32::new(re as f32, im as f32))
-        .collect()
+    acc
+}
+
+/// `r -= sum_j coef[item][j] v_j` with the vectors of `basis`; an item without coefficients keeps
+/// its bits.
+pub(in crate::solvers) fn subtract(
+    s: &CpuSpace<'_>,
+    basis: &[C32],
+    coef: &[Vec<(f64, f64)>],
+    r: &mut [C32],
+) -> Result<()> {
+    let (n, each) = (s.per_item(r.len())?, s.per_item(basis.len())?);
+    s.each(r, |i, at, chunk| {
+        let from = at - i * n;
+        for (j, &(re, im)) in coef[i].iter().enumerate() {
+            let v = &basis[i * each + j * n + from..][..chunk.len()];
+            sub_scaled(C32::new(re as f32, im as f32), v, chunk);
+        }
+    })
 }
 
 impl<'a> Ops for CpuSpace<'a> {
@@ -135,19 +151,12 @@ impl<'a> Ops for CpuSpace<'a> {
         let r = r.get_mut()?;
         let (n, each) = (self.per_item(r.len())?, self.per_item(basis.len())?);
         let threads = self.threads();
-        let coef: Vec<Vec<C32>> = (r.chunks(n.max(1)).enumerate())
+        let coef: Vec<Vec<(f64, f64)>> = (r.chunks(n.max(1)).enumerate())
             .map(|(i, item)| match active[i] == 0.0 {
                 true => Vec::new(),
                 false => coefficients(&basis[i * each..][..k * n], item, threads),
             })
             .collect();
-        self.each(r, |i, at, chunk| {
-            let from = at - i * n;
-            for (j, &c) in coef[i].iter().enumerate() {
-                let v = &basis[i * each + j * n + from..][..chunk.len()];
-                sub_scaled(c, v, chunk);
-            }
-        })?;
-        Ok(())
+        subtract(self, basis, &coef, r)
     }
 }

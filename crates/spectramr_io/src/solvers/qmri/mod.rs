@@ -1,6 +1,7 @@
 //! Lane: quantitative MRI beyond the `fit` engines: reconstruction with the signal model in the
 //! loop (BLIP), transmit-field (B1) mapping, MP2RAGE T1, DESPOT2,
-//! model-based T1 from k-space and two-point Dixon. A failed voxel is NaN with `valid` 0.
+//! model-based T1 from k-space, two-point Dixon and water-fat with a smooth field. A failed voxel is
+//! NaN with `valid` 0.
 
 use super::fit::{self, Match};
 use super::space::C32;
@@ -19,15 +20,20 @@ mod cpu_bssfp;
 mod cpu_dixon;
 mod cpu_dixon_regions;
 mod cpu_siegert;
+mod cpu_smooth;
+mod cpu_smooth_maps;
 mod despot2;
 mod dixon_two_point;
+mod ideal_smooth;
 mod irgnm_t1;
 mod look_locker;
 mod maps;
+mod smooth;
 mod t1_mp2rage;
 
 pub use bssfp::{Bssfp, Cycles};
 pub use maps::{Dixon, Maps, Near, Siegert};
+pub use smooth::{Echoes, Part, Smooth};
 
 /// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,7 +307,7 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert, bssfp_planet}
+super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert, bssfp_planet, ideal_smooth}
 
 #[cfg(test)]
 mod tests;
@@ -309,3 +315,5 @@ mod tests;
 mod tests_bssfp;
 #[cfg(test)]
 mod tests_maps;
+#[cfg(test)]
+mod tests_smooth;

@@ -18,7 +18,7 @@ CASES = {
     "nex_average": ((X,), {"registration": "none"}),
     "linalg:eigh": ((torch.zeros(1, 2, 2, dtype=torch.complex64),), {}),
     "select:percentile": ((X.reshape(-1),), {"percentiles": (50.0,)}),
-    "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1, "seed": 0}),
+    "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1}),
     "coils:calibrated_maps": ((X,), {"req": REQ}),
     "coils:espirit": ((X,), {"req": REQ}),
     "coils:unit_rss": ((X,), {"coil_axis": 1, "eps": 1e-8}),
@@ -47,13 +47,37 @@ CASES = {
     "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
+    "saturation:prepare": ((X,), {"spec": None}),
+    "scanner_twin:parcels": ((X,), {"flat": [], "scan": (), "shape": ()}),
+    "scanner_twin:noise": ((X, torch.zeros(4)), {"seed": 0}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
 }
 #: Ops whose entries take no ``threads`` at all.
-NO_THREADS = {"reorient", "window:weight"} | {
-    f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")
-}
+NO_THREADS = {
+    "reorient",
+    "window:weight",
+    "scanner_twin:scan",
+    "scanner_twin:play",
+    "patient_twin:grow",
+    "patient_twin:render",
+    "spatial:register",
+    "spatial:deform",
+    "spatial:mask",
+    "spatial:brain",
+    "cleanup:deface",
+    "cleanup:n4",
+    "cleanup:unring",
+    "cleanup:susceptibility",
+    "cleanup:unwarp",
+    "diffusion:kurtosis",
+    "diffusion:response",
+    "diffusion:csd",
+    "diffusion:peaks",
+    "diffusion:noddi",
+    "diffusion:track",
+    "diffusion:track_fod",
+} | {f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")}
 
 
 @pytest.fixture

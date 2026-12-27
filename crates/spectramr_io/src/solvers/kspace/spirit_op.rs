@@ -55,7 +55,8 @@ impl<S: Space> Spirit<S> {
         Ok(self)
     }
 
-    fn restrict(&self, s: &S, x: &mut S::Vector) -> Result<()> {
+    /// `x = P x`.
+    pub(in crate::solvers) fn restrict(&self, s: &S, x: &mut S::Vector) -> Result<()> {
         match &self.free {
             Some((w, lead)) => s.weigh(&self.c, (w, *lead), x),
             None => Ok(()),
@@ -80,7 +81,7 @@ impl<S: Space> Spirit<S> {
     }
 
     /// `y = (G - I) x`, or of `P x`.
-    pub(super) fn consistency(
+    pub(in crate::solvers) fn consistency(
         &mut self,
         s: &S,
         x: &S::Vector,

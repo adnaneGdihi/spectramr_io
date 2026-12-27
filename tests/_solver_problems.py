@@ -135,7 +135,7 @@ def required_options(name):
         "segments": 8,
         "venc": 0.15,
     }
-    values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2}
+    values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2, "seed": 0}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     values |= {"beta": 0.01, "mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
@@ -162,6 +162,14 @@ def any_call(name):
         psi = (half @ half.mH + torch.eye(4)).contiguous()
         kw = {"mask": mask, "maps": maps[:1], "arrays": {"noise_covariance": psi}}
         return (k * mask).contiguous(), kw
+    if name == "ideal_smooth":  # Water and fat side by side in a field that rises.
+        te, x = torch.tensor([1.2, 2.2, 3.4, 4.0]), torch.arange(24) + 0.0
+        fat = torch.where(x < 12, 0.2, 0.7) * torch.exp(-0.4j * 2 * torch.pi * te[:, None])
+        y = (torch.where(x < 12, 0.8, 0.3) + fat) * torch.exp(0.02j * te[:, None] * x)
+        y = y[:, None].expand(4, 32, 24).to(torch.complex64).contiguous()
+        arrays = {"te": te, "fat_frequency": torch.tensor([-400.0])}
+        arrays["fat_amplitude"] = torch.ones(1)
+        return y, {"arrays": arrays, "noise_sigma": 0.01}
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     if "reference" in m["arrays"]:  # EPI ghost correction
@@ -172,6 +180,9 @@ def any_call(name):
         reference = reference + 0.02 * np.abs(reference).max() * (noise[0] + 1j * noise[1])
         arrays = {"reference": torch.from_numpy(reference.astype(np.complex64))}
         return torch.from_numpy(ghosted.astype(np.complex64)), {"arrays": arrays}
+    if name == "dlmri":  # in patches without signal or noise, rounding alone picks the atoms
+        g = torch.Generator().manual_seed(1)
+        k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
     kw = required_options(name)
     if m["draws"]:
         kw["seed"] = 0
@@ -184,8 +195,13 @@ def any_call(name):
         axes = (2, frames // 2) if len(m["coupled"]) == 2 else (frames,)
         return call_of(solvers, name, k.unflatten(0, axes), mask.unflatten(0, axes), maps[:1], **kw)
     kw["mask"] = mask
+    if "probability" in m["arrays"]:  # one coil, sampled at points
+        kw["arrays"] = {"probability": torch.full((32, 24), 0.5)}
+        return k[:, :1].contiguous(), kw
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
+    if name == "smash":  # the member that iterates
+        kw |= {"maps": maps[:1], "calibration": "generalized"}
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
     if arrays == ["shot"]:
         kw["arrays"] = {"shot": (torch.arange(32) % 2).float()}
@@ -219,13 +235,14 @@ CALIBRATED = ["grappa", "spirit"]
 def sense_methods(solvers):
     """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
     the rows off the grid and ``nlinv``. A row of uniform lattices only refuses their masks and is
-    held by its own file."""
+    held by its own file, and so is one of a single coil and a sampling density."""
     rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
     return [
         n
         for n, m in rows.items()
         if not m["coupled"]
         and m["sampling"] != "uniform"
+        and "probability" not in m["arrays"]
         and m["input_domain"] == "kspace"
         and m["task"] == "reconstruction"
         and m["output_domain"] in ("image", "image_and_coils")
@@ -250,7 +267,9 @@ def call_of(solvers, name, k, mask, maps, **kw):
     y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
     arrays = {
         "trajectory": torch.stack(torch.meshgrid(*radians, indexing="ij")).flatten(1).float(),
-        "field_map": 30 * torch.sin(y + 2 * x),
+        # The rows that leave the field out of the adjoint take a fifth of a cycle at most.
+        "field_map": (10 if name.endswith("_sense_b0") and name != "cg_sense_b0" else 30)
+        * torch.sin(y + 2 * x),
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
     if "laplacian" in meta["arrays"]:

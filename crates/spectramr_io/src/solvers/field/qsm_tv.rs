@@ -88,6 +88,7 @@ pub fn run<S: crate::solvers::Backend>(
         rule: p.rule(S::HOST)?,
         rho: p.number("rho")?,
         cg_iter: p.count("cg_iter")?,
+        relaxation: 1.0,
     };
     let mut x = s.vector(n)?;
     let lip = rec.at(Stat::Lipschitz);

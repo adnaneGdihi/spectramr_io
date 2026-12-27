@@ -16,7 +16,7 @@ use super::space::Space;
 use crate::core::error::{Error, Result};
 use sense_nufft::Off;
 
-mod cg_sense_b0;
+pub(super) mod cg_sense_b0;
 mod cg_sense_nufft;
 mod conjugate_phase;
 mod gridding;

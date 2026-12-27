@@ -13,7 +13,7 @@ mod jsense;
 pub mod model;
 pub mod nlinv;
 mod nlinv_temporal;
-mod ops_cpu;
+pub(super) mod ops_cpu;
 
 /// What this lane needs from a backend beyond [`Space`].
 pub trait Ops: Space {

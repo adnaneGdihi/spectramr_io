@@ -71,14 +71,20 @@ pub fn names() -> Vec<&'static str> {
     FILTERS.iter().map(|f| f.0).collect()
 }
 
+/// `dec_lo` of `name` in float64.
+pub fn analysis_low(name: &str) -> Result<&'static [f64]> {
+    let found = FILTERS.iter().find(|f| f.0 == name).map(|f| f.1);
+    found.ok_or_else(|| {
+        Error::Value(format!(
+            "unknown wavelet {name:?}; the orthonormal filters are {:?}",
+            names()
+        ))
+    })
+}
+
 impl Bank {
     pub fn new(name: &str, levels: usize) -> Result<Self> {
-        let Some((_, dec)) = FILTERS.iter().find(|f| f.0 == name) else {
-            return Err(Error::Value(format!(
-                "unknown wavelet {name:?}; the orthonormal filters are {:?}",
-                names()
-            )));
-        };
+        let dec = analysis_low(name)?;
         if levels == 0 {
             return Err(Error::Value("wavelet levels must be at least 1".into()));
         }

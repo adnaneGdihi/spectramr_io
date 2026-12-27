@@ -35,15 +35,16 @@ pub enum LineFault {
     Gap = 2,
     Band = 3,
     Empty = 4,
+    Block = 5,
 }
 
 impl LineFault {
-    pub const ALL: [(LineFault, &'static str); 4] = [
+    pub const ALL: [(LineFault, &'static str); 5] = [
         (Self::NoLine, "no phase-encode line was acquired (all zero)"),
         (
             Self::Gap,
             "the acquired lines have a gap, so this k-space is already undersampled and \
-             'equispaced' lines cannot be drawn from it",
+             no pattern of whole lines can be drawn from it",
         ),
         (
             Self::Band,
@@ -54,6 +55,11 @@ impl LineFault {
             Self::Empty,
             "no 'equispaced' line falls inside the acquired lines, so nothing would be sampled \
              (lower the acceleration or raise center_fraction)",
+        ),
+        (
+            Self::Block,
+            "the partial-Fourier block does not hold the centre line and the whole \
+             center_fraction block (raise the fraction or lower center_fraction)",
         ),
     ];
 

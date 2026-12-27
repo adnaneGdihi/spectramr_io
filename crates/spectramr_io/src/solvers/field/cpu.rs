@@ -11,7 +11,7 @@ use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights, sam
 use std::f64::consts::PI;
 
 #[path = "cpu_lattice.rs"]
-mod lattice;
+pub(super) mod lattice;
 
 /// The source index of destination index `q` of one axis, none where it pads.
 fn index(mode: Remap, a: usize, from: Dims, q: usize) -> Option<usize> {
@@ -23,7 +23,7 @@ fn index(mode: Remap, a: usize, from: Dims, q: usize) -> Option<usize> {
     }
 }
 
-fn wrap(v: f64) -> f64 {
+pub(super) fn wrap(v: f64) -> f64 {
     v - 2.0 * PI * ((v + PI) / (2.0 * PI)).floor()
 }
 

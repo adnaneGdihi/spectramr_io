@@ -1,7 +1,7 @@
 //! The device half of `solvers/kspace/nullspace` over `nullspace.cu` and the CUDA eigh.
 
 use super::kspace::DevWide;
-use super::lowrank::dense::{DevMat, DevReals, DevWork};
+use super::lowrank::dense::{self, DevMat, DevReals, DevWork};
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::{eigh_jacobi, eigh_large};
 use crate::core::error::Result;
@@ -39,6 +39,24 @@ fn words(n: usize) -> usize {
 }
 
 impl CudaSpace {
+    /// [`Dense::orthonormalize`] of the first `count` matrices.
+    pub(in crate::backend::cuda::solvers) fn orthonormalize_first(
+        &self,
+        count: usize,
+        gram: &mut DevMat,
+        y: &mut DevMat,
+    ) -> Result<()> {
+        if y.cols > dense::MAX_K {
+            return Err(crate::core::error::Error::Unsupported(format!(
+                "{} vectors exceed the orthonormalisation's {}",
+                y.cols,
+                dense::MAX_K
+            )));
+        }
+        let mut a = [Arg::P(gram.ptr), Arg::P(y.ptr), u(y.rows), u(y.cols)];
+        self.lane(&dense::MODULE, "ds_orth", (count, 1), 256, &mut a)
+    }
+
     /// `out` = the sums of the `(u, u)` matrices at `p` over equal window differences.
     fn spread(&self, c: &Calib, p: u64, out: &mut DevVector) -> Result<()> {
         let (items, (h, w)) = (self.items, c.plane);
@@ -64,6 +82,8 @@ impl CudaSpace {
 }
 
 impl Ops for CudaSpace {
+    const PARALLEL_INVERSES: bool = true;
+
     fn null_scratch(&self, n: usize) -> Result<DevWide> {
         self.wide(words(n))
     }
@@ -165,31 +185,42 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "ns_power", (w.len, self.items), &mut args)
     }
 
-    fn shifted_inverse(
+    fn shifted_inverses(
         &self,
         work: &DevWork,
         gram: &DevMat,
-        (top, e): (&DevScalars, f64),
+        top: &DevScalars,
+        shifts: &[(f64, f64)],
         (shifted, root): (&mut DevMat, &mut DevMat),
         out: &mut DevMat,
     ) -> Result<()> {
-        let size = gram.size();
+        let (size, items) = (gram.size(), self.items);
         super::same("shifted matrix", shifted.size(), size)?;
         super::same("root", root.size(), size)?;
-        let mut args = [
-            Arg::P(gram.ptr),
-            Arg::P(top.ptr),
-            Arg::D(e),
-            u(gram.rows),
-            u(self.items),
-            Arg::P(shifted.ptr),
-            Arg::P(root.ptr),
-        ];
-        self.run_in(&MODULE, "ns_shift", (size, self.items), &mut args)?;
-        // `root root^H` is the inverse after the triangular solve.
-        self.orthonormalize(shifted, root)?;
-        for at in 0..self.items {
-            self.gemm(work, 1.0, n(root, at), h(root, at), 0.0, (out, at))?;
+        super::same("roots", root.count, shifted.count)?;
+        for (part, shifts) in shifts.chunks((root.count / items).max(1)).enumerate() {
+            for (j, (e, _)) in shifts.iter().enumerate() {
+                let from = (16 * j * items * size) as u64;
+                let mut args = [
+                    Arg::P(gram.ptr),
+                    Arg::P(top.ptr),
+                    Arg::D(*e),
+                    u(gram.rows),
+                    u(items),
+                    Arg::P(shifted.ptr + from),
+                    Arg::P(root.ptr + from),
+                ];
+                self.run_in(&MODULE, "ns_shift", (size, items), &mut args)?;
+            }
+            // `root root^H` is the inverse after the triangular solve.
+            self.orthonormalize_first(shifts.len() * items, shifted, root)?;
+            for (at, (_, weight)) in shifts.iter().enumerate() {
+                let beta = if part + at == 0 { 0.0 } else { 1.0 };
+                for item in 0..items {
+                    let of = at * items + item;
+                    self.gemm(work, *weight, n(root, of), h(root, of), beta, (out, item))?;
+                }
+            }
         }
         Ok(())
     }

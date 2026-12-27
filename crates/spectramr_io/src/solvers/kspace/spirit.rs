@@ -77,7 +77,7 @@ pub(super) fn kernels_fit(name: &str, c: Coils) -> Result<()> {
 }
 
 /// The refusals of a SPIRiT kernel, under the method's `name`.
-pub(super) fn refuse_kernel(name: &str, shape: &Shape, p: &Params) -> Result<()> {
+pub(in crate::solvers) fn refuse_kernel(name: &str, shape: &Shape, p: &Params) -> Result<()> {
     for window in ["window_h", "window_w"] {
         if p.count(window)?.is_multiple_of(2) {
             return Err(Error::Value(format!("{name}: {window} must be odd")));

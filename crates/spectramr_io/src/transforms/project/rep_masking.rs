@@ -3,7 +3,8 @@
 //! `measured_kspace` (the masked input) and `support_mask` added as scalar images with the
 //! input's affine, and `realised_acceleration` (0-d float32, the mean achieved R over slices)
 //! written first. `equispaced` keeps every R-th supported column plus the centre band, so R is
-//! its line step and the achieved R is lower. The masks of each slice come from [`rep_draw`](crate::masks::rep_draw).
+//! its line step and the achieved R is lower. `partial_fourier` keeps one run of the supported
+//! columns from one edge past the centre, at acceleration 1. The masks of each slice come from [`rep_draw`](crate::masks::rep_draw).
 //!
 //! A column is supported when any `|x| > 0` over coils and rows (complex: `sqrt(re^2 + im^2)` in
 //! the data's precision, as torch's vectorised `abs`). The product is torch's: an integer times

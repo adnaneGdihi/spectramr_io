@@ -1,0 +1,85 @@
+# Matrix products outside of dispatch.exact_products: <module>.py::<function> <how many> <reason>.
+# open: seen in single precision on a GPU in the tests, or read so in the source, and not guarded yet. Guard it and delete the entry.
+# Shrink only: the scan fails on an entry with more products than the function has.
+blood_flow.py::blood_flow_factors 2 NumPy
+diffusion/csd.py::csd_run 5 no single precision seen in the tests
+diffusion/csd.py::response_run 1 no single precision seen in the tests
+diffusion/kurtosis.py::_chunk 3 no single precision seen in the tests
+diffusion/noddi.py::_signals 1 no single precision seen in the tests
+diffusion/noddi.py::_watson 1 no single precision seen in the tests
+diffusion/noddi.py::noddi_run 2 no single precision seen in the tests
+diffusion/table.py::_fsl_frame 1 NumPy
+diffusion/table.py::fsl_to_lps 1 NumPy
+diffusion/table.py::log_tensor 1 no single precision seen in the tests
+diffusion/table.py::lps_to_fsl 1 NumPy
+flow_edge.py::Edges.lost 2 double precision
+flow_edge.py::beyond_columns 3 NumPy
+flow_pose.py::Poses.placed 2 double precision
+flow_pose.py::Poses.turned 1 NumPy
+flow_pose.py::line_changes 4 double precision
+flow_pose.py::still_poses.each 2 double precision
+flow_sum.py::_fit 2 double precision
+flow_sum.py::by_line 2 double precision
+fmri/glm.py::GLMFit._spread 1 no single precision seen in the tests
+fmri/glm.py::GLMFit.f_contrast 1 no single precision seen in the tests
+fmri/glm.py::_ratio_curve 3 double precision
+fmri/glm.py::fit_glm 11 double precision
+fmri/group.py::GroupFit.contrast 1 no single precision seen in the tests
+fmri/group.py::GroupFit.f_contrast 3 no single precision seen in the tests
+fmri/group.py::_weighted 3 no single precision seen in the tests
+fmri/motion.py::motion_parameters 2 NumPy
+fmri/permutation.py::sign_flip_test.statistic 1 double precision
+fmri/quality.py::seed_correlation 3 double precision
+functional_components.py::voxel_truth 1 double precision
+functional_motion.py::_wander 1 NumPy
+functional_noise.py::_course 1 NumPy
+functional_noise.py::_patterns 1 double precision
+functional_paradigm.py::region_courses 1 NumPy
+gated_volume.py::Readouts.truth 2 NumPy
+growth_grid.py::cell_average 2 no single precision seen in the tests
+measured_fit.py::fit_contrasts 1 no single precision seen in the tests
+measured_labels.py::object_from_labels 3 no single precision seen in the tests
+measured_search.py::_refine 2 no single precision seen in the tests
+measures/organ.py::_one 3 no single precision seen in the tests
+measures/organ.py::_one.widths 2 no single precision seen in the tests
+measures/organ.py::_weights 2 NumPy
+measures/wall.py::wall_thickness 3 no single precision seen in the tests
+measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
+patient_susceptibility.py::volume_b0 3 no single precision seen in the tests
+repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
+running_order.py::_eddies 1 NumPy
+running_slice.py::nodes 1 double precision
+scanner_errors.py::_small_tip 1 NumPy
+scanner_errors.py::moved_fields 1 no single precision seen in the tests
+scanner_errors.py::rotation 1 NumPy
+scanner_factor.py::Factor._maxwell 1 no single precision seen in the tests
+scanner_factor.py::Factor.at 2 double precision
+scanner_factor.py::_followed 3 double precision
+scanner_flow.py::_factors 1 double precision
+scanner_flow.py::closed_changes 1 double precision
+scanner_flow.py::closed_changes.add 1 double precision
+scanner_lines.py::played_kspace 2 double precision
+scanner_running.py::_started 2 no single precision seen in the tests
+scanner_running.py::_weights 1 no single precision seen in the tests
+scanner_steady.py::coherences 2 double precision
+scanner_tissue_check.py::echoes 1 double precision
+scanner_tissue_direct.py::summed 1 double precision
+scanner_tissue_fit.py::Seen.before 1 no single precision seen in the tests
+scanner_tissue_fit.py::Seen.fields 2 double precision
+scanner_tissue_sum.py::_part 2 double precision
+scanner_volume.py::_warp 1 no single precision seen in the tests
+solvers/replica.py::pseudo_replica.noise_of 1 on the host
+spatial/register.py::_climb 4 double precision
+spatial/register.py::blurred 1 NumPy
+spatial/register.py::register_run 2 NumPy
+spatial/sampling.py::to_index 2 NumPy
+velocity_field.py::_factors 1 double precision
+vessel_net.py::_field 1 double precision
+vessel_net.py::_pressure 4 double precision
+vessel_net.py::_pressure.better 1 double precision
+vessel_net.py::_sources 1 NumPy
+vessel_path.py::_Ways._since 1 no single precision seen in the tests
+vessel_path.py::_carried 2 no single precision seen in the tests
+vessel_path.py::_frame 1 NumPy
+vessel_path.py::_held 1 no single precision seen in the tests
+vessel_path.py::cells_across 1 no single precision seen in the tests
