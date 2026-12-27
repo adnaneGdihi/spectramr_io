@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Changed: the head motion of a functional run (`functional_nuisance.draw_poses`) and the radius of a
+  grown stroke (`patient_course.course`) no longer share random numbers with the patient of the next
+  seed. The same seeds give other poses and other radii than before, from the same distributions.
 - Magnetisation transfer and CEST scans of the twin: `tissue_pools` (bound, amide, guanidinium, amine
   and Overhauser pools per tissue), `saturation_scan.acquire_mt` and `acquire_cest`, on the CPU and
   CUDA (`saturation:prepare`); `check_saturation` judges a configuration without a patient. Existing scans are unchanged. See `docs/saturation-twin.md`.
