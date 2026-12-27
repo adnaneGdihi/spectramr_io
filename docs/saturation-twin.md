@@ -71,9 +71,7 @@ plane, for which `poses` has no column.
 In an echo-planar series the magnetisation goes on from image to image: what one leaves to the next is
 computed with the B0 and B1+ of the place where the head lay in **that** image, its excitation included,
 and the next train then acts with those of the new place. An image at rest after one that moved therefore
-differs from the still series. Before this version a series was solved as if the head had always lain where
-it lies in the image at hand; echo-planar series with `poses` and maps of B0 or B1+ have changed. A
-gradient-echo image is in the steady state of its own pose and has not, beyond rounding.
+differs from the still series. A gradient-echo image is in the steady state of its own pose.
 
 A moving series costs hardly more than a still one (64 x 64, one P100, maps of B0 and B1+, the whole
 `acquire_mt` or `acquire_cest`; Gaussian or block train):

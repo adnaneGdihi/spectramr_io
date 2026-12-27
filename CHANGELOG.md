@@ -7,9 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `acquire_mt` and `acquire_cest` take `poses`, a shift and rotation of the head in the plane for each
   image, and return them as `motion`. Motion within an image is refused. See `docs/saturation-twin.md`.
 - The saturation solver takes B0 and B1+ per image (`SaturationSpec(fields=...)`) and carries the
-  magnetisation on, on the CPU and CUDA. An echo-planar series with `poses` and maps of B0 or B1+ is solved
-  once instead of once per pose, and its images change: what one leaves to the next is now computed with
-  the fields of its own pose, not those of the next. Scans without `poses` keep their bits.
+  magnetisation on, on the CPU and CUDA: what an image of an echo-planar series with `poses` leaves to the
+  next is computed with the fields of its own pose. Scans without `poses` keep their bits.
 - `tissue_pools(pool_cv=, pool_spatial_cv=, pool_length_mm=, seed=)`: ratios and rates of the exchanging
   pools that differ between patients and vary smoothly within a tissue, lesions included; `"table"`
   takes the spreads of `pool_table()`. Off by default, without change. See `docs/saturation-twin.md`.
