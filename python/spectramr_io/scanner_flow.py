@@ -28,7 +28,7 @@ import numpy as np
 
 from spectramr_io import _native, scanner_errors
 from spectramr_io.blood_flow import _balanced, echo_moments
-from spectramr_io.volume_flow import VolumeFlow
+from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = ["check_flow", "closed_changes", "played_frames"]
 
@@ -41,6 +41,8 @@ def check_flow(
 ) -> None:
     """Refuses by name what the model of the flow does not hold for."""
     first, flow = layers[0], flows[0]
+    import torch
+
     for f in flows:
         if not isinstance(f, VolumeFlow):
             raise TypeError(f"volume: flow must be a VolumeFlow, got {type(f).__name__}")
@@ -52,6 +54,13 @@ def check_flow(
             f"volume: the flow is of a stack {flow.shape}, not {shape} on {first.pd.device}"
         )
     errors = scanner.errors or scanner_errors.ScannerErrors()
+    made, here = flow.record.get("stack"), stack_identity(layers)
+    if made is not None and made != here:
+        raise ValueError(f"volume: the flow is of the layers {made}, not of {here}")
+    names = [m.label_names.index("blood") if "blood" in m.label_names else -1 for m in layers]
+    own = torch.stack([m.labels == code for m, code in zip(layers, names, strict=True)])
+    if not bool(own.flatten()[flow.cells].all()):
+        raise ValueError("volume: the flow moves cells of these layers that are not blood")
     bend = errors.gradient_nonlinearity
     beyond = {
         "motion": errors.motion is not None,
@@ -73,6 +82,19 @@ def check_flow(
 
 
 def _by_frame(
+def _since_centre(k: Any, t: Any) -> Any:
+    """What the first moment about the excitation gains between the middle sample, where
+    ``echo_moments`` is taken, and every other: ``int G t dt`` of the played ``k`` ``(..., sample,
+    axis)`` at the times ``t`` ``(sample,)``."""
+    import torch
+
+    mid = len(t) // 2
+    area = torch.zeros_like(k)
+    area[..., 1:, :] = ((k[..., 1:, :] + k[..., :-1, :]) / 2 * t.diff()[:, None]).cumsum(-2)
+    moment = t[:, None] * k - area
+    return moment - moment[..., mid : mid + 1, :]
+
+
     flow: VolumeFlow, events: Sequence[Any], flips: Any, t1_s: Any, readouts: np.ndarray
 ) -> tuple[np.ndarray, Any, Any]:
     """``(state of each readout, enhancement (state, n), axis speed (state, vessel) in m/s)``."""

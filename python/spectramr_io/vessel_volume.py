@@ -45,7 +45,7 @@ from spectramr_io.vessel_flow import (
     waveform,
 )  # fmt: skip
 from spectramr_io.vessel_path import Path, Tube, along, cells_across, near_path, profile_gain
-from spectramr_io.volume_flow import VolumeFlow
+from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "vessel_flow"]
 
@@ -71,6 +71,11 @@ def _checked(layers: Any) -> list[Any]:
             raise ValueError(f"vessel_flow: the layers differ in {name}")
     if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
         raise ValueError("vessel_flow: the layers differ in shape or device")
+    known = [m.record.get("volume", {}).get("z_mm") for m in layers]
+    if None not in known and not np.allclose(known, _heights(layers), atol=1e-6):
+        raise ValueError(
+            f"vessel_flow: the layers must follow each other upwards, got z_mm {known}"
+        )
     return layers
 
 
@@ -285,7 +290,7 @@ def vessel_flow(
         "status": "assumption", "profile": profile,
         "vessels": {n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in tubes},
         "paths": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()},
-        "at_rest": sorted(set(drawn) - set(tubes)),
+        "at_rest": sorted(set(drawn) - set(tubes)), "stack": stack_identity(layers),
     }  # fmt: skip
     if jet is not None:
         record["jet"] = [jet.vessel, jet.narrowing, jet.centre_mm, jet.length_mm]

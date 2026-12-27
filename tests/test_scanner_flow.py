@@ -218,3 +218,22 @@ def test_cpu_and_cuda_agree():
         flow = blood(layers, heartbeat=Heartbeat(900.0))
         out.append(scan_volume(seq, layers, scanner, flow=flow, **KW).signal.cpu())
     assert relative(out[1], out[0]) < 2e-6
+def test_a_flow_of_other_layers_is_refused():
+    layers, seq = stack(), gradient_echo()
+    flow = blood(layers)
+    other = render_volume(
+        pt.PatientSpec("abdomen", "healthy", 5), matrix=N, fov_mm=FOV, slices=NZ, slice_mm=SLAB / NZ,
+        field_t=3.0,
+    )  # fmt: skip
+    for given in (list(other), layers[::-1]):
+        for image in (scan_volume, play_volume):
+            with pytest.raises(ValueError, match="the flow is of the layers"):
+                image(seq, given, SCANNER, flow=flow, **KW)
+    # A flow made by hand has no record; it may move blood only.
+    bare = [replace(m, labels=torch.zeros_like(m.labels)) for m in layers]
+    with pytest.raises(ValueError, match="not blood"):
+        scan_volume(seq, bare, SCANNER, flow=replace(flow, record={}), **KW)
+    with pytest.raises(ValueError, match="follow each other upwards"):
+        vv.vessel_flow(layers[::-1])
+
+

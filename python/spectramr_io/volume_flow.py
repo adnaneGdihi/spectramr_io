@@ -17,7 +17,7 @@ longitudinal magnetisation is that of a spoiled gradient echo after ``n`` excita
 A cell holds the mean over its own length of the path. ``w`` is that of the beat, so blood that
 crossed the slab in diastole saw more pulses than blood that crossed it in systole.
 
-Assumed: pulses every TR, also between the heart phases of a gated scan; the whole slab excited
+Each streamline enters at its own place on the face. Assumed: pulses every TR, also between the heart phases of a gated scan; the whole slab excited
 alike; the flip angle and T1 of a cell hold on its whole way; transverse magnetisation gone before
 the next pulse; blood stays on its streamline (no mixing, no turbulence).
 """
@@ -32,7 +32,7 @@ import numpy as np
 
 from spectramr_io.patient_motion import Heartbeat
 
-__all__ = ["VolumeFlow", "mz_after"]
+__all__ = ["VolumeFlow", "mz_after", "stack_identity"]
 
 #: What is left of the way to the steady state when the history of a cell is cut.
 _LEFT = 1e-9
@@ -46,6 +46,16 @@ def mz_after(pulses: Any, *, flip_rad: float, tr_s: float, t1_s: float) -> Any:
     e1 = math.exp(-tr_s / t1_s)
     steady = (1 - e1) / (1 - e1 * math.cos(flip_rad))
     return steady + (1 - steady) * (e1 * math.cos(flip_rad)) ** np.asarray(pulses, np.float64)
+
+
+def stack_identity(layers: Any) -> dict:
+    """Whose layers these are and at which heights, as the records of the maps tell; None where a
+    record does not."""
+    names = ("anatomy", "pathology", "seed", "body_size")
+    return {
+        "patient": [layers[0].record.get(n) for n in names],
+        "z_mm": [m.record.get("volume", {}).get("z_mm") for m in layers],
+    }
 
 
 @dataclass(frozen=True, eq=False)
