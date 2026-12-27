@@ -24,8 +24,9 @@ __all__ = [
 END_SYSTOLE, FILLED = 0.35, 0.60
 #: Radius of the cavity at end-systole over end-diastole, as ``patient/heart.rs`` draws it.
 EJECTION = 0.64
-#: The strongest contraction the renderer draws, over that of a regular beat.
-STRONGEST = 1.0
+#: The strongest contraction the renderer draws, over that of a regular beat; a beat that asks for more is
+#: refused. Its stroke, an area ratio, is 1.34.
+STRONGEST = 1.5
 #: Change of the time to end-systole with heart rate, ms per beat/min: -1.6 in men, -1.8 in women (Meyer
 #: 2017, doi:10.1371/journal.pone.0179011, table 2, real-time MRI). That a single beat follows the
 #: interval before it by the same slope is an ASSUMPTION.
@@ -92,6 +93,8 @@ class Heartbeat:
             all(map(math.isfinite, waves)) and all(b > a for a, b in pairwise(waves))
         ):
             raise ValueError(f"triggers_s must rise, got {waves}")
+        if beats:
+            _beats(self)  # refuses a beat that cannot be drawn
 
     @property
     def regular(self) -> bool:
@@ -103,8 +106,8 @@ class HeartState:
     """The heart at each of the times asked for. ``cycle`` counts beats plus the share of a REGULAR beat:
     ``cycle % 1`` is 0 at an R wave and :data:`END_SYSTOLE` at every end-systole, however long the beat.
     ``contraction`` is 0 at a regular end-diastole and 1 at a regular end-systole. ``beat`` counts the
-    beats since the start of the scan, and ``stroke`` is the volume that beat ejects over a regular one:
-    the change of the left ventricle's area in the drawn slice between its start and its end-systole."""
+    beats since the start of the scan. ``stroke`` is an area ratio of one slice, not of volumes: what the
+    cavity loses there between the start of the beat and its end-systole, over a regular beat."""
 
     cycle: Any
     contraction: Any
@@ -148,7 +151,12 @@ def _beats(h: Heartbeat) -> dict[str, np.ndarray]:
     for i in range(len(rr)):
         start[i] = left
         area = max(float(_area(left)) - want[i] * full, 0.0)
-        peak[i] = min(max((1.0 - math.sqrt(area)) / slope, left), STRONGEST)
+        peak[i] = max((1.0 - math.sqrt(area)) / slope, left)
+        if peak[i] > STRONGEST:
+            raise ValueError(
+                f"beats_ms: beat {i} after intervals of {1e3 * before[i]:.0f} and {1e3 * last[i]:.0f} ms "
+                f"would contract {peak[i]:.2f} times as much as a regular one; at most {STRONGEST} is drawn"
+            )
         rest = min((rr[i] - systole[i]) / filling, 1.0)
         left = 0.5 * peak[i] * (1 + math.cos(math.pi * rest))
     stroke = (_area(start) - _area(peak)) / full

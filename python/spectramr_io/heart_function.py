@@ -1,0 +1,131 @@
+"""How well a virtual heart works, and what that does to each point of its wall.
+
+:class:`HeartFunction` is the ``heart`` option of ``patient_twin.PatientSpec``: an ejection fraction, the
+size of the cavity and of the wall, and the motion an infarct leaves its territory. The renderer
+(``patient/ventricle.rs``) deforms the left ventricle accordingly; :func:`ventricle_truth` gives, on the
+grid of rendered maps, the masks and the strain that belong to them, from the geometry in their record.
+Everything is SIMULATED and supports no diagnostic claim.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+__all__ = ["WALL_MOTION", "HeartFunction", "ventricle_truth", "wall_radii"]
+
+#: Contraction of an infarcted wall over that of the rest of the ventricle, by name. The names are
+#: those of echocardiography; the numbers are ASSUMPTIONS within what they mean.
+WALL_MOTION = {"normal": 1.0, "hypokinetic": 0.5, "akinetic": 0.0, "dyskinetic": -0.25}
+
+
+@dataclass(frozen=True)
+class HeartFunction:
+    """The work of a heart. The defaults are the healthy heart.
+
+    ``ejection_fraction`` of the left ventricle, a number or ``(lowest, highest)`` of a range drawn from
+    the patient's seed; the whole ventricle then contracts more or less, so that it is reached with the
+    infarct in place. None keeps the healthy contraction, and an infarct lowers the ejection fraction.
+    ``cavity`` and ``wall`` scale the drawn radius and length of the cavity and the thickness of the
+    wall. ``wall_motion`` is what an infarct leaves its territory: a name of :data:`WALL_MOTION`, a
+    number from -0.5 (bulges) to 1 (normal), or ``"graded"`` by its depth. A chronic scar has
+    ``scar_thickness`` of the wall's thickness. ``border_deg`` is the angle over which the motion returns
+    to normal beside the infarct."""
+
+    ejection_fraction: float | tuple[float, float] | None = None
+    cavity: float = 1.0
+    wall: float = 1.0
+    wall_motion: str | float = "graded"
+    scar_thickness: float = 0.6
+    border_deg: float = 25.0
+
+    def native(self) -> tuple[Any, ...]:
+        """The arguments of the renderer, which checks their ranges."""
+        ef, motion = self.ejection_fraction, self.wall_motion
+        if ef is not None:
+            pair = tuple(ef) if isinstance(ef, (tuple, list)) else (ef, ef)
+            if len(pair) != 2:
+                raise ValueError(f"ejection_fraction is a number or (lowest, highest), got {ef!r}")
+            ef = (float(pair[0]), float(pair[1]))
+        if motion == "graded":
+            motion = None
+        elif isinstance(motion, str):
+            if motion not in WALL_MOTION:
+                raise ValueError(
+                    f"wall_motion {motion!r} is not 'graded', a number or one of {sorted(WALL_MOTION)}"
+                )
+            motion = WALL_MOTION[motion]
+        return (
+            ef, float(self.cavity), float(self.wall), None if motion is None else float(motion),
+            float(self.scar_thickness), float(self.border_deg),
+        )  # fmt: skip
+
+
+def _cosine(d: Any, flat: float, taper: float) -> Any:
+    import torch
+
+    fall = 0.5 * (1 + torch.cos(math.pi * ((d - flat) / taper).clamp(0, 1)))
+    return torch.where(d <= flat, 1.0, fall)
+
+
+def wall_radii(heart: Mapping, when: str, angle: Any, dz: Any) -> tuple[Any, Any]:
+    """The inner and the outer radius in mm of the wall at ``angle`` (rad, from the patient's left
+    towards inferior), ``dz`` mm from the centre of the ventricle, of the record ``heart`` at ``when``:
+    ``"rest"`` (end-diastole) or ``"now"``. A radius is 0 beyond the ventricle's end."""
+    import torch
+
+    part = heart[when]
+    mid, half, border = heart["window"]
+    off = angle - mid
+    off = (off - 2 * math.pi * torch.round(off / (2 * math.pi))).abs()
+    dz = torch.as_tensor(dz, dtype=angle.dtype, device=angle.device)
+    w = _cosine(off, half, border) * _cosine(dz.abs(), *heart["reach_mm"])
+    (e0, e1), (a0, a1) = part["inner_mm"], part["section_mm2"]
+    inner = e0 + e1 * w
+    short, long = part["half_lengths_mm"]
+    ends = [(1 - (dz / end) ** 2).clamp_min(0) for end in (short, long)]
+    outer = torch.sqrt((inner**2 + a0 + a1 * w) * ends[1])
+    return inner * torch.sqrt(ends[0]), outer
+
+
+def ventricle_truth(maps: Any) -> dict[str, Any]:
+    """The left ventricle of the rendered ``maps`` of a heart with a :class:`HeartFunction`, on their
+    grid and device: bool ``cavity`` and ``wall``, and, 0 outside the wall, ``thickening`` (the wall's
+    thickness on the ray of each cell over that at end-diastole, less 1) and ``circumferential`` (the
+    cell's distance to the centre over what it was at end-diastole, less 1; tissue keeps its share of
+    the wall and its angle). Papillary muscles lie in the cavity, as in clinical contours. The numbers
+    beside them are those of the record: ``ejection_fraction``, ``volume_ml``, ``area_mm2`` and
+    ``contraction``."""
+    import torch
+
+    from spectramr_io.lesion_carry import cell_positions
+
+    record = maps.record
+    if (heart := record.get("heart")) is None:
+        raise ValueError("ventricle_truth needs maps of PatientSpec(heart=HeartFunction(...))")
+    cx, cy, cz = record["lv_centre_mm"]
+    h, w = maps.pd.shape
+    x = cell_positions(w, maps.fov_mm[1], maps.oversample, maps.pd) - cx
+    y = cell_positions(h, maps.fov_mm[0], maps.oversample, maps.pd)[:, None] - cy
+    angle, r = torch.atan2(*torch.broadcast_tensors(y, x)), torch.sqrt(x * x + y * y)
+    dz = record["slice_z_mm"] - cz
+    inner, outer = wall_radii(heart, "now", angle, dz)
+    was_in, was_out = wall_radii(heart, "rest", angle, dz)
+    cavity = r <= inner
+    wall = (r <= outer) & ~cavity
+    thick, was = outer - inner, was_out - was_in
+    there = was_in + (r - inner) * was / thick.clamp_min(1e-6)
+    zero = torch.zeros_like(r)
+    now = heart["now"]
+    return {
+        "cavity": cavity,
+        "wall": wall,
+        "thickening": torch.where(wall, thick / was.clamp_min(1e-6) - 1, zero),
+        "circumferential": torch.where(wall, r / there.clamp_min(1e-6) - 1, zero),
+        "ejection_fraction": heart["ejection_fraction"],
+        "volume_ml": now["volume_ml"],
+        "area_mm2": now["area_mm2"],
+        "contraction": heart["beat"],
+    }
