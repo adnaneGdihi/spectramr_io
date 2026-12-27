@@ -18,7 +18,7 @@ from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.phase_contrast import acquire_phase_contrast, reconstruct_velocity
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import parsed_sequence
-from spectramr_io.volume_flow import mz_after
+from spoiled_history import over_rested
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 SCANNER = ScannerCondition(3.0, 1, coil_seed=None)
@@ -114,7 +114,7 @@ def test_its_blood_has_seen_the_pulses_of_its_way(beat, device):
         np.searchsorted(moved[v], w, side="right") - 1
         for v, w in zip(along.vessel.tolist(), ways.T, strict=True)
     ])  # fmt: skip
-    ratio = mz_after(seen, **kw).mean(1) / mz_after(10**6, **kw)
+    ratio = over_rested(seen, **kw).mean(1)
     assert ratio.max() > 2.0 > 1.3 > ratio.min()
     others = maps.flow.velocity_cm_s.clone()
     others.flatten(2)[:, :, along.cells] = 0.0

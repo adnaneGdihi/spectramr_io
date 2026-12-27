@@ -11,7 +11,7 @@ from _flow_reference import direct_sum, readouts, seen_sum
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import gpu, scanner_flow
 from spectramr_io import patient_motion as pm
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
@@ -20,7 +20,7 @@ from spectramr_io.digitiser import Digitiser
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_closed import scan_flows, scan_volume
-from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_gradients import GradientNonlinearity
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.scanner_volume import play_volume
@@ -89,13 +89,22 @@ def test_a_flow_of_zero_is_the_scan_without_flow_to_the_bit(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("case", ["steady", "beat", "delay", "no_inflow", "plug"])
+@pytest.mark.parametrize(
+    "case", ["steady", "beat", "rhythm", "turns", "delay", "no_inflow", "plug"]
+)
 def test_the_closed_form_changes_what_the_engine_changes(device, case):
     """Two sums over the moving cells: direct, and the sequence engine with weighted coils."""
     layers, seq, scanner = stack(device), gradient_echo(), SCANNER
     flow = blood(layers, profile="plug" if case == "plug" else "laminar")
     if case == "beat":
         flow = replace(flow, heartbeat=Heartbeat(1130.0, 0.2))
+    if case == "rhythm":
+        beats = {"beats_ms": (900.0, 500.0, 1300.0) * 40, "strengths": (1.0, 0.5, 1.0) * 40}
+        flow = replace(flow, heartbeat=Heartbeat(900.0, before=1, **beats))
+    if case == "turns":
+        speeds = {"aorta": vf.Vessel(20.0, -15.0, (0, 0, -1))}
+        flow = vv.vessel_flow(layers, frames=4, speeds=speeds, heartbeat=Heartbeat(1130.0, 0.2))
+        assert flow.waves_cm_s.min() < -5.0
     if case == "no_inflow":
         flow = replace(flow, inflow=False)
     if case == "delay":
@@ -114,9 +123,20 @@ def test_the_closed_form_changes_what_the_engine_changes(device, case):
     assert relative(closed[1] - closed[0], engine[1] - engine[0]) < 2e-5
 
 
+def test_a_second_scan_with_another_flip_angle_has_its_own_history():
+    layers = stack("cpu")
+    fresh = lambda: blood(layers, heartbeat=Heartbeat(900.0))  # noqa: E731
+    seqs = [gradient_echo(flip_deg=f) for f in (15.0, 40.0)]
+    scan = lambda s, f: scan_volume(s, layers, SCANNER, flow=f, **KW).signal  # noqa: E731
+    kept, want = fresh(), [scan(s, fresh()) for s in seqs]
+    assert not torch.equal(*want)
+    for i in (0, 1, 0):
+        assert torch.equal(scan(seqs[i], kept), want[i])
+
+
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("method", ["closed", "played"])
-@pytest.mark.parametrize("leaves", [False, True])
+@pytest.mark.parametrize("leaves", [False, True, "turned"])
 def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     leaves, method, device
 ):
@@ -124,8 +144,8 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     the readout by its velocity times the echo time, and is lost where that is out of the image."""
     ends, speed = (
         ([[-20, -30, -20], [140, 20, 20]], 120.0)
-        if leaves
-        else ([[-60, -30, -20], [60, 20, 20]], 60.0)
+        if leaves is True
+        else ([[-60, -30, -20], [60, 20, 20]], -60.0 if leaves else 60.0)
     )
     layers = render_volume(
         pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=16, fov_mm=200.0, slices=4,
@@ -167,9 +187,45 @@ def test_moving_blood_is_the_sum_over_its_cells_with_the_moment_of_every_sample(
     assert abs(np.angle(scale)) < 1e-3
     assert np.linalg.norm(got - scale * want) < 1e-3 * np.linalg.norm(got)
     assert np.linalg.norm(want - middle) > 0.1 * np.linalg.norm(want), "the test can see it"
-    if leaves:
+    if leaves is True:
         folded = (direct_sum(k, m1, where, v, 1.0) * fade).ravel()
         assert np.linalg.norm(want - folded) > 0.1 * np.linalg.norm(want)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("which", ["b0", "t2", "t2_prime", "spread", "all"])
+def test_a_few_cells_unlike_the_others_are_in_the_fit(monkeypatch, device, which):
+    """The sum in tiles against that line by line, which has no fit."""
+    layers = stack(device)
+    flow = vv.vessel_flow(
+        layers, frames=1, heartbeat=None, speeds={"aorta": vf.Vessel(60.0, 60.0, (0, 0, -1))}
+    )
+    flow, shape = replace(flow, frame=0), (len(layers), *layers[0].pd.shape)
+    some = flow.cells[torch.arange(7, len(flow.cells), max(1, len(flow.cells) // 5), device=device)]
+
+    def few(usual, other, name):
+        out = torch.full((int(np.prod(shape)),), usual, device=device)
+        if which in (name, "all"):
+            out[some] = other
+        return out.view(shape)
+
+    if which in ("t2", "all"):
+        t2 = torch.stack([m.t2_ms for m in layers]).flatten()
+        t2[some] = 3.0
+        layers = [replace(m, t2_ms=v) for m, v in zip(layers, t2.view(shape), strict=True)]
+    spread = few(0.0, 60.0, "spread").expand(3, *shape).contiguous()
+    scanner = replace(SCANNER, b0_hz=few(0.0, 2000.0, "b0"), b0_spread_hz=spread)
+    kw = {
+        "matrix": (NZ, N, N), "slab_mm": SLAB, "noise_seed": None, "ideal_spoiling": True,
+        "t2_prime_ms": few(1e3, 4.0, "t2_prime"),
+    }  # fmt: skip
+    seq = gradient_echo(dwell_us=60.0, te_ms=8.0)
+    still = scan_volume(seq, layers, scanner, **kw).signal
+    got = scan_volume(seq, layers, scanner, flow=flow, **kw).signal
+    monkeypatch.setattr(scanner_flow, "lines_of", lambda *_: None)
+    want = scan_volume(seq, layers, scanner, flow=flow, **kw).signal
+    print(which, relative(got - still, want - still))
+    assert relative(got - still, want - still) < 3e-5
 
 
 def test_a_slab_of_one_layer_is_the_slice_with_a_velocity_field():
@@ -271,8 +327,6 @@ def test_a_flow_of_other_vessels_or_another_slab_is_refused():
 def test_what_is_not_modelled_is_refused_by_name():
     layers, seq = stack(), gradient_echo(dummies=2)
     flow = blood(layers)
-    count = excitations(seq)
-    moved = Motion(np.full((count, 3), 1.0), np.zeros((count, 3)))
     train = parsed_sequence(
         "fast_spin_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=SLAB, partitions=NZ,
         tr_ms=2000.0, te_ms=40.0, echo_train=8, echo_spacing_ms=10.0, dummies=1,
@@ -287,7 +341,6 @@ def test_what_is_not_modelled_is_refused_by_name():
         for given, scanner, move, match in (
             (train, SCANNER, flow, "fast spin echo"),
             (echo, SCANNER, flow, "spin echo"),
-            (seq, errors(motion=moved), flow, "motion"),
             (seq, errors(gradient_nonlinearity=bent), flow, "gradient_nonlinearity"),
             (seq, errors(slice_profile="bloch"), flow, "slice_profile"),
             (seq, SCANNER, replace(flow, shape=(NZ, N, 4 * N)), "stack"),
@@ -300,7 +353,7 @@ def test_what_is_not_modelled_is_refused_by_name():
             image(seq, [replace(m, flow=flow) for m in layers], SCANNER, **KW)
         with pytest.raises(ValueError, match="after the lines"):
             image(seq, layers, SCANNER, flow=flow, lines=[1], **(KW | {"noise_seed": 1}))
-    with pytest.raises(ValueError, match="scan_moving_volume: flow"):
+    with pytest.raises(TypeError, match="scan_moving_volume: flow"):
         pm.scan_moving_volume(
             seq, lambda s: layers, SCANNER, pm.Physiology(), noise_seed=None, flow=flow,
             matrix=KW["matrix"], slab_mm=SLAB,

@@ -205,6 +205,80 @@ def test_the_way_through_a_bend_is_that_of_streamlines_walked_back():
     assert checked > 40
 
 
+TURNS = {"p": vf.Vessel(100.0, 10.0, (0, 0, 1), "triphasic", 30.0)}
+
+
+@pytest.mark.parametrize("degrees", [0, 40, 70])
+def test_blood_that_turns_round_knows_its_way_to_both_faces(degrees):
+    a = math.radians(degrees)
+    way = np.array([math.sin(a), 0.0, math.cos(a)])
+    middle, reach = np.array([0.0, -10.0, -1.5]), 33 / way[2]
+    path = Path([middle - reach * way, middle + reach * way], 9.0)
+    layers = vv.paint_vessels(stack("brain"), {"p": path})
+    flow = vv.vessel_flow(layers, frames=20, profile="plug", speeds=TURNS)
+    assert flow.waves_cm_s.min() == pytest.approx(-30.0, rel=0.05)
+    assert flow.record["reversal_cm_s"] == {"p": 30.0}
+    height = (flow.cells // layers[0].pd.numel()).double() * DZ
+    want = torch.stack([NZ * DZ - height - DZ, NZ * DZ - height]) / way[2]
+    assert float((flow.onward_mm - want).abs().max()) < 1e-6
+    down = flow.on_grid(int(np.argmin(flow.waves_cm_s[0])))
+    assert float(down[2].max()) == 0.0 and float(down.norm(dim=0).max()) > 28.0
+
+
+def test_a_wave_of_ones_own_is_the_wave_it_holds():
+    """Values at the frames of a triphasic beat give its flow, bit for bit; between two values the wave is straight."""
+    frames, layers = 10, vv.paint_vessels(stack("brain"), {"p": tilted()})
+    known = vv.vessel_flow(layers, frames=frames, speeds=TURNS)
+    at = [vf.waveform(TURNS["p"], i / 20) for i in range(20)]  # frame i is at (2 i + 1) / 20
+    wave = [(v - 10.0) / 90.0 for v in at]
+    top = max(wave)
+    own = vf.Vessel(10.0 + 90.0 * top, 10.0, (0, 0, 1), "wave", wave=[v / top for v in wave])
+    flow = vv.vessel_flow(layers, frames=frames, speeds={"p": own})
+    np.testing.assert_allclose(flow.waves_cm_s, known.waves_cm_s, atol=1e-9)
+    assert flow.onward_mm is not None and flow.record["wave"] == {"p": list(own.wave)}
+    share = np.linspace(0, 1, 97)
+    want = np.interp(share, np.arange(21) / 20, 10.0 + 90.0 * top * np.array([*own.wave, own.wave[0]]))
+    np.testing.assert_allclose([vf.waveform(own, s) for s in share], want, atol=1e-9)
+
+
+def test_the_throat_of_a_vessel_with_a_wave_has_its_top_speed():
+    """A stenosis keeps the volume flow at the largest speed of the wave, wherever in the beat that is."""
+    maps, wave = stack("abdomen")[0], (0.0, 0.2, 0.4, 1.0)
+    speeds = {"aorta": vf.Vessel(60.0, 12.0, (0, 0, -1), "wave", wave=wave)}
+    field = vf.vessel_velocity(maps, frames=32, speeds=speeds, jet=vf.Jet("aorta", 0.5), profile="plug")
+    blood = maps.labels == maps.label_names.index("blood")
+    top = max(vf.waveform(speeds["aorta"], (i + 0.5) / 32) for i in range(32))
+    got = field.velocity_cm_s[:, 2][:, blood].abs().max()
+    assert float(got) == pytest.approx(4 * top, rel=1e-5)
+
+
+def test_the_way_out_of_a_bend_is_that_of_streamlines_walked_on():
+    """The bend of the next test run the other way: what was behind the blood is ahead of it."""
+    a = np.linspace(math.pi * 1.02, 0.35 * math.pi, 90)
+    points = np.stack([38 * np.cos(a), 0 * a - 10, 38 * np.sin(a) - 27.5], 1)
+    layers = vv.paint_vessels(stack("brain"), {"p": Path(points[::-1], 8.0)})
+    flow = vv.vessel_flow(layers, frames=20, profile="plug", speeds=TURNS)
+    y, x = vf._positions(layers[0])
+    layer, row, col = np.unravel_index(flow.cells.numpy(), flow.shape)
+    centres = np.stack([x.numpy()[row, col], y.numpy()[row, col], (layer - NZ // 2) * DZ], 1)
+    got, low = flow.onward_mm.mean(0).numpy(), -(NZ // 2) * DZ - DZ / 2
+    some = range(0, len(got), 11)
+    want = [way_on_a_circle(centres[i], (0.0, -27.5), 38.0, low, 0.02) for i in some]
+    assert len(want) > 40 and np.abs(got[list(some)] - want).max() < 1.2
+    assert not flow.travel_mm.isfinite().any(), "it begins in the slab"
+
+
+def test_a_drawn_vessel_that_turns_round_mirrors_its_ways():
+    layers = stack("abdomen")
+    speeds = {"aorta": vf.Vessel(80.0, -15.0, (0, 0, -1))}
+    flow = vv.vessel_flow(layers, frames=4, speeds=speeds)
+    own = flow.vessel == list(flow.record["vessels"]).index("aorta")
+    (near, far), (ahead, all_) = flow.travel_mm[:, own], flow.onward_mm[:, own]
+    assert torch.allclose(far + ahead, near + all_)
+    layer = flow.cells[own] // layers[0].pd.numel()
+    assert float(near[layer == NZ - 1].max()) == 0.0 and float(ahead[layer == 0].max()) < 1e-9
+
+
 def test_blood_that_comes_back_into_the_slab_is_refused():
     a = np.linspace(-1.35, 1.35, 200)
     top = (NZ // 2 - 0.5) * DZ
@@ -212,7 +286,9 @@ def test_blood_that_comes_back_into_the_slab_is_refused():
         arch = np.stack([30 * np.sin(a), 0 * a - 10, 30 * np.cos(a) - 30 + top + over], 1)
         legs = [[[arch[0, 0] - 0.01, -10, -40]], arch, [[arch[-1, 0] + 0.01, -10, -40]]]
         layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack(legs), 6.0)})
-        with pytest.raises(ValueError, match="leaves the slab and comes back.*smooth a noisy centreline"):
+        with pytest.raises(
+            ValueError, match="leaves the slab and comes back.*smooth a noisy centreline"
+        ):
             vv.vessel_flow(layers, frames=1, speeds=TUBE)
     arch[:, 2] -= 11.0  # all of it stays in
     layers = vv.paint_vessels(stack("brain"), {"p": Path(np.vstack([legs[0], arch]), 6.0)})
@@ -277,7 +353,12 @@ def test_refusals():
         (lambda: vv.vessel_flow(abdomen, speeds={"q": TUBE["p"]}), "unknown vessels"),
         (lambda: vv.vessel_flow(abdomen, jet=vf.Jet("liver_vein", 0.5)), "no 'liver_vein'"),
         (lambda: vv.vessel_flow(abdomen, jet=vf.Jet("aorta", 0.5, 300.0)), "peak_cm_s"),
-        (lambda: vv.vessel_flow(abdomen, speeds={"aorta": vf.Vessel(9, 9, (0, 0, 1), "pump")}), "reverses"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "pumps"), "unknown shape"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), reversal_cm_s=3.0), "'triphasic'"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave"), "needs its wave"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), wave=(0.0, 1.0)), "no other shape"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave", wave=(0.0, 0.9)), "largest 1"),
+        (lambda: vf.Vessel(9, 9, (0, 0, 1), "wave", wave=(1.0, float("nan"))), "finite"),
         (lambda: vv.vessel_flow(abdomen, speeds={"aorta": vf.Vessel(9, 9, (1, 0, 0))}), "along z"),
         (lambda: vv.paint_vessels(painted, {"p": tilted()}), "already"),
         (lambda: vv.paint_vessels(brain, {"p": tilted(), "q": tilted()}), "another vessel"),
@@ -291,3 +372,43 @@ def test_refusals():
     ):  # fmt: skip
         with pytest.raises(ValueError, match=match):
             call()
+
+
+def test_the_brain_keeps_its_flow_with_a_weak_heart(monkeypatch):
+    monkeypatch.setattr("spectramr_io.heart_function.stroke_share", lambda maps: 0.5)
+    table, said = vf.speed_table(None, {"aorta": vf.VESSELS["aorta"]})
+    kept = {n for n, v in table.items() if v == vf.VESSELS[n]}
+    assert kept == vf.AUTOREGULATED | {"aorta"} and "circle_of_willis" in kept
+    assert table["common_carotid"].systolic_cm_s == 0.5 * vf.VESSELS["common_carotid"].systolic_cm_s
+    assert said == {
+        "stroke_share": 0.5, "speeds_given": ["aorta"], "speeds_autoregulated": sorted(vf.AUTOREGULATED),
+    }  # fmt: skip
+
+
+def test_drawn_speeds_follow_what_the_heart_ejects():
+    from spectramr_io.heart_function import HeartFunction, stroke_share
+
+    path = {"aorta": Path([[30.0, -60.0, -60.0], [30.0, -60.0, 60.0]], 14.0)}
+    got = {}
+    for name, heart in (
+        ("weak", HeartFunction(ejection_fraction=0.3)),
+        ("own", HeartFunction()),
+        ("none", None),
+    ):
+        maps = list(render_volume(
+            pt.PatientSpec("heart", "healthy", 1, heart=heart), matrix=64, fov_mm=320.0, slices=4,
+            slice_mm=6.0, field_t=3.0,
+        ))  # fmt: skip
+        share, tube = stroke_share(maps[0]), vv.paint_vessels(maps, path)
+        flow = vv.vessel_flow(tube, frames=4)
+        slab = vf.vessel_velocity(maps[2], frames=4)
+        given = vv.vessel_flow(tube, frames=4, speeds={"aorta": vf.VESSELS["aorta"]})
+        got[name] = share, flow, slab, given
+    (share, weak, weak_slab, given), (one, own, own_slab, _), (_, none, none_slab, _) = got.values()
+    print("stroke share", share)
+    assert share < 0.8 and one == 1.0 and weak.record["stroke_share"] == share
+    assert np.allclose(weak.waves_cm_s, share * own.waves_cm_s) and "stroke_share" not in own.record
+    assert np.array_equal(given.waves_cm_s, own.waves_cm_s), "a speed that is given stays"
+    assert np.array_equal(own.waves_cm_s, none.waves_cm_s)
+    top = lambda f: float(f.velocity_cm_s.abs().max())  # noqa: E731
+    assert top(weak_slab) == pytest.approx(share * top(own_slab), rel=0.02) and top(none_slab) > 0

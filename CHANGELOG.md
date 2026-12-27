@@ -4,6 +4,52 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `with_r2_prime` gives the tissues of a patient their R2' from measured T2* (brain, heart, liver, kidney, lung,
+  spleen, muscle, cartilage, prostate), which `play`, `play_volume`, `scan`, `scan_volume`, the saturation scans
+  and `functional_series` take. Off by default: scans of maps without it are the same to the bit.
+- `HeadMotion(kind="returns")`: a head that wanders about its place instead of ever further away, with jerks that
+  pass (`brief_rate`) or last (`jerk_rate`) and a spread between patients. `HeadMotion.published("adults")` and
+  `("children")` give measured sizes. The random walk stays the default, with the same bits. `draw_poses` takes `tr_s`.
+- `PhysiologicalNoise(ratio=)` takes the two ratios measured at 3 T by name (`functional_values.NOISE_RATIOS`). The
+  default is unchanged.
+- Flowing blood in a patient that moves, which was refused in volumes and slices: `ScannerErrors(motion=)` in the closed form and in the engine
+  (`flow_pose`), and `scan_moving_volume(flow=)` for the breath.
+- `acquire_volume_phase_contrast(views=)`: a volume cine gathered over real beats, regular or not, by retrospective
+  gating (`gated_volume`); `beats_ms` was refused. Motion, concomitant fields and gradient delays take no more time in it
+  than in an ideally gated scan; with eddy currents each heart phase has a tissue scan of its own.
+- Fixed: eddy currents and gradient delays did not reach the first moment, so flowing blood decoded as if the gradients were played
+  as written: with an eddy current of 5 % and 5 ms velocities came out 4 % too high. This changes every scan of slices and
+  volumes with flowing blood and one of these errors; other scans keep their bits.
+- `acquire_volume_phase_contrast(order=)`: eddy currents of encodings one after the other, as before, or in turn
+  (`eddy_order`). `record` of a phase-contrast scan names `order` and `velocity_frame`.
+- Fixed: a phase-contrast scan with a `Motion` of zeros crashed.
+- `Vessel(shape="wave", wave=(...))`: a waveform of one's own over the beat. `acquire_phase_contrast(ideal_spoiling=True)`:
+  nothing transverse left at an excitation of a slice, as in the closed form of a slab.
+- Blood that turns round within the beat in the vessels of a volume, which was refused: the shape
+  `triphasic` of a `Vessel` (`reversal_cm_s`) or a negative diastolic speed. Its excitation history follows
+  the streamline back and forth and in and out of the slab (`VolumeFlow.onward_mm`). Flow in one direction
+  keeps its bits. A `Vessel` with an unknown `shape` is refused; it was taken for a pulse.
+- `vessel_flow(walls=Walls())`: arteries that widen with every beat by published strains, which `Walls(seed=)` draws for each patient, with the blood they take up, a
+  volume flow that falls along the vessel by it, and an inflow history that follows the wall. The truth of
+  a volume cine then has a phase axis; `PhaseContrast.volume_flow_ml_s` is the flow through each partition.
+- Speeds that `vessel_flow` and `vessel_velocity` draw follow the stroke volume of a heart with a `HeartFunction`,
+  but for the vessels of the brain, whose flow is held (`vessel_flow.AUTOREGULATED`).
+- `turbulence.Turbulence` for `vessel_flow` and `vessel_velocity`: the velocity spread behind a stenosis, the signal it
+  costs in slices and volumes, its truth in `PhaseContrast.spread_cm_s`, and the pressure drop over every stenosis.
+- Vessels that branch and join: `vessel_net.VesselNet` (smooth lumen, conserved flow, loops, stenoses that narrow the
+  lumen) in slices and volumes, with `vessel_anatomy.add_circle_of_willis`, `add_aortic_branches` and `carotid_net` from published
+  calibres and shares that differ between patients by a seed. `vessel_anatomy.COARSEST_MM` and `coarsest_mm` give the
+  coarsest cells that hold each net.
+- The heart phases of a phase-contrast volume keep the inflow history for all their encodings.
+- Flowing blood in the closed form of a volume is summed in tiles of cells at a few lines and samples
+  (`flow_sum`), nine times faster. The k-space of a scan with flow differs from before by at most 5e-7 of its
+  norm; scans with gradient errors or concomitant fields, and scans at rest, keep their bits.
+- The sequences of the encodings of a phase contrast are written and read in a third of the time. A `tr_ms`
+  that is too short for one is refused as such; the message named `venc_cm_s` and `te_ms`.
+- The encodings of a phase-contrast volume share the readout of the tissue at rest
+  (`scanner_at_rest.Encodings`).
+- Flowing blood follows the real beats of an irregular rhythm: what passes in a systole is the stroke of its
+  beat, and the inflow history runs over the beats before it.
 - Trains of two or more shaped pulses are solved on CUDA as the power of one pulse: with seven lines, 5 pulses of
   100 ms are 4 times and 80 of 20 ms 17 times faster (V100, 64 x 64, 8 offsets: 1.05 s to 0.29 s, 4.2 s to 0.25 s),
   in 7 MiB instead of 259 at 128 x 128. **Results change in the last bit of a float32** (at most 1.2e-7); one

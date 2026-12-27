@@ -1,6 +1,6 @@
 """Magnetisation of blood that has not always been where a scan excites it: every pulse of a train on parcels
-that come, stay and go. A balanced sequence keeps transverse magnetisation from one pulse to the next, so unlike
-``volume_flow.mz_after`` this follows all three components. The kernel is ``kernels/parcels.rs``. SIMULATED."""
+that come, stay and go. A balanced sequence keeps transverse magnetisation from one pulse to the next, so
+this follows all three components; a spoiled one is the case without T2. The kernel is ``kernels/parcels.rs``. SIMULATED."""
 
 from __future__ import annotations
 

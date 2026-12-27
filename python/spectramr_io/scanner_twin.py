@@ -29,7 +29,7 @@ from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, fat_suppressed
-from spectramr_io.tissue_maps import Slab
+from spectramr_io.tissue_maps import Slab, t2_prime_of
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
@@ -226,9 +226,12 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
-    if scanner.errors is not None and scanner.errors.beyond_scan() == ["slice_profile"]:
+    beyond = [] if scanner.errors is None else scanner.errors.beyond_scan()
+    if beyond == ["slice_profile"] or (not beyond and getattr(maps, "r2_prime", None) is not None):
         if method != "auto":
-            raise ValueError(f"scan: with a slice profile method must be 'auto', got {method!r}")
+            raise ValueError(
+                f"scan: with a slice profile or r2_prime method must be 'auto', got {method!r}"
+            )
         from spectramr_io.scanner_closed_slice import scan_slice
 
         return scan_slice(seq, maps, scanner, noise_seed=noise_seed, threads=threads)
@@ -337,7 +340,8 @@ def play(
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
 
     The signal is referred to the receiver phase: an excitation and an ADC of equal phase give a
-    real positive free induction decay. ``t2_prime_ms`` (a map) adds reversible dephasing.
+    real positive free induction decay. ``t2_prime_ms`` (a map) adds reversible dephasing, in place of
+    that of ``maps.r2_prime``.
     ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
     that stay below ``min_amplitude`` of the equilibrium magnetisation are left out. ``readouts``, one
     bool per readout, names those to sample; the noise-free samples of the others are 0.
@@ -351,6 +355,7 @@ def play(
     if isinstance(maps, Slab):
         raise ValueError("play: a Slab is served by scan() or play_volume()")
     require_contrast(maps, seq)
+    t2_prime_ms = t2_prime_of(maps, t2_prime_ms)
     if getattr(maps, "flow", None) is not None:
         from spectramr_io.blood_flow import flowing
 

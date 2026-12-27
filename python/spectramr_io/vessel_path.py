@@ -9,6 +9,8 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.turbulence import Wake
+
 __all__ = ["Path", "Tube", "along", "cells_across", "cerebral_paths", "near_path", "profile_gain"]
 
 #: Heights closer than this to a face of the slab are on it, mm.
@@ -67,11 +69,17 @@ def cerebral_paths(semi_axes_mm: Any) -> dict[str, Path]:
 
 @dataclass(frozen=True)
 class Tube:
-    """The moving cells of one vessel, as ``volume_flow.VolumeFlow`` holds them."""
+    """The moving cells of one vessel, as ``volume_flow.VolumeFlow`` holds them. ``gain`` and ``stored`` are
+    those of ``vessel_wall.Wall``, ``part`` the part of a net."""
 
     cells: Any
     unit: Any
     travel_mm: Any
+    onward_mm: Any = None
+    wakes: tuple[Wake, ...] = ()
+    gain: Any = None
+    stored: Any = None
+    part: Any = None
 
 
 def profile_gain(r: Any, rho: Any, profile: str) -> Any:
@@ -179,6 +187,24 @@ class _Ways:
     passed: Any
     faces: tuple[float, float]
 
+    @classmethod
+    def of(
+        cls, line: np.ndarray, at: np.ndarray, directions: np.ndarray, frame: np.ndarray,
+        wide: np.ndarray, passed: np.ndarray, radius: float, faces: tuple, device: Any,
+    ) -> _Ways:  # fmt: skip
+        """Of the axis ``at`` at ``line``, run from its first point on, with the scale ``wide``."""
+        import torch
+
+        up = wide * frame[:, :, 2]
+        before = _before(at[0, 2], directions[0, 2], radius, faces)
+        if before > 0:  # the vessel goes straight on beyond its first point, until all is outside
+            line = np.concatenate([[-before], line])
+            passed = np.concatenate([[-before], passed])
+            at = np.vstack([at[0] - before * directions[0], at])
+            up = np.hstack([up[:, :1], up])
+        rows = (torch.as_tensor(v.copy(), device=device) for v in (line, at[:, 2], up, passed))
+        return cls(*rows, faces)
+
     def since(self, s: Any, a: Any) -> tuple[Any, Any]:
         """What has passed since the streamline at ``s`` came into the slab, infinite where it never
         was outside, and whether it had been in the slab before that."""
@@ -225,16 +251,17 @@ def cells_across(path: Path, z: tuple[float, float], size: tuple) -> float:
 
 def along(
     path: Path, y: Any, x: Any, z: np.ndarray, size: tuple, *, profile: str, jet: Any = None,
-    carry: bool = True,
+    carry: bool = True, onward: bool = False,
 ) -> Tube:  # fmt: skip
     """The moving cells of ``path`` in layers at ``z``, cells of ``size`` ``(x, y, z)`` mm, with the
     stenosis ``jet``. With ``carry`` the speeds are scaled so that the cells of every section carry the
-    flow of the round vessel; without, a cell has the speed at its centre."""
+    flow of the round vessel; without, a cell has the speed at its centre. ``onward`` adds the way of the
+    blood to the face it leaves by, for a flow that reverses."""
     import torch
 
     cells, s, off, tangent = near_path(path, y, x, z, size)
     if not len(cells):
-        return Tube(cells, off.float(), off[:2])
+        return Tube(cells, off.float(), off[:2], off[:2] if onward else None, (), s, s)
 
     def on(v: Any) -> Any:
         return torch.as_tensor(v, device=s.device)
@@ -260,6 +287,10 @@ def along(
         held = _held(at, frame, path.radius_mm * wide, box, profile)
         width = max(4 * max(size), path.radius_mm)
         speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
+    wakes = ()
+    if jet is not None:
+        mean = 1.0 if profile == "plug" else 0.5
+        wakes = (Wake(jet.vessel, cells, s - throat, 2 * path.radius_mm, jet.narrowing, 1.0, mean),)
     moving = gain > 0
     unit = (speed * (tangent + off * (slope / rho)))[:, moving].float()
     s, off, t, rho = s[moving], off[:, moving], tangent[:, moving], rho[moving]
@@ -267,16 +298,33 @@ def along(
     passed = np.concatenate(
         [[0.0], np.cumsum((wide[1:] ** 2 + wide[:-1] ** 2) / 2 * np.diff(line))]
     )
-    up = wide * frame[:, :, 2]
-    before = _before(at[0, 2], directions[0, 2], path.radius_mm + max(size), faces)
-    if before > 0:  # the vessel goes straight on beyond its first point, until all of it is outside
-        line, passed = np.concatenate([[-before], line]), np.concatenate([[-before], passed])
-        at = np.vstack([at[0] - before * directions[0], at])
-        up, frame = np.hstack([up[:, :1], up]), np.concatenate([frame[:, :1], frame], 1)
-    ways = _Ways(on(line), on(at[:, 2]), on(up), on(passed), faces)
-    nearest = torch.searchsorted(ways.line, s).clamp_max(len(line) - 1)
+    s_axes = [t[a] * d / 2 for a, d in enumerate(size)]
+    nearest = torch.searchsorted(on(line), s).clamp_max(len(line) - 1)
     across = on(frame)[:, nearest]  # (2, n, 3)
     place = (across * off.T).sum(2) / rho
+    aside = [across[:, :, a] * d / 2 / rho for a, d in enumerate(size)]
+    ends = path.radius_mm + max(size), faces, s.device
+    ways = _Ways.of(line, at, directions, frame, wide, passed, *ends)
+    travel = _span(ways, s, place, s_axes, aside, size) / gain[moving]
+    ahead = None
+    if onward:  # the same path run backwards
+        length = line[-1]
+        back = _Ways.of(
+            length - line[::-1], at[::-1], -directions[::-1], frame[:, ::-1], wide[::-1],
+            passed[-1] - passed[::-1], *ends,
+        )  # fmt: skip
+        turned = [-v for v in s_axes]
+        ahead = _span(back, length - s, place, turned, aside, size) / gain[moving]
+    mean = 1.0 if profile == "plug" else 0.5
+    stored = ((s.amin() + s.amax()) / 2 - s) / (10.0 * mean)
+    return Tube(cells[moving], unit, travel, ahead, wakes, gain[moving], stored)
+
+
+def _span(ways: _Ways, s: Any, place: Any, s_axes: list, aside: list, size: tuple) -> Any:
+    """``(2, n)``: the ways of the cells at ``s`` and ``place`` to their near and their far end, which
+    lie between their faces along x, y and z."""
+    import torch
+
     way, again = ways.since(s, place)
     if bool(again.any()):
         raise ValueError(
@@ -284,15 +332,13 @@ def along(
             "noisy centreline, or end the path where it leaves and give the part that returns as a path "
             "of its own (fresh blood)"
         )
-    # A cell holds the ways between its faces along x, y and z.
     half = torch.zeros_like(way)
-    for axis, d in enumerate(size):
-        ds, da = t[axis] * d / 2, across[:, :, axis] * d / 2 / rho
+    for ds, da in zip(s_axes, aside, strict=True):
         span = (ways.since(s + ds, place + da)[0] - ways.since(s - ds, place - da)[0]).abs() / 2
         half += torch.where(span.isfinite(), span, ds.abs())
     near = (way - half).clamp_min(0.0)
     far = torch.maximum(way + half, near + 1e-3 * min(size))
-    return Tube(cells[moving], unit, torch.stack([near, far]) / gain[moving])
+    return torch.stack([near, far])
 
 
 def _before(z: float, up: float, radius: float, faces: tuple[float, float]) -> float:
