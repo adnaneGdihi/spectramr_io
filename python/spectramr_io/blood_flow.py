@@ -290,7 +290,7 @@ def blood_flow_factors(
         # Lines share a readout.
         rows = phase[chosen] if above is None else np.stack([phase[chosen], above[chosen]], 1)
         value, where = np.unique(rows, axis=0, return_inverse=True)
-        value = value.reshape(len(value), -1)
+        value = value[:, None] if above is None else value
         of_speed = np.exp(-2j * math.pi * np.outer(value[:, 0], v)) * ratio
         if above is not None:
             of_speed = of_speed * (v > value[:, 1:])

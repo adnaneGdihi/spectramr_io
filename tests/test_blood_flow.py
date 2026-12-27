@@ -226,6 +226,9 @@ def test_each_readout_of_a_beating_heart_takes_the_velocity_of_its_part_of_the_b
     early = pm.in_systole([e.t_excitation_s for e in seq.timeline()], beat, 0.01)
     assert early.any() and not early.all()
     assert np.array_equal(got, np.where(early, fast, slow))
+    # A beat so long that every readout falls in systole.
+    long = replace(flow, heartbeat=pm.Heartbeat(1e6, 0.0))
+    assert np.array_equal(bf.blood_flow_factors(seq, maps, long), fast)
     mean = replace(flow, heartbeat=None).velocity()
     assert mean == pytest.approx(0.35 * 80 + 0.65 * 5)
 
