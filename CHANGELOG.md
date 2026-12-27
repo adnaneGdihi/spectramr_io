@@ -35,6 +35,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   differs from that of `method="tissues"`, the default before, by the tolerance of its fit: 4e-5 of the
   largest sample, 0.001 in a percent change of 1.4 and 0.07 % of a tSNR without a field, 2e-4 of the
   largest sample with one.
+- Node-local copies: a test that failed on file systems that reuse inodes at once is fixed, and `docs/readers.md`
+  states which rewrites of a source or a copy go unseen. The library is unchanged.
+- Fixed: a played sequence lost an eddy current that is slow against its TR whenever the lag came near 0 on a flat
+  part, again in every repetition. A term is now dropped 14 time constants after the last change of the gradient, and the
+  gradient is cut as finely as the terms that are left need. Scans with eddy currents change; without them every
+  sample is the same to the bit.
 - Irregular heart rhythm: `Heartbeat(beats_ms=, before=, strengths=)`, drawn by `rhythm_draws.draw_beats`
   (variable, ectopic beats with a compensatory pause, atrial fibrillation), and the R waves a scanner misses
   or invents (`triggers_s`, `draw_triggers`). `patient_motion.heart_state` is the one map from time to the
