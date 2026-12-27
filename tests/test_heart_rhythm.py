@@ -72,8 +72,9 @@ def test_a_beat_follows_the_beats_before_it():
     b = hr._beats(h)
     systole = 0.315 - 1.7e-3 * (60 / 0.5 - 60 / 0.9)
     np.testing.assert_allclose(b["systole"], [0.315, 0.315, systole, 0.315], atol=1e-12)
-    # The third beat starts before the ventricle is full, 0.185 s into a filling of 0.225 s.
-    left = 0.5 * b["peak"][1] * (1 + math.cos(math.pi * 0.185 / 0.225))
+    # The third beat starts before the early filling, 0.189 s long, is over: 0.185 s after end-systole.
+    rest = 0.259 + (b["peak"][1] - 0.259) * 0.5 * (1 + math.cos(math.pi * 0.185 / 0.189))
+    left = rest - 0.259
     np.testing.assert_allclose(b["start"], [0, 0, left, 0], atol=1e-12)
     assert b["stroke"][0] == pytest.approx(1) and b["stroke"][1] == pytest.approx(1)
     assert b["stroke"][2] == pytest.approx(1 + 0.33 * math.log(5 / 9), abs=1e-12)

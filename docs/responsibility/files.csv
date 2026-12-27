@@ -2245,7 +2245,7 @@ python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
-python/spectramr_io/cine.py,319,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
+python/spectramr_io/cine.py,321,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
 python/spectramr_io/cleanup/bspline.py,31,py,impl,R-CLEANUP-001;R-CLEANUP-004,Cubic B-spline basis matrices and their separable product
@@ -2296,8 +2296,9 @@ python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations o
 python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
+python/spectramr_io/heart_filling.py,106,py,impl,R-TWIN-007,Early and atrial filling of a ventricle
 python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
-python/spectramr_io/heart_rhythm.py,270,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
+python/spectramr_io/heart_rhythm.py,277,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/lesion_carry.py,103,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
@@ -2349,7 +2350,7 @@ python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` a
 python/spectramr_io/repetition_errors.py,210,py,impl,R-TWIN-002,Moments and phases that eddy currents and concomitant fields add in one repetition of each line
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
-python/spectramr_io/rhythm_draws.py,148,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
+python/spectramr_io/rhythm_draws.py,152,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
 python/spectramr_io/running_errors.py,114,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
 python/spectramr_io/running_order.py,220,py,impl,R-TWIN-002,The lines of a balanced scan in the order it plays them
 python/spectramr_io/running_slice.py,251,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan

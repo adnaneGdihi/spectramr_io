@@ -15,7 +15,8 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io.functional_noise import PhysiologicalNoise
 from spectramr_io.functional_values import FIELDS_T
-from spectramr_io.patient_motion import contraction, draw_physiology
+from spectramr_io.heart_filling import Filling
+from spectramr_io.patient_motion import END_SYSTOLE, FILLED, contraction, draw_physiology
 from spectramr_io.patient_susceptibility import GAMMA
 
 __all__ = ["HeadMotion", "Nuisance", "draw_nuisance", "draw_poses"]
@@ -27,6 +28,8 @@ DRIFT_HZ_PER_MIN = 0.36
 #: Peak to peak change of the field in the brain over a breath, ppm: 1.45 to 4 Hz at 7 T
 #: (10.1002/mrm.10145), 1.3 Hz at 3 T (arXiv 2007.09597).
 BREATH_PPM = 0.01
+#: The pulse in the vessels of the brain has one wave a beat, without the part of the atrium.
+_PULSE = Filling(FILLED - END_SYSTOLE, 0.0)
 
 
 @dataclass(frozen=True)
@@ -129,7 +132,7 @@ def draw_nuisance(n: Nuisance, times_s: Any, duration_s: float) -> dict[str, np.
         r2 = r2 + n.respiration_r2_per_s * breath
     if n.cardiac_r2_per_s or n.cardiac_b0_hz:
         h = body.heartbeat
-        beat = contraction(times / (h.rr_ms * 1e-3) + h.start) - 0.5
+        beat = contraction(times / (h.rr_ms * 1e-3) + h.start, _PULSE) - 0.5
         b0 = b0 + n.cardiac_b0_hz * beat
         r2 = r2 + n.cardiac_r2_per_s * beat
     return {"gain": gain, "b0_hz": b0, "r2_per_s": r2}

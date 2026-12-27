@@ -155,8 +155,15 @@ the first `n` of them precede the scan, and before the list every beat was regul
   beat/min that the rate of the interval before is higher (1.6 in men, 1.8 in women, one fit over all beats of
   volunteers at rest in real-time MRI [Meyer 2017]). A change of the interval from 600 to 1200 ms lengthens systole
   by 85 ms; diastole takes the other 515. That one person's beats follow the slope of the pooled fit is an assumption.
-* **Filling** takes 0.25 of the regular interval in every beat (assumption). A beat that comes earlier starts
-  from a ventricle that is not full.
+* **Filling** (`heart_filling`) has two parts: early, right after systole, and by the atrium, in the last 0.14 of the regular interval
+  before the next R wave. Their peak rates are the means of 120 healthy adults [Maceira 2006]: 3.6 and 2.5 end-diastolic
+  volumes per second over all ages, 4.8 and 1.5 at 20 to 29 years, 2.3 and 3.5 at 70 to 79.
+  `Heartbeat(filling=Filling.published(age, sex))` takes those of one age, `Filling.of_rates` any others. The atrium then fills 0.30 of the area that a beat
+  ejects (0.18 to 0.43 with age). Assumptions: the share 0.14, a cosine for each part, that the rates hold at 65 beats a minute, and that both parts
+  scale with the regular interval. The volumes at end-diastole and end-systole, and so the ejection
+  fraction, do not depend on it. A beat that comes earlier starts from a ventricle that is not full.
+  In atrial fibrillation no atrium contracts, nor before an ectopic beat (`kicks`): the ventricle
+  stays at what the early filling gave it.
 * **Stroke volume** over that of a regular beat is `1 + 0.33 ln(RR1/RR) - 0.15 ln(RR2/RR)`, `RR1` the
   interval before the beat and `RR2` the one before that. In atrial fibrillation with normal ventricles these are the slopes of
   the peak ejection velocity, over that velocity at an interval of 1 s [Ko 2005]. That volume follows velocity, that the same
@@ -169,8 +176,8 @@ ventricle also shortens, so a beat of area ratio 0.8 or 1.2 has a volume ratio o
 the change in the drawn slice of a healthy heart, before the phases are rounded to `levels`. Speeds of blood
 in a beat scale with it. A beat may contract up to 1.5 times as much as a regular one (area ratio 1.34); a
 list of beats that asks for more is refused. The rhythms below, with their defaults, stay
-under it: none of 800 drawn scans each (10 min, mean RR 550 to 1300 ms) went beyond 1.12 (variable),
-1.26 (fibrillation) and 1.48 (the beat after an ectopic pause).
+under it: none of 800 drawn scans each (10 min, mean RR 550 to 1300 ms) went beyond 1.11 (variable),
+1.18 (fibrillation) and 1.48 (the beat after an ectopic pause).
 
 `rhythm_draws.draw_beats(heartbeat, rhythm, seed, duration_s)` draws the list:
 
@@ -893,6 +900,7 @@ itself a secondary table.
 * [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
+* [Maceira 2006] Maceira et al., J. Cardiovasc. Magn. Reson. 8(3):417-426, 2006, doi: 10.1080/10976640600572889 (tables 5 to 8).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
 * [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).
 * [Nunan 2010] Nunan et al., Pacing Clin. Electrophysiol., 2010, doi: 10.1111/j.1540-8159.2010.02841.x,

@@ -83,7 +83,7 @@ class Physiology:
         h = self.heartbeat
         if h is None or h.gate_ms is None:
             return 0.0, 0.0
-        return 0.0, float(self.rounded(contraction([h.gate_ms / h.rr_ms]))[0])
+        return 0.0, float(self.rounded(contraction([h.gate_ms / h.rr_ms], h.filling))[0])
 
     def rounded(self, state: Any) -> Any:
         """``state`` at the nearest of the steps that are played."""

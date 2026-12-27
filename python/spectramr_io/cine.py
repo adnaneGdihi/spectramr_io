@@ -225,7 +225,7 @@ def acquire_cine(
 
     clock = None if heart is None else Heartbeat(
         heart.rr_ms, heart.start, beats_ms=heart.beats_ms, before=heart.before,
-        strengths=heart.strengths,
+        strengths=heart.strengths, kicks=heart.kicks, filling=heart.filling,
     )  # fmt: skip
 
     def states_at(times: Any) -> tuple[Any, HeartState]:
@@ -246,7 +246,9 @@ def acquire_cine(
         if mode == "prospective":
             share = (heart.gate_ms + share * frames * views * tr_s * 1e3) / heart.rr_ms
         frame_time = share * heart.rr_ms * 1e-3
-        true = physiology.rounded(np.stack([np.zeros(frames), contraction(share)], 1))
+        true = physiology.rounded(
+            np.stack([np.zeros(frames), contraction(share, heart.filling)], 1)
+        )
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
     place = {"offset_mm": offset_mm, "threads": threads}
