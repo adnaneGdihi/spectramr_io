@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a volume scan of blood between moving walls (`vessel_flow(walls=)`) could be wrong for the fastest cells. The range of
+  velocities that its fits hold for paired the speed of one cell with the direction of another, so the fits were used
+  beyond it. Scans with moving walls change; all others keep their bits.
+- Fixed: the flow of a net of vessels (`vessel_net.solve`) and the volume flow through the layers (`volume_flow_ml_s`)
+  differed in their last digits from run to run on a GPU. They are the same to the bit now, and differ from before by the
+  rounding of their sums.
 - Fixed: TF32 and autocast of a training no longer reach the products of `spatial`, `cleanup`, `diffusion` and
   `elastography`. Unguarded, a position on 300 voxels per axis would have been off by up to 0.12 voxels (factors rounded
   as TF32 rounds them), in registration, warps and resampling with a displacement. The gradient of

@@ -92,6 +92,16 @@ def test_what_enters_a_cell_leaves_it_and_the_fork_divides_as_told(device):
     assert flow.carried() == pytest.approx({"trunk": 1.0, "left": 0.7, "right": 0.3})
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_flow_of_a_net_is_the_same_to_the_bit_every_time(device):
+    """Sums without a fixed order on a GPU moved the speeds by 1e-12 from run to run."""
+    of = lambda: solve(fork(), grid(), device, profile="laminar", walls=True)  # noqa: E731
+    first = of()
+    for _ in range(4):
+        again = of()
+        assert torch.equal(again.speed, first.speed) and torch.equal(again.stored, first.stored)
+
+
 def test_free_ends_share_by_area_unless_told():
     assert fork(outflow={}).outflow == pytest.approx({"left": 12.25 / 21.25, "right": 9 / 21.25})
     assert fork().inflow == {"trunk": 1.0} and fork().reference == "trunk"

@@ -357,13 +357,17 @@ class VolumeFlow:
         the area of a cell it is the volume flow through the layer."""
         import torch
 
+        from spectramr_io.vessel_net import summed
+
         size = math.prod(self.shape[1:])
         out = self.unit.new_zeros(len(self.waves_cm_s) * self.shape[0], dtype=torch.float64)
         for part in (self,) if self.wall is None else (self, self.taken()):
             speed = part.velocity(frame)[2].double()
             if part.wall is not None:
                 speed = speed * part.wall.share(part.vessel, frame)
-            out.index_add_(0, part.vessel * self.shape[0] + part.cells // size, speed)
+            row = part.vessel * self.shape[0] + part.cells // size
+            used, of = torch.unique(row, return_inverse=True)
+            out[used] += summed(of)(speed)
         return out.view(-1, self.shape[0])
 
     def moved_mm(

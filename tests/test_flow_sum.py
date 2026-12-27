@@ -18,11 +18,12 @@ DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
 
 
 def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=((0.5, -0.2, 0.1),),
-         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, own=None, b0_hz=30.0, few_hz=None, seed=0):  # fmt: skip
+         venc=1.5, te=4e-3, dwell=1e-5, sigma=None, own=None, fast=0, b0_hz=30.0, few_hz=None, seed=0):  # fmt: skip
     """The arguments of ``summed`` for ``n`` cells in three vessels: a readout along x at ``te`` s, phase
     encodings whose moments grow with ``k``, and an encoding lobe of half a cycle at ``venc`` m/s.
     ``few_hz`` is the off-resonance of 5 of the cells, which cells evenly spaced by number would miss.
-    With ``own`` m/s every cell has a speed of its own in every state."""
+    With ``own`` m/s every cell has a speed of its own in every state; ``fast`` of the cells keep theirs, as on
+    the axis of a vessel, and the others lie at its wall, with a tenth of the speed and of the ``unit``."""
     r, (nz, ny, nx) = np.random.default_rng(seed), matrix
     ky, kz = (v.ravel() for v in np.meshgrid(
         (np.arange(ny) - ny // 2) / fov[1], (np.arange(nz) - nz // 2) / fov[2], indexing="xy"))  # fmt: skip
@@ -34,6 +35,8 @@ def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=(
     where = r.uniform(-0.5, 0.5, (3, n)) * np.array([[0.9], [0.9], [1.0]]) * np.array([fov]).T
     unit = r.normal(size=(3, n))
     unit *= r.uniform(0, 1, n) / np.linalg.norm(unit, axis=0)
+    slow = np.where(np.arange(n) < n - fast, 0.1, 1.0) if fast else np.ones(n)
+    unit *= slow
     weights = (r.normal(size=(2, n)) + 1j * r.normal(size=(2, n))).astype(np.complex64)
     turns, size = r.uniform(-b0_hz, b0_hz, n), r.uniform(0.2, 1.0, n)
     if few_hz is not None:
@@ -54,7 +57,7 @@ def scan(device, *, n=300, matrix=(12, 40, 48), fov=(0.24, 0.24, 0.06), speeds=(
         spread = None if sigma is None else on(sigma * (i + 1) / len(speeds) * r.uniform(0, 1, n))
         some = None if len(speeds) == 1 else on(np.arange(i, nz * ny, len(speeds)))
         held = on(r.uniform(0.5, 2.0, n).astype(np.float32))
-        each = None if own is None else on(r.uniform(-own, own, n))
+        each = None if own is None else on(r.uniform(-own, own, n) * slow)
         states.append(Motion(on(speed), held, some, spread, each))
     lines = lines_of(ky, kz, m1, device)
     geometry = on(np.column_stack([ky, kz])), on(m1), on(where)
@@ -106,6 +109,13 @@ CASES = {
     "beats": {"speeds": BEATS},
     "turbulent": {"speeds": REVERSING, "sigma": 0.5},
     "walls that move": {"speeds": REVERSING, "own": 1.5},
+    "walls that move, a few fast cells": {
+        "speeds": REVERSING,
+        "own": 3.0,
+        "fast": 5,
+        "te": 8e-3,
+        "matrix": (4, 160, 160),
+    },
     "walls and turbulence, venc 20 cm/s": {"speeds": BEATS, "own": 1.0, "sigma": 0.4, "venc": 0.2},
     "a few cells off resonance": {
         "n": 2902,

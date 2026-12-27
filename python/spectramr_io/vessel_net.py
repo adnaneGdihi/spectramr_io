@@ -34,7 +34,17 @@ import numpy as np
 from spectramr_io.vessel_flow import Jet
 from spectramr_io.vessel_path import Path
 
-__all__ = ["Grid", "Lumen", "NetFlow", "VesselNet", "check", "largest_cell_mm", "lumen", "solve"]
+__all__ = [
+    "Grid",
+    "Lumen",
+    "NetFlow",
+    "VesselNet",
+    "check",
+    "largest_cell_mm",
+    "lumen",
+    "solve",
+    "summed",
+]
 
 #: Relative residual at which the flow is solved.
 _TOLERANCE = 1e-10
@@ -373,6 +383,20 @@ def _connected(next_: Any) -> Any:
         label = new
 
 
+def summed(of: Any) -> Any:
+    """``f(v)``: the sums of ``v`` ``(m,)`` over the entries with the same number ``of`` ``(m,)``, from 0 on.
+    ``scatter_add_`` and ``index_add_`` have no fixed order on a GPU, so a flow would differ from run to run."""
+    import torch
+
+    order, count = of.argsort(stable=True), torch.bincount(of)
+    row = of[order]
+    slot = torch.arange(len(of), device=of.device) - (count.cumsum(0) - count)[row]
+    most = int(count.max()) if len(of) else 0
+    member = torch.full((len(count), most), len(of), device=of.device)
+    member[row, slot] = order  # what is not filled takes the 0 behind the last entry
+    return lambda v: torch.cat([v, v.new_zeros(1)])[member].sum(1)
+
+
 def solve(
     net: VesselNet, grid: Grid, device: Any, *, profile: str, name: str = "net", walls: bool = False
 ) -> NetFlow:
@@ -409,7 +433,9 @@ def solve(
     if walls:
         # Every cell keeps its volume a second; the free ends let out that much less.
         leaving = (-source).clamp_min(0.0)
-        total = lambda v: torch.zeros_like(v).scatter_add_(0, piece, v)[piece]  # noqa: E731
+        of = torch.unique(piece, return_inverse=True)[1]
+        add = summed(of)
+        total = lambda v: add(v)[of]  # noqa: E731
         volume = torch.full_like(source, float(size.prod()))
         grown = through(leaving / total(leaving).clamp_min(1e-300) * total(volume) - volume)[
             0
@@ -507,10 +533,10 @@ def _pressure(
     total = gain.sum((0, 1))
     diagonal = torch.where(total > 0, total, 1.0)
     n = int(group.max()) + 1
-    rows = group.expand_as(next_).flatten()
+    beside = (group * n + group[next_]).flatten()
+    pair, of = torch.unique(torch.cat([beside, group * (n + 1)]), return_inverse=True)
     coarse = torch.zeros(n * n, dtype=gain.dtype, device=gain.device)
-    coarse.scatter_add_(0, rows * n + group[next_].flatten(), -gain.flatten())
-    coarse.scatter_add_(0, group * (n + 1), total)
+    coarse[pair] = summed(of)(torch.cat([-gain.flatten(), total]))
     coarse = coarse.view(n, n)
     # A pressure that is constant over a piece drives nothing. These are all the null vectors, and lifting them
     # needs no bound that tells a rounded 0 from a small eigenvalue.
@@ -519,9 +545,10 @@ def _pressure(
     inverse = torch.linalg.inv(coarse + coarse.diagonal().mean() * flat @ flat.T)
     inverse = (inverse + inverse.T) / 2
 
+    to_groups = summed(group)
+
     def better(r: Any) -> Any:
-        down = r.new_zeros(n).scatter_add_(0, group, r)
-        return r / diagonal + (inverse @ down)[group]
+        return r / diagonal + (inverse @ to_groups(r))[group]
 
     x, r = torch.zeros_like(source), source.clone()
     z = better(r)
