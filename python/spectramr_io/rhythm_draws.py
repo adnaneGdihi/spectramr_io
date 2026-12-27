@@ -8,7 +8,13 @@ from dataclasses import replace
 import numpy as np
 
 from spectramr_io import _native
-from spectramr_io.heart_rhythm import SHORTEST_MS, Heartbeat, end_systoles, true_waves
+from spectramr_io.heart_rhythm import (
+    SHORTEST_MS,
+    Heartbeat,
+    end_systoles,
+    expected_stroke,
+    true_waves,
+)
 
 __all__ = ["RHYTHMS", "draw_beats", "draw_triggers"]
 
@@ -30,20 +36,27 @@ def _variable(u: np.ndarray, n: int, given: dict) -> np.ndarray:
 
 #: The options of each rhythm and what they are unless given. ``sdnn_ms`` and ``rmssd_ms``: the short-term
 #: norms of healthy adults by Nunan (2010) as table 6 of Shaffer and Ginsberg 2017
-#: (doi:10.3389/fpubh.2017.00258) lists them. ``stroke``: 23.5 of 52.9 ml in one patient with bigeminy
-#: (Contijoch 2016, doi:10.1161/CIRCEP.115.003520); others there had 0.3 to nearly 1. ``shortest`` and
-#: ``longest`` RR over the mean: 573 and 1228 of 834 ms in 16 patients with atrial fibrillation (van den
-#: Berg 1994, doi:10.1042/cs0860531). ASSUMPTIONS: ``rate`` (ectopic beats per beat), ``coupling`` (their
-#: interval over the regular one), a pause that is always fully compensatory, and in fibrillation beats
-#: that do not depend on each other.
+#: (doi:10.3389/fpubh.2017.00258) lists them. ``stroke``, that of an early beat over a regular one, its short
+#: filling included: 23.5 of 52.9 ml in one patient, others 0.12 to 0.79; ``after_low`` and ``after_high``, the
+#: range of that of the beat after the pause: 0.84 to 1.32 of an interrupted sinus beat in nine patients
+#: (Contijoch 2016, doi:10.1161/CIRCEP.115.003520, table 1). ``shortest`` and ``longest`` RR over the mean: 573 and
+#: 1228 of 834 ms in 16 patients with atrial fibrillation on propranolol (van den Berg 1994,
+#: doi:10.1042/cs0860531, abstract). ASSUMPTIONS: ``rate`` (ectopic beats per beat), ``coupling`` (their interval
+#: over the regular one), a pause that is always fully compensatory, any value of its range alike after it, and in
+#: fibrillation beats that do not depend on each other.
 RHYTHMS: dict[str, dict[str, float]] = {
     "regular": {},
     "variable": {"sdnn_ms": 50.0, "rmssd_ms": 42.0},
     "ectopic": {
         "sdnn_ms": 50.0, "rmssd_ms": 42.0, "rate": 0.15, "coupling": 0.6, "stroke": 23.5 / 52.9,
+        "after_low": 0.84, "after_high": 1.32,
     },
     "atrial_fibrillation": {"shortest": 573 / 834, "longest": 1228 / 834},
 }  # fmt: skip
+
+
+#: The least ``coupling``: a beat earlier than that meets a ventricle too contracted to eject.
+_EARLIEST = 0.58
 
 
 def draw_beats(
@@ -69,10 +82,10 @@ def draw_beats(
         raise ValueError(f"rhythm {rhythm!r}: options must not be negative, got {given}")
     shortest = rr * given.get("shortest", given.get("coupling", 0.5))
     n = before + 2 + math.ceil(duration_s * 1e3 / max(min(shortest, rr), SHORTEST_MS))
-    # Two streams of uniform numbers, so a longer scan changes no beat it already had.
-    first, second = (
+    # Streams of uniform numbers, so a longer scan changes no beat it already had.
+    first, second, third = (
         torch.Generator().manual_seed(_native.derive_seed(int(seed), name, []))
-        for name in ("heart_rhythm", "heart_ectopy")
+        for name in ("heart_rhythm", "heart_ectopy", "heart_pause")
     )
     strengths = np.ones(n)
     if rhythm == "atrial_fibrillation":
@@ -87,10 +100,14 @@ def draw_beats(
         u = torch.special.ndtri(torch.rand(n, generator=first, dtype=torch.float64)).numpy()
         beats = rr + _variable(u, n, given)
         if rhythm == "ectopic":
-            if not (0 < given["coupling"] < 1 and given["rate"] <= 0.5):
+            if not (_EARLIEST <= given["coupling"] < 1 and given["rate"] <= 0.5):
                 raise ValueError(
-                    f"ectopic needs coupling in (0, 1) and rate up to 0.5, got {given}"
+                    f"ectopic needs coupling in [{_EARLIEST}, 1) and rate up to 0.5, got {given}"
                 )
+            low, high = given["after_low"], given["after_high"]
+            if not low <= high:
+                raise ValueError(f"ectopic needs after_low <= after_high, got {low}, {high}")
+            after = low + (high - low) * torch.rand(n, generator=third, dtype=torch.float64).numpy()
             early = torch.rand(n, generator=second, dtype=torch.float64).numpy() < given["rate"]
             i = 1
             while i < n - 1:
@@ -98,7 +115,11 @@ def draw_beats(
                     whole = beats[i] + beats[i + 1]
                     beats[i] = given["coupling"] * rr
                     beats[i + 1] = whole - beats[i]
-                    strengths[i + 1] = given["stroke"]
+                    # The strokes are what the beats eject: what their filling does is in them.
+                    one, pause, last = beats[i] / rr, beats[i + 1] / rr, beats[i - 1] / rr
+                    strengths[i + 1] = given["stroke"] / expected_stroke(one, last)
+                    if i + 2 < n:
+                        strengths[i + 2] = after[i] / expected_stroke(pause, one)
                     i += 1
                 i += 1
     beats = np.maximum(beats, SHORTEST_MS)

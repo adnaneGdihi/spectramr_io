@@ -17,7 +17,7 @@ import numpy as np
 
 __all__ = [
     "END_SYSTOLE", "FILLED", "HeartState", "Heartbeat", "contraction", "end_systoles",
-    "heart_state", "real_times", "true_waves",
+    "expected_stroke", "heart_state", "real_times", "true_waves",
 ]  # fmt: skip
 
 #: Shares of the RR interval of a regular beat: end-systole, and the end of the early filling after it.
@@ -28,13 +28,15 @@ EJECTION = 0.64
 #: refused. Its stroke, an area ratio, is 1.34.
 STRONGEST = 1.5
 #: Change of the time to end-systole with heart rate, ms per beat/min: -1.6 in men, -1.8 in women (Meyer
-#: 2017, doi:10.1371/journal.pone.0179011, table 2, real-time MRI). That a single beat follows the
-#: interval before it by the same slope is an ASSUMPTION.
+#: 2017, doi:10.1371/journal.pone.0179011, table 2, real-time MRI, volunteers at rest pooled). A patient's
+#: ``rr_ms`` is the resting rate, whose systole is END_SYSTOLE of it whatever the rate. That single beats
+#: follow this slope around it, by the interval before them, is an ASSUMPTION.
 SYSTOLE_SLOPE = -1.7
 #: Change of the ejection of a beat with the logarithm of the interval before it and of the one before
-#: that: peak ejection velocity in atrial fibrillation with normal ventricles (Ko 2005,
-#: doi:10.3346/jkms.2005.20.1.20). ASSUMPTIONS: stroke volume follows alike, the logarithm is natural
-#: (the paper does not say) and the two effects add.
+#: that: slopes of the peak ejection velocity in atrial fibrillation with normal ventricles, over that velocity
+#: at an interval of 1 s (Ko 2005, doi:10.3346/jkms.2005.20.1.20). ASSUMPTIONS: stroke volume follows alike,
+#: the same share holds around another resting interval, the logarithm is natural (the paper does not say) and the
+#: two effects add.
 INTERVAL_FORCE = (0.33, -0.15)
 #: Shortest RR interval that is accepted, ms, and the most of a beat that its systole may take.
 SHORTEST_MS, LONGEST_SYSTOLE = 250.0, 0.8
@@ -51,8 +53,8 @@ class Heartbeat:
     beat, multiply its stroke volume (an ectopic beat ejects less than its filling allows). A scan
     longer than the list is refused.
 
-    ``triggers_s``, seconds after the start of the scan, are the R waves the scanner detects; None is
-    every true one from the start on.
+    ``triggers_s``, seconds after the start of the scan and none before it, are the R waves the scanner detects;
+    None is every true one from the start on.
 
     A regular gated heart does not play the wait for the next R wave, and breathing goes on by played
     time. With ``beats_ms`` or ``triggers_s`` the waits count: :func:`real_times` is the clock."""
@@ -93,6 +95,8 @@ class Heartbeat:
             all(map(math.isfinite, waves)) and all(b > a for a, b in pairwise(waves))
         ):
             raise ValueError(f"triggers_s must rise, got {waves}")
+        if waves and waves[0] < 0:
+            raise ValueError(f"triggers_s start with the scan, at 0 or later, got {waves[0]}")
         if beats:
             _beats(self)  # refuses a beat that cannot be drawn
 
@@ -164,6 +168,12 @@ def _beats(h: Heartbeat) -> dict[str, np.ndarray]:
         "waves": waves, "rr": rr, "systole": systole, "start": start, "peak": peak,
         "stroke": stroke,
     }  # fmt: skip
+
+
+def expected_stroke(last: float, before: float) -> float:
+    """The stroke of a beat over that of a regular one, after an interval of ``last`` and one of
+    ``before`` it, over the regular interval."""
+    return 1 + INTERVAL_FORCE[0] * math.log(last) + INTERVAL_FORCE[1] * math.log(before)
 
 
 def _at(times: np.ndarray, h: Heartbeat) -> HeartState:

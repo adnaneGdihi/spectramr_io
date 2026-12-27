@@ -115,12 +115,24 @@ def test_the_drawn_rhythms_have_their_published_spread():
     assert wild.min() >= 926 * 573 / 834 - 1e-9 and wild.max() <= 926 * 1228 / 834 + 1e-9
     assert abs(np.corrcoef(wild[1:], wild[:-1])[0, 1]) < 0.05
     h = draw_beats(base, "ectopic", 5, 6000.0, sdnn_ms=0.0)
-    early = np.flatnonzero(np.asarray(h.strengths) < 1)
     pairs = np.asarray(h.beats_ms)
-    np.testing.assert_allclose(pairs[early - 1], 0.6 * 926)
+    early = np.flatnonzero(np.isclose(pairs[:-2], 0.6 * 926)) + 1
+    assert len(early) > 500
     np.testing.assert_allclose(pairs[early - 1] + pairs[early], 2 * 926)
+    # What an early beat ejects and the one after its pause, as measured: their filling is in it.
     stroke = hr._beats(h)["stroke"]
-    assert stroke[early].mean() < 0.5 and stroke[early].max() < 0.5
+    np.testing.assert_allclose(stroke[early], 23.5 / 52.9)
+    after = stroke[early + 1]
+    assert after.min() >= 0.84 - 1e-9 and after.max() <= 1.32 + 1e-9
+    assert after.mean() == pytest.approx(1.08, abs=0.02) and after.std() > 0.1
+
+
+def test_an_early_beat_can_come_no_earlier_than_the_ventricle_can_eject():
+    for coupling in (0.58, 0.95):
+        for seed in range(40):
+            draw_beats(pm.Heartbeat(450.0 + 25 * seed), "ectopic", seed, 300.0, coupling=coupling)
+    with pytest.raises(ValueError, match="coupling in"):
+        draw_beats(pm.Heartbeat(900.0), "ectopic", 1, 30.0, coupling=0.4)
 
 
 def test_a_longer_scan_keeps_its_beats_and_seeds_are_apart():
@@ -169,8 +181,8 @@ def test_no_drawn_rhythm_reaches_the_strongest_contraction_and_beyond_it_is_refu
             if not h.regular:
                 most[name] = max(most.get(name, 0), hr._beats(h)["peak"].max())
     assert most["variable"] < 1.15 and most["atrial_fibrillation"] < 1.3
-    assert 1.1 < most["ectopic"] < 1.45 < hr.STRONGEST
-    assert (1 - (1 - 0.36 * hr.STRONGEST) ** 2) / (1 - 0.64**2) == pytest.approx(1.335, abs=1e-3)
+    assert 1.4 < most["ectopic"] < 1.48 < hr.STRONGEST
+    assert pytest.approx(1.335, abs=1e-3) == (1 - (1 - 0.36 * hr.STRONGEST) ** 2) / (1 - 0.64**2)
     with pytest.raises(ValueError, match=r"beat 1 after intervals of 900 and 300 ms"):
         pm.Heartbeat(900.0, beats_ms=(300.0, 3000.0, 900.0))
 
@@ -182,6 +194,7 @@ def test_no_drawn_rhythm_reaches_the_strongest_contraction_and_beyond_it_is_refu
         (lambda: pm.Heartbeat(900.0, beats_ms=(900.0,), before=1), "before"),
         (lambda: pm.Heartbeat(900.0, beats_ms=(900.0,), strengths=(1.0, 1.0)), "strengths"),
         (lambda: pm.Heartbeat(900.0, triggers_s=(1.0, 0.5)), "triggers_s"),
+        (lambda: pm.Heartbeat(900.0, triggers_s=(-1.7, 0.5)), "at 0 or later"),
         (lambda: pm.heart_state([5.0], pm.Heartbeat(900.0, beats_ms=(900.0,)), 0.01), "covers"),
         (lambda: draw_beats(pm.Heartbeat(900.0), "flutter", 0, 5.0), "flutter"),
         (lambda: draw_beats(pm.Heartbeat(900.0), "variable", 0, 5.0, rate=0.1), "rate"),

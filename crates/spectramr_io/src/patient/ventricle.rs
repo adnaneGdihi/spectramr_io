@@ -2,25 +2,18 @@
 //! it contracts for an ejection fraction, the territory of an infarct that moves less, and the volumes
 //! that follow. Without a [`Function`] the heart is that of `super::heart` alone.
 //!
-//! In a plane at height `z` the cavity is `r^2 <= (e0 + e1 w)^2 (1 - z^2/li^2)` and the wall reaches
-//! `r^2 <= ((e0 + e1 w)^2 + a0 + a1 w) (1 - z^2/lo^2)`; `w(angle, z)` is 1 in the region and falls to 0
-//! by a cosine around it. So the section of the wall over any angle is that of its two materials.
+//! The two shapes and how one passes into the other are in `super::wall`.
 
 use super::draw::{Rec, Record, floats, put};
-use super::heart::{EJECTION, LENGTH, SHORTENING};
-use super::shape::Con;
+use super::heart::{EJECTION, LENGTH, LESION, SHORTENING};
+use super::wall::{Moving, Shape, Ventricle};
 use super::{Spec, refuse};
 use crate::core::error::Result;
-use std::f64::consts::PI;
 
-/// Height over which a region still moves as its centre, and the taper after it, mm.
-const REACH: [f64; 2] = [30.0, 15.0];
 /// The strongest contraction, over that of the healthy ventricle: the cavity radius falls to 0.46.
 const MOST: f64 = 1.5;
 /// Thickness of a chronic scar over that of the wall, unless given (an assumption).
 const SCAR: f64 = 0.6;
-/// Simpson intervals over half the ventricle.
-const STEPS: usize = 256;
 
 /// Contraction of an infarcted wall over that of the rest: 1 moves normally, 0 rests, below 0 bulges.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,83 +57,14 @@ impl Region {
             Motion::Graded => 1.0 - self.depth,
         }
     }
-}
 
-/// The ventricle at one phase, mm.
-#[derive(Clone, Copy, Debug)]
-pub struct Ventricle {
-    pub inner: [f64; 2],
-    pub section: [f64; 2],
-    pub half_lengths: [f64; 2],
-    window: [f64; 3],
-}
-
-/// 1 up to `flat`, then a cosine to 0 over `taper`.
-fn window(d: f64, flat: f64, taper: f64) -> f64 {
-    match d {
-        d if d <= flat => 1.0,
-        d if d >= flat + taper => 0.0,
-        d => 0.5 * (1.0 + (PI * (d - flat) / taper).cos()),
-    }
-}
-
-impl Ventricle {
-    /// Coefficients of `(1, w, w^2)` of the squared radius in the plane through the centre.
-    fn square(&self, outer: bool) -> [f64; 3] {
-        let ([e0, e1], [a0, a1]) = (self.inner, self.section);
-        let on = if outer { 1.0 } else { 0.0 };
-        [e0 * e0 + on * a0, 2.0 * e0 * e1 + on * a1, e1 * e1]
-    }
-
-    /// The cavity, or with `outer` everything within the wall, in the plane `dz` mm above `c`.
-    pub fn solid(&self, c: [f64; 3], dz: f64, outer: bool) -> Con {
-        let [q0, q1, q2] = self.square(outer);
-        let high = window(dz.abs(), REACH[0], REACH[1]);
-        Con::Wall {
-            c,
-            az: self.half_lengths[usize::from(outer)],
-            square: [q0, q1 * high, q2 * high * high],
-            window: self.window,
-        }
-    }
-
-    /// Area in mm^2 of the plane `dz` mm above the centre.
-    pub fn area(&self, dz: f64, outer: bool) -> f64 {
-        let left = 1.0 - (dz / self.half_lengths[usize::from(outer)]).powi(2);
-        if left <= 0.0 {
-            return 0.0;
-        }
-        let [q0, q1, q2] = self.square(outer);
-        let [_, half, border] = self.window;
-        let high = window(dz.abs(), REACH[0], REACH[1]);
-        // The integrals over the angle of w and of w^2: the taper's means are 1/2 and 3/8.
-        let one = (2.0 * half + border) * high;
-        let two = (2.0 * half + 0.75 * border) * high * high;
-        0.5 * left * (2.0 * PI * q0 + q1 * one + q2 * two)
-    }
-
-    /// Volume in ml.
-    pub fn volume(&self, outer: bool) -> f64 {
-        let end = self.half_lengths[usize::from(outer)];
-        let h = end / STEPS as f64;
-        let sum: f64 = (0..=STEPS)
-            .map(|i| {
-                let w = match i {
-                    0 | STEPS => 1.0,
-                    i => 2.0 + 2.0 * (i % 2) as f64,
-                };
-                w * self.area(i as f64 * h, outer)
-            })
-            .sum();
-        2.0 * sum * h / 3.0 * 1e-3
-    }
-
-    /// Radii in the region's middle, or away from it.
-    pub fn radii(&self, region: bool) -> [f64; 2] {
-        let w = if region { 1.0 } else { 0.0 };
-        let inner = self.inner[0] + w * self.inner[1];
-        let outer = (inner * inner + self.section[0] + w * self.section[1]).sqrt();
-        [inner, outer]
+    /// Half the height in mm that the lesion, oedema included, holds in the wall at rest: where the
+    /// ellipsoid that `super::heart` paints it with leaves the wall's inner surface.
+    fn height(&self, inner: f64, outer: f64, long: f64) -> f64 {
+        let share = if self.chronic { self.depth } else { 1.0 };
+        let radius = inner + share * (outer - inner);
+        let fall = (outer / LESION).powi(2) - (inner / long).powi(2);
+        ((radius * radius - inner * inner) / fall).sqrt().min(long)
     }
 }
 
@@ -232,33 +156,47 @@ impl Beating {
         Ok(b)
     }
 
+    /// The shape at the contraction `g` of a ventricle whose cavity rests at the radius `own`: that of
+    /// the healthy one, or of one as thin as a scar.
+    fn shape(&self, g: f64, own: f64) -> Shape {
+        let (r, whole) = (self.rest, (self.rest + self.wall).powi(2));
+        let narrow = 1.0 + (EJECTION - 1.0) * g;
+        let grown = 1.0 + SHORTENING * g;
+        // The healthy wall keeps its volume as the ventricle shortens.
+        let short = self.long / grown;
+        let (inner, section) = (r * narrow, (whole - r * r) * grown);
+        let muscle = whole * (self.long + self.wall) - r * r * self.long;
+        let long = (muscle + inner * inner * short) / (inner * inner + section);
+        Shape {
+            inner: own * narrow,
+            section: (whole - own * own) * grown,
+            half_lengths: [short, long],
+        }
+    }
+
     /// At the contraction `beat`, 0 at end-diastole and 1 at end-systole.
     pub fn at(&self, beat: f64) -> Ventricle {
         let g = self.gain * beat;
-        let narrow = |radius: f64, part: f64| radius * (1.0 + (EJECTION - 1.0) * g * part);
-        let grown = |area: f64, part: f64| area * (1.0 + SHORTENING * g * part);
-        let (r, h) = (self.rest, self.wall);
-        let whole = (r + h).powi(2);
-        let (inner, section) = (narrow(r, 1.0), grown(whole - r * r, 1.0));
-        let (mut e1, mut a1, mut window) = (0.0, 0.0, [0.0, 0.0, 1.0]);
-        if let Some((at, f)) = self.region {
-            let part = at.part(&f);
+        let region = self.region.map(|(at, f)| {
             let thick = if at.chronic { f.scar } else { 1.0 };
             // The scar thins from the inside: the outer surface keeps its place at rest.
-            let own = r + h * (1.0 - thick);
-            e1 = narrow(own, part) - inner;
-            a1 = grown(whole - own * own, part) - section;
-            window = [at.mid, at.half, f.border_deg.to_radians()];
-        }
-        // The healthy wall keeps its volume as the ventricle shortens.
-        let short = self.long / (1.0 + SHORTENING * g);
-        let muscle = whole * (self.long + h) - r * r * self.long;
-        let long = (muscle + inner * inner * short) / (inner * inner + section);
+            let own = self.rest + self.wall * (1.0 - thick);
+            let (outer, border) = (self.rest + self.wall, f.border_deg.to_radians());
+            Moving {
+                rest: self.shape(0.0, own),
+                full: self.shape(g, own),
+                part: at.part(&f),
+                window: [at.mid, at.half, border],
+                // Along the ventricle the border is as wide as around it, in the middle of the wall.
+                reach: [
+                    at.height(own, outer, self.long),
+                    border * (self.rest + 0.5 * self.wall),
+                ],
+            }
+        });
         Ventricle {
-            inner: [inner, e1],
-            section: [section, a1],
-            half_lengths: [short, long],
-            window,
+            healthy: self.shape(g, self.rest),
+            region,
         }
     }
 
@@ -276,10 +214,12 @@ impl Beating {
         let (now, rest) = (self.at(beat), self.at(0.0));
         let mut out = Record::new();
         let of = |v: &Ventricle| {
+            let full = v.region.map_or(v.healthy, |m| m.full);
             let mut r = Record::new();
-            put(&mut r, "inner_mm", floats(&v.inner));
-            put(&mut r, "section_mm2", floats(&v.section));
-            put(&mut r, "half_lengths_mm", floats(&v.half_lengths));
+            put(&mut r, "inner_mm", floats(&[v.healthy.inner, full.inner]));
+            let sections = [v.healthy.section, full.section];
+            put(&mut r, "section_mm2", floats(&sections));
+            put(&mut r, "half_lengths_mm", floats(&v.healthy.half_lengths));
             put(&mut r, "volume_ml", Rec::F(v.volume(false)));
             let muscle = v.volume(true) - v.volume(false);
             put(&mut r, "wall_ml", Rec::F(muscle));
@@ -300,10 +240,11 @@ impl Beating {
             Rec::F(self.at(1.0).volume(false)),
         );
         put(&mut out, "stroke_share", Rec::F(self.stroke() / self.usual));
-        let motion = self.region.map_or(1.0, |(at, f)| at.part(&f));
-        put(&mut out, "wall_motion", Rec::F(motion));
-        put(&mut out, "window", floats(&now.window));
-        put(&mut out, "reach_mm", floats(&REACH));
+        let whole = (1.0, [0.0, 0.0, 1.0], [0.0, 1.0]);
+        let (part, window, reach) = now.region.map_or(whole, |m| (m.part, m.window, m.reach));
+        put(&mut out, "wall_motion", Rec::F(part));
+        put(&mut out, "window", floats(&window));
+        put(&mut out, "reach_mm", floats(&reach));
         put(&mut out, "rest", of(&rest));
         put(&mut out, "now", of(&now));
         out
