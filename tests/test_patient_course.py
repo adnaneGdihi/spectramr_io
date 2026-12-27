@@ -103,7 +103,7 @@ def test_an_infarct_falls_pseudonormalises_and_cavitates():
     zero, day, ten, late = pc.course(maps, [0, 1, 10, 180], kind="stroke", seed=5)
     core = zero.lesion > 0.99
     host = maps.adc[core]
-    assert core.sum() > 200 and torch.allclose(zero.adc, maps.adc) and maps.lesion.sum() == 0
+    assert core.sum() > 150 and torch.allclose(zero.adc, maps.adc) and maps.lesion.sum() == 0
     assert float((day.adc[core] / host).median()) == pytest.approx(0.58, rel=0.01)
     assert float((ten.adc[core] / host).median()) == pytest.approx(1.0, rel=0.01)
     assert float((ten.t2_ms[core] / maps.t2_ms[core]).median()) == pytest.approx(1.55, rel=0.01)
@@ -158,3 +158,16 @@ def test_cuda_matches_the_cpu(kind):
     assert b.t2_ms.is_cuda
     torch.testing.assert_close(a.t2_ms, b.t2_ms.cpu(), rtol=1e-3, atol=1e-2)
     assert float((a.labels != b.labels.cpu()).float().mean()) < 1e-3
+
+
+def test_the_radius_of_a_stroke_is_not_a_draw_of_the_next_patient(monkeypatch):
+    radii, shape = [], pc.irregular_mask
+    monkeypatch.setattr(
+        pc, "irregular_mask", lambda m, site, r, **kw: radii.append(r) or shape(m, site, r, **kw)
+    )
+    maps = healthy()
+    for seed in range(3):
+        pc.course(maps, (1.0,), kind="stroke", seed=seed)
+    first = [torch.rand((), generator=torch.Generator().manual_seed(s)).item() for s in range(5)]
+    assert len(set(radii)) == 3 and all(10.0 <= r <= 25.0 for r in radii)
+    assert not {round(10.0 + 15.0 * u, 4) for u in first} & {round(r, 4) for r in radii}

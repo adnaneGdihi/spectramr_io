@@ -7,7 +7,7 @@ density is weighed by the result and the sequence is played by ``scanner_twin.pl
 noise, off-resonance and gradient errors.
 
 The ``.seq`` file holds the readout alone: the train is not in it and must fit the idle time of the
-repetition. Model and assumptions: ``docs/saturation-twin.md``.
+repetition. The head may lie elsewhere in every image (``poses``). Model and assumptions: ``docs/saturation-twin.md``.
 """
 
 from __future__ import annotations
@@ -16,10 +16,16 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from spectramr_io import _native, dispatch
-from spectramr_io.saturation_check import check_patient, check_saturation, native_spec
+from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io.saturation_check import (
+    check_patient,
+    check_poses,
+    check_saturation,
+    native_spec,
+)
 from spectramr_io.saturation_entries import PREPARE
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
+from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, _convert, _object, object_coils, play
 from spectramr_io.sequence_encoding import played_kspace
 from spectramr_io.tissue_pools import TissuePools
@@ -44,7 +50,9 @@ class SaturationScan:
     the steady state of a single pool without saturation (gradient echo) or over equilibrium (echo
     planar), mean over the protons of a voxel. ``noise_std`` float64 ``(image, ny)`` is the noise
     level of each line as ``Played.noise_std``, per real and imaginary part: what ``noise_seed`` draws
-    from, given without a seed too, 0 on lines not read."""
+    from, given without a seed too, 0 on lines not read. ``motion`` float64 ``(image, 3)`` is the pose
+    of the head in each image: tx, ty (mm) and rz (degrees). ``weight`` and ``bound_fraction`` are those
+    of the head at rest, the pose of ``maps``."""
 
     kspace: Any
     sampled: Any
@@ -56,21 +64,47 @@ class SaturationScan:
     record: dict
     noise_std: Any
     simulated: bool = True
+    motion: Any = None
 
 
 def prepared(
     maps: Any, pools: TissuePools, scanner: ScannerCondition, train: SaturationTrain,
     images: Sequence[tuple[float, float]], *, tr_ms: float, flip_deg: float, steady: bool,
-    threads: int | None = None,
+    poses: Any = None, threads: int | None = None,
 ) -> Any:  # fmt: skip
     """The weight ``(image, h, w)`` on the object grid of ``images`` ``(offset ppm, b1 uT)``: water
     magnetisation before the excitation. ``steady``: each image in its steady state of ``tr_ms``, over
-    that of a single pool without saturation; else one after the other from equilibrium, over it."""
+    that of a single pool without saturation; else one after the other from equilibrium, over it.
+    ``poses`` is the ``(tx mm, ty mm, rz deg)`` of each image: B0 and B1+ stay with the scanner, so a cell
+    is saturated and excited by those of the place it lies at in each image, and the state it leaves goes
+    on into the next."""
+    import numpy as np
+    import torch
+
+    poses = check_poses(poses, len(images))
     check_patient(maps, pools, scanner)
     t1, t2, pd, _, ppm, b0, b1 = _object(maps, scanner)
+    varies = any(isinstance(v, torch.Tensor) for v in (scanner.b0_hz, scanner.b1_scale))
+    fields = None
+    if varies and poses.any():
+        matrix = tuple(n // maps.oversample for n in pd.shape)
+        where = positions(tuple(pd.shape), matrix, maps.fov_mm, device=pd.device)
+        grid = (maps.oversample, matrix, maps.fov_mm, 1, 1, float(maps.slice_mm), 0.0)
+        distinct, fields = np.unique(poses, axis=0, return_inverse=True)
+        fields = [int(i) for i in fields.reshape(-1)]
+        moves = [
+            (scanner_errors.rotation((0.0, 0.0, rz)), np.array([tx, ty, 0.0]))
+            for tx, ty, rz in distinct
+        ]
+        still = torch.stack((b0, b1))
+        seen = scanner_errors.moved_fields(still[:, None], where, moves, grid)
+        # At rest the fields are those given, without the rounding of interpolation.
+        for i in np.flatnonzero(~distinct.any(1)):
+            seen[i] = still
+        b0, b1 = seen.unbind(1)
     spec = native_spec(
         maps.field_t, pools.solutes, pools.lineshape, pools.bound_t1_ms, train, images, tr_ms,
-        flip_deg, steady,
+        flip_deg, steady, fields,
     )  # fmt: skip
     return dispatch.op(
         PREPARE, t1, t2, pd, ppm, b0, b1, pools.by_line(), spec=spec, threads=threads
@@ -92,8 +126,8 @@ def _played(run: Any, maps: Any, weight: Any, scanner: ScannerCondition, seed: i
 
 def _acquire(
     maps: Any, pools: TissuePools, scanner: ScannerCondition, train: SaturationTrain,
-    readout: Readout, noise_seed: int | None, kind: str, threads: int | None, options: dict,
-    **offsets: Any,
+    readout: Readout, noise_seed: int | None, poses: Any, kind: str, threads: int | None,
+    options: dict, **offsets: Any,
 ) -> SaturationScan:  # fmt: skip
     import numpy as np
     import torch
@@ -101,13 +135,14 @@ def _acquire(
 
     code, images = check_saturation(
         maps=maps, pools=pools, scanner=scanner, train=train, readout=readout, noise_seed=noise_seed,
-        **offsets, **options,
+        poses=poses, **offsets, **options,
     )  # fmt: skip
+    poses = check_poses(poses, len(images))
     events = code.sequence.timeline()
     ny, nx = (int(n) for n in readout.matrix)
     weight = prepared(
         maps, pools, scanner, train, images, tr_ms=readout.tr_ms, flip_deg=readout.flip_deg,
-        steady=readout.steady, threads=threads,
+        steady=readout.steady, poses=poses, threads=threads,
     )  # fmt: skip
     of_readout = [int(np.rint(e.k[0, 1] * maps.fov_mm[0] * 1e-3)) + ny // 2 for e in events]
     wanted = None if readout.lines is None else {int(v) for v in readout.lines}
@@ -124,7 +159,8 @@ def _acquire(
         seed = (
             None if noise_seed is None else _native.derive_seed(noise_seed, "saturation_scan", [e])
         )
-        out = _played(run, maps, w, fixed, seed)
+        there = scanner_errors.held_at(fixed, code.sequence, poses[e].tolist())
+        out = _played(run, maps, w, there, seed)
         grid, sampled = played_kspace(out.signal, code, (ny, nx), maps.fov_mm)
         kspace.append(grid)
         levels[e, of_readout] = out.noise_std
@@ -142,39 +178,40 @@ def _acquire(
         "simulated": "SIMULATED", "kind": kind, "train": asdict(train),
         "readout": {**asdict(readout), "lines": None if wanted is None else sorted(wanted)},
         "images": [list(v) for v in images], "noise_seed": noise_seed, "pools": pools.record,
-        "field_t": float(maps.field_t), "lineshape": pools.lineshape,
+        "field_t": float(maps.field_t), "lineshape": pools.lineshape, "poses": poses.tolist(),
     }  # fmt: skip
     return SaturationScan(
         kspace=series, sampled=sampled, weight=over(weight), coil_maps=coils, record=record,
         offsets_ppm=torch.tensor([o for o, _ in images], dtype=torch.float32, device=series.device),
         b1_ut=tuple(a for _, a in images), bound_fraction=over(pools.bound_fraction[None])[0],
-        noise_std=levels,
+        noise_std=levels, motion=poses,
     )  # fmt: skip
 
 
 def acquire_mt(
     maps: Any, pools: TissuePools, scanner: ScannerCondition, *, train: SaturationTrain,
-    offset_hz: float, readout: Readout, noise_seed: int | None, threads: int | None = None,
-    **options: Any,
+    offset_hz: float, readout: Readout, noise_seed: int | None, poses: Any = None,
+    threads: int | None = None, **options: Any,
 ) -> SaturationScan:  # fmt: skip
     """Two images, without and with ``train`` at ``offset_hz`` from the nominal water line: the pair the
-    magnetisation transfer ratio is formed of. ``options`` are those of ``play`` (``t2_prime_ms``,
+    magnetisation transfer ratio is formed of. ``poses`` ``(2, 3)`` moves the head between them: tx, ty
+    (mm) and rz (degrees) of each image, as ``functional_nuisance.draw_poses`` gives them. ``options`` are those of ``play`` (``t2_prime_ms``,
     ``min_amplitude``, ``method``)."""
     return _acquire(
-        maps, pools, scanner, train, readout, noise_seed, "magnetisation_transfer", threads, options,
-        offset_hz=offset_hz,
+        maps, pools, scanner, train, readout, noise_seed, poses, "magnetisation_transfer", threads,
+        options, offset_hz=offset_hz,
     )  # fmt: skip
 
 
 def acquire_cest(
     maps: Any, pools: TissuePools, scanner: ScannerCondition, *, train: SaturationTrain,
     offsets_ppm: Sequence[float], readout: Readout, noise_seed: int | None,
-    threads: int | None = None, **options: Any,
+    poses: Any = None, threads: int | None = None, **options: Any,
 ) -> SaturationScan:  # fmt: skip
     """One image per entry of ``offsets_ppm``, in that order, ``train`` at that offset from the nominal
     water line. Include one far from water (100 ppm or more) as the reference of the Z-spectrum.
-    ``options`` as :func:`acquire_mt`."""
+    ``poses`` ``(image, 3)`` and ``options`` as :func:`acquire_mt`."""
     return _acquire(
-        maps, pools, scanner, train, readout, noise_seed, "cest", threads, options,
+        maps, pools, scanner, train, readout, noise_seed, poses, "cest", threads, options,
         offsets_ppm=offsets_ppm,
     )  # fmt: skip

@@ -13,6 +13,7 @@ from functools import partial
 from itertools import pairwise
 from typing import Any
 
+from spectramr_io import _native
 from spectramr_io import patient_treatments as treatments
 from spectramr_io.heterogeneous_growth import (
     HeterogeneousGrowth,
@@ -175,7 +176,8 @@ def _stroke(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[Tissu
     region = maps.lesion >= 0.5
     if not bool(region.any()):
         site = random_site(maps, seed, "white_matter", "cortical_grey")
-        g = torch.Generator().manual_seed((int(seed) + 1) % 2**63)
+        # Derived: the site of the patient with seed + 1 is drawn from that number itself.
+        g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "stroke_radius", []))
         radius = 10.0 + 15.0 * float(torch.rand((), generator=g))
         nx = maps.pd.shape[-1]
         side = torch.arange(nx, device=maps.pd.device) >= nx // 2

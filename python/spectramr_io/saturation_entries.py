@@ -17,7 +17,8 @@ PREPARE = "saturation:prepare"
 
 
 def _flat(tensors: tuple[Any, ...]) -> tuple[list[Any], Any]:
-    """t1_ms, t2_ms, pd, ppm, b0_hz, b1_scale and the pool rows, one cell after the other."""
+    """t1_ms, t2_ms, pd, ppm, b0_hz, b1_scale and the pool rows, one cell after the other; the two
+    fields may have a first dimension, the rows that ``spec`` gives to its images."""
     flat = [resolved(t.detach()).contiguous().flatten() for t in tensors]
     return flat[:-1], flat[-1]
 

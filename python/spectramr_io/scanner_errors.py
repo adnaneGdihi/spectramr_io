@@ -25,6 +25,7 @@ __all__ = [
     "ScannerErrors",
     "excitations",
     "field_at",
+    "held_at",
     "moved_fields",
     "profile_scales",
 ]
@@ -166,6 +167,19 @@ def poses(motion: Motion | None, seq: Any) -> tuple[list[tuple[Any, Any]], list[
     distinct, index = np.unique(table, axis=0, return_inverse=True)
     out = [(rotation(v[3:]), v[:3]) for v in distinct]
     return out, [int(i) for i in index.reshape(-1)]
+
+
+def held_at(scanner: Any, seq: Any, pose: Sequence[float]) -> Any:
+    """``scanner`` for a play of ``seq`` with the object at ``pose``, ``(tx mm, ty mm, rz deg)``,
+    throughout. At rest it is ``scanner`` itself."""
+    import numpy as np
+
+    if not any(pose):
+        return scanner
+    n = excitations(seq)
+    motion = Motion(np.tile([pose[0], pose[1], 0.0], (n, 1)), np.tile([0.0, 0.0, pose[2]], (n, 1)))
+    errors = ScannerErrors() if scanner.errors is None else scanner.errors
+    return replace(scanner, errors=replace(errors, motion=motion))
 
 
 def turns(motion: Motion | None) -> str | None:
