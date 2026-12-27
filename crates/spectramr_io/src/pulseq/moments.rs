@@ -24,6 +24,9 @@ const GAUSS: [(f64, f64); 4] = [
 /// Time constants after which a term has decayed (e^-14 is below 1e-6).
 const SETTLED: f64 = 14.0;
 
+/// Times in seconds, and at each the lag of every time constant on x, y and z.
+type Lags = (Vec<f64>, Vec<Vec<[f64; 3]>>);
+
 /// The running moment of one axis: a quadratic and one exponential per eddy term in every piece.
 struct Curve {
     /// `(amplitude, tau)` of the eddy terms that are not 0.
@@ -99,11 +102,7 @@ impl Curve {
 /// Per pulse centre of `s`, and once more as long after the last as that is after the one before: the time in
 /// seconds since the first, and the lag of every time constant of `tau_s` on x, y and z (Hz/m), `int G' exp(-(t - t') /
 /// tau) dt'` of the gradients as they come `delay_s` late.
-pub fn lags(
-    s: &Sequence,
-    delay_s: [f64; 3],
-    tau_s: &[f64],
-) -> Result<(Vec<f64>, Vec<Vec<[f64; 3]>>)> {
+pub fn lags(s: &Sequence, delay_s: [f64; 3], tau_s: &[f64]) -> Result<Lags> {
     let errors = Gradients {
         delay_s,
         eddy: tau_s.iter().map(|&t| (0.5, t)).collect(),
