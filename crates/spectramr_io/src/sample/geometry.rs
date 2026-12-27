@@ -13,6 +13,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
+pub use super::super::core::geometry::spacing;
 use super::super::core::orientation::jacobi_tol;
 
 pub const IDENTITY: Affine = [
@@ -21,10 +22,6 @@ pub const IDENTITY: Affine = [
     [0.0, 0.0, 1.0, 0.0],
     [0.0, 0.0, 0.0, 1.0],
 ];
-
-pub fn spacing(a: &Affine) -> [f64; 3] {
-    [0, 1, 2].map(|j| ((a[0][j] * a[0][j] + a[1][j] * a[1][j]) + a[2][j] * a[2][j]).sqrt())
-}
 
 pub fn origin(a: &Affine) -> [f64; 3] {
     [a[0][3], a[1][3], a[2][3]]

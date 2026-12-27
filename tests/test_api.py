@@ -29,6 +29,9 @@ def test_names_are_reachable_from_the_package_root():
         ("a.mha", "metaimage"),
         ("a.gipl.gz", "gipl"),
         ("a.dat", "twix"),
+        ("scan/5/fid", "bruker"),
+        ("scan/5/rawdata.job0", "bruker"),
+        ("scan/5/pdata/1/2dseq", "bruker_2dseq"),
     ],
 )
 def test_detect_format(name, fmt):

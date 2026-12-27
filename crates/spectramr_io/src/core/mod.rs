@@ -7,6 +7,12 @@ pub mod base64;
 pub mod body;
 #[cfg(test)]
 mod body_tests;
+pub mod bruker;
+mod bruker_attrs;
+mod bruker_geometry;
+pub mod bruker_image;
+mod bruker_layout;
+mod bruker_order;
 pub mod cast_kernel;
 pub mod cfl;
 pub mod cifti;
@@ -110,6 +116,8 @@ mod metaimage_header;
 mod metaimage_tests;
 
 mod jpeg_markers;
+mod jcampdx;
+mod jcampdx_values;
 pub mod jpeg_read;
 mod le;
 pub mod limits;
@@ -156,6 +164,7 @@ mod nrrd_header;
 mod nrrd_tests;
 pub mod orientation;
 pub mod pil_resize;
+pub mod plane_stack;
 pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
@@ -187,6 +196,7 @@ pub mod py_float;
 pub mod py_json;
 mod py_parse;
 pub mod pyrepr;
+mod raw_vectors;
 pub mod read_cache;
 pub mod read_cache_ahead;
 #[cfg(test)]
