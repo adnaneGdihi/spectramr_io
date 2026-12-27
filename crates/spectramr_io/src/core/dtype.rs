@@ -177,12 +177,16 @@ mod sealed {
     sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [f64; 2]);
     // The data plane's element types: every bit pattern is a valid value of each.
     sample!(
-        num_complex::Complex<f32>,
-        num_complex::Complex<f64>,
         super::super::half::F16,
         super::super::half::BF16,
         super::BoolByte
     );
+    // Two of `T`, without padding.
+    impl<T: super::Sample> Sealed for num_complex::Complex<T> {}
+    impl<T: super::Sample> super::Sample for num_complex::Complex<T> {}
+    // An element of `N` bytes whatever its dtype, as the byte movers copy it.
+    impl<const N: usize> Sealed for [u8; N] {}
+    impl<const N: usize> super::Sample for [u8; N] {}
 }
 
 /// `bytes` as `n` values of `T`, read-only (the twin of [`cast_mut`]).

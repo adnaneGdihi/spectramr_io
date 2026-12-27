@@ -31,6 +31,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `functional_values`: published sizes of a functional experiment from 0.5 to 7 T with their sources, and the
   options that use them: `amplitude_per_s="published"`, `amplitude_spread`, `r2_prime="published"` and
   `Nuisance.published`. `PhysiologicalNoise` makes the temporal SNR saturate. Off by default, without change.
+- Faster change of axis order (`kernels/math/permute_pack.rs`) for arrays of 2^18 elements and more, or 2^16
+  of one- and two-byte elements: the reversal of a 176 x 256 x 256 volume from int16 to float32 took 66 ms
+  and takes 16 ms, and that of 24 x 512 x 512 took 41 ms and takes 7 ms, on one thread of a shared 2.4 GHz
+  Skylake node. The read of that first volume from NIfTI took 100 ms and takes 38 ms on a Broadwell node.
+  The output is the same to the bit. Smaller arrays, and axes shorter than 32 elements, keep the loop
+  they had.
 - Changed: `dicom_series` items are (1, x, y, z) with the RAS affine of that array, the axes and frame
   of NIfTI items. The direction in which an axis runs is still that of the file, so a scan and its converted
   NIfTI can be mirrored; `reorient.canonical_tensor` makes them equal, and the plan
