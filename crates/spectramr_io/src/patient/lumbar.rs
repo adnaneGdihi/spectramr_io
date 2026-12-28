@@ -126,7 +126,11 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Lumbar {
     let mut discs = Vec::new();
     for i in 0..LEVELS.len() {
         // S2 is fused to S1.
-        let level = if i == 8 { 7.0 + 0.97 * body / pitch } else { i as f64 };
+        let level = if i == 8 {
+            7.0 + 0.97 * body / pitch
+        } else {
+            i as f64
+        };
         let p = place(level);
         let of = |rim: f64| {
             let [up, low] = p.slab(body / 2.0 - rim);
