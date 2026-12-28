@@ -1287,6 +1287,7 @@ has terms along z.
 ## Measured brains and tumour growth
 
 A measured image, rather than measured maps, goes through `docs/measured-object.md`.
+A real scan is held against its simulation with `docs/scan-comparison.md`.
 
 `measured_maps.measured_brain` turns measured T1, T2 and proton density of a brain slice into
 `TissueMaps`: classes from T1 thresholds, ADC as one table value per class (an assumption), chemical
