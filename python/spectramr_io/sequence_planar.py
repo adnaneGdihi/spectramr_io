@@ -18,7 +18,9 @@ RAMP_US = 1500
 def _centre(w: Writer) -> int:
     """The echo of the train that reads ky = 0."""
     if w.g.acs_lines:
-        raise ValueError("acs_lines: an echo-planar train has steps of one size; read them in a file of their own")
+        raise ValueError(
+            "acs_lines: an echo-planar train has steps of one size; read them in a file of their own"
+        )
     return w.rows.index(w.g.matrix[0] // 2)
 
 
@@ -27,12 +29,16 @@ def planar_lead(w: Writer) -> float:
     return _centre(w) * (w.read_us + _BLIP_US) + w.to_echo
 
 
-def planar_train(w: Writer, echo_us: float, *, sampled: bool, kz: Sequence[float] = ()) -> None:
+def planar_train(
+    w: Writer, echo_us: float, *, sampled: bool, kz: Sequence[float] = (), still_mm: float = 0.0
+) -> None:
     """Every row in alternating directions, the centre of k-space at the time ``echo_us``. ``kz`` holds the
-    partition moment of each row, which the blips step between."""
+    partition moment of each row, which the blips step between; the receiver turns with it as a spin at ``still_mm``."""
     w.wait(int(echo_us - planar_lead(w) - w.time) // 10 * 10, "te_ms")
     for i in range(len(w.rows)):
-        w.read(sign=1 - 2 * (i % 2), sampled=sampled)
+        w.read(
+            sign=1 - 2 * (i % 2), sampled=sampled, phase_deg=0.36 * kz[i] * still_mm if kz else 0.0
+        )
         if i < len(w.rows) - 1:
             dz = kz[i + 1] - kz[i] if kz else 0.0
             w.move(_BLIP_US, "the blip", y=w.ky(w.g.acceleration) - w.ky(0), z=dz)
@@ -40,18 +46,19 @@ def planar_train(w: Writer, echo_us: float, *, sampled: bool, kz: Sequence[float
 
 def gradient_planar(
     w: Writer, te: int, flip: float, *, sampled: bool, kz: Sequence[float] = (),
-    offset_mm: float | None = None,
+    offset_mm: float | None = None, still_mm: float = 0.0,
 ) -> None:  # fmt: skip
     """One excitation and its train, a gradient echo ``te`` us after it."""
     start = w.time
     w.pulse(flip, 0.0, "e", offset_mm=offset_mm)
     w.move(RAMP_US, "te_ms", x=-w.read_pre, y=w.ky(w.rows[0]), z=(kz[0] if kz else 0.0) - w.half)
-    planar_train(w, start + w.after_pulse + te, sampled=sampled, kz=kz)
+    planar_train(w, start + w.after_pulse + te, sampled=sampled, kz=kz, still_mm=still_mm)
 
 
 def refocused_planar(
     w: Writer, te: int, flip: float, *, sampled: bool, kz: Sequence[float] = (),
-    offset_mm: float | None = None, lobe: Callable[[], None] = lambda: None,
+    offset_mm: float | None = None, still_mm: float = 0.0,
+    lobe: Callable[[], None] = lambda: None,
 ) -> None:  # fmt: skip
     """One excitation, a 180 at ``te / 2`` and the train about the spin echo. ``lobe`` plays a gradient on
     either side of the 180."""
@@ -64,7 +71,7 @@ def refocused_planar(
     w.pulse(180.0, 90.0, "r", offset_mm=offset_mm)
     w.move(RAMP_US, "te_ms", z=w.crush + (kz[0] if kz else 0.0))
     lobe()
-    planar_train(w, middle + te, sampled=sampled, kz=kz)
+    planar_train(w, middle + te, sampled=sampled, kz=kz, still_mm=still_mm)
 
 
 def echo_time(te_ms: float, *, refocused: bool) -> int:

@@ -36,7 +36,7 @@ def multislice_gradient_echo(
 ) -> None:  # fmt: skip
     """``gradient_echo`` of every slice in each repetition, spoiled by a gradient and the RF phase, ``bands``
     slices to an excitation. ``caipi_shift`` steps kz with the rows, so that a slice moves by
-    ``1 / caipi_shift`` of the reduced field of view from the next one of its group."""
+    ``1 / caipi_shift`` of the reduced field of view from the one below it in its group; the lowest stays in place."""
     each, places, gap = groups_of(w, tr_ms, slices, slice_order, gap_mm, bands)
     kz = partition_moments(w, bands, caipi_shift, gap)
     band_pulses(w, bands, gap, "e")
@@ -48,7 +48,7 @@ def multislice_gradient_echo(
             start = w.time
             spoiled_line(
                 w, w.rows[j], flip, phase, te, kz=kz[j], most=max(map(abs, kz)), sampled=i >= skip,
-                offset_mm=z,
+                offset_mm=z, still_mm=z - (bands - 1) / 2 * gap,
             )  # fmt: skip
             until(w, start, each, "tr_ms")
 
@@ -77,6 +77,6 @@ def multislice_spin_echo(
             w.move(te // 2 - 2 * w.after_pulse, "te_ms", x=w.read_pre, z=w.crush - w.half)
             w.pulse(180.0, 90.0, "r", offset_mm=z)
             w.move(before, "te_ms", y=ky, z=w.crush + kz[j])
-            w.read(sampled=i >= 0)
+            w.read(phase_deg=0.36 * kz[j] * (z - (bands - 1) / 2 * gap), sampled=i >= 0)
             w.spoiler(5, y=-ky, z=-kz[j], most=max(map(abs, kz)))
             until(w, start, each, "tr_ms")

@@ -30,8 +30,9 @@ from spectramr_io.sequence_blocks import (
     raster,
     until,
 )
+from spectramr_io.sequence_limits import SequenceLimits, refuse_beyond
 from spectramr_io.sequence_noncartesian import radial, spiral
-from spectramr_io.sequence_parts import partition_count, spoiled_line
+from spectramr_io.sequence_parts import balanced_train, partition_count, spoiled_line
 
 __all__ = ["families", "family_options", "parsed_sequence", "write_sequence"]
 
@@ -86,12 +87,16 @@ def family_options(family: str) -> tuple[str, ...]:
     return tuple(sorted(_FAMILIES[family][0]))
 
 
-def write_sequence(family: str, **options: Any) -> str:
-    """The text of a ``.seq`` file of ``family``."""
+def write_sequence(family: str, *, limits: SequenceLimits | None = None, **options: Any) -> str:
+    """The text of a ``.seq`` file of ``family``. With ``limits`` a file beyond them is refused by name
+    (``sequence_limits``: research estimates, not a safety check)."""
     known = family_options(family)
     if unknown := sorted(set(options) - set(known)):
         raise ValueError(f"{family} has no option {unknown}; it takes {list(known)}")
-    return _FAMILIES[family][1](**options)
+    text = _FAMILIES[family][1](**options)
+    if limits is not None:
+        refuse_beyond(text, limits)
+    return text
 
 
 def _typed(value: Any) -> Any:
@@ -138,23 +143,8 @@ def _gradient_echo(
 @_family(lines=True)
 def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | None = None) -> None:
     """Every gradient balanced, RF phase alternating, echo half way, after a half-angle pulse."""
-    tr = raster("tr_ms", tr_ms)
-    flip, skip, ny = flip_angle("flip_deg", flip_deg), dummy_count(dummies, tr_ms), len(w.rows)
-    if tr % 20:
-        raise ValueError(f"tr_ms must be a multiple of 0.02 ms, got {tr_ms}")
-    side = int(tr // 2 - w.after_pulse - w.to_echo) // 10 * 10
-    rest = tr - 2 * w.after_pulse - side - w.read_us
-    if side < 100 or rest < 100:
-        raise ValueError(f"tr_ms {tr_ms} is too short for this matrix, dwell and pulse")
-    # The half-angle pulse, half a repetition before the first whole one.
-    w.pulse(flip / 2, 180.0, "e")
-    w.move(tr // 2 - 2 * w.after_pulse, "tr_ms", z=-2 * w.half)
-    for i in range(skip + ny):
-        ky, phase = (w.ky(w.rows[i - skip]) if i >= skip else 0.0), 180.0 * (i % 2)
-        w.pulse(flip, phase, "e")
-        w.move(side, "tr_ms", x=-w.read_pre, y=ky, z=-w.half)
-        w.read(phase_deg=phase, sampled=i >= skip)
-        w.move(rest, "tr_ms", x=-w.read_post, y=-ky, z=-w.half)
+    skip = dummy_count(dummies, tr_ms)
+    balanced_train(w, tr_ms, flip_angle("flip_deg", flip_deg), [None] * skip + w.rows)
 
 
 def _train(refocus_deg: float | Sequence[float], echo_train: int) -> list[float]:

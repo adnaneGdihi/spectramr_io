@@ -16,7 +16,7 @@ import numpy as np
 
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 
-__all__ = ["pathway", "pulse_times", "solved_area"]
+__all__ = ["pathway", "pulse_blocks", "pulse_times", "solved_area"]
 
 _STEP_S = 1e-5
 #: Gauss points of a step and their weights: exact for the fourth power that |k|^2 is of the time.
@@ -24,8 +24,9 @@ _AT = np.array([0.5 - 0.15**0.5, 0.5, 0.5 + 0.15**0.5])
 _WEIGHT = np.array([5.0, 8.0, 5.0]) / 18.0
 
 
-def pulse_times(text: str) -> list[tuple[float, str]]:
-    """``(centre in s, use)`` of every RF pulse in play order. Only 1.5 files state the use of a pulse."""
+def pulse_blocks(text: str) -> list[tuple[float, list[str], list[str]]]:
+    """``(centre in s, words of the block, words of the RF event)`` of every RF pulse in play order. Only 1.5
+    files state the centre and the use of a pulse; of others the list is empty."""
     rows: dict[str, list[list[str]]] = {}
     section, unit = "", 1e-5
     for line in text.splitlines():
@@ -42,9 +43,14 @@ def pulse_times(text: str) -> list[tuple[float, str]]:
     out, units = [], 0
     for row in rows.get("[BLOCKS]", []):
         if (pulse := pulses.get(row[2])) is not None:
-            out.append((units * unit + (float(pulse[5]) + float(pulse[6])) * 1e-6, pulse[11]))
+            out.append((units * unit + (float(pulse[5]) + float(pulse[6])) * 1e-6, row, pulse))
         units += int(row[1])
     return out
+
+
+def pulse_times(text: str) -> list[tuple[float, str]]:
+    """``(centre in s, use)`` of :func:`pulse_blocks`."""
+    return [(t, pulse[11]) for t, _, pulse in pulse_blocks(text)]
 
 
 def pathway(seq: Any, text: str, orders: Sequence[int]) -> list[dict[str, Any]]:

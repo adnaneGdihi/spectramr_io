@@ -46,7 +46,7 @@ def _multislice_echo_planar(
 ) -> None:  # fmt: skip
     """One train of every slice in each repetition, ``bands`` slices to an excitation. ``caipi_shift`` steps kz
     with the rows (blipped CAIPI): the image of a slice moves by ``1 / caipi_shift`` of the reduced field of
-    view from that of the next one of its group. The label ``SLC`` is the group (``slices_of_readout``)."""
+    view from that of the one below it in its group, and the lowest stays in place. The label ``SLC`` is the group (``slices_of_readout``)."""
     if not isinstance(refocused, bool):
         raise ValueError(f"refocused must be a bool, got {refocused!r}")
     te, flip = echo_time(te_ms, refocused=refocused), flip_angle("flip_deg", flip_deg, 90.0)
@@ -60,6 +60,8 @@ def _multislice_echo_planar(
             start = w.time
             if i == 0:
                 w.mark(SLC=group)
-            train(w, te, flip, sampled=i == 0, kz=kz, offset_mm=z)
+            train(
+                w, te, flip, sampled=i == 0, kz=kz, offset_mm=z, still_mm=z - (bands - 1) / 2 * gap
+            )
             w.spoiler(5)
             until(w, start, each, "tr_ms")

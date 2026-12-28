@@ -70,17 +70,21 @@ def _ultrashort_echo(
     reach = w.read_amp * (w.read_rise + flat) * 1e-6
     rf_hz, us, rise, fall = _half_pulse(w, flip)
     shape = [(0, 0.0), (rise, 1.0), (us - fall, 1.0), (us, 0.0)]
+    select = w.select * (us - rise / 2 - fall / 2) * 1e-6
     for i in range(skip + 2 * count):
         start, phase, sampled = w.time, rf_spoil_deg * (i // 2) * (i // 2 + 1) / 2, i >= skip
         spoke, second = divmod(max(i - skip, 0), 2)
         sign, angle = 1 - 2 * second, angles[spoke]
         rf = pulse_row(w, rf_hz, "e", phase_deg=phase, delay_us=rise, centre_us=float(len(rf_hz)))
-        block(w, us, rf=rf, z=[(t, g * sign * w.select) for t, g in shape])
+        block(w, us, rf=rf, grads=(None, None, [(t, g * sign * w.select) for t, g in shape]))
         w.wait(te, "te_us")
         if sampled:
             w.mark(SET=second)
         w.ray(angle, samples, flat, phase_deg=phase, sampled=sampled)
-        w.move(REWIND_US, "tr_ms", x=-reach * math.cos(angle), y=-reach * math.sin(angle), z=w.spoil)
+        # Whole turns of the slice from pulse to pulse, with the gradient of the next one.
+        ahead = select if i < skip or second else -select
+        back = -reach * math.cos(angle), -reach * math.sin(angle)
+        w.move(REWIND_US, "tr_ms", x=back[0], y=back[1], z=w.spoil - ahead)
         until(w, start, tr, "tr_ms")
 
 
@@ -111,8 +115,8 @@ def _zero_echo(
     if volume:
         ways = sphere_directions(count)
     else:
-        turn = spoke_angles(count, golden=False, half=True)
-        ways = np.stack([np.cos(turn), np.sin(turn), 0 * turn], 1)
+        angles = spoke_angles(count, golden=False, half=True)
+        ways = np.stack([np.cos(angles), np.sin(angles), 0 * angles], 1)
     # Lead-in at the first direction, and the last one is held.
     g = np.concatenate([np.repeat(ways[:1], skip + 1, 0), ways[1:]]) * w.read_amp
     before = np.concatenate([np.zeros((1, 3)), g[:-1]])
@@ -130,12 +134,13 @@ def _zero_echo(
     for i, (old, new, ramp) in enumerate(zip(before.tolist(), g.tolist(), ramps, strict=True)):
         phase, us = rf_spoil_deg * i * (i + 1) / 2, ramp + up(pulse_us)
         rf = pulse_row(w, rf_hz, "e", phase_deg=phase, delay_us=ramp)
-        block(w, us, rf=rf, **{a: [(0, p), (ramp, q), (us, q)] for a, p, q in zip("xyz", old, new, strict=True)})
+        turn = [[(0, p), (ramp, q), (us, q)] for p, q in zip(old, new, strict=True)]
+        block(w, us, rf=rf, grads=turn)
         hold = tr - step - up(pulse_us)
         if hold < read:
             raise ValueError(f"tr_ms {tr_ms:g} is too short: a repetition needs {(tr - hold + read) * 1e-3:g} ms")
         block(
             w, hold, samples=samples if i >= skip else 0, delay_us=gap, phase_deg=phase,
-            **{a: [(0, q), (hold, q)] for a, q in zip("xyz", new, strict=True)},
+            grads=[[(0, q), (hold, q)] for q in new],
         )  # fmt: skip
-    block(w, w.read_rise, **{a: [(0, q), (w.read_rise, 0.0)] for a, q in zip("xyz", g[-1].tolist(), strict=True)})
+    block(w, w.read_rise, grads=[[(0, q), (w.read_rise, 0.0)] for q in g[-1].tolist()])

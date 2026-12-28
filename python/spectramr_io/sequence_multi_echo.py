@@ -47,7 +47,7 @@ def _dixon(
     # Sample nx // 2 is k = 0 forwards; backwards it is the one before.
     signs = [1 - 2 * (e % 2) if readout == "bipolar" else 1 for e in range(len(tes))]
     late = [w.to_echo if s > 0 else w.to_echo - dwell for s in signs]
-    most, end = nz // 2 * 1e3 / w.g.slice_mm, w.read_post if signs[-1] > 0 else -w.read_pre
+    end = w.read_post if signs[-1] > 0 else -w.read_pre
     for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
         k, j = divmod(i - skip, ny) if i >= skip else (nz // 2, w.rows.index(w.g.matrix[0] // 2))
