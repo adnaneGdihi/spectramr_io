@@ -34,9 +34,9 @@ def test_the_relaxation_has_the_signs_of_the_stages():
     # Long T1 and T2; long, short; short, short; short, long (Bradley 1993); haemosiderin: short T2.
     want = [(1, 1), (1, -1), (-1, -1), (-1, 1)]
     for (_, name), (t1, t2) in zip(STAGES, want, strict=False):
-        row = MAGNETIC[name]
-        assert (row.t1 - 1) * t1 > 0 and (row.t2 - 1) * t2 > 0, name
-    assert MAGNETIC["haemosiderin"].t2 < 1
+        ratios = MAGNETIC[name].ratios()
+        assert (ratios["t1"] - 1) * t1 > 0 and (ratios["t2"] - 1) * t2 > 0, name
+    assert MAGNETIC["haemosiderin"].ratios()["t2"] < 1
 
 
 def test_every_value_has_a_status():
@@ -136,7 +136,7 @@ def test_what_cannot_bleed_is_refused():
     with pytest.raises(ValueError, match="'multiple_sclerosis' takes no bleeding"):
         course(maps, [1], kind="multiple_sclerosis", seed=0, bleeding=Bleeding())
     with pytest.raises(TypeError, match="bleeding is a Bleeding"):
-        course(maps, [1], kind="stroke", seed=0, bleeding=3.0)
+        course(maps, [1], kind="stroke", seed=0, bleeding=3.0)  # ty: ignore[invalid-argument-type]
     gone = Radiotherapy(clearance_days=0)
     with pytest.raises(ValueError, match="no lesion to bleed into on day 45"):
         course(maps, [60], kind="tumour", seed=0, treatment=gone, bleeding=Bleeding(day=45))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 from _patient import render
@@ -63,7 +64,7 @@ def test_a_tumour_pushes_an_infarct_out_of_its_way(seed):
 
 def test_a_volume_and_a_single_slice_agree():
     spec = pt.PatientSpec("brain", "stroke", 1, also=(MS,), interaction="combined")
-    grid = {"matrix": 112, "fov_mm": 224, "field_t": 3.0}
+    grid: dict[str, Any] = {"matrix": 112, "fov_mm": 224, "field_t": 3.0}
     stack = render_volume(spec, slices=3, slice_mm=5.0, **grid)
     assert torch.equal(stack[1].t2_ms, pt.render_patient(spec, **grid).t2_ms)
 
