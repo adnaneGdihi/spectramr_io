@@ -206,6 +206,9 @@ same rule. `FunctionalSpec(veins=...)` is refused here: no R2 of the blood of a 
 Draining veins need `Veins(spin_echo=...)` there, the fall of their R2 over that of the tissue in a spin echo. No published value is
 in the library, so it must be given; without it veins with a spin echo are refused.
 
+`Veins(vessels=("sagittal_sinus",), reach_mm=15)` takes painted vessels or nets as the veins, in the place of drawn cells: every cell of theirs within the
+reach follows its nearest region, late and with the ratio of the vein (`functional_drains`). That one region owns a cell, and the reach, are assumptions.
+
 ## Several echoes (`functional_echoes`)
 
 ```python

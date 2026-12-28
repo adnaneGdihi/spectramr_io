@@ -76,18 +76,23 @@ class Veins:
     ``functional_values``), and comes ``delay_s`` later (motor cortex to vein 1.3 s,
     10.1097/00001756-199806220-00010). ``share`` of the cells of a region: an ASSUMPTION.
     ``spin_echo`` is the ratio in a spin echo, which refocuses most of the field around a vein: it has no published
-    value here, so it must be given."""
+    value here, so it must be given. ``vessels`` names painted vessels or nets that drain the regions within
+    ``reach_mm`` instead of such cells (``functional_drains``); ``share`` is then not used."""
 
     ratio: float | None = None
     delay_s: float = 1.3
     share: float = 0.1
     spin_echo: float | None = None
+    vessels: tuple[str, ...] = ()
+    reach_mm: float = 15.0
 
     def __post_init__(self) -> None:
         if self.ratio is not None and not (math.isfinite(self.ratio) and self.ratio >= 1):
             raise ValueError(f"Veins: ratio must be finite and at least 1, got {self.ratio}")
         if not (math.isfinite(self.delay_s) and self.delay_s >= 0) or not 0 < self.share < 1:
             raise ValueError(f"Veins: delay_s >= 0 and share in (0, 1), got {self}")
+        if isinstance(self.vessels, str) or not (math.isfinite(self.reach_mm) and self.reach_mm > 0):
+            raise ValueError(f"Veins: vessels is a tuple of names and reach_mm positive, got {self}")
         if self.spin_echo is not None and not (math.isfinite(self.spin_echo) and self.spin_echo >= 0):
             raise ValueError(f"Veins: spin_echo must be finite and not negative, got {self.spin_echo}")
 

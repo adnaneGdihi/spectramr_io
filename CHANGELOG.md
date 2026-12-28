@@ -13,7 +13,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   a ventricle that widens. Course kind `white_matter_disease`; `dementia_course`: a dementia over the years.
 - `insert_haemorrhage(mass_effect=True)`. `csf_slab`: moving CSF of a slab, a fourth ventricle and breathing (`CsfBreath`).
 - `vessel_vortex.with_sac_vortex`: blood that turns in an aneurysm. `cine_navigator.navigated`: a gated scan that reads while the breath is out.
-  `Veins(spin_echo=)`: draining veins in a spin echo.
+  `Veins(spin_echo=)`: draining veins in a spin echo; `Veins(vessels=)`: painted vessels as the veins of the regions near them.
+- `vessel_separation.with_exchange`: separation behind a fork (`Separation`) and the jet through the neck of an aneurysm (`NeckJet`), reduced
+  models that keep the flow through every section.
+- `interaction="combined"` for a spine: the herniation of a degenerated disc loses T2 as its nucleus.
 - Docs: the post-stimulus undershoot of a `Balloon` comes from the flow of the `HRF`; the balloon alone gives nearly none.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.

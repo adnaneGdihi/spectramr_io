@@ -195,7 +195,8 @@ other lesions, which show only where their host tissue is afterwards. That is th
   oedema, and `disease_masks` counts it there.
 
 Cells with one lesion keep their bits where the tumour moves nothing. `record["overlap_rule"]` says which rule was used. The
-diseases do not change each other's size. `course` takes several with `also`, below. Outside the brain the overlap rule stays that of painting. Rules are the rows of
+diseases do not change each other's size. `course` takes several with `also`, below. In a `lumbar_spine` the
+rule gives a `disc_herniation` the loss of T2 of its `disc_degeneration`, if both are of one disc (assumption). A `liver_lesion` in a `fatty_liver` needs no rule: it holds no fat. Rules are the rows of
 `disease_interaction.INTERACTIONS`; an unknown one, one disease alone and another anatomy are refused.
 
 `maps.lesion` is the union. The labels differ between diseases, and `disease_masks(maps)` gives one

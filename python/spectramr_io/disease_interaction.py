@@ -18,7 +18,7 @@ __all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "named_rank
 
 #: The material table (``patient/values.rs``): its width and the columns of T1, T2, PD and ADC, ppm, the label and
 #: the lesion.
-_COLS, _SCALED, _PPM, _LABEL, _LESION = 7, slice(0, 4), 4, 5, 6
+_COLS, _T2, _SCALED, _PPM, _LABEL, _LESION = 7, 1, slice(0, 4), 4, 5, 6
 #: A row of a scene (``patient/shape.rs``): its width and the columns of the tissue and the lesion state it paints
 #: and of the bits of the tissues it paints over.
 _ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
@@ -110,13 +110,41 @@ def combined(
     return maps.movedim(-1, 1).contiguous(), alone[..., _LABEL].to(torch.uint8)
 
 
-#: rule to ``(function, what the record says of it)``.
-INTERACTIONS: dict[str, tuple[Callable, str]] = {
-    "combined": (
-        combined,
-        "the tumour displaces the other lesions, its core and rim replace them, and elsewhere the changes of "
-        "several lesions multiply, up to the values of CSF (assumption)",
-    )
+def herniated(
+    built: list[dict], sample: Callable[[list[dict]], tuple], names: tuple[str, ...], diseases: dict
+) -> tuple[Any, Any]:
+    """As :func:`combined` for a spine: disc tissue that has left a degenerated disc has lost T2 as its nucleus has."""
+    import torch
+
+    maps, labels = sample(built)
+    of = {d["pathology"]: d for d in built[0]["record"]["diseases"]}
+    if of["disc_herniation"]["disc"] in of["disc_degeneration"]["discs"]:
+        rows = built[0]["rows"].reshape(-1, _ROW)
+        table = built[0]["table"].reshape(-1, _COLS)
+        tissues = int((table[:, _LESION] == 0).sum())
+        nucleus = names.index("nucleus_pulposus")
+        host = next(t for t in range(tissues) if int(table[t, _LABEL]) == nucleus)
+        lost = names.index("disc_degenerated")
+        state = next(int(s) for s in rows[:, _STATE] if s > 0 and int(table[int(s) * tissues, _LABEL]) == lost)
+        ratio = float(table[state * tissues + host, _T2] / table[host, _T2])
+        out = labels == names.index("disc_herniation")
+        maps[:, _T2] = torch.where(out, maps[:, _T2] * ratio, maps[:, _T2])
+    return maps, labels
+
+
+#: rule and anatomy to ``(function, what the record says of it)``.
+INTERACTIONS: dict[str, dict[str, tuple[Callable, str]]] = {
+    "combined": {
+        "brain": (
+            combined,
+            "the tumour displaces the other lesions, its core and rim replace them, and elsewhere the changes of "
+            "several lesions multiply, up to the values of CSF (assumption)",
+        ),
+        "lumbar_spine": (
+            herniated,
+            "the herniation of a degenerated disc has lost as much T2 as its nucleus (assumption)",
+        ),
+    }
 }
 
 
@@ -126,10 +154,11 @@ def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable,
         raise ValueError(
             f"patient_twin: unknown interaction '{rule}'; known {sorted(INTERACTIONS)}, or None"
         )
-    if anatomy != "brain":
+    rows = INTERACTIONS[rule]
+    if anatomy not in rows:
         raise ValueError(
-            f"patient_twin: interaction serves diseases of a brain, not of '{anatomy}'"
+            f"patient_twin: interaction {rule!r} serves diseases of {sorted(rows)}, not of '{anatomy}'"
         )
     if not several:
         raise ValueError("patient_twin: interaction needs a further disease; give it in also")
-    return INTERACTIONS[rule]
+    return rows[anatomy]

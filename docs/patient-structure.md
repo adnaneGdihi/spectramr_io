@@ -87,8 +87,12 @@ layers = paint_diseased_net(layers, "aorta", net, plaques={"aorta": Plaque()}, r
   (446 people with an unruptured one, doi:10.3389/fsurg.2023.1148274); the means, or drawn with `seed`. `SITES` holds
   the places on the circle of Willis (assumptions). The blood in it takes part in the flow of the net, which has no
   inertia: it is slow in the sac, and there is no jet. `with_sac_vortex(flow, layers, net, SacVortex("communicating", 0.3))`
-  (`vessel_vortex`) adds the turn of the blood in the sac, without divergence or net flow; its size is yours to choose. The jet at the neck and the
-  separation behind a fork are not modelled: bring them with `flow_import`. `lesion` marks the sac.
+  (`vessel_vortex`) adds the turn of the blood in the sac, without divergence or net flow; its size is yours to choose. `with_exchange(flow, layers, net, NeckJet("communicating"))` lets blood in
+  along the far side of the neck and out along the near one (`vessel_separation`). `lesion` marks the sac.
+* **Separation behind a fork**: `with_exchange(flow, layers, net, Separation("internal", "common", strength=1.3))` slows the blood at the outer wall of
+  a branch, and turns it round there above a strength of 1. The added flow carries nothing through any section and has no divergence in a
+  straight tube. It is a reduced model: strength (0 to 2) and length (2 to 20 radii) are assumptions that no Reynolds number sets, and they hold for the
+  whole beat. For wall shear stress, or a stream that develops, bring a solved field with `flow_import`.
 * **Plaque**: what a stenosis (`Jet`) takes from the lumen of a net, and the share `outward` by which the wall has grown out:
   fibrous tissue, a lipid core under a cap, calcium. The lumen stays round and central. Values are
   assumptions at 3 T, used at every field. That lipid has a T2 below 42 ms at 3 T is the threshold in doi:10.1186/1532-429X-18-S1-W10.
