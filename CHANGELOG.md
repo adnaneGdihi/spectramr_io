@@ -4,9 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
-- Added: `cine.acquire_cine(wall_history=True)`: the muscle of a heart with a `HeartFunction` keeps its magnetisation while the shortening of
-  the ventricle moves it through the slice, so the wall brightens in systole; `record["wall_gain"]` holds it per frame. Off by default, and cines
-  without it keep their bits. It overshoots: 1.6 at 60 degrees where real scans show 1.30 (docs/patient-twin.md).
+- Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
+  wheels were not affected. CI checks that version now.
 
 ## [0.1.1]
 

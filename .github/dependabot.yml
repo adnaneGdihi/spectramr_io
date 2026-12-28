@@ -1,0 +1,43 @@
+version: 2
+
+# GitHub reads this file from `main`. Version updates go to `dev`; security updates ignore
+# `target-branch` and always open against `main` (docs/ci.md).
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message: { prefix: build }
+    groups:
+      # Codecs, FFT and maths crates can change output bits, so each of those comes as its own PR.
+      cargo-minor:
+        update-types: [minor, patch]
+        exclude-patterns:
+          ["*deflate*", "miniz_oxide", "flate2", "hayro-*", "image-webp", "jpeg-decoder", "libm", "png", "rustfft", "webp-lossy"]
+
+  - package-ecosystem: pip
+    directories: [/, /ci]
+    target-branch: dev
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    commit-message: { prefix: build }
+    groups:
+      python-tools:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    labels: [dependencies, ci]
+    commit-message: { prefix: ci }
+    groups:
+      actions:
+        patterns: ["*"]
