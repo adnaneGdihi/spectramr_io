@@ -1220,40 +1220,43 @@ crates/spectramr_io/src/patient/abdomen.rs,165,cpu,impl,R-TWIN-003,Abdomen and i
 crates/spectramr_io/src/patient/atrophy.rs,36,cpu,impl,R-TWIN-003,Shrinkage of a brain with dementia
 crates/spectramr_io/src/patient/before.rs,62,cpu,impl,R-TWIN-003,Changes of the healthy anatomy that a disease asks for
 crates/spectramr_io/src/patient/body.rs,258,cpu,impl,R-TWIN-003,Tissues and shapes that the trunk anatomies share
-crates/spectramr_io/src/patient/brain.rs,264,cpu,impl,R-TWIN-003,The analytic brain
+crates/spectramr_io/src/patient/brain.rs,300,cpu,impl,R-TWIN-003,The analytic brain
 crates/spectramr_io/src/patient/breast.rs,153,cpu,impl,R-TWIN-003,The analytic breasts and breast cancer
 crates/spectramr_io/src/patient/cardiomyopathy.rs,57,cpu,impl,R-TWIN-003,Wall and chamber of two cardiomyopathies
 crates/spectramr_io/src/patient/cartilage.rs,102,cpu,impl,R-TWIN-003,Focal cartilage damage
-crates/spectramr_io/src/patient/detail.rs,71,cpu,impl,R-TWIN-003,Registry of structures drawn on request
-crates/spectramr_io/src/patient/detail_tests.rs,101,cpu,test-support,R-TWIN-003,Tests of details and diseases of shape
+crates/spectramr_io/src/patient/detail.rs,87,cpu,impl,R-TWIN-003,Registry of structures drawn on request
+crates/spectramr_io/src/patient/detail_tests.rs,102,cpu,test-support,R-TWIN-003,Tests of details and diseases of shape
 crates/spectramr_io/src/patient/draw.rs,98,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
-crates/spectramr_io/src/patient/fetus.rs,156,cpu,impl,R-TWIN-003,A pregnancy with the fetal head
-crates/spectramr_io/src/patient/head.rs,115,cpu,impl,R-TWIN-003,"Skull base with its air, face and hippocampi"
-crates/spectramr_io/src/patient/heart.rs,298,cpu,impl,R-TWIN-003,Short-axis heart and infarct
-crates/spectramr_io/src/patient/height.rs,68,cpu,impl,R-TWIN-003,The drawn height of a head
+crates/spectramr_io/src/patient/fetal_organs.rs,121,cpu,impl,R-TWIN-003,The organs in the trunk of a fetus
+crates/spectramr_io/src/patient/fetus.rs,163,cpu,impl,R-TWIN-003,A pregnancy with the fetal head
+crates/spectramr_io/src/patient/head.rs,123,cpu,impl,R-TWIN-003,"Skull base with its air, face and hippocampi"
+crates/spectramr_io/src/patient/heart.rs,309,cpu,impl,R-TWIN-003,Short-axis heart and infarct
+crates/spectramr_io/src/patient/heart_parts.rs,232,cpu,impl,R-TWIN-003,"Atria, valves and coronary arteries of a heart"
+crates/spectramr_io/src/patient/height.rs,73,cpu,impl,R-TWIN-003,The drawn height of a head
 crates/spectramr_io/src/patient/knee.rs,215,cpu,impl,R-TWIN-003,The analytic knee
 crates/spectramr_io/src/patient/ligament.rs,182,cpu,impl,R-TWIN-003,"Ligaments, patellar cartilage and tears of the knee"
 crates/spectramr_io/src/patient/lumbar.rs,295,cpu,impl,R-TWIN-003,"The analytic lumbar spine, disc degeneration and herniation"
-crates/spectramr_io/src/patient/mod.rs,343,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/mod.rs,358,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/neck.rs,127,cpu,impl,R-TWIN-003,The analytic neck and its vessels
-crates/spectramr_io/src/patient/organs.rs,141,cpu,impl,R-TWIN-003,"Tissues and lesion states of the breast, spine, neck, shoulder, pancreas and pregnancy"
+crates/spectramr_io/src/patient/organs.rs,143,cpu,impl,R-TWIN-003,"Tissues and lesion states of the breast, spine, neck, shoulder, pancreas and pregnancy"
 crates/spectramr_io/src/patient/pancreas.rs,37,cpu,impl,R-TWIN-003,The pancreas of an abdomen
-crates/spectramr_io/src/patient/prostate.rs,119,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
+crates/spectramr_io/src/patient/parts.rs,35,cpu,impl,R-TWIN-003,Tissues of the parts of a heart and of a fetus
+crates/spectramr_io/src/patient/prostate.rs,125,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
-crates/spectramr_io/src/patient/render.rs,97,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
+crates/spectramr_io/src/patient/render.rs,99,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
 crates/spectramr_io/src/patient/right.rs,178,cpu,impl,R-TWIN-003,Right ventricle that ejects what the left one does
 crates/spectramr_io/src/patient/rows.rs,303,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
 crates/spectramr_io/src/patient/shape.rs,288,cpu,impl,R-TWIN-003,The scene a patient is drawn from
 crates/spectramr_io/src/patient/shoulder.rs,212,cpu,impl,R-TWIN-003,The analytic shoulder and cuff tear
-crates/spectramr_io/src/patient/sizes.rs,104,cpu,impl,R-TWIN-003,Factors on the size of a head and its brain and ventricles
+crates/spectramr_io/src/patient/sizes.rs,129,cpu,impl,R-TWIN-003,Factors on the size of a head and its brain and ventricles
 crates/spectramr_io/src/patient/states.rs,174,cpu,impl,R-TWIN-003,The lesion states
 crates/spectramr_io/src/patient/stroke.rs,155,cpu,impl,R-TWIN-003,Ischaemic stroke
 crates/spectramr_io/src/patient/structure.rs,47,cpu,impl,R-TWIN-003,Values of ligaments and tears
 crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit tests
-crates/spectramr_io/src/patient/tissue.rs,272,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
+crates/spectramr_io/src/patient/tissue.rs,279,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/tumour.rs,102,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
-crates/spectramr_io/src/patient/values.rs,190,cpu,impl,R-TWIN-003,A patient's material table
+crates/spectramr_io/src/patient/values.rs,217,cpu,impl,R-TWIN-003,A patient's material table
 crates/spectramr_io/src/patient/ventricle.rs,273,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
 crates/spectramr_io/src/patient/ventricle_tests.rs,134,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/patient/wall.rs,148,cpu,impl,R-TWIN-003,"The wall of a ventricle between rest and motion, painted and summed"
@@ -1423,7 +1426,7 @@ crates/spectramr_io/src/py/nufft.rs,210,py,shim,R-KERN-039,"Python bindings of `
 crates/spectramr_io/src/py/nufft_cuda.rs,264,py,shim,R-KERN-039,CUDA NUFFT bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; the Python backend checks dtypes and devices.
 crates/spectramr_io/src/py/nufft_toeplitz.rs,197,py,shim,R-KERN-041,"Python bindings of the Toeplitz normal operator: CPU kernel and apply, CUDA data_ptr entries"
 crates/spectramr_io/src/py/parcels.rs,97,cpu,glue,R-TWIN-007,Bindings of the parcels kernel
-crates/spectramr_io/src/py/patient.rs,252,cpu,glue,R-TWIN-003,Python bindings of patient
+crates/spectramr_io/src/py/patient.rs,257,cpu,glue,R-TWIN-003,Python bindings of patient
 crates/spectramr_io/src/py/patient_cuda.rs,197,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/percentile.rs,49,py,shim,R-PYAPI-030;R-KERN-035,Production bindings of numpy's linear percentile: percentile_numpy and the index plan the CUDA path gathers.
 crates/spectramr_io/src/py/philips.rs,67,py,shim,R-CORE-145;R-CORE-146,Python shims of the Philips readers
@@ -2267,6 +2270,7 @@ profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writ
 pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
+python/spectramr_io/age_tables.py,122,py,impl,R-TWIN-003,"Head and tissue of children, hearts and prostates by age and sex"
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving blood over that of blood at rest
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
@@ -2295,7 +2299,7 @@ python/spectramr_io/csm_calibrated.py,217,py,shim,R-MASKCOIL-023,Calibrated coil
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
-python/spectramr_io/demographics.py,109,py,impl,R-TWIN-003,Size of a brain and filling of a heart by age and sex
+python/spectramr_io/demographics.py,188,py,impl,R-TWIN-003,Size of a brain and filling of a heart by age and sex
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
 python/spectramr_io/diffusion/csd.py,154,py,owner,R-SPATIAL-011,Response and constrained deconvolution.
@@ -2351,6 +2355,7 @@ python/spectramr_io/implant_shapes.py,212,py,impl,R-TWIN-008,Metals and solids o
 python/spectramr_io/labelled_head.py,214,py,impl,R-TWIN-013,"A caller's label volume as a patient, and the field of its air"
 python/spectramr_io/lesion_carry.py,108,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
 python/spectramr_io/lesion_insert.py,182,py,owner,R-TWIN-014,"A lesion with any mask, a real one or a synthetic one, put into any tissue maps"
+python/spectramr_io/lung_breath.py,66,py,impl,R-TWIN-003,Lung density along the breath
 python/spectramr_io/masks/__init__.py,206,py,shim,R-MASKCOIL-003;R-MASKCOIL-012;R-MASKCOIL-009;R-MASKCOIL-016,The masks API of spectramr_io: one module for every mask the native crate draws.
 python/spectramr_io/masks/_budget.py,182,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,Timestep masks and the acquired-line budget: the tensor level of ``spectramr_io.masks``.
 python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
@@ -2389,7 +2394,7 @@ python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance th
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,340,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,124,py,impl,R-TWIN-015,Treatments of a simulated tumour course
-python/spectramr_io/patient_twin.py,327,py,impl,R-TWIN-003,The patient twin
+python/spectramr_io/patient_twin.py,358,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,53,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/perfusion_kinetics.py,170,py,impl,R-TWIN-013,ASL at several delays with a transit time per tissue
 python/spectramr_io/phase_contrast_volume.py,219,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth

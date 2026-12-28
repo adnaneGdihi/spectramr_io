@@ -78,7 +78,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, _| Ok(Anat::Prostate(prostate::build(d, s, r, p))),
+        build: |d, s, r, _, p, h| Ok(Anat::Prostate(prostate::build(d, s, r, p, h.0)?)),
     },
     Anatomy {
         name: "breast",
@@ -123,7 +123,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, _| Ok(fetus::build(d, s, r, p)),
+        build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),
     },
 ];
 

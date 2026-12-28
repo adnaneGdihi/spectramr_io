@@ -14,9 +14,11 @@ mod cartilage;
 pub mod detail;
 mod diseases;
 pub mod draw;
+mod fetal_organs;
 pub mod fetus;
 mod head;
 pub mod heart;
+mod heart_parts;
 mod height;
 pub mod knee;
 mod ligament;
@@ -25,6 +27,7 @@ mod ms;
 pub mod neck;
 pub mod organs;
 mod pancreas;
+pub mod parts;
 pub mod prostate;
 mod relaxation;
 pub mod render;
@@ -73,6 +76,10 @@ pub struct Spec {
     pub head_height_cv: Option<f64>,
     /// Factors on the drawn size of a head, its brain and its ventricles; `None` leaves them.
     pub sizes: Option<sizes::Sizes>,
+    /// A factor on the lengths of a prostate; `None` leaves the drawn one.
+    pub gland: Option<f64>,
+    /// Factors on T1, T2, PD and ADC of tissues by name.
+    pub tissue_scale: Vec<(String, [f64; 4])>,
     /// How a heart works; `None` is a healthy one whose infarct moves like the rest.
     pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
@@ -206,6 +213,7 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, parts) = diseases::parts(spec)?;
     let cv = spread::check(spec.tissue_cv)?;
+    sizes::check_gland(spec, a.name)?;
     let (own, larger) = (height::drawn(spec)?, sizes::of(spec)?.head);
     let taller = own * larger;
     let (spec, before) = &before::prepare(spec, a.name, &parts)?;
@@ -242,7 +250,12 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             p.name, p.max_pixel_mm
         ));
     }
-    let z = render::slice_z(req, a.slice_mm, head::reach(spec, a.z_limit))?;
+    let z = render::slice_z(
+        req,
+        a.slice_mm,
+        head::reach(spec, a.z_limit),
+        detail::far(spec),
+    )?;
     let mut record = Record::new();
     put(&mut record, "simulated", Rec::S("SIMULATED".into()));
     put(&mut record, "anatomy", Rec::S(a.name.into()));
@@ -261,6 +274,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         let status = tissue::Status::Assumption.name();
         put(&mut record, "tissue_cv_status", Rec::S(status.into()));
     }
+    let scale = values::scales(&spec.tissue_scale)?;
     let mut scene = Scene::default();
     detail::note(spec, &mut record);
     let anat = (a.build)(
@@ -286,6 +300,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             fat_fraction: None,
             no_adc: knee && !spec.knee_adc,
             cv,
+            scale,
         },
         volume: req.z_mm.is_some(),
     };
@@ -311,7 +326,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         }
     }
     let course = ctx.course;
-    if spec.tissue_cv.is_some() {
+    if spec.tissue_cv.is_some() || !spec.tissue_scale.is_empty() {
         spread::physical(&scene, &course)?;
     }
     let of = |pool| values::table(spec.seed, &course, pool);

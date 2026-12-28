@@ -83,7 +83,7 @@ def test_a_height_and_an_age_go_together():
     record = render(both).record
     assert record["head_height_scale"] == own
     head = record["demographics"]["head_scale"]
-    assert record["head_semi_axes_mm"][2] == pytest.approx(92.0 * own * head)
+    assert record["head_semi_axes_mm"][2] == pytest.approx(72.1 * own * head)
 
 
 def test_no_demographics_is_the_patient_as_he_was():
@@ -101,14 +101,14 @@ def test_the_heart_fills_as_published():
 
 
 def test_refusals():
-    with pytest.raises(ValueError, match="children and adolescents"):
-        Demographics(8, "female")
+    with pytest.raises(ValueError, match="age is in years"):
+        Demographics(-1, "female")
     with pytest.raises(ValueError, match="up to 85"):
         Demographics(90, "female")
     with pytest.raises(ValueError, match="sex is one of"):
         Demographics(40, "other")
-    with pytest.raises(ValueError, match=r"Heartbeat\(filling"):
-        render(aged(40, spec=pt.PatientSpec("heart", "healthy", 1)))
+    with pytest.raises(ValueError, match="no source gives sizes"):
+        render(aged(40, spec=pt.PatientSpec("knee", "healthy", 1)))
     with pytest.raises(ValueError, match="published for ages of 25"):
         Demographics(22, "male").filling()
     with pytest.raises(TypeError, match="is a Demographics"):

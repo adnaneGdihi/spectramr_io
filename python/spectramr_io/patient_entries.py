@@ -15,7 +15,7 @@ __all__ = ["grow_cpu", "grow_cuda", "render_cpu", "render_cuda"]
 
 def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
     """Writes ``maps`` ``(P, 6, h, w)`` and ``labels`` ``(P, h, w)`` of the ``P`` scenes ``built``,
-    which share their grid and their material table."""
+    which share their grid; each has a material table of its own."""
     for one, m, marks in zip(built, maps, labels, strict=True):
         _native.patient_render_cpu(
             one["rows"], one["warp"].tolist(), one["table"], one["cells"], one["step"],
@@ -24,17 +24,17 @@ def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
 
 
 def render_cuda(maps: Any, labels: Any, *, built: Sequence[dict], frame: tuple[int, int]) -> None:
-    """``render_cpu`` with one launch for each run of scenes of as many rows."""
+    """``render_cpu`` with one launch for each run of scenes of as many rows and one material table."""
     import numpy as np
     import torch
 
     from spectramr_io import gpu
 
     gpu.init()
-    table = torch.from_numpy(built[0]["table"]).to(maps.device)
     grid, at = [built[0][k] for k in ("cells", "step", "origin")], 0
-    for _, run in groupby(built, key=lambda b: len(b["rows"])):
+    for _, run in groupby(built, key=lambda b: (len(b["rows"]), b["table"].tobytes())):
         some = list(run)
+        table = torch.from_numpy(some[0]["table"]).to(maps.device)
         rows = np.concatenate([b["rows"] for b in some])
         heads = np.concatenate([[*b["warp"], b["z"]] for b in some])
         rows, heads = (torch.from_numpy(a).to(maps.device) for a in (rows, heads))

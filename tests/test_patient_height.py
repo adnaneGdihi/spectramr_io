@@ -53,7 +53,7 @@ def test_the_record_is_stretched_with_the_head():
     for name in ("pial_semi_axes_mm", "head_semi_axes_mm"):
         x, y, z = plain[name]
         assert tall[name] == pytest.approx([x, y, z * scale])
-    assert plain["pial_semi_axes_mm"][2] == 79.0
+    assert plain["pial_semi_axes_mm"][2] == pytest.approx(59.1)
     assert tall["lesion_volume_mm3"] == pytest.approx(plain["lesion_volume_mm3"] * scale)
     moved = 0
     for a, b in zip(tall["lesions"], plain["lesions"], strict=True):

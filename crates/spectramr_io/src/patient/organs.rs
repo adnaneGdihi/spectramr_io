@@ -2,6 +2,7 @@
 //! a pregnancy. They follow those of `super::structure`, so an earlier patient keeps its draws.
 
 use super::body::{N_BODY, N_BODY_STATE};
+use super::parts::FETAL_LUNG;
 use super::states::{N_FIRST_STATE, State};
 use super::structure::{N_STRUCTURE, N_STRUCTURE_STATE};
 use super::tissue::*;
@@ -135,6 +136,7 @@ pub(super) fn exponent(tissue: u8) -> (f64, Status, &'static str) {
         VERTEBRAL => 0.1743,
         CORD_WHITE | CORD_GREY | FETAL_WHITE | FETAL_GREY => 0.3477,
         AMNIOTIC => 0.0,
+        FETAL_LUNG => 0.0,
         _ => 0.4203,
     };
     (n, Status::Assumption, "")

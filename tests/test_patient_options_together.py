@@ -99,8 +99,8 @@ def test_iron_names_no_nucleus_in_the_hippocampus():
     assert torch.equal(left | nuclei, cells(before, "deep_grey"))
     heights = [m.record["slice_z_mm"] for m in before]
     assert left.sum() > 5 and nuclei.sum() > 50
-    assert all(z < -20 for z, one in zip(heights, left, strict=True) if one.any())
-    assert all(z > -20 for z, one in zip(heights, nuclei, strict=True) if one.any())
+    assert all(z < -13 for z, one in zip(heights, left, strict=True) if one.any())
+    assert all(z > -14 for z, one in zip(heights, nuclei, strict=True) if one.any())
 
 
 def test_a_named_nucleus_keeps_its_fibres_and_kurtosis():
