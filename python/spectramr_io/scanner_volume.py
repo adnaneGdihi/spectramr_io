@@ -161,10 +161,11 @@ def _play_stack(
         turned: dict[str, Any] = {}
         if stack:
             seen = [torch.as_tensor(r).to(where) for r, _ in moves]
-            seen = [
-                torch.einsum("ab,bhw->ahw", r, where) + torch.as_tensor(d).to(where)[:, None, None]
-                for r, (_, d) in zip(seen, moves, strict=True)
-            ]
+            with dispatch.exact_products(where):
+                seen = [
+                    torch.einsum("ab,bhw->ahw", r, where) + torch.as_tensor(d).to(where)[:, None, None]
+                    for r, (_, d) in zip(seen, moves, strict=True)
+                ]
             at = torch.stack(seen) if moves else where[None]
             each = (t.unflatten(0, (len(at), -1)) for t in tensors[5:7])
             turned = {

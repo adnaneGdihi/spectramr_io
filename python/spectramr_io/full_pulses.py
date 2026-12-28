@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import exact_products
 from spectramr_io.pulse_rotation import Rotation, distinct_pulses, relaxation_error, unmerged
 
 __all__ = ["FullPulses", "TransmitArray"]
@@ -219,7 +220,9 @@ class PulseStack:
         if maps.shape[1] != b1.numel() or maps.device != b1.device:
             raise ValueError("TransmitArray: maps must lie on the grid and device of the object")
         each = maps * b1
-        return torch.tensor(t.weights, dtype=torch.complex64, device=b1.device) @ each, each
+        weights = torch.tensor(t.weights, dtype=torch.complex64, device=b1.device)
+        with exact_products(each):
+            return weights @ each, each
 
     def of_layer(self, layer: int, ppm: Any, b0: Any, b1: Any, where: Any) -> Any:
         """``(2 * kind, h, w)`` complex64: ``ppm`` ``(h, w)``, ``b0`` and ``b1`` ``(pose, h, w)`` and

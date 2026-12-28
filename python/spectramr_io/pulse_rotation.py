@@ -20,6 +20,8 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["PulseSamples", "Rotation", "distinct_pulses", "relaxation_error", "stepped", "unmerged"]
 
 #: Elements ``(step, cell)`` that are composed at once.
@@ -116,9 +118,11 @@ def stepped(pulse: PulseSamples, f_hz: Any, b1: Any, at_m: Any = None, waves: An
         part = slice(i, i + size)
         x = (f_hz[part] - pulse.offset_hz)[None]
         if at_m is not None:
-            x = x + grad @ at_m[:, part].to(real)
+            with exact_products(grad):
+                x = x + grad @ at_m[:, part].to(real)
         x = x.expand(len(dt), -1)
-        rf = wave[:, None] * b1[part] if waves is None else wave @ b1[:, part].to(wide)
+        with exact_products(wave):
+            rf = wave[:, None] * b1[part] if waves is None else wave @ b1[:, part].to(wide)
         rf = rf.to(wide).conj()
         angle = torch.sqrt(rf.real**2 + rf.imag**2 + x**2)
         s = math.pi * dt * torch.sinc(dt * angle)
