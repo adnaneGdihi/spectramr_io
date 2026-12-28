@@ -1,0 +1,6 @@
+# Tools of the `lint` job, pinned so that a new release cannot turn an unrelated PR red.
+# Dependabot updates them.
+actionlint-py==1.7.12.25
+ruff==0.17.8
+shellcheck-py==0.12.0.1
+zizmor==1.33.1

@@ -1,0 +1,10 @@
+# Test dependencies of the `python-tests` job, pinned because many tests compare bits. torch is
+# installed by the workflow from the CPU index. Dependabot updates the rest.
+h5py==3.16.0
+nibabel==5.5.0
+numpy==2.5.5
+pillow==13.0.0
+pydicom==3.0.2
+pytest==9.2.0
+scikit-image==0.26.0
+scipy==1.18.1

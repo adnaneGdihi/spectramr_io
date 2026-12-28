@@ -1,0 +1,36 @@
+name: Bug report
+description: Something fails or gives a wrong result.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach patient data.** DICOM, TWIX and ISMRMRD headers can hold names and dates of birth.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Code that reproduces it
+      description: Synthetic data if possible.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: |
+        Output of `python -c "import spectramr_io as m, platform; print(platform.platform(), platform.python_version(), m.compiled_features(), m.cpu_features())"`,
+        the `spectramr-io` version, and the GPU and driver if one is used.
+    validations:
+      required: true
+  - type: textarea
+    id: traceback
+    attributes:
+      label: Full traceback
+      render: shell
