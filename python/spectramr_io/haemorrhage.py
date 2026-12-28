@@ -20,6 +20,7 @@ from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import (
     blur,
     by_depth,
+    deepest_first,
     displace,
     spacing,
     stack,
@@ -153,7 +154,7 @@ def haemorrhage_course(maps: TissueMaps, days: list, items: tuple, seed: int) ->
         added = n * cell * (blood - 1 if held else blood)
         state = displace(base, centre, added)
         order = by_depth(state, region, tissue_mask(state, "white_matter", "deep_grey"))
-        ranked = order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
+        ranked = deepest_first(order)
         masks = []
         for size in (blood, both):
             mask = torch.zeros(region.numel(), dtype=torch.bool, device=region.device)

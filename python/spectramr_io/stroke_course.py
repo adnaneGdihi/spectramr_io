@@ -19,6 +19,7 @@ from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import (
     by_depth,
+    deepest_first,
     displace,
     fill,
     spacing,
@@ -75,6 +76,15 @@ def infarct_size(day: float, axes: int = 3) -> tuple[float, float]:
     return knotted(GROWN, day) ** (axes / 3), knotted(SIZE, day) ** (axes / 3)
 
 
+def _hemisphere(maps: TissueMaps, column: float) -> Any:
+    """The parenchyma on the side of the brain that holds ``column``."""
+    import torch
+
+    middle = maps.pd.shape[-1] // 2
+    right = torch.arange(maps.pd.shape[-1], device=maps.pd.device) >= middle
+    return tissue_mask(maps, *_PARENCHYMA) & (right if column >= middle else ~right)
+
+
 def _first_region(maps: TissueMaps, seed: int) -> Any:
     """The infarct the maps hold, or one drawn from ``seed``."""
     import torch
@@ -86,10 +96,7 @@ def _first_region(maps: TissueMaps, seed: int) -> Any:
     # Derived: the site of the patient with seed + 1 is drawn from that number itself.
     g = torch.Generator().manual_seed(_native.derive_seed(int(seed), "stroke_radius", []))
     radius = 10.0 + 15.0 * float(torch.rand((), generator=g))
-    nx = maps.pd.shape[-1]
-    side = torch.arange(nx, device=maps.pd.device) >= nx // 2
-    region = irregular_mask(maps, site, radius, seed=seed)
-    return region & tissue_mask(maps, *_PARENCHYMA) & (side if site[-1] >= nx // 2 else ~side)
+    return irregular_mask(maps, site, radius, seed=seed) & _hemisphere(maps, site[-1])
 
 
 def stroke_course(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMaps]:
@@ -100,11 +107,9 @@ def stroke_course(maps: TissueMaps, days: list, items: tuple, seed: int) -> list
     region = _first_region(maps, seed)
     n, axes = int(region.sum()), region.ndim
     centre = tuple(region.nonzero().float().mean(0).tolist())
-    nx = region.shape[-1]
-    side = torch.arange(nx, device=region.device) >= nx // 2
-    around = tissue_mask(base, *_PARENCHYMA) & (side if centre[-1] >= nx // 2 else ~side)
-    order = by_depth(base, region, around)
-    ranked = order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
+    order = by_depth(base, region, _hemisphere(base, centre[-1]))
+    ranked = deepest_first(order)
+    fluid = values_of(base, ("csf", "ventricle"), "csf")
     cell = math.prod(spacing(maps))
     measure = "area_mm2" if axes == 2 else "volume_mm3"
     out = []
@@ -127,7 +132,6 @@ def stroke_course(maps: TissueMaps, days: list, items: tuple, seed: int) -> list
         ramp = min(1.0, max(0.0, (day - CAVITY[0]) / (CAVITY[1] - CAVITY[0])))
         cavity = torch.zeros_like(depth, dtype=torch.bool)
         cavity[depth.topk(round(CAVITY[2] * ramp * int(now.sum()))).indices] = True
-        fluid = values_of(base, ("csf", "ventricle"), "csf")
         state = fill(state, cavity.reshape(now.shape), fluid, "csf")
         notes = {
             "cavity_cells": int(cavity.sum()),

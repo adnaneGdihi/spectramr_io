@@ -90,7 +90,8 @@ def combined(
     several = ((states > 0).sum(1) > 1) & ~solid[top]
     ratio = table[states, host[:, None]][..., _SCALED] / values[:, None].clamp_min(1e-9)
     # No lesion has more free water than CSF, unless the table itself gives it one.
-    fluid = table[0, 3, _SCALED]
+    csf = [names[int(v)] for v in material[:tissues, _LABEL]].index("csf")
+    fluid = table[0, csf, _SCALED]
     most = torch.maximum(fluid, table[states, host[:, None]][..., _SCALED].amax(1))
     mixed = torch.minimum(values * ratio.prod(1), most)
     scaled = torch.where(several[..., None], mixed, alone[..., _SCALED])

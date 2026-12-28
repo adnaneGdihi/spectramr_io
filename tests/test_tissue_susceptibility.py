@@ -18,7 +18,7 @@ from spectramr_io.lesion_insert import insert_lesion
 from spectramr_io.patient_field import carry_b0
 from spectramr_io.patient_susceptibility import GAMMA
 from spectramr_io.patient_volume import render_volume
-from spectramr_io.scanner_twin import ScannerCondition, scan
+from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import parsed_sequence
 from spectramr_io.tissue_dephasing import with_r2_prime
 from spectramr_io.tissue_maps import slab, t2_prime_of
@@ -122,16 +122,14 @@ def test_a_gradient_echo_loses_blood_and_a_dry_scan_keeps_its_bits():
     scanner = ScannerCondition(3.0, n_coils=1, coil_maps=ones, coil_seed=None)
 
     def image(m):
-        k = scan(seq, m, scanner).signal.reshape(64, 64)
+        k = play(seq, m, scanner, matrix=(64, 64), noise_seed=None).signal.reshape(64, 64)
         return torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(k))).abs()
 
     plain, dephased = image(acute), image(with_r2_prime(acute))
-    spot = torch.nn.functional.avg_pool2d(mask[None].float(), 2)[0] == 1
-    spots = [m[spot] for m in (plain, dephased)]
-    if float(spots[1].mean()) > 0.2 * float(spots[0].mean()):  # the transform may mirror the object
-        spots = [m.flip(0, 1)[spot] for m in (plain, dephased)]
-    # exp(-20 ms * 185 1/s) of the signal is left.
-    assert float(spots[1].mean()) < 0.2 * float(spots[0].mean())
+    # exp(-20 ms * 185 1/s) of the signal of the blood is left, and of no other tissue so little.
+    lost = (dephased < 0.2 * plain) & (plain > 0.5 * plain.median())
+    whole = torch.nn.functional.avg_pool2d(mask[None].float(), 2)[0] == 1
+    assert int(whole.sum()) * 0.5 < int(lost.sum()) < 1.5 * float(mask.sum()) / 4
     fields = image(carry_susceptibility(acute))
     assert not torch.equal(fields, plain)
     assert torch.equal(image(carry_susceptibility(maps)), image(maps))

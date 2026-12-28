@@ -15,6 +15,7 @@ __all__ = [
     "MAP_NAMES",
     "blur",
     "by_depth",
+    "deepest_first",
     "displace",
     "fill",
     "spacing",
@@ -123,6 +124,11 @@ def by_depth(maps: TissueMaps, region: Any, around: Any) -> Any:
     radius_mm = math.sqrt(size / math.pi) if len(steps) == 2 else (0.75 * size / math.pi) ** (1 / 3)
     deep = blur(region, [0.35 * radius_mm / h for h in steps])
     return torch.where(region, 2 + deep, torch.where(around & (deep > 0), deep, -1.0))
+
+
+def deepest_first(order: Any) -> Any:
+    """The flat indices of the cells that a lesion of :func:`by_depth` ``order`` can take, in that order."""
+    return order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
 
 
 def fill(maps: TissueMaps, mask: Any, values: dict, label: str) -> TissueMaps:

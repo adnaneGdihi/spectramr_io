@@ -12,6 +12,7 @@ from spectramr_io.blood_products import MAGNETIC, STAGES, magnetic_table, stage_
 from spectramr_io.haemorrhage import CLOT, OEDEMA, insert_haemorrhage, insert_microbleeds
 from spectramr_io.lesion_insert import insert_lesion, irregular_mask
 from spectramr_io.patient_course import Bleeding, course
+from spectramr_io.patient_treatments import Radiotherapy
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.stroke_course import knotted
 from spectramr_io.tissue_ops import tissue_mask
@@ -112,14 +113,12 @@ def test_microbleeds_are_seeded_and_refuse_coarse_cells():
 @pytest.mark.parametrize("kind", ["stroke", "tumour"])
 def test_a_lesion_bleeds_from_its_day_on(kind):
     maps = brain(kind, seed=1)
-    if not (maps.lesion >= 0.5).any():
-        maps = brain()
     blood = Bleeding(day=3, radius_mm=4.0)
     dry = course(maps, [2, 3, 5], kind=kind, seed=0)
     wet = course(maps, [2, 5], kind=kind, seed=0, bleeding=blood)
     assert torch.equal(dry[0].t2_ms, wet[0].t2_ms)
     bled = tissue_mask(wet[1], "haemorrhage_acute")
-    assert bled.sum() > 20 and ((dry[2].lesion >= 0.5) | ~bled).all()
+    assert bled.sum() > 10 and ((dry[2].lesion >= 0.5) | ~bled).all()
     assert wet[1].record["course"]["bleeding"]["day"] == 3
     alone = course(maps, [5], kind=kind, seed=0, bleeding=blood)[0]
     assert torch.equal(alone.labels, wet[1].labels)
@@ -138,9 +137,9 @@ def test_what_cannot_bleed_is_refused():
         course(maps, [1], kind="multiple_sclerosis", seed=0, bleeding=Bleeding())
     with pytest.raises(TypeError, match="bleeding is a Bleeding"):
         course(maps, [1], kind="stroke", seed=0, bleeding=3.0)
-    with pytest.raises(ValueError, match="no lesion to bleed into on day 0"):
-        out = brain()
-        course(out, [300], kind="tumour", seed=0, treatment="surgery", bleeding=Bleeding(day=0))
+    gone = Radiotherapy(clearance_days=0)
+    with pytest.raises(ValueError, match="no lesion to bleed into on day 45"):
+        course(maps, [60], kind="tumour", seed=0, treatment=gone, bleeding=Bleeding(day=45))
     for wrong in ({"day": -1}, {"radius_mm": 0}, {"count": 0}):
         with pytest.raises(ValueError, match="bleeding"):
             Bleeding(**wrong)

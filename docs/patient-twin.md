@@ -1040,7 +1040,7 @@ None of it is there unless it is called. The first three change T1, T2, PD and A
 sees T2* and field only after the last line. `with_r2_prime` gives blood, calcium and iron `142 |chi|` 1/s at 3 T, linear in the field: the
 slope was measured in deep grey matter (142 +- 24 1/s per ppm, 10.1002/mrm.70034) and is an ASSUMPTION for blood and
 calcium. `carry_susceptibility` adds the dipole field of `chi` to `TissueMaps.b0_hz`, on the grid of the maps and with
-the convolution of `patient_b0`; a ball has its closed-form field within 10 percent (test). A stack holds the bodies it
+the convolution of `patient_b0`; a ball has its closed-form field within 5 percent at 1 mm cells (tested to 10). A stack holds the bodies it
 shows, which end at its first and last layer. A single slice does not say how far they reach: they are taken as round, as
 far above and below the slice as they are wide.
 

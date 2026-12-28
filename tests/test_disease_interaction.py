@@ -24,7 +24,7 @@ def pair(seed, *also, **kw):
 
 
 def test_diseases_that_do_not_meet_are_the_same_to_the_bit():
-    hidden, combined = pair(3, STROKE, MS)
+    hidden, combined = pair(5, STROKE)
     for name in MAPS:
         assert torch.equal(getattr(hidden, name), getattr(combined, name)), name
     assert combined.record["overlap_rule"] != hidden.record["overlap_rule"]
@@ -51,22 +51,14 @@ def test_the_core_and_the_rim_replace_and_oedema_adds(seed):
     assert combined.t2_ms[combined.lesion > 0].max() <= fluid
 
 
-def test_a_tumour_pushes_the_other_lesions_outwards():
-    moved = []
-    for seed in range(8):
-        hidden, combined = pair(seed, MS)
-        centre = hidden.record["diseases"][-1]["centre_mm"]
-        gone, come = (
-            tissue_mask(a, "ms_lesion", "ms_enhancing") & ~tissue_mask(b, "ms_lesion", "ms_enhancing")
-            & ~tissue_mask(hidden, "tumour_rim", "tumour_core", "oedema")
-            for a, b in ((hidden, combined), (combined, hidden))
-        )  # fmt: skip
-        if min(int(gone.sum()), int(come.sum())) < 5:
-            continue
-        at = torch.tensor([centre[1], centre[0]]) / hidden.fov_mm[0] * 256 + 128
-        r = [float((m.nonzero() - at).norm(dim=1).mean()) for m in (gone, come)]
-        moved.append(r[1] - r[0])
-    assert moved and sum(moved) / len(moved) > 0.5
+@pytest.mark.parametrize("seed", [1, 4])
+def test_a_tumour_pushes_an_infarct_out_of_its_way(seed):
+    spec = pt.PatientSpec("brain", "tumour", seed, severity=1.0, also=(STROKE,))
+    hidden, combined = (render(s) for s in (spec, replace(spec, interaction="combined")))
+    # Outside the tumour nothing overlaps, so the two differ only by what was moved.
+    outside = ~tissue_mask(hidden, "tumour_rim", "tumour_core", "oedema")
+    before, after = (tissue_mask(m, "stroke") & outside for m in (hidden, combined))
+    assert not (before & ~after).any() and (after & ~before).sum() > 20
 
 
 def test_a_volume_and_a_single_slice_agree():

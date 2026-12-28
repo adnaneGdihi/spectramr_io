@@ -21,7 +21,7 @@ from spectramr_io.tissue_ops import stack, tissue_mask
 __all__ = ["PAD_MM", "carry_susceptibility", "susceptibility_b0", "susceptibility_map"]
 
 #: Room on either side of the maps, mm: the convolution is periodic.
-PAD_MM = 40.0
+PAD_MM = 80.0
 #: What closes a body of these cells above and below a single slice.
 _WALLS = {"haemorrhage_chronic": HAEMOSIDERIN}
 
@@ -47,7 +47,7 @@ def _heights(cells: Any, steps: tuple[float, float]) -> Any:
     if not len(border):
         raise ValueError("susceptibility_b0: the magnetic tissue fills the whole slice")
     parts = inside.split(4096)
-    room = torch.cat([torch.cdist(p, border).amin(1) for p in parts]) - 0.5 * float(scale.min())
+    room = torch.cat([torch.cdist(p, border).amin(1) for p in parts])
     square = [(room**2 - torch.cdist(p, inside) ** 2).amax(1) for p in parts]
     out = torch.zeros(cells.shape, device=cells.device)
     out[cells] = torch.cat(square).clamp_min(0).sqrt()
