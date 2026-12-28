@@ -64,6 +64,18 @@ def test_a_line_that_would_fold_is_refused_by_name():
     assert kept.truth["PCr"] == pytest.approx(4.37, rel=1e-5)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("tissue", ph.BODY)
+def test_the_amounts_of_a_body_come_back_from_its_first_sample(tissue, device):
+    """Fully relaxed, the first point is the sum of the lines; the ratio of two lines alone is that of the table."""
+    seq = ph.PulseAcquire(tr_ms=60_000.0, delay_ms=0.0, samples=64)
+    lines, _, amounts = ph.BODY[tissue]
+    out = sp.single_voxel(brain(tissue, device), SCANNER, seq, **BOX)
+    want = sum(x.mm for x in lines.values()) * ph.PHOSPHORUS.strength / WATER_PROTONS_MM
+    assert out.signal[0, 0].real.item() == pytest.approx(want, rel=1e-3)
+    assert {row["doi"] for row in out.record["tissues"][tissue].values()} == {amounts}
+
+
 def test_refusals():
     seq = ph.PulseAcquire(samples=16)
     low = replace(brain(), field_t=3.0)

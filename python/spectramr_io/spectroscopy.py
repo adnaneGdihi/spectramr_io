@@ -10,7 +10,9 @@ object (:class:`Press`, or ``phosphorus.PulseAcquire``) says which lines a molec
 Water is the water of the maps, held back to ``water_residual``; fat is one line at the shift of the maps.
 Amounts are relative to the protons of pure water, so the water signal of the same scan is the concentration reference.
 
-Not modelled: macromolecules, the chemical-shift displacement of the voxel, the lines of fat other than its largest, eddy currents, motion, spoiling errors. ``b1_scale``
+Macromolecules are off by default (``Press(macromolecules=True)``).
+
+Not modelled: the chemical-shift displacement of the voxel, the lines of fat other than its largest, eddy currents, motion, spoiling errors. ``b1_scale``
 acts on each cell as on an uncoupled spin. RF pulses play no sequence file: ``play`` has no spectroscopy.
 """
 
@@ -18,12 +20,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 
-from spectramr_io.metabolites import tissue_metabolites
+from spectramr_io.macromolecules import SPREAD_HZ_PER_T, T1_MS, T2_MS, broad_lines, broad_note
+from spectramr_io.metabolites import Metabolite, tissue_metabolites
 from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.spectroscopy_engine import (
@@ -34,7 +37,7 @@ from spectramr_io.spectroscopy_engine import (
     cell_positions,
     layers_of,
 )
-from spectramr_io.spin_systems import SPINS, WATER_PPM, press_lines
+from spectramr_io.spin_systems import SPINS, WATER_PPM, SpinSystem, press_lines
 from spectramr_io.tissue_maps import Slab, TissueMaps, whole_thickness
 
 __all__ = ["Press", "Spectra", "basis", "single_voxel", "spectroscopic_image"]
@@ -52,6 +55,9 @@ class Press(Readout):
     te1_ms: float = 15.0
     te2_ms: float = 20.0
     water_residual: float = 0.0
+
+    #: Adds the broad lines of ``macromolecules`` to brain tissue.
+    macromolecules: bool = field(default=False, kw_only=True)
 
     zero_ppm = WATER_PPM
 
@@ -76,12 +82,26 @@ class Press(Readout):
         e = lambda ms: _exp(-(self.tr_ms - ms) / t1_ms)  # noqa: E731
         return 1 - 2 * e(both) + 2 * e(first) - e(0.0)
 
+    def lines(self, system: SpinSystem, f0_mhz: float) -> tuple[Any, Any]:
+        """The lines of one spin system at the echo."""
+        return press_lines(system, f0_mhz, self.te1_ms, self.te2_ms)
+
+    def held(self, tissue: str, concentrations: Any) -> dict[str, Metabolite]:
+        """The metabolites of ``tissue`` that this sequence takes in."""
+        return tissue_metabolites(tissue, concentrations)
+
     def pools(self, tissue: str, f0_mhz: float, concentrations: Any) -> list[Pool]:
         out = []
-        for name, m in tissue_metabolites(tissue, concentrations).items():
-            lines = [press_lines(s, f0_mhz, self.te1_ms, self.te2_ms) for s in SPINS[name]]
+        for name, m in self.held(tissue, concentrations).items():
+            lines = [self.lines(s, f0_mhz) for s in SPINS[name]]
             hz, amount = (np.concatenate(x) for x in zip(*lines, strict=True))
             out.append(Pool(name, m.mm, m.t1_ms, m.t2_ms, (hz, amount)))
+        if self.macromolecules:
+            width = SPREAD_HZ_PER_T * f0_mhz / self.nucleus.gamma_mhz_t
+            out += [
+                Pool(name, mm, T1_MS, T2_MS, self.lines(line.system, f0_mhz), width)
+                for name, (line, mm) in broad_lines(tissue).items()
+            ]
         return out
 
     def flip(self, b1: Any) -> Any:
@@ -90,7 +110,8 @@ class Press(Readout):
         return half.sin() ** 5
 
     def note(self, tissue: str, concentrations: Any) -> dict:
-        return {k: asdict(m) for k, m in tissue_metabolites(tissue, concentrations).items()}
+        note = {k: asdict(m) for k, m in self.held(tissue, concentrations).items()}
+        return note | broad_note(tissue) if self.macromolecules else note
 
 
 @dataclass(frozen=True)
@@ -230,6 +251,6 @@ def basis(names: tuple[str, ...], sequence: Press, field_t: float, *, width_hz: 
     out = np.zeros((len(names), len(t)), complex)
     for row, name in zip(out, names, strict=True):
         for system in SPINS[name]:
-            hz, amount = press_lines(system, f0, sequence.te1_ms, sequence.te2_ms)
+            hz, amount = sequence.lines(system, f0)
             row += np.exp(2j * np.pi * np.outer(t, hz)) @ amount
     return (out * np.exp(-np.pi * width_hz * t) / WATER_PROTONS_MM).astype(np.complex64)

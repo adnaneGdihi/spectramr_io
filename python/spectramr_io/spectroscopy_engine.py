@@ -18,7 +18,7 @@ from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, object_coils
 from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
 
-__all__ = ["Decays", "Pool", "Readout", "acquire", "cell_positions", "layers_of"]
+__all__ = ["Decays", "Pool", "Readout", "acquire", "cell_positions", "layers_of", "pools_decay"]
 
 
 class Pool(NamedTuple):
@@ -29,6 +29,8 @@ class Pool(NamedTuple):
     t1_ms: float
     t2_ms: float
     lines: tuple[Any, Any]
+    #: How much wider than its T2 a line is, Hz: couplings that an echo would refocus in part, so none of it acts during the echo time.
+    width_hz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,7 @@ def _refuse_folding(name: str, hz: Any, sequence: Readout) -> None:
         )
 
 
-def _pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
+def pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
     """The decay of a cell of unit weight that holds ``pools``, complex64."""
     import torch
 
@@ -170,7 +172,8 @@ def _pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
         hz, amount = (torch.as_tensor(x, device=t.device) for x in p.lines)
         lines = torch.exp(2j * math.pi * torch.outer(t, hz)) @ amount.to(torch.complex128)
         size = p.mm / WATER_PROTONS_MM * float(sequence.left(p.t1_ms))
-        out += size * lines * torch.exp(-(1e3 * t + sequence.te_ms) / p.t2_ms)
+        decay = size * lines * torch.exp(-(1e3 * t + sequence.te_ms) / p.t2_ms)
+        out += decay if p.width_hz == 0 else decay * torch.exp(-math.pi * p.width_hz * t)
     return (out * sequence.nucleus.strength).to(torch.complex64)
 
 
@@ -237,7 +240,7 @@ def acquire(
                 if p.mm:
                     _refuse_folding(p.name, p.lines[0], sequence)
             signal += _sums(weight, hz, kept, coils, t) * (
-                _pools_decay(pools, sequence, t) * damp
+                pools_decay(pools, sequence, t) * damp
             ).to(signal)
             note[name] = sequence.note(name, concentrations)
             for p in pools:

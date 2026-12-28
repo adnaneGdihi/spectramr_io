@@ -73,14 +73,44 @@ or the slices of a volume, all of them excited. The signal is the mean over the 
 * **Fat** is one line at the shift of the maps (1.25 ppm). In an image the scalp is excited too and its fat reaches the brain through the side lobes of the voxels, as in a scan without outer-volume suppression.
 * `basis(names, press, field_t)` is the `basis` of the solvers [`quest` and `spectrum_basis_fit`](solvers.md); a test fits a noisy tumour voxel back to its amounts within 10 percent.
 
-Not modelled: macromolecules, the displacement of the voxel by the chemical shift (and what it costs coupled spins), the other lines of fat, eddy currents, motion, spoiling errors, water exchange. `b1_scale` acts on every line as on a
+* **Macromolecules** (`Press(macromolecules=True)`, `macromolecules.LINES`): ten broad lines at the shifts of a consensus paper (doi:10.1002/nbm.4393), 11.1 mmol/kg of methyl groups at 0.94 ppm and the others by ratios
+  measured in a rat (doi:10.1002/mrm.28910). T2 is 32 ms, T1 300 ms (assumption), the same for grey and white matter (assumption). Off by default.
+* **Body** (`body_metabolites`): breast, shoulder, lumbar spine, neck and fetus are served. Read: choline of the healthy breast, 0.48 mmol/kg (doi:10.1002/jmri.23748), and T1 and T2 of the creatine of muscle (doi:10.1002/nbm.4266).
+  **All other amounts there are assumptions**, those of a breast cancer (2 mM of choline) and of the fetal brain among them. Cartilage, tendon, ligament, discs, vertebral marrow and amniotic fluid hold nothing (assumption).
+
+Not modelled: lipids inside muscle cells, the displacement of the voxel by the chemical shift (and what it costs coupled spins), the other lines of fat, eddy currents, motion, spoiling errors, water exchange. `b1_scale` acts on every line as on a
 single spin. `ScannerErrors`, `b0_spread_hz` and a digitiser are refused. No sequence file is played: `play` has no spectroscopy.
+
+## GABA by editing (`edited_spectra`)
+
+```python
+from spectramr_io.edited_spectra import MegaPress, edited_voxel, fit_edited
+mega = MegaPress(averages=128, linewidth_hz=4, macromolecules=True)     # TE 68 ms, pulses at 1.9 and 7.5 ppm, 60 Hz wide
+scan = edited_voxel(maps, scanner, mega, centre_mm=(0, 0), size_mm=(30, 30), noise_seed=1)
+fit_edited(scan, mega)["GABA"]     # mM; scan.on.truth["GABA"] is the truth
+```
+
+The two editing pulses are in the density matrix: each turns a spin by half a turn at its centre and by less beside it, with crushers around it. Half the difference holds 0.49 of the two protons at 3.01 ppm; three scanners
+gave 0.37 to 0.44 (doi:10.1016/j.mri.2017.04.013). NAA is lost in part, Glx is edited at 3.75 ppm, and the macromolecule at 3.00 ppm, coupled to 1.70 ppm, is edited with GABA (its coupling of 7.3 Hz is an assumption).
+GABA: 1.5 mM in cortex, 1.7 in deep grey matter, 1.5 in the cerebellum (doi:10.1002/nbm.1754, 7 T), 0.6 in white matter (assumption); T1 1310 ms (doi:10.1002/jmri.23817), T2 88 ms (doi:10.1002/jmri.22865). A lesion holds none until
+`concentrations` gives it, and `Press` never adds GABA by itself. In a flat field the fit returns the truth within 1 percent, in a drawn head within 10 percent (it takes the relaxation of one tissue).
+Not modelled: drift between the scans, homocarnosine, the displacement of the voxel. Shifts and couplings of GABA are recalled (assumption).
 
 ## Phosphorus spectra (`phosphorus`)
 
 `phosphorus.PulseAcquire(flip_deg=..., delay_ms=..., tr_ms=...)` goes where `Press` goes. Its default bandwidth of 6000 Hz holds the spectrum at 7 T; a line outside the bandwidth of any readout is refused by name, not folded. The twelve lines (PCr, three of ATP, inorganic phosphate inside and outside cells, four of membranes, NAD, UDPG) with
 shift, width, T1 and concentration are the table of doi:10.1002/nbm.3384 for the brain at 7 T, one set for all of its tissue; another field, and lesions without amounts of the caller's, are refused. The couplings of ATP are in the widths, so there is no
-echo. Not modelled: exchange between PCr and ATP.
+echo.
+
+`phosphorus.BODY` holds muscle, liver and heart at 7 T in the same names:
+
+| Tissue | Read | Assumed |
+|---|---|---|
+| `muscle` | T1 of calf muscle and the width of PCr (11.2 Hz), doi:10.1002/mrm.22057 | amounts (PCr 33 mM, ATP 8.2 mM, Pi 4 mM, diesters 3 mM), other widths |
+| `liver` | amounts, doi:10.1002/jmri.26225 (no PCr) | T1, widths; ATP-beta as ATP-alpha |
+| `myocardium` | PCr over ATP, 1.78, doi:10.64898/2026.09.04.26362251 (a preprint) | ATP 5 mM, T1, widths; no 2,3-DPG of the blood |
+
+Not modelled: exchange between PCr and ATP, other fields than 7 T.
 
 ## T1rho (`t1rho`)
 

@@ -67,7 +67,7 @@ def test_a_proton_is_left_alone():
     assert PROTON.limits() == {"max_grad_mt_m": 40.0, "max_slew_t_m_s": 150.0}
 
 
-@pytest.mark.parametrize("name", ["23Na", "31P"])
+@pytest.mark.parametrize("name", [n for n in NUCLEI if n != "1H"])
 def test_frequencies_signal_and_noise_follow_the_ratio(name):
     """Against protons: ppm to Hz and the concomitant field by the Larmor frequency, the signal over the noise as
     gamma^2 I (I + 1) B0 times the gain of the receiver at that frequency."""

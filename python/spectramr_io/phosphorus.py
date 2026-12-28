@@ -1,11 +1,16 @@
-"""Phosphorus-31 spectra of a brain, for the acquisitions of ``spectroscopy``. SIMULATED.
+"""Phosphorus-31 spectra of a brain, a muscle, a liver and a heart, for the acquisitions of ``spectroscopy``. SIMULATED.
 
 :data:`LINES` is the table of Ren et al. 2015 (doi:10.1002/nbm.3384): shift, linewidth, T1 and concentration of twelve signals of the human
 brain at 7 T, one set for all of its tissue. Every amount is relative to gamma-ATP at 3.0 mM, which that paper assumes. A scan at
 another field is refused: linewidths and T1 depend on it.
 
+:data:`BODY` holds muscle, liver and heart at 7 T under the same names, where PE and GPC stand for all phosphomonoesters and
+phosphodiesters of a muscle. Read were the T1 of calf muscle and the width of its PCr (doi:10.1002/mrm.22057) and the amounts of a liver
+(doi:10.1002/jmri.26225) and the ratio of PCr to ATP of a heart (doi:10.64898/2026.09.04.26362251, a preprint). The amounts of muscle, with
+8.2 mM of ATP as its usual reference, and all other widths and T1 are ASSUMPTIONS, and their ``doi`` in the record is None.
+
 A line stands for a multiplet: the couplings of ATP are in its width, so an echo would refocus too much, and only a pulse and its readout
-(:class:`PulseAcquire`) are served. Not modelled: exchange between PCr and ATP, membranes, and the difference between grey and white matter.
+(:class:`PulseAcquire`) are served. Not modelled: exchange between PCr and ATP, membranes, blood in a heart, and the difference between grey and white matter.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ from spectramr_io.nuclei import PHOSPHORUS, Nucleus
 from spectramr_io.spectroscopy_engine import Pool, Readout
 from spectramr_io.tissue_ops import NUCLEI
 
-__all__ = ["BRAIN", "DOI", "FIELD_T", "LINES", "Line", "PulseAcquire"]
+__all__ = ["BODY", "BRAIN", "DOI", "FIELD_T", "LINES", "Line", "PulseAcquire"]
 
 DOI = "10.1002/nbm.3384"
 FIELD_T = 7.0
@@ -48,6 +53,28 @@ LINES = {
     "NAD": Line(-8.21, 127.2, 2.07, 0.28),
     "UDPG": Line(-9.72, 101.7, 2.95, 0.08),
 }
+_MUSCLE_DOI, _LIVER_DOI = "10.1002/mrm.22057", "10.1002/jmri.26225"
+
+
+def _lines(widths: float, rows: Mapping[str, tuple[float, float]], **own: float) -> dict[str, Line]:
+    """``{name: (T1 s, mM)}`` at the shifts of :data:`LINES`, ``widths`` wide but for those of ``own``."""
+    return {k: Line(LINES[k].ppm, own.get(k, widths), t1, mm) for k, (t1, mm) in rows.items()}
+
+
+#: ``{tissue: (lines, DOI of the T1, DOI of the amounts)}``.
+BODY: dict[str, tuple[dict[str, Line], str | None, str | None]] = {
+    "muscle": (_lines(40.0, {
+        "PE": (3.1, 0.5), "Pi-in": (6.3, 4.0), "GPC": (6.0, 3.0), "PCr": (4.0, 33.0), "ATP-gamma": (3.3, 8.2),
+        "ATP-alpha": (1.8, 8.2), "ATP-beta": (1.8, 8.2),
+    }, PCr=11.2), _MUSCLE_DOI, None),
+    "liver": (_lines(70.0, {
+        "PE": (4.0, 1.61), "PC": (4.0, 1.47), "Pi-in": (3.0, 1.42), "GPE": (6.0, 3.38), "GPC": (6.0, 3.31), "ATP-gamma": (0.5, 2.56),
+        "ATP-alpha": (0.5, 2.42), "ATP-beta": (0.5, 2.42), "NAD": (2.0, 1.21), "UDPG": (2.0, 0.74),
+    }), None, _LIVER_DOI),
+    "myocardium": (_lines(50.0, {
+        "PCr": (4.0, 1.78 * 5.0), "ATP-gamma": (3.0, 5.0), "ATP-alpha": (1.8, 5.0), "ATP-beta": (1.8, 5.0),
+    }), None, None),
+}  # fmt: skip
 #: Tissue that holds them, all alike; lesions are left out by :data:`_NONE` or refused.
 BRAIN = ("cortical_grey", "deep_grey", *NUCLEI, "white_matter", "cerebellum_brainstem")
 #: Tissues whose phosphorus is left out. ASSUMPTION.
@@ -89,25 +116,37 @@ class PulseAcquire(Readout):
                 f"phosphorus: the lines were measured at {FIELD_T} T and hold only there"
             )
         return [
-            Pool(name, mm, 1e3 * LINES[name].t1_s, 1e3 / (math.pi * LINES[name].width_hz),
-                 ([LINES[name].ppm * f0_mhz], [1.0]))
+            Pool(name, mm, 1e3 * line.t1_s, 1e3 / (math.pi * line.width_hz), ([line.ppm * f0_mhz], [1.0]))
             for name, mm in amounts.items()
+            for line in [_held(tissue).get(name, LINES[name])]
         ]  # fmt: skip
 
     def note(self, tissue: str, concentrations: Mapping | None) -> dict:
-        return {
-            name: {**LINES[name]._asdict(), "mm": mm, "doi": DOI if mm == LINES[name].mm else None}
-            for name, mm in _amounts(tissue, concentrations).items()
-        }
+        held, (_, t1, amounts) = _held(tissue), BODY.get(tissue, (None, None, DOI))
+        out = {}
+        for name, mm in _amounts(tissue, concentrations).items():
+            line = held.get(name, LINES[name])
+            same = name in held and mm == line.mm
+            out[name] = {**line._asdict(), "mm": mm, "doi": amounts if same else None}
+            if tissue in BODY:
+                out[name]["t1_doi"] = t1
+        return out
+
+
+def _held(tissue: str) -> dict[str, Line]:
+    if tissue in BODY:
+        return BODY[tissue][0]
+    return LINES if tissue in BRAIN else {}
 
 
 def _amounts(tissue: str, concentrations: Mapping | None) -> dict[str, float]:
     own = (concentrations or {}).get(tissue)
-    if own is None and tissue not in BRAIN and tissue not in _NONE:
+    held = _held(tissue)
+    if own is None and not held and tissue not in _NONE:
         raise ValueError(
             f"phosphorus: nothing is held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
         )
-    out = {k: v.mm for k, v in LINES.items()} if tissue in BRAIN else {}
+    out = {k: v.mm for k, v in held.items()}
     for name, mm in (own or {}).items():
         if name not in LINES:
             raise ValueError(f"phosphorus: unknown signal {name!r}; known: {list(LINES)}")
