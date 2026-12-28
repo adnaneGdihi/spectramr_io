@@ -175,7 +175,13 @@ def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
     pulses = _native.sequence_pulses(native)
     roles = _native.sequence_pulse_roles(native)
     assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
-    refocused = {"spin_echo", "spin_echo_planar", "fast_spin_echo", "inversion_recovery"}
+    refocused = {
+        "multislice_spin_echo",
+        "spin_echo",
+        "spin_echo_planar",
+        "fast_spin_echo",
+        "inversion_recovery",
+    }
     assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)
 
 

@@ -28,11 +28,16 @@ def cells(*values) -> Any:
             for v in values]  # fmt: skip
 
 
-@pytest.mark.parametrize("kind", ["excitation", "refocusing", "adiabatic", "two bands"])
+@pytest.mark.parametrize(
+    "kind", ["excitation", "refocusing", "adiabatic", "two bands", "two bands 180"]
+)
 def test_a_spinor_is_the_stepped_bloch_solution(kind):
     pulse = {
         "adiabatic": lambda: adiabatic_pulse("inversion", peak_hz=900.0, **HS),
         "two bands": lambda: multiband(slr("excitation"), [-2000.0, 2000.0]),
+        "two bands 180": lambda: multiband(
+            slr("refocusing"), [-2000.0, 2000.0], caipi_phases(2, 2, 1)
+        ),
     }.get(kind, lambda: slr(kind))()
     p = samples_of(pulse, gz=2e5, offset_hz=130.0)
     for f, b1, z in ((0.0, 1.0, 0.0), (210.0, 0.8, 1e-3), (-90.0, 1.2, -9.5e-3)):
