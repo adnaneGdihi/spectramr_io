@@ -24,6 +24,7 @@ from spectramr_io.chamber_flow import chambers, muscle
 from spectramr_io.cine_pulses import Train, beat, earlier, nearest, pulses_of
 from spectramr_io.dispatch import exact_products
 from spectramr_io.heart_rhythm import Heartbeat, heart_state
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.patient_motion import Physiology, breathing_state
 from spectramr_io.patient_twin import LESION_LABELS
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
@@ -287,7 +288,7 @@ class Inflow:
             terms = [(a, tau * 1e-3) for a, tau in errors.eddy if a]
             axis = "xyz".index(self._scanner.b0_axis)
             turns = turns + waves.concomitant(where, larmor, axis, terms)[0].mean(0)
-        turns = turns[cell] + ppm.double() * 42.577 * float(self._scanner.field_t) * tr
+        turns = turns[cell] + ppm.double() * GAMMA_MHZ_T * float(self._scanner.field_t) * tr
         place = place[cell]
         if self._cycled:
             q = s.rep.q

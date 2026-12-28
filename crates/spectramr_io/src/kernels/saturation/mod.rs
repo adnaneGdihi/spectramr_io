@@ -12,7 +12,7 @@
 //! by it makes the engine play the saturated scan.
 //!
 //! Units: ppm from the water line, positive downfield as the maps' `ppm`; microtesla; `gamma` is
-//! the engine's 42.577 MHz/T. `t1_ms` and `t2_ms` are the observed values of the tissue: the water
+//! the engine's `GAMMA_MHZ_T`. `t1_ms` and `t2_ms` are the observed values of the tissue: the water
 //! pool's own R1 is the one that makes the slowest rate of the exchanging system `1 / t1_ms`.
 //! Not modelled: a dipolar reservoir, exchange between solutes, saturation of the bound pool by the
 //! excitation pulse.
@@ -37,7 +37,7 @@ use crate::core::error::{Error, Result, positive};
 use crate::core::scoped_par;
 
 /// MHz/T, as the sequence engine's.
-pub const GAMMA: f64 = 42.577;
+pub use crate::kernels::GAMMA_MHZ_T as GAMMA;
 /// Lines, not substances: the Overhauser pool alone has five.
 pub const MAX_SOLUTES: usize = 8;
 /// Rows of the pool maps before the solutes': bound ratio, bound rate (1/s), bound T2 (us) and the

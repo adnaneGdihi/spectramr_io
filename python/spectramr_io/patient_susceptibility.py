@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io.dispatch import exact_products
+from spectramr_io.nuclei import GAMMA_CODATA_HZ_T
 from spectramr_io.patient_twin import PatientSpec
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_fields import positions
@@ -45,7 +46,7 @@ B0 = {
 #: How far the stack reaches on either side of the slice, mm.
 REACH_MM = {"brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0}
 #: Hz per tesla.
-GAMMA = 42.577478518e6
+GAMMA = GAMMA_CODATA_HZ_T
 
 
 def susceptibility_field(chi_ppm: Any, step_mm: tuple[float, float, float], b0: Any) -> Any:

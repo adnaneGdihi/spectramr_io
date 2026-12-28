@@ -18,6 +18,7 @@ from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors
 from spectramr_io._kept import Kept, frozen
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.scanner_tissue_check import refuse
 from spectramr_io.scanner_tissue_fit import Cells, Seen
 from spectramr_io.scanner_tissue_sum import add
@@ -184,7 +185,7 @@ def play_stack_tissues(
             spread = spread.flatten(1)[:, index].double()
         cells = Cells(
             where.flatten(1)[:, index], maps["pd"], maps["t2_ms"].double() * 1e-3,
-            maps["ppm"].double() * (42.577 * float(first.field_t)),
+            maps["ppm"].double() * (GAMMA_MHZ_T * float(first.field_t)),
             None if prime is None else prime.flatten()[index].double() * 1e-3, spread, kind, index,
         )  # fmt: skip
         poses = None

@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
+from spectramr_io.nuclei import GAMMA_MHZ_T
+
 __all__ = ["NONE_MS", "Slab", "TissueMaps", "slab", "t2_prime_of", "whole_thickness"]
 
 #: T2' of a cell without reversible dephasing, ms: ``play`` wants a positive number everywhere.
@@ -68,7 +70,7 @@ def total_ppm(maps: Any) -> Any:
     """The chemical shift and the field of the tissue together, for the phase of a signal."""
     if getattr(maps, "b0_hz", None) is None:
         return maps.ppm
-    return (maps.ppm + maps.b0_hz.double() / (42.577 * float(maps.field_t))).to(maps.ppm)
+    return (maps.ppm + maps.b0_hz.double() / (GAMMA_MHZ_T * float(maps.field_t))).to(maps.ppm)
 
 
 def slab(layers: Sequence[TissueMaps]) -> Slab:
