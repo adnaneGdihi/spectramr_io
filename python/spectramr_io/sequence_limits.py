@@ -14,8 +14,9 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
+from spectramr_io.sequence_parts import choice
 from spectramr_io.sequence_pathway import pulse_blocks
-from spectramr_io.sequence_safety import SafeAxis, iec_pns, rf_exposure, safe_pns
+from spectramr_io.sequence_safety import _MODES, SafeAxis, iec_pns, rf_exposure, safe_pns
 
 __all__ = ["SequenceLimits", "refuse_beyond", "sequence_report"]
 
@@ -46,11 +47,14 @@ class SequenceLimits:
             v = getattr(self, name)
             if v is not None and not (math.isfinite(v) and v > 0):
                 raise ValueError(f"SequenceLimits: {name} must be positive, got {v}")
+        choice("mode", self.mode, _MODES)
 
     @property
     def record(self) -> dict[str, Any]:
         """The plain values of the option."""
-        return asdict(self) | {"hardware": self.hardware and {k: asdict(v) for k, v in self.hardware.items()}}
+        return asdict(self) | {
+            "hardware": self.hardware and {k: asdict(v) for k, v in self.hardware.items()}
+        }
 
 
 def _gradients(seq: PulseqSequence, limits: SequenceLimits, device: Any) -> dict[str, float]:
@@ -70,7 +74,11 @@ def _gradients(seq: PulseqSequence, limits: SequenceLimits, device: Any) -> dict
             else:
                 pns = safe_pns(g, _RASTER_S, limits.hardware)["total"]
             slew = g.diff(dim=0).norm(dim=1) / _RASTER_S
-            for name, v in (("pns_percent", pns), ("grad_mt_m", g.norm(dim=1) * 1e3), ("slew_t_m_s", slew)):
+            for name, v in (
+                ("pns_percent", pns),
+                ("grad_mt_m", g.norm(dim=1) * 1e3),
+                ("slew_t_m_s", slew),
+            ):
                 most[name] = max(most[name], float(v[kept:].max()))
         start += _PART_S - _AGAIN_S
     return most
@@ -91,7 +99,9 @@ def _pulses(text: str) -> tuple[Any, Any, float]:
     head, rest = text.split("[BLOCKS]", 1)
     tail = rest[rest.index("\n[") :].split("\n[SIGNATURE]", 1)[0]
     blocks = "\n".join(" ".join([str(i), *row[1:7], "0"]) for i, row in enumerate(first, 1))
-    one = _native.sequence_pulses(read_pulseq(f"{head}[BLOCKS]\n{blocks}\n{tail}\n".encode()).native)
+    one = _native.sequence_pulses(
+        read_pulseq(f"{head}[BLOCKS]\n{blocks}\n{tail}\n".encode()).native
+    )
     energy, peak = [], 0.0
     for p in one:
         rf, dt = torch.from_numpy(np.hypot(p["re"], p["im"])), float(p["dt_s"][0])

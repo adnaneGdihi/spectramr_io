@@ -4,6 +4,7 @@ SIMULATED data."""
 import hashlib
 import math
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -17,8 +18,8 @@ from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
 from spectramr_io.sequence_library import families, family_options, parsed_sequence, write_sequence
 
 N, FOV = 32, (224.0, 224.0)
-GEOMETRY = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
-OPTIONS = {
+GEOMETRY: dict[str, Any] = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
+OPTIONS: dict[str, dict[str, Any]] = {
     "balanced_ssfp": {"tr_ms": 6.0, "flip_deg": 40.0},
     "diffusion_echo_planar": {"te_ms": 60.0, "dwell_us": 8.0, "b_value": 300.0},
     "echo_planar": {"te_ms": 30.0, "dwell_us": 10.0},

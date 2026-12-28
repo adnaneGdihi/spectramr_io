@@ -16,7 +16,9 @@ __all__: list[str] = []
 def _each(name: str, given: float | Sequence[float], frames: int) -> list[float]:
     values = [given] * frames if isinstance(given, (int, float)) else list(given)
     if len(values) != frames:
-        raise ValueError(f"{name} must be one value or one per flip angle ({frames}), got {len(values)}")
+        raise ValueError(
+            f"{name} must be one value or one per flip angle ({frames}), got {len(values)}"
+        )
     return [float(v) for v in values]
 
 
@@ -60,6 +62,12 @@ def _fingerprinting(
             w.mark(REP=i)
             w.arbitrary(*waves[arm], samples, phase_deg=phase)
             back = -nets[arm]
-            w.move(REWIND_US, "the rewinder", x=back.real, y=back.imag, z=(0.0 if balanced else w.spoil) - w.half)
+            w.move(
+                REWIND_US,
+                "the rewinder",
+                x=back.real,
+                y=back.imag,
+                z=(0.0 if balanced else w.spoil) - w.half,
+            )
             until(w, start, tr, "tr_ms")
         w.wait(rest, "recovery_ms")

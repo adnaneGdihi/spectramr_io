@@ -1,6 +1,7 @@
 """Small scans of the written sequence families and references for their signals. SIMULATED data."""
 
 import math
+from typing import Any
 
 import numpy as np
 from _twin_helpers import uniform_maps
@@ -12,7 +13,7 @@ from spectramr_io.sequence_library import write_sequence
 from spectramr_io.sequence_pathway import pulse_blocks
 
 N, FOV = 16, (224.0, 224.0)
-GEOMETRY = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
+GEOMETRY: dict[str, Any] = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
 SCANNER = ScannerCondition(3.0, 1, coil_seed=None)
 T1, T2 = 700.0, 90.0
 GAMMA = 42.576e6

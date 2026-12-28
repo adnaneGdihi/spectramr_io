@@ -35,7 +35,9 @@ def _half_pulse(w: Writer, flip_deg: float) -> tuple[Any, int, int, int]:
     whole_us, fall = w.rf_us // 2, w.rise
     flat = up(whole_us - fall / 2)
     if whole_us < fall:
-        raise ValueError(f"pulse_ms {w.g.pulse_ms} is too short for half a pulse on the {fall} us of a ramp")
+        raise ValueError(
+            f"pulse_ms {w.g.pulse_ms} is too short for half a pulse on the {fall} us of a ramp"
+        )
     t = np.arange(flat + fall) + 0.5
     speed = np.clip((flat + fall - t) / fall, None, 1.0)
     # The time left on the unslowed pulse: that of a gradient of full size for the moment still to come.
@@ -104,14 +106,20 @@ def _zero_echo(
     if not isinstance(volume, bool):
         raise ValueError(f"volume must be a bool, got {volume!r}")
     if volume and not math.isclose(w.g.slice_mm, w.g.fov_mm[1]):
-        raise ValueError(f"zero_echo: a volume needs slice_mm {w.g.slice_mm:g} equal to fov_mm {w.g.fov_mm}")
+        raise ValueError(
+            f"zero_echo: a volume needs slice_mm {w.g.slice_mm:g} equal to fov_mm {w.g.fov_mm}"
+        )
     if whole("pulse_us", pulse_us) > 2 * w.g.dwell_us:
         raise ValueError(f"pulse_us {pulse_us} is longer than two dwells of {w.g.dwell_us:g} us")
     import numpy as np
 
     tr, flip = raster("tr_ms", tr_ms), flip_angle("flip_deg", flip_deg, 90.0)
     nx, skip = w.g.matrix[1], whole("dummies", dummies, 0)
-    count = math.ceil(math.pi * nx * (nx if volume else 1)) if spokes is None else whole("spokes", spokes)
+    count = (
+        math.ceil(math.pi * nx * (nx if volume else 1))
+        if spokes is None
+        else whole("spokes", spokes)
+    )
     if volume:
         ways = sphere_directions(count)
     else:
@@ -128,7 +136,9 @@ def _zero_echo(
     late = pulse_us / 2 + pad + gap
     samples = math.floor((kmax / w.read_amp * 1e6 - late) / w.g.dwell_us + 1e-9)
     if samples < 1:
-        raise ValueError(f"switch_us {switch_us:g} leaves no sample of a readout this fast; raise dwell_us")
+        raise ValueError(
+            f"switch_us {switch_us:g} leaves no sample of a readout this fast; raise dwell_us"
+        )
     read = gap + up(samples * w.g.dwell_us)
     rf_hz = np.full(pulse_us, flip / 360 / (pulse_us * 1e-6))
     for i, (old, new, ramp) in enumerate(zip(before.tolist(), g.tolist(), ramps, strict=True)):
@@ -138,7 +148,9 @@ def _zero_echo(
         block(w, us, rf=rf, grads=turn)
         hold = tr - step - up(pulse_us)
         if hold < read:
-            raise ValueError(f"tr_ms {tr_ms:g} is too short: a repetition needs {(tr - hold + read) * 1e-3:g} ms")
+            raise ValueError(
+                f"tr_ms {tr_ms:g} is too short: a repetition needs {(tr - hold + read) * 1e-3:g} ms"
+            )
         block(
             w, hold, samples=samples if i >= skip else 0, delay_us=gap, phase_deg=phase,
             grads=[[(0, q), (hold, q)] for q in new],

@@ -94,7 +94,11 @@ def _steam(
     """Three pulses of 90 degrees and the stimulated echo at ``te_ms + tm_ms`` after the first, one line per
     ``tr_ms``. Half the magnetisation is stored along z for ``tm_ms``, where it decays with T1, so long diffusion
     times cost little signal. Read its k-space with ``encode(text, orders=STEAM_ORDERS)``."""
-    te, tm, along = echo_time(te_ms, refocused=True), raster("tm_ms", tm_ms), _direction(b_direction)
+    te, tm, along = (
+        echo_time(te_ms, refocused=True),
+        raster("tm_ms", tm_ms),
+        _direction(b_direction),
+    )
     tr, half = raster("tr_ms", tr_ms), te // 2
     crush = 2 * w.spoil  # from pulse centre to pulse centre, and from the third pulse to the echo
     after = half - w.after_pulse - RAMP_US - w.to_echo

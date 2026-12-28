@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 import torch
-from _family_helpers import FOV, N, T2, scan, tissue, written
+from _family_helpers import FOV, T2, N, scan, tissue, written
 from _twin_helpers import image
 from spectramr_io.sequence_encoding import encode, played_images
 from spectramr_io.sequence_multi_echo import FAT_PPM, dixon_echo_times
@@ -11,7 +11,7 @@ from spectramr_io.sequence_multi_echo import FAT_PPM, dixon_echo_times
 FAT_HZ = FAT_PPM * 42.577 * 3.0
 OPTIONS = {"tr_ms": 30.0, "flip_deg": 20.0, "dwell_us": 8.0, "dummies": 40}
 TIMES = {
-    "flyback": dixon_echo_times(3.0, 2, earliest_ms=3.0)[:1] + (6.91,),
+    "flyback": (dixon_echo_times(3.0, 2, earliest_ms=3.0)[0], 6.91),
     "bipolar": dixon_echo_times(3.0, 3, earliest_ms=3.0),
 }
 

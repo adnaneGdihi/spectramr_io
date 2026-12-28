@@ -2,11 +2,12 @@
 and the images of a controlled aliasing scan. SIMULATED data."""
 
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
 import torch
-from _family_helpers import FOV, N, SCANNER, scan, tissue, written
+from _family_helpers import FOV, SCANNER, N, scan, tissue, written
 from _pulse_helpers import maps as slice_maps
 from _twin_helpers import image
 from spectramr_io.full_pulses import FullPulses
@@ -40,7 +41,9 @@ PLANAR = {
 
 def played_rows(text):
     code = encode(text)
-    _, sampled = played_kspace(torch.zeros(1, len(code.k), dtype=torch.complex64), code, (N, N), FOV)
+    _, sampled = played_kspace(
+        torch.zeros(1, len(code.k), dtype=torch.complex64), code, (N, N), FOV
+    )
     assert (sampled.all(1) | ~sampled.any(1)).all()
     return code, torch.nonzero(sampled.any(1)).flatten().tolist()
 
@@ -63,14 +66,18 @@ def test_a_family_plays_the_lines_that_are_left(family):
 
 @pytest.mark.parametrize("family", sorted(PLANAR))
 def test_a_planar_train_has_fewer_lines_and_an_earlier_echo(family):
-    code, rows = played_rows(written(family, partial_fourier=0.75, acceleration=2, **PLANAR[family]))
+    code, rows = played_rows(
+        written(family, partial_fourier=0.75, acceleration=2, **PLANAR[family])
+    )
     assert rows == list(range(4, N, 2))
     assert code.te_ms == pytest.approx(PLANAR[family]["te_ms"], abs=0.02)
     short = {**PLANAR[family], "te_ms": 7.0}
     if family in ("echo_planar", "multislice_echo_planar"):
         with pytest.raises(ValueError, match="te_ms"):
             written(family, **short)
-        assert played_rows(written(family, partial_fourier=0.75, acceleration=2, **short))[1] == rows
+        assert (
+            played_rows(written(family, partial_fourier=0.75, acceleration=2, **short))[1] == rows
+        )
     with pytest.raises(ValueError, match="acs_lines"):
         written(family, acceleration=2, acs_lines=4, **PLANAR[family])
 
@@ -78,7 +85,14 @@ def test_a_planar_train_has_fewer_lines_and_an_earlier_echo(family):
 def test_options_are_offered_where_they_are_served_and_refused_elsewhere():
     serving = {f for f in families() if "acceleration" in family_options(f)}
     assert set(SCANS) | set(PLANAR) <= serving
-    assert not serving & {"spin_echo", "radial", "spiral", "ultrashort_echo", "zero_echo", "fingerprinting"}
+    assert not serving & {
+        "spin_echo",
+        "radial",
+        "spiral",
+        "ultrashort_echo",
+        "zero_echo",
+        "fingerprinting",
+    }
     for options, match in (
         ({"partial_fourier": 0.5}, "partial_fourier"),
         ({"partial_fourier": 0.51}, "no line before"),
@@ -91,7 +105,7 @@ def test_options_are_offered_where_they_are_served_and_refused_elsewhere():
             written("gradient_echo", **SCANS["gradient_echo"], **options)
 
 
-BANDS = {
+BANDS: dict[str, dict[str, Any]] = {
     "multislice_gradient_echo": {"tr_ms": 54.0, "te_ms": 6.0, "flip_deg": 20.0, "dummies": 1},
     "multislice_spin_echo": {"tr_ms": 402.0, "te_ms": 20.0, "dummies": 0},
     "multislice_echo_planar": {"tr_ms": 180.0, "te_ms": 20.0, "dwell_us": 10.0, "dummies": 0},
@@ -106,13 +120,22 @@ def test_one_excitation_serves_several_slices(family):
     assert excitations[0] == 2 * excitations[1]
     # 5 mm slices every 10 mm: groups 0 + 3, 2 + 5, 1 + 4 about z = -10, 10, 0, by the frequency of the pulse.
     hz = [float(row[9]) for _, _, row in pulse_blocks(two) if row[11] == "e"][:3]
-    np.testing.assert_allclose(np.array(hz) / (4 / (2e-3 * 5e-3)) * 1e3, [-10.0, 10.0, 0.0], atol=1e-9)
+    np.testing.assert_allclose(
+        np.array(hz) / (4 / (2e-3 * 5e-3)) * 1e3, [-10.0, 10.0, 0.0], atol=1e-9
+    )
     assert slices_of_readout(6, "interleaved", 4, bands=2) == [(0, 3), (2, 5), (1, 4), (0, 3)]
 
 
 @pytest.mark.parametrize("family", ["multislice_gradient_echo", "multislice_echo_planar"])
 def test_caipi_moves_the_second_slice_by_half_the_field_of_view(family):
-    options = {**BANDS[family], "slices": 2, "gap_mm": 15.0, "bands": 2, "caipi_shift": 2, "dummies": 0}
+    options: dict[str, Any] = {
+        **BANDS[family],
+        "slices": 2,
+        "gap_mm": 15.0,
+        "bands": 2,
+        "caipi_shift": 2,
+        "dummies": 0,
+    }
     text = write_sequence(family, matrix=(N, N), fov_mm=(160.0, 160.0), slice_mm=5.0, **options)
     code = encode(text)
     # Slices at -10 and 10 mm in a stack from -13 to 13 mm; each holds a spot of its own.
@@ -160,4 +183,6 @@ def test_a_thinned_scan_holds_the_lines_of_the_full_one():
     want = played_kspace(signal, full, (N, N), FOV)[0][0]
     thin, signal = scan("gradient_echo", maps, ideal=True, **options, **THIN)
     got, sampled = played_kspace(signal, thin, (N, N), FOV)
-    torch.testing.assert_close(got[0][sampled], want[sampled], atol=8e-3 * float(want.abs().max()), rtol=0)
+    torch.testing.assert_close(
+        got[0][sampled], want[sampled], atol=8e-3 * float(want.abs().max()), rtol=0
+    )

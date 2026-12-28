@@ -62,7 +62,9 @@ def molli_inversion_times(
     scheme: Sequence[Sequence[int]], ti_ms: Sequence[float], rr_ms: float
 ) -> list[float]:
     """The time in ms from the last inversion to the centre of each image of ``molli``, in the order of ``SET``."""
-    return [ti + i * rr_ms for (images, _), ti in zip(scheme, ti_ms, strict=True) for i in range(images)]
+    return [
+        ti + i * rr_ms for (images, _), ti in zip(scheme, ti_ms, strict=True) for i in range(images)
+    ]
 
 
 @_family(lines=True)
@@ -76,9 +78,13 @@ def _molli(
     ``ti_ms`` the time from each inversion to the centre of its first image; ``molli_inversion_times`` gives them all.
     The label ``SET`` is the image. ``catalysts`` repetitions precede the lines of every image. The readouts drive the
     recovery, so the fitted T1* needs the Look-Locker correction, and the T1 stays a few percent low."""
-    scheme = [(whole("scheme: images", n), whole("scheme: beats of rest", rest, 0)) for n, rest in scheme]
+    scheme = [
+        (whole("scheme: images", n), whole("scheme: beats of rest", rest, 0)) for n, rest in scheme
+    ]
     if len(scheme) != len(ti_ms) or not scheme:
-        raise ValueError(f"ti_ms must hold one time per inversion of scheme, {len(scheme)}, got {list(ti_ms)}")
+        raise ValueError(
+            f"ti_ms must hold one time per inversion of scheme, {len(scheme)}, got {list(ti_ms)}"
+        )
     rr, delay = raster("rr_ms", rr_ms), raster("trigger_delay_ms", trigger_delay_ms)
     flip, tr = flip_angle("flip_deg", flip_deg), raster("tr_ms", tr_ms)
     lead = whole("catalysts", catalysts, 0)

@@ -684,7 +684,14 @@ common family, which `play` and Pulseq interpreters read:
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 | `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
 | `multislice_gradient_echo`, `multislice_spin_echo` | `tr_ms`, `te_ms`, `slices`, `gap_mm`, `slice_order` (`interleaved`, `ascending`, `descending`), `dummies`: every slice once per repetition. `sequence_multislice.slice_of_readout` tells whose line a readout is |
-| `spiral` | `tr_ms`, `te_ms`, `flip_deg`, `interleaves`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
+| `spiral` | `tr_ms`, `te_ms`, `flip_deg`, `interleaves`, `edge_undersampling`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
+| `multislice_echo_planar` | those of the two multislice families, `refocused` (a spin echo) and `flip_deg` |
+| `mprage`, `mp2rage` | [inversion-prepared trains](#inversion-prepared-dixon-diffusion-and-stimulated-echoes) |
+| `dixon`, `diffusion_echo_planar`, `steam` | the same section |
+| `ultrashort_echo`, `zero_echo` | [echo times under a millisecond](#ultrashort-and-zero-echo-time) |
+| `fingerprinting` | [lists of flip angles, TR and TE](#fingerprinting) |
+| `pseudo_continuous_labelling`, `vessel_encoded_labelling`, `velocity_selective_labelling` | [labelled blood](#labelled-blood) |
+| `late_gadolinium`, `molli` | [the heart](#the-heart) |
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
 `read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of
@@ -692,6 +699,9 @@ length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five).
 option a family does not have is refused, and so is a timing the gradients cannot play.
 A variable angle train is a list the caller chooses; no schedule is designed here. A 3-D file's
 samples go on their grid with `sequence_encoding.volume_kspace`.
+
+`write_sequence(family, limits=SequenceLimits(...))` refuses a file beyond limits of nerve stimulation or RF
+([research estimates](sequence-safety.md#limits-for-a-sequence-of-the-library)).
 
 `sequence_encoding.encode(text)` gives the k-space of each sample and the TE, TR, TI, flip angle and
 echo train of any file. `played_kspace` places the samples of a Cartesian one on their grid.
@@ -709,6 +719,92 @@ out = play(code.sequence, maps, scanner, matrix=(128, 128), noise_seed=1)
 kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 ```
 
+A file with several images labels its readouts, and `sequence_encoding.played_images(signal, code, matrix, fov_mm, label)`
+returns `{value: (kspace, sampled)}`: `ECO` the echoes of `dixon`, `SET` the images of `mp2rage`, `late_gadolinium` and `molli` and
+the two halves of `ultrashort_echo`, `SLC` the slice group of `multislice_echo_planar`, `REP` the frame of `fingerprinting`.
+
+### Fewer lines and several slices at a time
+
+Every Cartesian family but `spin_echo` takes:
+
+* `partial_fourier` in (0.5, 1]: that share of the lines, the first ones left out;
+* `acceleration`: every so many lines, counted from the centre, with `acs_lines` about the centre all the same.
+
+`played_kspace` says which lines were sampled. In an echo-planar train both shorten the train, so that an earlier echo time is
+possible and the distortion falls with the wider steps; `acs_lines` are refused there, since steps of two sizes would distort in two ways:
+write the calibration as a file without `acceleration`. A fast spin echo keeps its echo spacing and its effective echo time.
+
+The multislice families take `bands`, the slices excited at a time (slice `g` with `g + slices / bands` and so on;
+`sequence_multislice.slices_of_readout(slices, slice_order, readouts, bands)` names them), and `caipi_shift`, which steps kz from line to
+line so that each slice moves by `1 / caipi_shift` of the reduced field of view from the one below it in its group. The receiver follows the lowest
+slice, which stays in place. Play them with `play_volume(pulses=FullPulses())` through thin layers. The phases of the bands lower the peak of the
+pulse; no pulse is stretched (VERSE) to lower it further, so check `b1_ut` of the report.
+
+### Inversion-prepared, Dixon, diffusion and stimulated echoes
+
+* `mprage`: `tr_ms` (from inversion to inversion), `ti_ms` (to the centre of k-space), `te_ms`, `echo_spacing_ms`, `flip_deg`,
+  `partitions`, `dummies` (shots). One train runs through the partitions of one line, or through all lines of a 2-D file. `mp2rage` has two trains, so
+  `ti_ms` and `flip_deg` hold two values, and its images `SET` 0 and 1 give the ratio that is free of density and receive field.
+  `encode(text).tr_ms` of both is the echo spacing.
+* `dixon`: `te_ms` holds two or three echo times; `readout="flyback"` reads all in one direction, `"bipolar"` in turn.
+  `sequence_multi_echo.dixon_echo_times(field_t, echoes, earliest_ms=)` gives times at which fat at -3.4 ppm (an assumption) is against and along water.
+* `diffusion_echo_planar`: a spin-echo planar file with a lobe on either side of the 180, `b_value` in s/mm^2 along `b_direction`.
+  The b-value counts every gradient of the file, those of the slice and the image too, and is what `encode(text).b_value` returns; one below
+  that of the image gradients alone is refused, while `b_value=0` plays no lobe. `lobe_ms` sets the length of the lobes; the files of a series
+  with one `lobe_ms` and `te_ms` have the same timing. No twice-refocused or free waveform.
+* `steam`: a stimulated echo with `te_ms`, `tm_ms`, `b_value` and `b_direction`. The timeline of a file follows the magnetisation that stays transverse,
+  so read it with `encode(text, orders=sequence_diffusion.STEAM_ORDERS)`, whose `te_ms` runs from the first pulse and
+  includes `tm_ms`. `sequence_pathway.pathway` gives k and b of any coherence pathway.
+
+### Ultrashort and zero echo time
+
+Both take `switch_us`, the time in which the coil rings down and the receiver wakes: nothing is sampled within it, and nothing is by default
+lost to it (0). Both need a square matrix; grid them as below.
+
+* `ultrashort_echo`: `te_us` from the end of a half pulse to the start of the readout gradient, which is sampled on its ramp from the
+  centre on. Each spoke is played twice (`SET` 0 and 1) with opposite slice gradients, and the sum has the slice of the whole
+  pulse; the pulse is slowed with the falling gradient (VERSE). `play` without `FullPulses` takes both halves as the ideal slice.
+  Errors of the gradient, which spoil the sum on a scanner, come from the options of `play`.
+* `zero_echo`: hard pulses of `pulse_us` under a readout gradient that turns a little between them. The samples within
+  half the pulse and `switch_us` are missing: a hole at the centre of k-space, wide at a high bandwidth. At matrix 32 and a dwell of
+  20 us the gridded image is off by 0.03 without a switching time, and by 0.54 with 20 us, which loses the centre and one step beside it.
+  The hole is not filled here (no algebraic reconstruction, no PETRA or WASPI points).
+
+### Fingerprinting
+
+`fingerprinting` plays one excitation and one spiral interleaf per entry of `flip_deg`; `tr_ms`, `te_ms` and `phase_deg` are lists of
+the same length or one value. `ti_ms` puts an inversion first, `balanced` leaves no net gradient, `shots` with `recovery_ms` repeats
+the train with the interleaves moved on. The lists are the caller's: no schedule and no dictionary are supplied, but `play` on uniform maps
+gives an entry. With a TR that varies `play` keeps more states than with a constant one, and a long train can pass its limit of 4096: raise
+`min_amplitude`, or read the file with `ideal_spoiling`, which leaves out the refocused echoes that carry much of the T2 contrast.
+
+### Labelled blood
+
+Each file is one `condition`, `label` or `control`, of the same timing: the label, `delay_ms`, and one echo-planar image.
+
+* `pseudo_continuous_labelling`: Hann pulses of `label_flip_deg` every `label_spacing_us` for `label_ms` under a gradient of `label_grad_mt_m`
+  with the mean `mean_grad_mt_m`, at `label_offset_mm` from the slice. The control turns every other pulse by 180 degrees;
+  `balanced=True` also makes its mean gradient 0, which needs a longer spacing at the default gradients.
+* `vessel_encoded_labelling`: a gradient between the pulses labels the blood at `labelled_mm` and spares that at `control_mm` (x, y).
+* `velocity_selective_labelling`: hard pulses of 90, 180, 180 and -90 degrees with four lobes along `velocity_axis`. A velocity `v` leaves
+  `cos(pi v / cutoff_cm_s)` along z, and laminar flow above the cut-off is saturated.
+
+In a stepped Bloch integration without relaxation, spins that cross the plane at 10 to 30 cm/s keep -1.00 to -0.92 of their magnetisation in the label
+and 0.99 in the control; at 50 cm/s the label leaves -0.72. **The players do not carry blood from the label to the tissue**, so in `play` label and control
+of tissue at rest are alike: perfusion signals come from `perfusion_kinetics.asl_series`. There is no background suppression, and a
+label of 1.8 s is some 1800 pulses, too many for `FullPulses`, which its frequency offset needs: shorten `label_ms` to play it.
+
+### The heart
+
+The reader takes no trigger event, so the beat is a constant of the file: `rr_ms`, the first R wave at time 0, with every image
+centred `trigger_delay_ms` after one. An irregular rhythm or a missed trigger is not written.
+
+* `late_gadolinium`: every `beats` heartbeats an inversion and, `ti_ms` later, `segments` lines as spoiled gradient echoes. Choose the `ti_ms`
+  that nulls healthy myocardium. `reference_flip_deg` reads a reference one beat later (`SET` 1) for a phase-sensitive image.
+* `molli`: balanced single-shot images, one per beat after each inversion; `scheme` is 5(3)3 by default and `ti_ms` the first time after each
+  inversion. `sequence_cardiac.molli_inversion_times` gives the time of every image. Fitted with three parameters and the Look-Locker correction,
+  T1 comes out up to 12% low, as the readouts leave it. No motion correction and no fit are supplied.
+
 ### Radial and spiral
 
 Both need a square matrix and field of view and reach `k = matrix / (2 fov)`; a disk of k-space is
@@ -720,9 +816,8 @@ Pipe-Menon density compensation (`nufft2d_dcf_into`, `nufft2d_adjoint_into`; the
   IEEE TMI 26:68, 2007). `spokes` defaults to `pi / 2 * nx`, rounded up. With `half_spokes` each
   readout runs from the centre over 2 pi (golden step 222.5 degrees), sampled from the start of the
   ramp; `te_ms` is then the time from the RF centre to the gradient's start, and `selective=False`
-  drops the slice gradient and its rephaser. **This is not a full ultrashort-TE sequence**: the
-  half-pulse or VERSE slice selection of one is not written, and dead time and ramp delays of a
-  receiver are not modelled.
+  drops the slice gradient and its rephaser. For half pulses and a receiver that needs time to wake
+  see `ultrashort_echo`.
 * `spiral`: Archimedean, neighbouring turns `1 / fov` apart, `interleaves` rotated evenly. The
   gradient is run as fast as the slew rate and amplitude limits allow from rest, by integrating the
   speed forward along the path (Lustig, Kim and Pauly, IEEE TMI 27:866, 2008), and ramps to 0 after
@@ -730,7 +825,8 @@ Pipe-Menon density compensation (`nufft2d_dcf_into`, `nufft2d_adjoint_into`; the
   `1 / (fov dwell_us)`, so that samples along the arm are at most `1 / fov` apart: the default
   dwell of 20 us allows about 5 mT/m at 224 mm, so pass a short `dwell_us` (4 us allows 26 mT/m).
   The gradient raster is 10 us; `te_ms` is the time from the RF centre to the spiral's start.
-  No variable density, spiral-in or concomitant-field compensation.
+  `edge_undersampling` lets the turns move apart evenly from the centre, `1 / fov` there, to that many
+  times as far at `kmax`, for a shorter readout. Not written: spiral-in and concomitant-field compensation.
 
 In a test with a smooth phantom at matrix 32 the gridded images differ from the object by an NRMSE of
 0.035 (radial), 0.041 (golden angle), 0.061 (half spokes) and 0.008 (spiral), after one complex

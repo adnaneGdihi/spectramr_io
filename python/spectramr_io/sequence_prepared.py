@@ -20,7 +20,11 @@ def _shots(
     w: Writer, *, tr_ms: float, ti_ms: Sequence[float], flip_deg: Sequence[float], te_ms: float,
     echo_spacing_ms: float, dummies: int, rf_spoil_deg: float, partitions: int | None,
 ) -> None:  # fmt: skip
-    tr, te, each = raster("tr_ms", tr_ms), raster("te_ms", te_ms), raster("echo_spacing_ms", echo_spacing_ms)
+    tr, te, each = (
+        raster("tr_ms", tr_ms),
+        raster("te_ms", te_ms),
+        raster("echo_spacing_ms", echo_spacing_ms),
+    )
     flips = [flip_angle("flip_deg", a, 90.0) for a in flip_deg]
     nz, ny = partition_count(partitions), w.g.matrix[0]
     # Rows and kz indices of the train of each shot.

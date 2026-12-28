@@ -24,8 +24,8 @@ def spoke_angles(spokes: int, *, golden: bool, half: bool) -> np.ndarray:
 
 
 def sphere_directions(count: int) -> np.ndarray:
-    """``(count, 3)`` unit vectors spread evenly over the sphere along a spiral from pole to pole, so that
-    neighbours are close (Rakhmanov, Saff and Zhou, Math. Res. Lett. 1:647, 1994; recalled, not reread)."""
+    """``(count, 3)`` unit vectors spread evenly over the sphere along a spiral from pole to pole, each of one share
+    of z and about ``3.6 / sqrt(count)`` from the one before, about the distance of two turns of the spiral."""
     z = 1 - 2 * (np.arange(count) + 0.5) / count
     flat = np.sqrt(1 - z**2)
     turn = np.cumsum(3.6 / (math.sqrt(count) * flat))

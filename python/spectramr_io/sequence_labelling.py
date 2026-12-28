@@ -26,7 +26,9 @@ _CONDITIONS = ("control", "label")
 def _image(w: Writer, te_ms: float, flip_deg: float, delay_ms: float) -> None:
     """The image, excited ``delay_ms`` after now."""
     until(w, w.time, raster("delay_ms", delay_ms) - w.after_pulse, "delay_ms")
-    gradient_planar(w, echo_time(te_ms, refocused=False), flip_angle("flip_deg", flip_deg, 90.0), sampled=True)
+    gradient_planar(
+        w, echo_time(te_ms, refocused=False), flip_angle("flip_deg", flip_deg, 90.0), sampled=True
+    )
     w.spoiler(5)
 
 
@@ -39,11 +41,18 @@ def _pulse_train(
     y) is played after a pulse and taken back after the next one, whose phase is ``turn_phase`` more."""
     if not isinstance(balanced, bool):
         raise ValueError(f"balanced must be a bool, got {balanced!r}")
-    us, each = whole("label_pulse_us", label_pulse_us, 20), raster("label_spacing_us", label_spacing_us * 1e-3)
+    us, each = (
+        whole("label_pulse_us", label_pulse_us, 20),
+        raster("label_spacing_us", label_spacing_us * 1e-3),
+    )
     if us % 20:
         raise ValueError(f"label_pulse_us must be a multiple of 20, got {us}")
+    if not math.isfinite(label_offset_mm):
+        raise ValueError(f"label_offset_mm must be finite, got {label_offset_mm}")
     if not 0 <= mean_grad_mt_m < label_grad_mt_m:
-        raise ValueError(f"mean_grad_mt_m {mean_grad_mt_m} must be from 0 and below label_grad_mt_m {label_grad_mt_m}")
+        raise ValueError(
+            f"mean_grad_mt_m {mean_grad_mt_m} must be from 0 and below label_grad_mt_m {label_grad_mt_m}"
+        )
     peak, mean = (g * 1e-3 * GAMMA_HZ_PER_T for g in (label_grad_mt_m, mean_grad_mt_m))
     mean = 0.0 if control and balanced else mean
     ramp = up(peak / w.slew)
@@ -52,9 +61,19 @@ def _pulse_train(
     fall, low = w._trapezoid(rest, back) if rest > 0 else (0, math.inf)
     sides = [w._trapezoid(rest, t) if rest > 0 else (0, math.inf) for t in turn]
     if max(low, *(abs(a) for _, a in sides)) > w.grad:
-        raise ValueError(f"label_spacing_us {label_spacing_us} is too short for the gradients of the label")
+        raise ValueError(
+            f"label_spacing_us {label_spacing_us} is too short for the gradients of the label"
+        )
     on, end = ramp + us, each - rest
-    z = [(0, 0.0), (ramp, peak), (on, peak), (end, 0.0), (end + fall, -low), (each - fall, -low), (each, 0.0)]
+    z = [
+        (0, 0.0),
+        (ramp, peak),
+        (on, peak),
+        (end, 0.0),
+        (end + fall, -low),
+        (each - fall, -low),
+        (each, 0.0),
+    ]
     place = (w.g.slice_offset_mm + label_offset_mm) * 1e-3
     hz, shape = peak * place, hann(us, flip_angle("label_flip_deg", label_flip_deg))
     for n in range(round(raster("label_ms", label_ms) / each)):
@@ -64,7 +83,13 @@ def _pulse_train(
         turns -= hz * us * 0.5e-6  # the phase asked for is that at the centre
         rf = pulse_row(w, shape, "p", phase_deg=360 * turns, delay_us=ramp, hz=hz)
         x, y = (
-            [(0, 0.0), (end, 0.0), (end + r, a * (1 - 2 * odd)), (each - r, a * (1 - 2 * odd)), (each, 0.0)]
+            [
+                (0, 0.0),
+                (end, 0.0),
+                (end + r, a * (1 - 2 * odd)),
+                (each - r, a * (1 - 2 * odd)),
+                (each, 0.0),
+            ]
             for r, a in sides
         )
         block(w, each, rf=rf, grads=(x, y, z))
@@ -105,7 +130,9 @@ def _vessel_encoded_labelling(
     apart = [(float(c) - float(a)) * 1e-3 for a, c in zip(labelled_mm, control_mm, strict=True)]
     size = math.hypot(*apart) if len(apart) == 2 else 0.0
     if not (math.isfinite(size) and size > 0):
-        raise ValueError(f"labelled_mm and control_mm must be two places (x, y), got {labelled_mm}, {control_mm}")
+        raise ValueError(
+            f"labelled_mm and control_mm must be two places (x, y), got {labelled_mm}, {control_mm}"
+        )
     turn = [d / (2 * size**2) for d in apart]
     here = sum(t * float(a) * 1e-3 for t, a in zip(turn, labelled_mm, strict=True))
     _pulse_train(
@@ -137,7 +164,9 @@ def _velocity_selective_labelling(
     # Lobes of one length in the middle of each quarter of the time, beside the longer pulse.
     lobe = 2 * ((quarter - us) // 20 * 10)
     if lobe < 100:
-        raise ValueError(f"preparation_ms {preparation_ms} is too short for its pulses and gradients")
+        raise ValueError(
+            f"preparation_ms {preparation_ms} is too short for its pulses and gradients"
+        )
     # As the spins see them the lobes are +, +, -, -, with a first moment of four quarters times their area.
     area = 1.0 / (2 * cutoff_cm_s * 1e-2) / (4 * quarter * 1e-6)
     # Every 180 turns the sign of what came before.

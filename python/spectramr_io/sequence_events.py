@@ -22,7 +22,9 @@ def _wave(w: Writer, us: int, axis: str, points: Points | None) -> int:
         return 0
     times = [t for t, _ in points]
     if times[0] != 0 or times[-1] != us or any(t % RASTER for t in times):
-        raise ValueError(f"a gradient on {axis} must run from 0 to {us} us on the 10 us raster, got {times}")
+        raise ValueError(
+            f"a gradient on {axis} must run from 0 to {us} us on the 10 us raster, got {times}"
+        )
     for (t0, g0), (t1, g1) in pairwise(points):
         if t1 <= t0 or abs(g1 - g0) > w.slew * (t1 - t0) * (1 + 1e-9):
             raise ValueError(f"a gradient on {axis} exceeds max_slew_t_m_s {w.g.max_slew_t_m_s:g}")
@@ -78,7 +80,11 @@ def hard_pulse(w: Writer, flip_deg: float, phase_deg: float, use: str, us: int) 
 
     length = up(us) + (up(us) - us) % 2 * RASTER
     rf = pulse_row(
-        w, np.full(us, flip_deg / 360 / (us * 1e-6)), use, phase_deg=phase_deg, delay_us=(length - us) // 2
+        w,
+        np.full(us, flip_deg / 360 / (us * 1e-6)),
+        use,
+        phase_deg=phase_deg,
+        delay_us=(length - us) // 2,
     )
     block(w, length, rf=rf)
 

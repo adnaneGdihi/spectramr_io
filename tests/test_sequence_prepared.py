@@ -1,6 +1,7 @@
 """MPRAGE and MP2RAGE: when their pulses fall, and the signal against the recursion of Mz. SIMULATED data."""
 
 import math
+from typing import Any
 
 import numpy as np
 import pytest
@@ -10,8 +11,9 @@ from spectramr_io.sequence_library import write_sequence
 from spectramr_io.sequence_pathway import pulse_times
 
 TRAIN = {"te_ms": 4.0, "echo_spacing_ms": 9.0}
-ONE = {**TRAIN, "tr_ms": 1500.0, "ti_ms": 500.0, "flip_deg": 8.0}
-TWO = {**TRAIN, "tr_ms": 2500.0, "ti_ms": (400.0, 1300.0), "flip_deg": (5.0, 7.0)}
+ONE: dict[str, Any] = {**TRAIN, "tr_ms": 1500.0, "ti_ms": 500.0, "flip_deg": 8.0}
+TWO: dict[str, Any] = {**TRAIN, "tr_ms": 2500.0, "ti_ms": (400.0, 1300.0), "flip_deg": (5.0, 7.0)}
+THICK: dict[str, Any] = {**GEOMETRY, **ONE, "slice_mm": 80.0, "partitions": 8, "dummies": 0}
 
 
 def events(tis, flips, lines=N, before=N // 2, es=9.0):
@@ -26,7 +28,9 @@ def test_the_times_of_the_pulses_are_those_asked_for():
     inversions = [t for t, use in pulses if use == "i"]
     assert np.diff(inversions) * 1e3 == pytest.approx(2500.0)
     after = np.array([t for t, use in pulses if use == "e" and t > inversions[1]]) - inversions[1]
-    np.testing.assert_allclose(after * 1e3, [t for t, _ in events(*[TWO[k] for k in ("ti_ms", "flip_deg")])[1:]])
+    np.testing.assert_allclose(
+        after * 1e3, [t for t, _ in events(*[TWO[k] for k in ("ti_ms", "flip_deg")])[1:]]
+    )
 
 
 def test_mprage_follows_the_recursion_of_mz():
@@ -53,15 +57,11 @@ def test_mp2rage_gives_two_images_whose_ratio_depends_on_t1_and_not_on_the_densi
 
 
 def test_the_train_of_a_volume_runs_through_the_partitions():
-    code = encode(
-        write_sequence("mprage", **{**GEOMETRY, "slice_mm": 80.0}, partitions=8, dummies=0, **ONE)
-    )
-    k = np.round(code.k * np.array([0.224, 0.224, 0.08])).astype(int)[:: N]
+    code = encode(write_sequence("mprage", **THICK))
+    k = np.round(code.k * np.array([0.224, 0.224, 0.08])).astype(int)[::N]
     assert np.array_equal(k[:, 2], np.tile(np.arange(-4, 4), N))
     assert np.array_equal(k[:, 1], np.repeat(np.arange(-N // 2, N // 2), 8))
-    pulses = pulse_times(
-        write_sequence("mprage", **{**GEOMETRY, "slice_mm": 80.0}, partitions=8, dummies=0, **ONE)
-    )
+    pulses = pulse_times(write_sequence("mprage", **THICK))
     assert (pulses[1 + 4][0] - pulses[0][0]) * 1e3 == pytest.approx(500.0)  # to partition 4 of 8
     import torch
 

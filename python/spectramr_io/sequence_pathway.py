@@ -59,7 +59,9 @@ def pathway(seq: Any, text: str, orders: Sequence[int]) -> list[dict[str, Any]]:
     Gradients must bend, and pulses be centred, on the 10 us raster."""
     orders = [int(p) for p in orders]
     if not orders or orders[-1] != 1 or orders[0] == 0 or not set(orders) <= {-1, 0, 1}:
-        raise ValueError(f"orders must hold -1, 0 and 1, begin transverse and end with 1, got {orders}")
+        raise ValueError(
+            f"orders must hold -1, 0 and 1, begin transverse and end with 1, got {orders}"
+        )
     events, pulses = seq.timeline(), pulse_times(text)
     starts = [t for t, use in pulses if use == "e"]
     of: dict[int, list[int]] = {}
@@ -71,7 +73,9 @@ def pathway(seq: Any, text: str, orders: Sequence[int]) -> list[dict[str, Any]]:
         until = max(float(events[i].sample_times_s[-1]) for i in mine)
         inside = [t - begin for t, _ in pulses if begin <= t < until]
         if len(inside) != len(orders):
-            raise ValueError(f"orders {orders} are not one per pulse: {len(inside)} precede the readout")
+            raise ValueError(
+                f"orders {orders} are not one per pulse: {len(inside)} precede the readout"
+            )
         steps = int((until - begin) / _STEP_S) + 1
         g = seq.gradients(_STEP_S, start_s=begin, duration_s=steps * _STEP_S) * GAMMA_HZ_PER_T
         turn = np.searchsorted(np.array(inside) + 1e-9, (np.arange(len(g) - 1) + 0.5) * _STEP_S) - 1
@@ -100,7 +104,9 @@ def solved_area(target: float, weighting: Callable[[float], float], first: float
     which is close to linear; ``first`` is a guess from below."""
     none = weighting(0.0)
     if not target > none:
-        raise ValueError(f"b_value {target:g} is below the {none:.3g} s/mm^2 of the other gradients")
+        raise ValueError(
+            f"b_value {target:g} is below the {none:.3g} s/mm^2 of the other gradients"
+        )
     a, b = 0.5 * first, first
     fa, fb = (weighting(v) ** 0.5 - target**0.5 for v in (a, b))
     for _ in range(20):
