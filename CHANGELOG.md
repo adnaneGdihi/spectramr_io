@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a gated `Heartbeat` counted every readout of a train as a shot of its own, so the heart, its blood and the breath moved on within one train.
+  **Gated scans with several readouts per excitation change** (`heart_state`, `real_times` and what plays with them); others keep their bits.
 - `play` and `play_volume` take `physics=SpinPhysics(...)` for any sequence ([docs](docs/spin-physics.md)): magnetisation transfer and CEST, compartments with diffusion
   tensors, exchange, dispersion and relaxation times of their own, IVIM, labelled blood, blood followed through every pulse, and motion within a
   readout and out of the slice. Without it every play keeps its bits. Maps with a `diffusion` tensor, which `play` refused, are played with it.
