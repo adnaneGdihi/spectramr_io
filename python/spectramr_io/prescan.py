@@ -11,7 +11,6 @@ voltage is. Steps that are not asked for leave their value as it is.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -63,27 +62,16 @@ class Prescan:
             raise ValueError("Prescan.map_error_hz is that of a shim: give shim_order")
 
 
-def _fit(field: Any, where: Any, mask: Any, names: Sequence[str], radius_mm: float) -> list[float]:
-    """The least-squares coefficients of ``names``. In one slice some harmonics are alike; the
-    smallest coefficients of those that fit best are taken."""
-    import numpy as np
-    import torch
-
-    r = where.to(torch.float64) / radius_mm
-    on = mask.to(torch.float64)
-    columns = torch.stack([(HARMONICS[n](*r) * on).flatten() for n in names])
-    # At most 9 x 9 and 9 numbers go to the host, whose solver takes a singular system.
-    normal, right = columns @ columns.T, columns @ (field.to(torch.float64) * on).flatten()
-    solved = np.linalg.pinv(normal.cpu().numpy(), rcond=1e-10, hermitian=True)
-    return (solved @ right.cpu().numpy()).tolist()
-
-
 def shim(
     b0_hz: Any, where: Any, mask: Any, *, order: int, radius_mm: float = 100.0, map_error_hz: float = 0.0,
     max_shim_hz: float | None = None, seed: int | None = None,
 ) -> tuple[Any, dict[str, float]]:  # fmt: skip
     """``(b0_hz, coefficients)``: the field (float32, ``where.shape[1:]``) after shims up to ``order`` that
     were fitted to it over ``mask``, and what they add in Hz at ``radius_mm``."""
+    import torch
+
+    from spectramr_io.patient_susceptibility import shim_fit
+
     if order not in SHIM_TERMS:
         raise ValueError(f"shim: order must be one of {sorted(SHIM_TERMS)}, got {order!r}")
     if not bool(mask.any()):
@@ -93,7 +81,10 @@ def shim(
     if map_error_hz:
         drawn = white((1, b0_hz.numel()), float(map_error_hz), seed, b0_hz.device)
         measured = b0_hz + drawn.real.view(b0_hz.shape)
-    found = dict(zip(names, _fit(measured, where, mask, names, radius_mm), strict=True))
+    at = where.to(torch.float64)[:, mask] / radius_mm
+    # In one slice some harmonics are alike: the fit takes the smallest coefficients that serve.
+    fit = shim_fit(torch.stack([HARMONICS[n](*at) for n in names]), measured[mask])
+    found = dict(zip(names, fit.tolist(), strict=True))
     most = math.inf if max_shim_hz is None else float(max_shim_hz)
     # The centre frequency is the synthesiser's and has no such limit.
     given = {n: -v if n == "1" else -min(max(v, -most), most) for n, v in found.items()}

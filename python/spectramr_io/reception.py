@@ -17,6 +17,8 @@ from dataclasses import replace
 from functools import wraps
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["coil_matrix", "coupled", "covariance_factor", "white", "with_reception"]
 
 #: The scans that serve both, for the refusal of all others.
@@ -81,7 +83,8 @@ def _mixed(matrix: Any, signal: Any) -> Any:
     import torch
 
     on = torch.as_tensor(matrix, dtype=torch.complex128, device=signal.device)
-    out = on @ signal.flatten(1).to(torch.complex128)
+    with exact_products(signal):
+        out = on @ signal.flatten(1).to(torch.complex128)
     return out.to(torch.complex64).view(signal.shape)
 
 
@@ -131,7 +134,7 @@ def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., An
 
     def wrap(run: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(run)
-        def received(seq: Any, maps: Any, scanner: Any, *args: Any, **kw: Any) -> Any:
+        def scanned(seq: Any, maps: Any, scanner: Any, *args: Any, **kw: Any) -> Any:
             import numpy as np
 
             from spectramr_io.scanner_twin import _convert, _seed
@@ -153,20 +156,21 @@ def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., An
                 samples = samples + _mixed(factor, _noise_of(out, seed, kw.get("threads")))
             change: dict[str, Any] = {name: samples}
             if coupling is not None:
-                factor = np.array(coupling) @ factor
+                factor = np.matmul(np.array(coupling), factor)
                 change[name] = _mixed(coupling, samples)
                 if hasattr(out, "coil_maps"):
                     change["coil_maps"] = coupled(scanner, out.coil_maps)
+            received = np.matmul(factor, factor.conj().T)
             record = {
                 "noise_covariance": covariance,
                 "coil_coupling": coupling,
-                "received_covariance": tuple(map(tuple, (factor @ factor.conj().T).tolist())),
+                "received_covariance": tuple(map(tuple, received.tolist())),
             }
-            level = np.sqrt((np.abs(factor) ** 2).sum(1))
+            level = np.sqrt(np.diag(received).real)
             out = replace(out, **change, reception=record)
             return _convert(out, bare, coil_level=level)
 
-        return received
+        return scanned
 
     return wrap
 

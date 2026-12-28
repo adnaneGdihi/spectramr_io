@@ -84,7 +84,7 @@ are inputs: nothing derives them from the coils. `scan`, `play` and `scan_volume
 adjustments, and what was set. The shim is the least-squares fit of the harmonics up to the order to the field over the object,
 of the magnet and of the tissue together, with a noise of the field map (`map_error_hz`) and a limit per shim (`max_shim_hz`).
 The flip angle is set on the mean transmit field over the object, off by `flip_error`; `gain_error` moves the `fill` of the
-digitiser. Left out: iterations, and shims that change from slice to slice (run it once per slice).
+digitiser. `patient_b0` shims the patient's own field by default: give it `shim=0` to leave that to the prescan. Left out: iterations, and shims that change from slice to slice (run it once per slice).
 
 
 ## Any sequence: `play`
