@@ -14,6 +14,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   language. Scans of protons keep their bits.
 - `spectroscopy`, `metabolites`, `spin_systems`: PRESS spectra of one voxel or an image, with J coupling, residual water, scalp fat and the field of the patient; `phosphorus`: 31P spectra of the brain at 7 T.
 - `t1rho`: spin-lock contrast in closed form with errors of B0 and B1+.
+- `published_values`: measured T1, T2, density and ADC in the place of assumptions with `with_published(maps)`, and published tables for `ivim`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+  `diffusion_tensor(anisotropy=)`. Defaults keep their bits.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 

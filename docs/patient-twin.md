@@ -1299,6 +1299,34 @@ shape, size and folding range. The `tissue_cv` of a spec is the caller's assumpt
 zone, T1 and T2 of lung, spleen, bowel, urine and the transition zone, and the values of the oedema
 around an infarct, of a liver lesion and of a fatty liver's water.
 
+### Published values in the place of assumptions (`published_values`)
+
+`with_published(maps)` puts measured values where the table above holds an assumption (at 3 T, on maps as they are rendered), and scales each cell, so that the patient's own deviation stays. It is off unless called, and
+`record["published"]` lists what changed with its DOI. `PERFUSION`, `CBF`, `PERMEABILITY` and `ANISOTROPY` of the same module go into `ivim(fraction=)`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+`diffusion_tensor(anisotropy=)`; each takes a table of your own as well. "Held" is the default.
+
+| Value | Held | Published | Read in (abstract, unless said) |
+|---|---|---|---|
+| spleen T1 / T2 | 1328 / 61 ms | the same | doi:10.1148/radiol.2303021331: no longer an assumption |
+| lung T1 | 1300 ms | 1002 ms | doi:10.1002/jmri.25487 |
+| transition zone of the prostate T1 / T2 / ADC | 1700 / 85 ms / 1.3e-3 | 1800 / 65 ms / 1.13e-3 mm^2/s | doi:10.1148/radiol.2019181705 |
+| ADC of spleen, liver, 1e-3 mm^2/s | 0.8, 1.2 | 0.83, 1.32 | doi:10.1148/radiol.13130819, doi:10.1002/jmri.23519 |
+| ADC of renal cortex, medulla | 1.9, 1.8 | 2.38, 2.28 (with flow) | doi:10.1002/mrm.30396 |
+| ADC of marrow | 0.5 | 0.60 | doi:10.1016/j.mri.2014.07.009 |
+| density of tumour, oedema, 4.5-day stroke over the other side | 1.1, 1.1, 1.05 | 1.15, 1.11, 1.08 | doi:10.3389/fneur.2019.01333 (full text; one patient each) |
+| liver metastasis T1 / T2 over liver | 1.4 to 1.9 / 1.7 to 2.4 | 1.99 / 1.54 | doi:10.1148/radiol.2016152037 |
+| infarct T1, day 2 / after a year; T2 at 48 h | 1.27 / 1.18; 1.39 (dogs) | 1.11 / 1.17; 1.31 (people, 1.5 T) | doi:10.1007/s10554-018-1467-1, doi:10.1161/circimaging.112.973222 |
+| oedema around an infarct T1 / T2 | 1.12 / 1.3 | 1.24 / 1.45 (dogs) | doi:10.1016/j.jcmg.2012.01.016 |
+| perfusion fraction of a high-grade glioma, marrow, renal cortex, medulla | 0.1, none, none, none | 0.127, 0.14, 0.21, 0.15 | doi:10.3174/ajnr.a3686, doi:10.1016/j.mri.2014.07.009, doi:10.1002/mrm.30396 |
+| blood flow of grey, white matter; enhancing MS lesion | 60, 22; 30 | 50, 23; 22.9 ml / 100 g / min | doi:10.1002/jmri.26773, doi:10.1097/rli.0b013e31823bfc97 |
+| K^trans of a glioblastoma, enhancing MS lesion, muscle | 0.25, 0.05, 0.01 | 0.072, 0.0098, 0.06 1/min | doi:10.3171/2014.5.jns132279, doi:10.1097/rli.0b013e31823bfc97, doi:10.1016/j.mri.2020.01.010 |
+| anisotropy of myocardium, infarct | none | 0.22, 0.15 (FA 0.36, 0.25) | doi:10.1148/radiol.2021203208 |
+
+The held K^trans of a tumour is 3.5 times the published one, and the held one of an enhancing MS lesion 5 times: scans with contrast agent show too much with the defaults. The liver metastases have a longer T1 and a shorter T2 than the held lesion.
+
+**Looked for and not found**, so still assumptions: T2 of the lung (only T2*), T1 and T2 of bowel and urine; density of every trunk tissue, of a tumour's core and of an infarct; T1 of a subacute and of a chronic stroke (1.42 is published for restricted diffusion in the first seven days, doi:10.1016/j.jstrokecerebrovasdis.2023.107383, whose stage is
+the acute one here); ADC of cartilage, meniscus and joint fluid in numbers that an abstract gives; ADC of infarcts, liver lesions and bowel; the perfusion fraction and D* of normal grey and white matter region by region; blood flow of a tumour's rim, core and oedema by arterial spin labelling; fractional anisotropy of brain tissue and lesions as means; v_e of every tissue but muscle.
+
 ### Field strength
 
 A brain is rendered at 0.006 to 11.7 T, the others at 0.006 to 3 T (see below). `tissue_table(field_t)` lists T1 and T2 at one
