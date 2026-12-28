@@ -25,6 +25,7 @@ __all__ = [
     "diffusion_tensor",
     "plasma_concentration",
     "relaxivity",
+    "smooth_direction",
     "tissue_concentration",
     "uptake",
 ]
@@ -68,16 +69,10 @@ RELAXIVITY = {0.47: (4.3, 5.5), 1.5: (3.6, 4.3), 3.0: (3.5, 4.9), 4.7: (3.3, 5.0
 _PLASMA = ((3.99, 0.144), (4.78, 0.0111))
 
 
-def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
-    """``(ny, nx, 3, 3)`` mm^2/s in the Pulseq axes ``(x, y, z)``, with a trace of ``3 adc``.
-
-    The principal direction is a SYNTHETIC field that varies smoothly over some centimetres, one
-    per ``seed``, the same at any resolution.
-    """
+def smooth_direction(maps: TissueMaps, seed: int) -> Any:
+    """Unit vectors ``(ny, nx, 3)`` of the SYNTHETIC field of :func:`diffusion_tensor`."""
     import torch
 
-    if not maps.adc_known:
-        raise ValueError("diffusion_tensor needs an ADC map, and maps.adc_known is false")
     device = maps.pd.device
     ny, nx = maps.pd.shape
     g = torch.Generator().manual_seed(int(seed))
@@ -91,12 +86,25 @@ def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
     phase = 2 * math.pi * (ky[..., None, None] * y[:, None] + kx[..., None, None] * x)
     parts = torch.cos(phase + 2 * math.pi * wave[..., 2, None, None]) * (wave[..., 3, None, None])
     direction = parts.sum(1).movedim(0, -1)
-    direction = direction / direction.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    return direction / direction.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+
+
+def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
+    """``(ny, nx, 3, 3)`` mm^2/s in the Pulseq axes ``(x, y, z)``, with a trace of ``3 adc``.
+
+    The principal direction is a SYNTHETIC field that varies smoothly over some centimetres, one
+    per ``seed``, the same at any resolution.
+    """
+    import torch
+
+    if not maps.adc_known:
+        raise ValueError("diffusion_tensor needs an ADC map, and maps.adc_known is false")
+    direction = smooth_direction(maps, seed)
     k = torch.zeros_like(maps.adc)
     for name, value in ANISOTROPY.items():
         k = torch.where(tissue_mask(maps, name), value, k)
     outer = direction[..., :, None] * direction[..., None, :]
-    eye = torch.eye(3, device=device)
+    eye = torch.eye(3, device=maps.pd.device)
     return maps.adc[..., None, None] * (
         (1 - k)[..., None, None] * eye + 3 * k[..., None, None] * outer
     )

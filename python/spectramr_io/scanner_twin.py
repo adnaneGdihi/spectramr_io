@@ -9,7 +9,8 @@ k-space is ``(coil, line, nx)`` centred, sign ``exp(-2 pi i k.r)``. Noise per co
 component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an assumption and ``g``
 the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
 Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
-fields; ``play`` has them. Not modelled: perfusion, anisotropic diffusion, flow, coil coupling;
+fields; ``play`` has them. ``maps.diffusion`` replaces ``b ADC`` by
+``B : D`` with the b-tensor of each line. Not modelled: perfusion, flow, coil coupling;
 magnetisation transfer and exchange are ``saturation_scan``'s. Flowing blood (``maps.flow``, ``blood_flow``) is added to
 both ``scan`` and ``play`` by running the blood alone a second time.
 
@@ -30,7 +31,7 @@ from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, as_played
-from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm, whole_thickness
+from spectramr_io.tissue_maps import Slab, refuse_tensor, t2_prime_of, total_ppm, whole_thickness
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
@@ -124,10 +125,12 @@ def _map(name: str, t: Any, shape: Any) -> Any:
     return t
 
 
-def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
-    """The seven maps both ops read, checked."""
+def _object(maps: Any, scanner: ScannerCondition, tensor: bool = False) -> list[Any]:
+    """The seven maps both ops read, checked. Only an op with ``tensor`` takes a diffusion tensor."""
     import torch
 
+    if not tensor:
+        refuse_tensor(maps, "play")
     if float(scanner.field_t) != float(maps.field_t):
         raise ValueError(
             f"scan: scanner.field_t {scanner.field_t} differs from maps.field_t {maps.field_t}"
@@ -146,6 +149,23 @@ def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
         else:
             raise TypeError(f"scan: {name} must be a number or a tensor, got {value!r}")
     return tensors
+
+
+def _tensor(maps: Any) -> Any:
+    """``maps.diffusion`` checked against the grid of ``pd``, or None."""
+    import torch
+
+    d = getattr(maps, "diffusion", None)
+    if d is None:
+        return None
+    if not maps.adc_known:
+        raise ValueError("scan: maps with a diffusion tensor and adc_known false")
+    want = (6, *maps.pd.shape)
+    if not isinstance(d, torch.Tensor) or d.dtype != torch.float32 or tuple(d.shape) != want:
+        raise ValueError(f"scan: maps.diffusion must be a float32 tensor of shape {want}")
+    if d.device != maps.pd.device:
+        raise ValueError(f"scan: maps.diffusion is on {d.device}, the maps on {maps.pd.device}")
+    return d.contiguous()
 
 
 def _spread(scanner: ScannerCondition, pd: Any, layers: int | None = None) -> Any:
@@ -241,7 +261,7 @@ def scan(
         if names := scanner.errors.beyond_scan():
             raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")
         maps = as_played(maps, scanner.errors.fat_suppression)
-    tensors = _object(maps, scanner)
+    tensors = _object(maps, scanner, tensor=True)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(
         SCAN,
@@ -260,6 +280,7 @@ def scan(
         method=method,
         threads=threads,
         spread=_spread(scanner, tensors[2]),
+        tensor=_tensor(maps),
     )
     return _convert(Scan(**out), scanner)
 

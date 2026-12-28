@@ -22,6 +22,7 @@ from spectramr_io.scanner_tissue_check import refuse
 from spectramr_io.scanner_tissue_fit import Cells, Seen
 from spectramr_io.scanner_tissue_sum import add
 from spectramr_io.sequence_entries import noise_levels
+from spectramr_io.tissue_maps import refuse_tensor
 
 __all__ = ["MAX_TISSUES", "play_stack_tissues"]
 
@@ -35,6 +36,8 @@ def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
     """``(index of the occupied cells, tissue of each, (5, T) table on the host, occupied values)``."""
     import torch
 
+    for m in layers:
+        refuse_tensor(m, "play")
     flat = {n: torch.stack([getattr(m, n) for m in layers]).flatten() for n in
             ("t1_ms", "t2_ms", "pd", "adc", "ppm")}  # fmt: skip
     if not bool(

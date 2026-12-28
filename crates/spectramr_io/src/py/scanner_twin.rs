@@ -44,6 +44,8 @@ impl PyPlan {
         d.set_item("repetitions", reps.into_pyarray(py))?;
         let lines = Array2::from_shape_fn((p.lines.len(), 2), |(i, j)| p.lines[i][j]);
         d.set_item("lines", lines.into_pyarray(py))?;
+        let b = Array2::from_shape_fn((p.b_lines.len(), 6), |(i, j)| p.b_lines[i][j]);
+        d.set_item("b_lines", b.into_pyarray(py))?;
         Ok(d)
     }
 
@@ -76,7 +78,7 @@ impl PyPlan {
     }
 
     /// Scans the maps into `out` `(coil, line, nx)`; returns the method that ran.
-    #[pyo3(signature = (maps, coils, out, method="auto", noise_seed=None, threads=None, spread=None))]
+    #[pyo3(signature = (maps, coils, out, method="auto", noise_seed=None, threads=None, spread=None, tensor=None))]
     #[allow(clippy::too_many_arguments)]
     fn scan_cpu(
         &self,
@@ -88,6 +90,7 @@ impl PyPlan {
         noise_seed: Option<u64>,
         threads: Option<usize>,
         spread: Option<PyReadonlyArray3<'_, f32>>,
+        tensor: Option<PyReadonlyArray3<'_, f32>>,
     ) -> PyResult<&'static str> {
         let t = threads_of(threads)?;
         let method = Method::from_name(method).map_err(err)?;
@@ -116,6 +119,10 @@ impl PyPlan {
             spread: spread
                 .as_ref()
                 .map(|m| c_slice("b0_spread_hz", m))
+                .transpose()?,
+            tensor: tensor
+                .as_ref()
+                .map(|m| c_slice("the diffusion tensor", m))
                 .transpose()?,
         };
         let coils = c_slice("coil maps", &coils)?;

@@ -10,6 +10,7 @@ from typing import Any
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.sequence_read import read_periods
+from spectramr_io.tissue_maps import decay_exponent
 
 __all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady", "steady_mz"]
 
@@ -188,7 +189,7 @@ def echo_amplitude(
     if a["spin_echo"]:
         s = s * 0.5 * (1.0 - turn)
     if adc_known and a["b"] > 0:
-        s = s * torch.exp(-a["b"] * maps.adc.double())
+        s = s * torch.exp(-decay_exponent(maps, a["b"], a["b_tensor"]))
     return torch.where(occupied, s, torch.zeros_like(s)).float()
 
 
