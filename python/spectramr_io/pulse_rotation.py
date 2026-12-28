@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["PulseSamples", "Rotation", "distinct_pulses", "relaxation_error", "stepped"]
+__all__ = ["PulseSamples", "Rotation", "distinct_pulses", "relaxation_error", "stepped", "unmerged"]
 
 #: Elements ``(step, cell)`` that are composed at once.
 _AT_ONCE = 1 << 23
@@ -50,16 +50,19 @@ class PulseSamples:
         return float(self.dt_s.sum())
 
 
-def _merged(p: dict) -> PulseSamples:
+def unmerged(p: dict) -> PulseSamples:
+    """A row of ``_native.sequence_pulses``, one step per RF sample."""
+    before = np.clip(0.5 * p["dt_s"] - p["t_s"], 0.0, p["dt_s"])
+    return PulseSamples(p["re"] + 1j * p["im"], p["grad"], p["dt_s"], before, p["offset_hz"])
+
+
+def _merged(p: PulseSamples) -> PulseSamples:
     """Equal neighbouring samples as one step: a block pulse is a single one."""
-    b, grad, dt = p["re"] + 1j * p["im"], p["grad"], p["dt_s"]
-    before = np.clip(0.5 * dt - p["t_s"], 0.0, dt)
-    new = np.ones(len(b), bool)
-    new[1:] = (np.diff(b) != 0) | (np.diff(grad, axis=0) != 0).any(1)
+    new = np.ones(len(p.b_hz), bool)
+    new[1:] = (np.diff(p.b_hz) != 0) | (np.diff(p.grad, axis=0) != 0).any(1)
     at = np.flatnonzero(new)
-    return PulseSamples(
-        b[at], grad[at], np.add.reduceat(dt, at), np.add.reduceat(before, at), p["offset_hz"]
-    )
+    dt, before = (np.add.reduceat(v, at) for v in (p.dt_s, p.before_s))
+    return PulseSamples(p.b_hz[at], p.grad[at], dt, before, p.offset_hz)
 
 
 def distinct_pulses(seq: Any, field_t: float) -> tuple[list[PulseSamples], list[int]]:
@@ -73,7 +76,7 @@ def distinct_pulses(seq: Any, field_t: float) -> tuple[list[PulseSamples], list[
         key = (p["offset_hz"], *(p[n].tobytes() for n in ("re", "im", "t_s", "dt_s", "grad")))
         if key not in found:
             found[key] = len(out)
-            out.append(_merged(p))
+            out.append(_merged(unmerged(p)))
         index.append(found[key])
     return out, index
 

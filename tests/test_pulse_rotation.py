@@ -49,7 +49,8 @@ def test_a_gradient_that_changes_under_the_pulse():
     grad[:, 2] = 3e5 * np.sin(np.linspace(0.0, 3.0, 128))
     p = samples_of(pulse, grad=grad)
     at = torch.tensor([[0.0], [0.0], [2e-3]])
-    a, b = Rotation(p, tolerance=1e-3).of(*cells([40.0], [1.1]), at)[:, 0].tolist()
+    f, b1 = cells([40.0], [1.1])
+    a, b = Rotation(p, tolerance=1e-3).of(f, b1, at)[:, 0].tolist()
     got = _matrix(a, b) @ np.array([0.0, 0.0, 1.0])
     np.testing.assert_allclose(got, stepped_bloch(p, 40.0, 1.1, 2e-3), atol=1e-4)
 

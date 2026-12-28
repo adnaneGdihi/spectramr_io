@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.pulse_rotation import Rotation, distinct_pulses, relaxation_error
+from spectramr_io.pulse_rotation import Rotation, distinct_pulses, relaxation_error, unmerged
 
 __all__ = ["FullPulses", "TransmitArray"]
 
@@ -161,21 +161,16 @@ class PulseStack:
         """The channels' waveform on the merged steps of pulse ``i``, which then stay unmerged."""
         import numpy as np
 
-        from spectramr_io.pulse_rotation import PulseSamples
-
-        p = _native.sequence_pulses(seq.native, self.field_t)[event]
+        pulse = unmerged(_native.sequence_pulses(seq.native, self.field_t)[event])
         wave = np.asarray(wave, dtype=np.complex128)
         transmit = self.full.transmit
         channels = 0 if transmit is None else len(transmit.weights)
-        if wave.shape != (len(p["re"]), channels) or not np.isfinite(wave).all():
+        if wave.shape != (len(pulse.b_hz), channels) or not np.isfinite(wave).all():
             raise ValueError(
                 f"TransmitArray: the waves of pulse {i} must be finite and "
-                f"{(len(p['re']), channels)}, got {wave.shape}"
+                f"{(len(pulse.b_hz), channels)}, got {wave.shape}"
             )
-        before = np.clip(0.5 * p["dt_s"] - p["t_s"], 0.0, p["dt_s"])
-        self.pulses[i] = PulseSamples(
-            p["re"] + 1j * p["im"], p["grad"], p["dt_s"], before, p["offset_hz"]
-        )
+        self.pulses[i] = pulse
         return wave
 
     def _check_relaxation(self, layers: Sequence[Any]) -> None:
