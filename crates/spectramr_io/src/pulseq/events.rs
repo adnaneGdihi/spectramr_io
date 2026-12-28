@@ -34,6 +34,8 @@ pub struct Rf {
     pub delay_s: f64,
     pub offset: Offset,
     pub use_: RfUse,
+    /// The letter the file gives, `u` in 1.4 files, which state none.
+    pub letter: char,
     pub line: usize,
 }
 
@@ -143,6 +145,7 @@ pub(super) fn rf(lines: &[Line<'_>], v15: bool) -> Result<HashMap<u64, Rf>> {
             delay_s: delay * 1e-6,
             offset,
             use_,
+            letter: if v15 { f[11].chars().next().unwrap_or('u') } else { 'u' },
             line: l.no,
         };
         insert(&mut out, l, l.int(f[0])?, ev)?;
