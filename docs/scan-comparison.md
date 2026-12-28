@@ -54,6 +54,8 @@ simulator was given from the same scan (`fitted=True`), which never counts as ag
   magnitude images need an SNR above 3.
 - `received_snr0` puts all that lowers the SNR (coil, filling, noise figure, filters) into one number.
 - `ghost_level` sees only the ghost at half the field of view, and nothing where the object fills the field.
+  Noise that is stronger in the middle of the receive band reads as a ghost along the read axis: divide by the profile of the
+  noise first.
 - `find_discs` fits one disc in even surroundings; a neighbour or a shaded edge in its window moves the result.
 - `contrast_deviation` cannot see a common error of all regions, which the gain hides.
 - Values fitted to one scan of a phantom and tested on another of the same session share its errors (B1, temperature).

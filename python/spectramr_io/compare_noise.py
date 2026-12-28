@@ -158,7 +158,8 @@ def repeat_snr(first: Any, second: Any, labels: Any) -> RepeatSnr:
 def received_snr0(snr: float, unit_signal: float, *, voxel_mm3: float, sampled_s: float) -> float:
     """The ``snr0`` that gives an image SNR (over the noise per component) where the noise-free signal is
     ``unit_signal`` of a density of 1. ``sampled_s`` is the time in which all samples of the image
-    were taken. It holds at the field of the scan: give that as ``snr0_field_t`` too."""
+    were taken. It holds at the field of the scan: give that as ``snr0_field_t`` too. Where only a share
+    of k-space was sampled and the rest filled with zeros, give the voxel over that share."""
     values = (snr, unit_signal, voxel_mm3, sampled_s)
     if not all(math.isfinite(v) and v > 0 for v in values):
         raise ValueError(f"received_snr0: all values must be positive, got {values}")
