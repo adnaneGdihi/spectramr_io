@@ -34,6 +34,8 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         tibia,
         tibia_radius: rt,
         tibia_cartilage: tt,
+        from_condyle: z,
+        ..
     } = *k;
     let severity = ctx
         .spec
@@ -51,10 +53,10 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         let depth = 0.25 + 0.75 * severity * shrink;
         let mid = (deg + ctx.draws.range(-8.0, 8.0)).to_radians();
         // Across the slice the defect is as wide as it is long; slice 0 cuts its middle.
-        let cut = ctx.z.abs() <= width / 2.0;
+        let cut = z.abs() <= width / 2.0;
         // In a volume the defect is round: its arc shrinks away from the middle.
         let chord = match ctx.volume {
-            true => width * (1.0 - (2.0 * ctx.z / width).powi(2)).max(0.0).sqrt(),
+            true => width * (1.0 - (2.0 * z / width).powi(2)).max(0.0).sqrt(),
             false => width,
         };
         let (c, t, inner, outer, lost) = if on_femur {
