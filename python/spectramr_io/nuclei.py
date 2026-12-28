@@ -20,7 +20,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 __all__ = [
-    "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "WATER_PROTONS_MM", "Nucleus",
+    "CARBON", "DEUTERIUM", "FLUORINE", "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "WATER_PROTONS_MM", "XENON",
+    "Nucleus",
 ]  # fmt: skip
 
 #: Protons, MHz/T, as the scan engines take it (``kernels::GAMMA_MHZ_T`` of the crate).
@@ -98,4 +99,9 @@ PROTON = Nucleus("1H", GAMMA_MHZ_T, 0.5)
 #: 70.808493e6 rad/s/T.
 SODIUM = Nucleus("23Na", 11.269522, 1.5, "10.1002/jmri.24168")
 PHOSPHORUS = Nucleus("31P", 17.235, 0.5, "10.1002/mrm.26005")
-NUCLEI = {n.name: n for n in (PROTON, SODIUM, PHOSPHORUS)}
+CARBON = Nucleus("13C", 10.708, 0.5, "10.1007/s10334-023-01089-9")
+#: The sign of its ratio is negative: it turns the other way, which a receiver that follows it does not see.
+XENON = Nucleus("129Xe", 11.777, 0.5, "10.1007/s10334-023-01089-9")
+FLUORINE = Nucleus("19F", 40.05, 0.5, "10.1007/s10334-025-01254-2")
+DEUTERIUM = Nucleus("2H", 6.536, 1.0, "10.1186/s41747-024-00464-y")
+NUCLEI = {n.name: n for n in (PROTON, SODIUM, PHOSPHORUS, CARBON, XENON, FLUORINE, DEUTERIUM)}

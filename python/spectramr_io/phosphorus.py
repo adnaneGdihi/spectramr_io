@@ -57,8 +57,10 @@ _NONE = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle")
 @dataclass(frozen=True)
 class PulseAcquire(Readout):
     """One pulse of ``flip_deg`` every ``tr_ms`` and the decay from ``delay_ms`` after it. The published widths hold the field of
-    that study's voxel, so give maps and scanner a flat field, or lines come out wider."""
+    that study's voxel, so give maps and scanner a flat field, or lines come out wider. ``bandwidth_hz`` holds the spectrum at 7 T, whose
+    ATP-beta lies 1949 Hz from PCr."""
 
+    bandwidth_hz: float = 6000.0
     flip_deg: float = 90.0
     delay_ms: float = 0.5
     nucleus: Nucleus = field(default=PHOSPHORUS, kw_only=True)

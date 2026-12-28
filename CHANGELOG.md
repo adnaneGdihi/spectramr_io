@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: `phosphorus.PulseAcquire` sampled at 2000 Hz by default, so ATP-beta, 1948 Hz from PCr at 7 T, folded to the other side of the spectrum. The default is 6000 Hz now:
+  **phosphorus decays without a `bandwidth_hz` change** (their samples lie closer). `spectroscopy` refuses any line outside its bandwidth by name, for protons too.
+- `nuclei`: carbon-13, xenon-129, fluorine-19 and deuterium.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.

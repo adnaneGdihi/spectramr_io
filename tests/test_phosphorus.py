@@ -49,6 +49,21 @@ def test_the_spectrum_has_the_lines_of_the_table():
     assert out.record["nucleus"] == "31P"
 
 
+def test_the_default_bandwidth_holds_the_spectrum():
+    ppm, spectrum = sp.single_voxel(brain(), SCANNER, ph.PulseAcquire(), **BOX).spectrum()
+    part = (ppm > -18.0) & (ppm < -14.0)
+    at = float(ppm[part][spectrum[0].real[part].argmax()])
+    assert at == pytest.approx(-16.15, abs=0.1)
+
+
+def test_a_line_that_would_fold_is_refused_by_name():
+    narrow = ph.PulseAcquire(bandwidth_hz=2000.0)
+    with pytest.raises(ValueError, match="ATP-beta lies 1948 Hz .* folds .* needs more than 38"):
+        sp.single_voxel(brain(), SCANNER, narrow, **BOX)
+    kept = sp.single_voxel(brain(), SCANNER, narrow, concentrations=ONE, **BOX)
+    assert kept.truth["PCr"] == pytest.approx(4.37, rel=1e-5)
+
+
 def test_refusals():
     seq = ph.PulseAcquire(samples=16)
     low = replace(brain(), field_t=3.0)

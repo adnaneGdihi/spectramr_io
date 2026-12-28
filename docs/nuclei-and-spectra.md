@@ -5,7 +5,7 @@ spectra, and spin-lock contrast. Everything is SIMULATED, runs on the device of 
 
 ## Another nucleus on the same engines (`nuclei`)
 
-`nuclei.PROTON`, `SODIUM` and `PHOSPHORUS` hold the gyromagnetic ratios (42.577, 11.2695 and 17.235 MHz/T) and spins. The scan engines are written for
+`nuclei.PROTON`, `SODIUM`, `PHOSPHORUS`, `CARBON`, `XENON`, `FLUORINE` and `DEUTERIUM` hold the gyromagnetic ratios (42.577, 11.2695, 17.235, 10.708, 11.777, 40.05 and 6.536 MHz/T) and spins. The scan engines are written for
 protons, and take the ratio only through the Larmor frequency `f0 = gamma B0`: the chemical shift is `ppm f0`, the concomitant field `|G|^2 / 2 f0` with G in
 Hz/m, the noise a function of `f0`. A nucleus X at `B0` therefore plays exactly as protons at `B0 gamma_X / gamma_H`. `Nucleus.scanner(scanner)` and
 `Nucleus.maps(maps, share, t1_ms=..., ...)` make that change:
@@ -78,7 +78,7 @@ single spin. `ScannerErrors`, `b0_spread_hz` and a digitiser are refused. No seq
 
 ## Phosphorus spectra (`phosphorus`)
 
-`phosphorus.PulseAcquire(flip_deg=..., delay_ms=..., tr_ms=..., bandwidth_hz=6000)` goes where `Press` goes. The twelve lines (PCr, three of ATP, inorganic phosphate inside and outside cells, four of membranes, NAD, UDPG) with
+`phosphorus.PulseAcquire(flip_deg=..., delay_ms=..., tr_ms=...)` goes where `Press` goes. Its default bandwidth of 6000 Hz holds the spectrum at 7 T; a line outside the bandwidth of any readout is refused by name, not folded. The twelve lines (PCr, three of ATP, inorganic phosphate inside and outside cells, four of membranes, NAD, UDPG) with
 shift, width, T1 and concentration are the table of doi:10.1002/nbm.3384 for the brain at 7 T, one set for all of its tissue; another field, and lesions without amounts of the caller's, are refused. The couplings of ATP are in the widths, so there is no
 echo. Not modelled: exchange between PCr and ATP.
 
