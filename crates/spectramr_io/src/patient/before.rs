@@ -3,8 +3,9 @@
 
 use super::atrophy::{self, Loss};
 use super::diseases::Part;
+use super::draw::{Draws, Rec, put};
 use super::ventricle::{self, Region};
-use super::{Spec, cardiomyopathy, detail, heart, refuse};
+use super::{Ctx, Spec, cardiomyopathy, detail, heart, refuse};
 use crate::core::error::Result;
 
 /// The changes that an anatomy reads beside its [`Spec`].
@@ -13,6 +14,19 @@ pub struct Before {
     /// The part of a ventricle's wall that moves or is built differently.
     pub region: Option<Region>,
     pub loss: Loss,
+}
+
+/// How far a disease of a whole organ has gone, the same before and after the organ is drawn.
+fn severity(spec: &Spec, draws: &mut Draws) -> f64 {
+    let drawn = draws.range(0.2, 1.0);
+    spec.severity.unwrap_or(drawn)
+}
+
+/// The organ is drawn already: only the record is left.
+pub(super) fn apply(ctx: &mut Ctx) -> Result<()> {
+    let severity = severity(ctx.spec, &mut ctx.draws);
+    put(ctx.record, "severity", Rec::F(severity));
+    Ok(())
 }
 
 /// `spec` as the anatomy is built from it, and the changes of its diseases.
@@ -24,13 +38,15 @@ pub(super) fn prepare(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<(Spe
     own.details = detail::all(spec, anatomy, parts)?;
     let mut before = Before {
         region: hit.map(|p| heart::region(&p.spec, &mut p.draws())),
-        loss: named("dementia").map_or(Loss::default(), |p| atrophy::loss(&p.spec, &mut p.draws())),
+        loss: named("dementia").map_or(Loss::default(), |p| {
+            atrophy::loss(severity(&p.spec, &mut p.draws()))
+        }),
     };
     let works = parts.iter().filter_map(|p| {
         let of = cardiomyopathy::KINDS
             .iter()
             .find(|k| k.name == p.row.name)?;
-        Some((of, cardiomyopathy::severity(&p.spec, &mut p.draws())))
+        Some((of, severity(&p.spec, &mut p.draws())))
     });
     for (kind, severity) in works {
         if own.heart.is_some() || hit.is_some() {

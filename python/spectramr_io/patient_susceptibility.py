@@ -29,6 +29,7 @@ __all__ = [
     "intravoxel_spread",
     "patient_b0",
     "patient_b0_spread",
+    "shim_fit",
     "susceptibility_field",
     "susceptibility_of",
     "volume_b0",
@@ -245,10 +246,7 @@ def volume_b0(
                       device=shift.device)  # fmt: skip
     z = [(i - slices // 2) * float(slice_mm) for i in range(slices)]
     basis = torch.stack([_terms(coarse, shim, fov_mm, v) for v in z], 1)
-    basis = basis[:, solid].double()
-    # A slab of one or two slices leaves the terms in z dependent.
-    normal = torch.linalg.pinv(basis @ basis.T, rtol=1e-10, hermitian=True)
-    fit = (normal @ (basis @ between(given)[solid].double())).float()
+    fit = shim_fit(basis[:, solid], between(given)[solid])
     tissue = torch.stack(
         [_on_object_grid(layer, matrix, fov_mm, oversample) for layer in between(shift)]
     )
@@ -256,6 +254,16 @@ def volume_b0(
         made = [-torch.einsum("t,tyx->yx", fit, _terms(where, shim, fov_mm, v)) for v in z]
     made = torch.stack(made)
     return (tissue, made) if parts else tissue + made
+
+
+def shim_fit(basis: Any, field_hz: Any) -> Any:
+    """The weights ``(term,)`` float32 of ``basis`` ``(term, n)`` nearest to ``field_hz`` ``(n,)``."""
+    import torch
+
+    basis = basis.double()
+    # A slab of one or two slices leaves the terms in z dependent.
+    normal = torch.linalg.pinv(basis @ basis.T, rtol=1e-10, hermitian=True)
+    return (normal @ (basis @ field_hz.double())).float()
 
 
 def _shimmed(

@@ -19,6 +19,7 @@ from spectramr_io.patient_susceptibility import (
     GAMMA,
     _signals,
     _terms,
+    shim_fit,
     susceptibility_field,
     susceptibility_of,
 )
@@ -30,6 +31,8 @@ __all__ = ["maps_b0", "patient_from_labels"]
 
 #: The two ends of each axis of the patient, and which of them the twin's index runs towards.
 _AXES = {"S": (0, 1), "I": (0, -1), "P": (1, 1), "A": (1, -1), "L": (2, 1), "R": (2, -1)}
+#: Chemical shift of fat and marrow, as in the patient twin.
+FAT_PPM = -3.4
 #: Labels that give no signal.
 _VOID = ("background", "gas", "bone")
 _QUANTITIES = ("t1", "t2", "pd", "adc")
@@ -102,13 +105,12 @@ def patient_from_labels(
     known = tuple(_native.patient_labels())
     if wrong := sorted({n for n in names.values() if n not in known}):
         raise ValueError(f"patient_from_labels: no label {wrong} in the twin; known: {known}")
-    found = [int(v) for v in torch.unique(labels).tolist()]
+    numbers, place = torch.unique(labels, return_inverse=True)
+    found = [int(v) for v in numbers.tolist()]
     if missing := [v for v in found if v not in names]:
         raise ValueError(f"patient_from_labels: names has no entry for the labels {missing}")
-    turned, spacing = _turned(labels, spacing_mm, axes)
-    index = torch.zeros_like(turned, dtype=torch.uint8)
-    for value in found:
-        index[turned == value] = known.index(names[value])
+    code = torch.tensor([known.index(names[v]) for v in found], device=labels.device)
+    index, spacing = _turned(code.to(torch.uint8)[place], spacing_mm, axes)
     here = {names[v] for v in found}
     inside = _mask(index, known, _INSIDE)
     if not bool(inside.any()):
@@ -134,7 +136,7 @@ def patient_from_labels(
         )
     fat = [known.index(n) for n in ("fat", "marrow")]
     t1, t2, pd, adc = table.to(index.device)[:, index.long()]
-    ppm = torch.where((index == fat[0]) | (index == fat[1]), -3.4, 0.0)
+    ppm = torch.where((index == fat[0]) | (index == fat[1]), FAT_PPM, 0.0)
     marks = {label for of in LESION_LABELS.values() for label in of}
     lesion = _mask(index, known, sorted(marks)).float()
 
@@ -207,8 +209,6 @@ def maps_b0(
     z = [(i - count // 2) * step[0] for i in range(count)]
     basis = torch.stack([_terms(where, shim, size, v) for v in z], 1)
     solid = torch.stack([_signals(m) for m in stack])
-    held = basis[:, solid].double()
-    normal = torch.linalg.pinv(held @ held.T, rtol=1e-10, hermitian=True)
-    fit = (normal @ (held @ shift[solid].double())).float()
+    fit = shim_fit(basis[:, solid], shift[solid])
     with exact_products(shift):
         return shift - torch.einsum("t,tzyx->zyx", fit, basis)

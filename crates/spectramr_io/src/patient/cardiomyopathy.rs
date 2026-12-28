@@ -2,10 +2,7 @@
 //! fraction, through the same [`Function`] that a caller may give. The numbers are assumptions within
 //! what the names mean: a wall of 15 mm and more, a wide cavity that ejects less than 45 %.
 
-use super::draw::{Draws, Rec, put};
 use super::ventricle::{Function, Motion, Region, SCAR};
-use super::{Ctx, Spec};
-use crate::core::error::Result;
 use std::f64::consts::PI;
 
 pub(super) struct Kind {
@@ -58,15 +55,3 @@ pub(super) const KINDS: [Kind; 2] = [
         },
     },
 ];
-
-pub(super) fn severity(spec: &Spec, draws: &mut Draws) -> f64 {
-    let drawn = draws.range(0.2, 1.0);
-    spec.severity.unwrap_or(drawn)
-}
-
-/// The heart is drawn already: only the record is left.
-pub(super) fn apply(ctx: &mut Ctx) -> Result<()> {
-    let severity = severity(ctx.spec, &mut ctx.draws);
-    put(ctx.record, "severity", Rec::F(severity));
-    Ok(())
-}

@@ -164,7 +164,7 @@ pub(super) const PATHOLOGIES: [Pathology; 14] = [
         stages: &[],
         max_pixel_mm: f64::INFINITY,
         whole_organ: true,
-        apply: atrophy::apply,
+        apply: before::apply,
     },
     Pathology {
         name: "hypertrophic_cardiomyopathy",
@@ -172,7 +172,7 @@ pub(super) const PATHOLOGIES: [Pathology; 14] = [
         stages: &[],
         max_pixel_mm: f64::INFINITY,
         whole_organ: true,
-        apply: cardiomyopathy::apply,
+        apply: before::apply,
     },
     Pathology {
         name: "dilated_cardiomyopathy",
@@ -180,7 +180,7 @@ pub(super) const PATHOLOGIES: [Pathology; 14] = [
         stages: &[],
         max_pixel_mm: f64::INFINITY,
         whole_organ: true,
-        apply: cardiomyopathy::apply,
+        apply: before::apply,
     },
     Pathology {
         name: "ligament_tear",
