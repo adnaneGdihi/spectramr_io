@@ -4,10 +4,11 @@ cycles/m, gradients in Hz/m, times in s."""
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 
-__all__ = ["spiral_gradient", "spoke_angles"]
+__all__ = ["sphere_directions", "spiral_gradient", "spoke_angles"]
 
 #: Share of the gradient and slew limits the design uses, so that the raster samples stay inside.
 _MARGIN = 0.99
@@ -22,27 +23,69 @@ def spoke_angles(spokes: int, *, golden: bool, half: bool) -> np.ndarray:
     return step * np.arange(spokes)
 
 
+def sphere_directions(count: int) -> np.ndarray:
+    """``(count, 3)`` unit vectors spread evenly over the sphere along a spiral from pole to pole, so that
+    neighbours are close (Rakhmanov, Saff and Zhou, Math. Res. Lett. 1:647, 1994; recalled, not reread)."""
+    z = 1 - 2 * (np.arange(count) + 0.5) / count
+    flat = np.sqrt(1 - z**2)
+    turn = np.cumsum(3.6 / (math.sqrt(count) * flat))
+    return np.stack([flat * np.cos(turn), flat * np.sin(turn), z], axis=1)
+
+
+_Of = Callable[[np.ndarray], np.ndarray]
+
+
+def _uniform_path(lam: float, kmax: float, _: float) -> tuple[np.ndarray, np.ndarray, _Of, _Of, float]:
+    """The angles, arc lengths, curvature and radius of ``k = lam theta``, and the angle of ``kmax``."""
+    end = kmax / lam
+    # A little beyond ``end``, for the last raster step.
+    theta = np.linspace(0.0, 1.05 * end + 1.0, 10 * _STEPS)
+    length = 0.5 * lam * (theta * np.sqrt(1 + theta**2) + np.arcsinh(theta))
+    curve = lambda th: (th**2 + 2) / (lam * (1 + th**2) ** 1.5)  # noqa: E731
+    return theta, length, curve, lambda th: lam * th, end
+
+
+def _thinning_path(
+    lam: float, kmax: float, more: float
+) -> tuple[np.ndarray, np.ndarray, _Of, _Of, float]:
+    """``_uniform_path`` of ``dk / dtheta = lam (1 + more k / kmax)``: ``k = c (exp(lam theta / c) - 1)`` with
+    ``c = kmax / more``."""
+    c = kmax / more
+    rate = lam / c
+    radius = lambda th: c * np.expm1(rate * th)  # noqa: E731
+    end = math.log1p(more) / rate
+    theta = np.linspace(0.0, 1.05 * end + 1.0, 10 * _STEPS)
+
+    def curve(th: np.ndarray) -> np.ndarray:
+        k, dk = radius(th), lam * np.exp(rate * th)
+        return (k**2 + 2 * dk**2 - k * rate * dk) / (k**2 + dk**2) ** 1.5
+
+    speed = np.hypot(radius(theta), lam * np.exp(rate * theta))
+    steps = (speed[1:] + speed[:-1]) / 2 * np.diff(theta)
+    return theta, np.concatenate([[0.0], np.cumsum(steps)]), curve, radius, end
+
+
 def spiral_gradient(
-    interleaves: int, kmax: float, fov_m: float, grad: float, slew: float, raster_s: float
-) -> tuple[np.ndarray, int]:
+    interleaves: int, kmax: float, fov_m: float, grad: float, slew: float, raster_s: float,
+    edge_undersampling: float = 1.0,
+) -> tuple[np.ndarray, int]:  # fmt: skip
     """``(g, n)``: the gradient ``(edges, 2)`` of the first interleaf of the Archimedean spiral
     ``k = interleaves theta / (2 pi fov) (cos theta, sin theta)`` out to ``kmax``, at the raster
     edges. The first ``n`` intervals are the spiral, run as fast as ``grad`` and ``slew`` (of the
-    vector's length) allow from rest; the rest ramps to 0.
+    vector's length) allow from rest; the rest ramps to 0. With ``edge_undersampling`` above 1 the
+    distance of the turns grows linearly with ``k``, from ``1 / fov`` to that many times it at ``kmax``.
 
     Time-optimal along the fixed path by integrating the speed forward in arc length (Lustig et al.,
     IEEE TMI 27:866, 2008). The curvature falls outwards, so no backward pass is needed.
     """
     lam = interleaves / (2 * math.pi * fov_m)
-    end = kmax / lam
     grad, slew = grad * _MARGIN, slew * _MARGIN
-    # A little beyond ``end``, for the last raster step.
-    theta = np.linspace(0.0, 1.05 * end + 1.0, 10 * _STEPS)
-    length = 0.5 * lam * (theta * np.sqrt(1 + theta**2) + np.arcsinh(theta))
+    path = _uniform_path if edge_undersampling == 1 else _thinning_path
+    theta, length, bend, radius, end = path(lam, kmax, edge_undersampling - 1)
     # Dense near the start, where the speed grows as the root of the arc length.
     s = length[-1] * np.linspace(0.0, 1.0, _STEPS) ** 2
     th = np.interp(s, length, theta)
-    curve = (th**2 + 2) / (lam * (1 + th**2) ** 1.5)
+    curve = bend(th)
     ds, k, top = np.diff(s).tolist(), curve.tolist(), np.minimum(grad**2, slew / curve).tolist()
     w = [0.0] * _STEPS  # speed squared
     for i, step in enumerate(ds):
@@ -58,7 +101,7 @@ def spiral_gradient(
     # waveform's integral does not drift from the spiral and begins at 0.
     half = np.abs(np.arange(n + 2) - 0.5) * raster_s / stretch
     th = np.interp(np.interp(half, t, np.sqrt(s)) ** 2, length, theta)
-    g = np.diff(lam * th * np.exp(1j * th)) / raster_s
+    g = np.diff(radius(th) * np.exp(1j * th)) / raster_s
     ramp = max(1, math.ceil(abs(g[-1]) / (slew * raster_s)))
     g = np.concatenate([g, g[-1] * (1 - np.arange(1, ramp + 1) / ramp)])
     g[[0, -1]] = 0.0

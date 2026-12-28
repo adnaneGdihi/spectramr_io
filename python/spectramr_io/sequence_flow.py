@@ -21,6 +21,7 @@ of the same settings fits in, so all files share their timing.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -46,7 +47,7 @@ def _trial(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
 def _played(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
     from spectramr_io.flow_moments import echo_moments
 
-    w = Writer(Geometry(**{**g.__dict__, "matrix": (2, g.matrix[1])}))
+    w = Writer(replace(g, matrix=(2, g.matrix[1]), partial_fourier=1.0, acceleration=1, acs_lines=0))
     w.after_excitation = lambda: w.wait(2 * lobe_us, "venc_cm_s")
     # Of two lines, and of two partitions, the second is the centre.
     _gradient_echo(w, dummies=0, **timing)
@@ -103,7 +104,7 @@ def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timi
     return us, areas
 
 
-@_family
+@_family(lines=True)
 def _phase_contrast(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, venc_cm_s: float,
     venc_axis: str = "z", venc_state: str = "encoded", venc_reference: str = "compensated",

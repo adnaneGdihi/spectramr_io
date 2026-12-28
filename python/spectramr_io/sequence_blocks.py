@@ -15,8 +15,9 @@ from typing import Any
 
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.rf_design import RFPulse
+from spectramr_io.sequence_sampling import sampled_rows
 
-__all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "planar_train", "until"]
+__all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "until"]
 
 RASTER = 10
 #: Ids of the shapes after the two of the sinc pulse.
@@ -44,7 +45,10 @@ class Geometry:
     ``slice_offset_mm`` moves the slice and ``read_offset_mm`` the field of view along x, by frequency offsets.
     ``excitation``, ``refocusing`` and ``inversion`` are pulses of ``rf_design`` in place of the sinc, each as long as
     ``pulse_ms``, whose passband is the slice; all but a symmetric small-tip or sinc-like pulse, and every offset, need
-    ``play(pulses=FullPulses())``."""
+    ``play(pulses=FullPulses())``.
+
+    ``partial_fourier``, ``acceleration`` and ``acs_lines`` choose the phase encodes that are played
+    (``sequence_sampling.sampled_rows``), of the families that offer them."""
 
     matrix: tuple[int, int]
     fov_mm: tuple[float, float]
@@ -58,6 +62,9 @@ class Geometry:
     excitation: RFPulse | None = None
     refocusing: RFPulse | None = None
     inversion: RFPulse | None = None
+    partial_fourier: float = 1.0
+    acceleration: int = 1
+    acs_lines: int = 0
 
     def __post_init__(self) -> None:
         if not all(math.isfinite(v) for v in (self.slice_offset_mm, self.read_offset_mm)):
@@ -71,6 +78,13 @@ class Geometry:
             raise ValueError(f"every length, dwell and gradient limit must be positive: {self}")
         if raster("pulse_ms", self.pulse_ms) % (2 * RASTER):
             raise ValueError(f"pulse_ms must be a multiple of 0.02 ms, got {self.pulse_ms}")
+        self.rows()
+
+    def rows(self) -> list[int]:
+        """The rows of the matrix that are played, in rising order."""
+        return sampled_rows(
+            self.matrix[0], self.partial_fourier, self.acceleration, self.acs_lines
+        )
 
     def _fits(self, name: str, pulse: Any) -> None:
         if pulse is None:
@@ -92,21 +106,31 @@ class Writer:
     def __init__(self, g: Geometry) -> None:
         self.g = g
         self.time = 0
+        self.rows = g.rows()
+        #: The designed pulse of each use, or None for the sinc.
+        self.pulses = {"e": g.excitation, "r": g.refocusing, "i": g.inversion}
         #: Gradients played between an excitation of ``gradient_echo`` and its prephaser.
         self.after_excitation: Callable[[], None] = lambda: None
-        self._blocks: list[tuple[int, int, tuple[int, int, int], int]] = []
+        self._blocks: list[tuple[int, int, tuple[int, int, int], int, int]] = []
         self._rf: dict[str, int] = {}
         #: Trapezoids and sampled gradients share their ids.
         self._grads: dict[tuple[str, str], int] = {}
         self._shapes: dict[tuple[float, ...], int] = {}
         self._adc: dict[str, int] = {}
+        #: Labels, their chains, and the chain of the next block.
+        self._labels: dict[str, int] = {}
+        self._chains: dict[tuple[int, int], int] = {}
+        self._chain = 0
+        self._designs: dict[tuple[int, float], str] = {}
         #: The ids of the moments played before; most repetitions play the same.
         self._moves: dict[tuple[int, float, float, float], tuple[int, ...]] = {}
         self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
         self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
         self.rf_us = raster("pulse_ms", g.pulse_ms)
         #: Slice-select gradient of each use of a pulse.
-        self.selects = {u: self._limited("slice-select", self._width(p)) for u, p in self._own()}
+        self.selects = {
+            u: self._limited("slice-select", self._width(p)) for u, p in self.pulses.items()
+        }
         self.select = self.selects["e"]
         self.rise = self._rise(max(self.selects.values()))
         #: Moment and time from a pulse's centre to the end of its block.
@@ -127,9 +151,6 @@ class Writer:
             for v in x
         ]  # fmt: skip
         self._sinc_area = sum(self._sinc) * 1e-6
-
-    def _own(self) -> tuple[tuple[str, RFPulse | None], ...]:
-        return ("e", self.g.excitation), ("r", self.g.refocusing), ("i", self.g.inversion)
 
     def _width(self, pulse: RFPulse | None) -> float:
         """The gradient (Hz/m) that spreads the band of ``pulse`` over the slice."""
@@ -179,19 +200,27 @@ class Writer:
         return self._id(self._grads, ("TRAP", row))
 
     def _add(self, us: int, rf: int = 0, grad: tuple = (0, 0, 0), adc: int = 0) -> None:
-        self._blocks.append((us, rf, grad, adc))
+        self._blocks.append((us, rf, grad, adc, self._chain))
+        self._chain = 0
         self.time += us
+
+    def mark(self, **labels: int) -> None:
+        """Sets Pulseq labels (``ECO``, ``SET``, ``REP``, ``SLC`` ...) from the next block on."""
+        for name, value in labels.items():
+            label = self._id(self._labels, f"{value} {name}")
+            self._chain = self._id(self._chains, (label, self._chain))
 
     def pulse(
         self, flip_deg: float, phase_deg: float, use: str, *, select: bool = True,
         offset_mm: float | None = None,
     ) -> None:  # fmt: skip
-        """A slice-selective pulse; ``use`` is ``e``, ``r`` or ``i`` of the file format. Without
+        """A slice-selective pulse; ``use`` is a letter of the file format, and any but ``r`` and ``i`` plays the
+        excitation pulse. Without
         ``select`` it has no gradient and takes the same time. ``offset_mm`` is the place of the slice, by default
         ``slice_offset_mm``."""
         z = (self.g.slice_offset_mm if offset_mm is None else offset_mm) if select else 0.0
-        hz = self.selects[use] * z * 1e-3
-        own = dict(self._own())[use]
+        slot = use if use in self.selects else "e"
+        hz, own = self.selects[slot] * z * 1e-3, self.pulses[slot]
         phase = math.radians(phase_deg % 360)
         if hz:  # the phase asked for is that at the centre
             phase = (phase - 2 * math.pi * hz * self.rf_us * 0.5e-6) % (2 * math.pi)
@@ -203,7 +232,7 @@ class Writer:
             self._rf,
             f"{row} {self.rf_us // 2} {self.rise} 0 0 {hz or 0!r} {phase!r} {use}",
         )
-        trap = f"{self.selects[use]!r} {self.rise} {self.rf_us} {self.rise} 0"
+        trap = f"{self.selects[slot]!r} {self.rise} {self.rf_us} {self.rise} 0"
         gz = self._trap(trap) if select else 0
         self._add(self.rf_us + 2 * self.rise, rf, (0, 0, gz))
 
@@ -211,12 +240,17 @@ class Writer:
         """``amplitude, shape, phase and time ids`` of ``pulse`` scaled to ``flip_deg``."""
         import numpy as np
 
+        # The pulses live as long as the writer, so their ids stay theirs.
+        if (row := self._designs.get((id(pulse), flip_deg))) is not None:
+            return row
         size = np.repeat(np.abs(pulse.rf_hz), round(pulse.dt_s * 1e6))
         turns = np.repeat(np.angle(pulse.rf_hz) / (2 * np.pi) % 1.0, round(pulse.dt_s * 1e6))
         peak = float(size.max())
         shapes = (tuple((size / peak).tolist()), tuple(turns.tolist()))
         ids = [self._id(self._shapes, s) + _FIRST_SHAPE for s in shapes]
-        return f"{peak * flip_deg / pulse.flip_deg!r} {ids[0]} {ids[1]} 0"
+        row = f"{peak * flip_deg / pulse.flip_deg!r} {ids[0]} {ids[1]} 0"
+        self._designs[id(pulse), flip_deg] = row
+        return row
 
     def move(self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
         """The moments ``x, y, z`` in ``us``, each with the shortest ramps that reach it."""
@@ -344,8 +378,8 @@ class Writer:
                "GradientRasterTime 1e-05", f"Name {name}", "RadiofrequencyRasterTime 1e-06",
                f"TotalDuration {self.time * 1e-6!r}", "", "[BLOCKS]"]  # fmt: skip
         out += [
-            f"{i} {us // RASTER} {rf} {x} {y} {z} {adc} 0"
-            for i, (us, rf, (x, y, z), adc) in enumerate(self._blocks, 1)
+            f"{i} {us // RASTER} {rf} {x} {y} {z} {adc} {ext}"
+            for i, (us, rf, (x, y, z), adc, ext) in enumerate(self._blocks, 1)
         ]
         out += ["", "[RF]", *(f"{i} {row}" for i, row in enumerate(self._rf, 1))]
         for title in ("GRADIENTS", "TRAP"):
@@ -353,6 +387,9 @@ class Writer:
             if rows or title == "TRAP":
                 out += ["", f"[{title}]", *rows]
         out += ["", "[ADC]", *(f"{i} {row}" for i, row in enumerate(self._adc, 1))]
+        if self._chains:
+            out += ["", "[EXTENSIONS]", *(f"{i} 1 {a} {b}" for (a, b), i in self._chains.items())]
+            out += ["extension LABELSET 1", *(f"{i} {row}" for row, i in self._labels.items())]
         out += ["", "[SHAPES]", ""]
         shapes = ([abs(v) for v in self._sinc], [0.5 if v < 0 else 0.0 for v in self._sinc])
         for i, shape in enumerate((*shapes, *self._shapes), 1):
@@ -380,14 +417,3 @@ def flip_angle(name: str, deg: float, most: float = 180.0) -> float:
 def until(w: Writer, start: int, us: int, what: str) -> None:
     """Waits until ``us`` after ``start``."""
     w.wait(start + us - w.time, what)
-
-
-def planar_train(w: Writer, echo_us: float, *, sampled: bool) -> None:
-    """Every line in alternating directions, the centre of k-space at the time ``echo_us``."""
-    ny, blip = w.g.matrix[0], 300
-    lead = ny // 2 * (w.read_us + blip) + w.to_echo
-    w.wait(int(echo_us - lead - w.time) // 10 * 10, "te_ms")
-    for i in range(ny):
-        w.read(sign=1 - 2 * (i % 2), sampled=sampled)
-        if i < ny - 1:
-            w.move(blip, "the blip", y=w.ky(1) - w.ky(0))

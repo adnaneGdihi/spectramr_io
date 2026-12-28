@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import inspect
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import fields, is_dataclass, replace
+from functools import partial
 from typing import Any
 
 from spectramr_io._kept import Kept, frozen
@@ -26,30 +27,38 @@ from spectramr_io.sequence_blocks import (
     Writer,
     dummy_count,
     flip_angle,
-    planar_train,
     raster,
     until,
 )
 from spectramr_io.sequence_noncartesian import radial, spiral
+from spectramr_io.sequence_parts import partition_count, spoiled_line
 
 __all__ = ["families", "family_options", "parsed_sequence", "write_sequence"]
 
 #: Family to its options and the writer that takes them.
 _FAMILIES: dict[str, tuple[set[str], Callable[..., str]]] = {}
 _GEOMETRY = {f.name for f in fields(Geometry)}
+#: The options of the geometry that leave out phase encodes.
+_LINES = {"partial_fourier", "acceleration", "acs_lines"}
 _PARSED = Kept(32)
 
 
-def _family(build: Callable[..., None]) -> Callable[..., None]:
+def _family(
+    build: Callable[..., None] | None = None, *, lines: bool = False, without: Iterable[str] = ()
+) -> Callable[..., Any]:
+    """Registers ``build`` under its name. ``lines``: it plays ``w.rows`` and takes the options that thin them;
+    ``without`` names the options of the geometry it does not use."""
+    if build is None:
+        return partial(_family, lines=lines, without=without)
     name = build.__name__.lstrip("_")
+    geometry = _GEOMETRY - set(without) - (set() if lines else _LINES)
 
     def write(**options: Any) -> str:
-        w = Writer(Geometry(**{k: options.pop(k) for k in _GEOMETRY & set(options)}))
+        w = Writer(Geometry(**{k: options.pop(k) for k in geometry & set(options)}))
         build(w, **options)
         return w.text(name)
 
-    own = set(inspect.signature(build).parameters) - {"w"}
-    _FAMILIES[name] = (own | _GEOMETRY, write)
+    _FAMILIES[name] = ((set(inspect.signature(build).parameters) - {"w"}) | geometry, write)
     return build
 
 
@@ -105,23 +114,7 @@ def parsed_sequence(family: str, *, ideal_spoiling: bool = False, **options: Any
     return replace(kept, definitions=dict(kept.definitions))
 
 
-def _dummies(given: int | None, tr_ms: float) -> int:
-    if given is None:
-        return math.ceil(3000.0 / tr_ms)
-    if isinstance(given, bool) or not isinstance(given, int) or given < 0:
-        raise ValueError(f"dummies must be a whole number from 0, got {given!r}")
-    return given
-
-
-def _partitions(given: int | None) -> int:
-    if given is None:
-        return 1
-    if isinstance(given, bool) or not isinstance(given, int) or given < 2 or given % 2:
-        raise ValueError(f"partitions must be an even number from 2, got {given!r}")
-    return given
-
-
-@_family
+@_family(lines=True)
 def _gradient_echo(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, dummies: int | None = None,
     rf_spoil_deg: float = 117.0, partitions: int | None = None,
@@ -130,33 +123,23 @@ def _gradient_echo(
     a 3-D acquisition: ``slice_mm`` is the slab, phase-encoded along z into that many partitions,
     ``(kz, ky)`` in that nesting, and the spoiler turns across a partition."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
-    flip, skip, ny = (
-        flip_angle("flip_deg", flip_deg, 90.0),
-        dummy_count(dummies, tr_ms),
-        w.g.matrix[0],
-    )
-    nz = _partitions(partitions)
+    flip, skip = flip_angle("flip_deg", flip_deg, 90.0), dummy_count(dummies, tr_ms)
+    nz, ny = partition_count(partitions), len(w.rows)
     for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
-        k, line = divmod(i - skip, ny) if i >= skip else (nz // 2, ny // 2)
-        ky, kz = w.ky(line), (k - nz // 2) * 1e3 / w.g.slice_mm
-        w.pulse(flip, phase, "e")
-        w.after_excitation()
-        echo = start + w.rise + w.rf_us // 2 + te
-        prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
-        w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
-        w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
-        # A dummy keeps the readout gradient: every repetition must have one net moment.
-        w.read(phase_deg=phase, sampled=i >= skip)
-        w.spoiler(nz, 1500, y=-ky, z=-kz, most=nz // 2 * 1e3 / w.g.slice_mm)
+        k, j = divmod(i - skip, ny) if i >= skip else (nz // 2, w.rows.index(w.g.matrix[0] // 2))
+        spoiled_line(
+            w, w.rows[j], flip, phase, te, kz=(k - nz // 2) * 1e3 / w.g.slice_mm,
+            most=nz // 2 * 1e3 / w.g.slice_mm, turns=nz, sampled=i >= skip,
+        )  # fmt: skip
         until(w, start, tr, "tr_ms")
 
 
-@_family
+@_family(lines=True)
 def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | None = None) -> None:
     """Every gradient balanced, RF phase alternating, echo half way, after a half-angle pulse."""
     tr = raster("tr_ms", tr_ms)
-    flip, skip, ny = flip_angle("flip_deg", flip_deg), dummy_count(dummies, tr_ms), w.g.matrix[0]
+    flip, skip, ny = flip_angle("flip_deg", flip_deg), dummy_count(dummies, tr_ms), len(w.rows)
     if tr % 20:
         raise ValueError(f"tr_ms must be a multiple of 0.02 ms, got {tr_ms}")
     side = int(tr // 2 - w.after_pulse - w.to_echo) // 10 * 10
@@ -167,7 +150,7 @@ def _balanced_ssfp(w: Writer, *, tr_ms: float, flip_deg: float, dummies: int | N
     w.pulse(flip / 2, 180.0, "e")
     w.move(tr // 2 - 2 * w.after_pulse, "tr_ms", z=-2 * w.half)
     for i in range(skip + ny):
-        ky, phase = (w.ky(i - skip) if i >= skip else 0.0), 180.0 * (i % 2)
+        ky, phase = (w.ky(w.rows[i - skip]) if i >= skip else 0.0), 180.0 * (i % 2)
         w.pulse(flip, phase, "e")
         w.move(side, "tr_ms", x=-w.read_pre, y=ky, z=-w.half)
         w.read(phase_deg=phase, sampled=i >= skip)
@@ -184,22 +167,26 @@ def _train(refocus_deg: float | Sequence[float], echo_train: int) -> list[float]
     return [flip_angle("refocus_deg", a) for a in refocus_deg]
 
 
-def _views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[int, int]]]:
-    """``(kz, ky)`` indices per shot and echo. Lines are ranked by their distance from the k-space
+def _views(
+    rows: list[int], ny: int, nz: int, echo_train: int, centre: int
+) -> list[list[tuple[int, int]]]:
+    """``(kz, ky)`` indices per shot and echo of the ``rows`` of ``ny``. Lines are ranked by their distance from the k-space
     centre, each axis in units of its own half width (ties by ``kz``, then ``ky``), and cut into
     ``echo_train`` groups of one line per shot: the innermost group is read at echo ``centre``,
     the next ones at the echoes next to it, the earlier of two first."""
     near = sorted(
-        ((k, r) for k in range(nz) for r in range(ny)),
+        ((k, r) for k in range(nz) for r in rows),
         key=lambda v: (((v[1] - ny // 2) * nz) ** 2 + ((v[0] - nz // 2) * ny) ** 2, v),
     )
     order = sorted(range(echo_train), key=lambda e: (abs(e - centre), e))
     rank = {e: i for i, e in enumerate(order)}
-    shots = ny * nz // echo_train
+    shots = len(rows) * nz // echo_train
     return [[near[rank[e] * shots + s] for e in range(echo_train)] for s in range(shots)]
 
 
-def _linear_views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[tuple[int, int]]]:
+def _linear_views(
+    rows: list[int], ny: int, nz: int, echo_train: int, centre: int
+) -> list[list[tuple[int, int]]]:
     """``_views`` with the lines ranked by ``ky`` (ties by ``kz``): the echo number rises with ``ky``
     and wraps once, away from the centre line, which is read at echo ``centre``."""
     if not 0 < centre < echo_train - 1:
@@ -207,8 +194,8 @@ def _linear_views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[t
             f"view_order linear needs te_ms from 2 to {echo_train - 1} echo spacings: at the first "
             "or last echo its wrap falls on the k-space centre; radial serves those"
         )
-    lines = [(k, r) for r in range(ny) for k in range(nz)]
-    shots = ny * nz // echo_train
+    lines = [(k, r) for r in rows for k in range(nz)]
+    shots = len(rows) * nz // echo_train
     middle = lines.index((nz // 2, ny // 2)) // shots
     group = {e: (e - centre + middle) % echo_train for e in range(echo_train)}
     return [[lines[group[e] * shots + s] for e in range(echo_train)] for s in range(shots)]
@@ -217,7 +204,7 @@ def _linear_views(ny: int, nz: int, echo_train: int, centre: int) -> list[list[t
 _VIEW_ORDERS = {"radial": _views, "linear": _linear_views}
 
 
-@_family
+@_family(lines=True)
 def _fast_spin_echo(
     w: Writer, *, tr_ms: float, te_ms: float, echo_train: int, echo_spacing_ms: float,
     refocus_deg: float | Sequence[float] = 180.0, ti_ms: float | None = None,
@@ -232,11 +219,11 @@ def _fast_spin_echo(
     (``_views``) or ``linear`` (``_linear_views``)."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     esp, ny = raster("echo_spacing_ms", echo_spacing_ms), w.g.matrix[0]
-    nz = _partitions(partitions)
+    nz = partition_count(partitions)
     if esp % 20:
         raise ValueError(f"echo_spacing_ms must be a multiple of 0.02 ms, got {echo_spacing_ms}")
-    if echo_train < 1 or ny * nz % echo_train:
-        raise ValueError(f"echo_train {echo_train} must divide the {ny * nz} lines")
+    if echo_train < 1 or len(w.rows) * nz % echo_train:
+        raise ValueError(f"echo_train {echo_train} must divide the {len(w.rows) * nz} lines")
     angles = _train(refocus_deg, echo_train)
     if te % esp or te // esp > echo_train:
         raise ValueError(
@@ -253,7 +240,7 @@ def _fast_spin_echo(
     if partitions is not None:
         turn = nz * 1e3 / w.g.slice_mm
         crush = math.ceil(half_refocus / turn + 3) * turn - half_refocus
-    views = _VIEW_ORDERS[view_order](ny, nz, echo_train, te // esp - 1)
+    views = _VIEW_ORDERS[view_order](w.rows, ny, nz, echo_train, te // esp - 1)
     before = int(esp // 2 - w.after_pulse - w.to_echo) // 10 * 10
     after = esp - 2 * w.after_pulse - before - w.read_us
     if min(before, after) < 100:
@@ -281,7 +268,7 @@ def _fast_spin_echo(
         until(w, start, tr, "tr_ms")
 
 
-@_family
+@_family(lines=True)
 def _inversion_recovery(
     w: Writer, *, tr_ms: float, te_ms: float, ti_ms: float, dummies: int | None = None
 ) -> None:
@@ -292,27 +279,16 @@ def _inversion_recovery(
     )  # fmt: skip
 
 
-@_family
-def _echo_planar(
-    w: Writer, *, te_ms: float, tr_ms: float | None = None, flip_deg: float = 90.0,
-    dummies: int | None = None,
-) -> None:  # fmt: skip
-    """All lines after one excitation, read in alternating directions, a gradient echo at
-    ``te_ms``. Without ``tr_ms`` the only excitation starts from equilibrium."""
-    te, flip = raster("te_ms", te_ms), flip_angle("flip_deg", flip_deg, 90.0)
-    if tr_ms is None and dummies:
-        raise ValueError("echo_planar: dummies need a tr_ms")
-    skip = 0 if tr_ms is None else dummy_count(dummies, tr_ms)
-    for shot in range(-skip, 1):
-        start = w.time
-        w.pulse(flip, 0.0, "e")
-        w.move(1500, "te_ms", x=-w.read_pre, y=w.ky(0), z=-w.half)
-        planar_train(w, start + w.after_pulse + te, sampled=shot == 0)
-        w.spoiler(5)
-        if tr_ms is not None:
-            until(w, start, raster("tr_ms", tr_ms), "tr_ms")
-
-
-from spectramr_io import sequence_echo_planar as _sequence_echo_planar  # noqa: E402,F401
-from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)
-from spectramr_io import sequence_multislice as _sequence_multislice  # noqa: E402,F401  (multislice_*)
+# Each registers its families.
+from spectramr_io import (  # noqa: E402,F401
+    sequence_cardiac,
+    sequence_diffusion,
+    sequence_echo_planar,
+    sequence_fingerprint,
+    sequence_flow,
+    sequence_labelling,
+    sequence_multi_echo,
+    sequence_multislice,
+    sequence_prepared,
+    sequence_ultrashort,
+)

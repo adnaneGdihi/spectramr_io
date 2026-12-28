@@ -8,15 +8,17 @@ then stay in the data as they do on a scanner.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
+from spectramr_io.sequence_pathway import pathway, pulse_times
 
-__all__ = ["Encoding", "encode", "is_cartesian", "played_kspace", "volume_kspace"]
+__all__ = ["Encoding", "encode", "is_cartesian", "played_images", "played_kspace", "volume_kspace"]
 
 #: Grid steps a sample of a Cartesian sequence may lie off its grid point.
 OFF_GRID = 0.02
@@ -42,15 +44,24 @@ class Encoding:
     b_value: float
     echo_train: int
     readouts: int
+    #: The value of each Pulseq label of the file at every readout; 0 before its first setting.
+    labels: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
 
 
-def encode(source: str | bytes, *, ideal_spoiling: bool = False) -> Encoding:
-    """The encoding of the text of a ``.seq`` file; ``ideal_spoiling`` as in ``read_pulseq``."""
+def encode(
+    source: str | bytes, *, ideal_spoiling: bool = False, orders: Sequence[int] | None = None
+) -> Encoding:
+    """The encoding of the text of a ``.seq`` file; ``ideal_spoiling`` as in ``read_pulseq``. ``orders`` names
+    another coherence pathway than the one that stays transverse (``sequence_pathway``), such as the
+    ``STEAM_ORDERS`` of a stimulated echo."""
     data = source.encode() if isinstance(source, str) else source
     seq = read_pulseq(data, ideal_spoiling=ideal_spoiling)
     events = seq.timeline()
     if not events:
         raise ValueError("the sequence reads no sample")
+    if orders is not None:
+        ways = pathway(seq, data.decode(), orders)
+        events = [replace(e, k=v["k"], b=v["b"]) for e, v in zip(events, ways, strict=True)]
     k = np.concatenate([e.k for e in events])
     nearest = [float(np.square(e.k).sum(1).min()) for e in events]
     # The first of the readouts that cross the centre equally closely.
@@ -68,36 +79,25 @@ def encode(source: str | bytes, *, ideal_spoiling: bool = False) -> Encoding:
         b_value=central.b,
         echo_train=int(shots.max()),
         readouts=len(events),
+        labels={
+            name: np.array([e.labels.get(name, 0) for e in events])
+            for name in sorted({name for e in events for name in e.labels})
+        },
     )
 
 
 def _inversion_ms(text: str, excitation_ms: float) -> float:
     """From the last inversion (RF use ``i``) after the previous excitation to the excitation at
     ``excitation_ms``; 0 when there is none. Only 1.5 files state the use of a pulse."""
-    rows: dict[str, list[list[str]]] = {}
-    section, unit = "", 1e-5
-    for line in text.splitlines():
-        words = line.split("#")[0].split()
-        if not words:
-            continue
-        if words[0].startswith("["):
-            section = words[0]
-        elif words[0] == "BlockDurationRaster":
-            unit = float(words[1])
-        elif section in ("[BLOCKS]", "[RF]"):
-            rows.setdefault(section, []).append(words)
-    pulses = {r[0]: r for r in rows.get("[RF]", []) if len(r) == 12}
-    start, inversion = 0.0, None
-    for block in rows.get("[BLOCKS]", []):
-        if (pulse := pulses.get(block[2])) is not None:
-            at = start + (float(pulse[5]) + float(pulse[6])) * 1e-3
-            if pulse[11] == "i":
-                inversion = at
-            elif pulse[11] == "e":
-                if abs(at - excitation_ms) < 1e-3:
-                    return 0.0 if inversion is None else at - inversion
-                inversion = None
-        start += float(block[1]) * unit * 1e3
+    inversion = None
+    for t, use in pulse_times(text):
+        at = t * 1e3
+        if use == "i":
+            inversion = at
+        elif use == "e":
+            if abs(at - excitation_ms) < 1e-3:
+                return 0.0 if inversion is None else at - inversion
+            inversion = None
     return 0.0
 
 
@@ -125,9 +125,32 @@ def played_kspace(
     ny, nx = matrix
     key = (ny, nx, *fov_mm, str(signal.device))
     index, sampled = _AT.of(encoding, key, lambda: _placed(encoding, matrix, fov_mm, signal.device))
-    out = signal.new_zeros((signal.shape[0], ny * nx))
+    return _put(signal, index, matrix), sampled.clone()
+
+
+def _put(signal: Any, index: Any, matrix: tuple[int, int]) -> Any:
+    out = signal.new_zeros((signal.shape[0], matrix[0] * matrix[1]))
     out[:, index] = signal
-    return out.unflatten(1, (ny, nx)), sampled.clone()
+    return out.unflatten(1, tuple(matrix))
+
+
+def played_images(
+    signal: Any, encoding: Encoding, matrix: tuple[int, int], fov_mm: tuple[float, float], label: str
+) -> dict[int, tuple[Any, Any]]:
+    """:func:`played_kspace` of the readouts of each value of the Pulseq ``label``: the echoes (``ECO``) of a
+    Dixon scan, the images (``SET``) of an MP2RAGE or a T1 map, the frames (``REP``) of a series."""
+    import torch
+
+    if label not in encoding.labels:
+        raise ValueError(f"the sequence sets no label {label!r}; it sets {sorted(encoding.labels)}")
+    of, out = encoding.labels[label][encoding.readout], {}
+    for value in np.unique(of):
+        at = np.flatnonzero(of == value)
+        part = replace(encoding, k=encoding.k[at], readout=encoding.readout[at])
+        chosen = signal[:, torch.from_numpy(at).to(signal.device)]
+        index, sampled = _placed(part, matrix, fov_mm, signal.device)
+        out[int(value)] = _put(chosen, index, matrix), sampled
+    return out
 
 
 def _placed(
