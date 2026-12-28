@@ -115,10 +115,18 @@ def as_1_4(text):
     return "\n".join(out) + "\n"
 
 
+def assert_alike(got: dict, want: dict) -> None:
+    """The words of two reports are the same and their numbers to rounding."""
+    words = {k for k, v in want.items() if isinstance(v, str)}
+    assert got.keys() == want.keys() and all(got[k] == want[k] for k in words)
+    for k in want.keys() - words:
+        assert got[k] == pytest.approx(want[k], rel=1e-9), k
+
+
 def test_a_file_that_states_no_use_is_reported_alike_and_its_pulses_are_undefined():
     text = written("gradient_echo", **GRE)
     old = as_1_4(text)
-    assert sequence_report(old) == pytest.approx(sequence_report(text), rel=1e-9)
+    assert_alike(sequence_report(old), sequence_report(text))
     assert [u for _, u in times_of(old)] == ["u"] * N and {u for _, u in times_of(text)} == {"e"}
     got, want = ([t for t, _ in times_of(f)] for f in (old, text))
     np.testing.assert_allclose(got, want, atol=2e-6)
@@ -161,4 +169,4 @@ def test_the_option_is_checked():
 def test_cuda_reports_as_the_cpu_does():
     text = written("gradient_echo", **GRE)
     want, got = (sequence_report(text, device=d) for d in ("cpu", "cuda"))
-    assert got == pytest.approx(want, rel=1e-9)
+    assert_alike(got, want)
