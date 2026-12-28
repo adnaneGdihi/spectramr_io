@@ -174,6 +174,16 @@ Limits:
   clockwise, so a phase that rises follows a spin of positive frequency, whose own phase falls in `out.signal`.
   [`spectroscopy`](nuclei-and-spectra.md) keeps the sign of an NMR display, where a positive frequency is a rising phase. No function takes data
   from one to the other; to compare them yourself, take the conjugate of the decay of each voxel, not of k-space, whose encoding has one sign in both.
+* Up to 0.1.1 hard pulses took those phases as written, so scans with RF spoiling differ from older ones. For a head of 64 x 64 at 1.5 T with patient B0,
+  TE 4 ms, at the smallest and the largest of flip 10, 25 and 60 degrees and TR 10 and 60 ms, in % of the rms and, after the stroke, of the peak:
+
+  | dummies | image magnitude | k-space magnitude |
+  |---|---|---|
+  | 2000 (TR 10 ms), 400 (TR 60 ms) | 0.6 to 3.4 / 1.2 to 9.6 | 1.1 to 10.3 / 0.4 to 8.3 |
+  | 100 | 0.6 to 33 / 1.6 to 37 | 1.4 to 22 / 0.4 to 43 |
+  | 4 | 0.8 to 42 / 2.2 to 79 | 2.9 to 36 / 0.5 to 13 |
+
+  Flip 60 with TR 10 ms moves images most. One tissue in one field keeps its magnitude at the centre of every line, at any offset, and only its phase changes.
 * An ADC phase shape is refused, and so is a frequency offset for an ADC of one sample.
 
 Cost on a V100 (128 x 128, 4 coils, 2 x 2 cells per voxel, graded B1 and B0): every bin is a run of its own, and no two cells

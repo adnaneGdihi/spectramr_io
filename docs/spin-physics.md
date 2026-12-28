@@ -41,6 +41,10 @@ The residence time, dispersion and relaxation times you pass are yours: the libr
 A `MotionPath` is linear between its times, held outside them, and turns by a few degrees at most
 (`spin_physics.MAX_TURN_DEG`). The object goes on along z beyond a slice with the tissue of its cells, so what enters a slice has seen the
 pulses of the place it comes from. Coils and `b0_hz` stay with the scanner.
+The object takes the mean of `b0_hz` along its way over each period, and what the coils see in the middle of each readout. Both are linear between cells:
+a field that bends by 20 Hz over 25 mm left 4 % at TE 25 ms on cells of 5 mm and 0.3 % on cells of 1.25 mm (`oversample`).
+
+A `Heartbeat` with `gate_ms` counts the excitations that are read. The other pulses keep their distance to the last of these.
 
 `FlowHistory` serves spin echoes, trains, balanced sequences, preparation pulses and slice profiles. The vessel goes on
 straight along z; `bins` cut a uniform slice, and blood is followed for `reach_ms` out of it.
@@ -64,9 +68,12 @@ straight along z; `bins` cut a uniform slice, and blood is followed for `reach_m
 | label in a bound pool, an empty pool and water, with and without exchange, against its stepped equations | below 1e-4 |
 | moving object against 200 000 points followed one by one; gradient echo, fast spin echo, balanced | below 1 %; 1.5 % with a tilt |
 | blood along z: gradient echo, balanced, 4 echoes at 5 cm/s, against points followed one by one | below 1 %, 1 %, 2 % |
+| moving object under a bent `b0_hz`, and under an uneven coil, TE 25 ms, cells of 1.25 mm, against a grid of points that see each place | below 0.5 % |
+| blood that beats (`BloodFlow`, frames of a `VelocityField`), gradient echo and balanced, against points with the speed of each period | below 1 % |
+| the same in a gated train of 2 shots a beat | below 3 % |
 | blood along z against a `MotionPath` at the same speed, with and without an inversion, 90 bins | below 2e-3 |
 
-The last two need many points or bins. In a train of 4 echoes the points themselves leave a random sum of 11, 6, 1.3 and 0.3 % for 24, 96, 384 and
+The checks of blood need many points or bins. In a train of 4 echoes the points themselves leave a random sum of 11, 6, 1.3 and 0.3 % for 24, 96, 384 and
 1536 thousand of them. At 20 cm/s the whole train agrees to 0.5 % with 1.5 million points, but its 4th echo, nearly empty by then,
 is still 27 % from them: **that echo is not shown to be right**.
 

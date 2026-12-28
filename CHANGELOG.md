@@ -13,9 +13,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   degrees, by its angle or by B1**: at a TR of a third of T1 by 2 % for 90 degrees, and by 4 to 14 % where B1 is 0.8. It is nearer to `play_volume` in each case; 180 degrees with an even B1 of 1
   keep their bits.
 - Fixed: hard pulses, the default of `play` and `play_volume`, took the phases of RF pulses and of the receiver with the opposite sign to that of a precessing
-  proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): on resonance
-  the steady state takes the conjugate of its small phase (6 to 14 degrees in all for flip angles of 25) with the same size to 0.02 %, off resonance magnitudes move by up to
-  2 %. **Scans whose phases do not step from line to line keep their magnitudes bit for bit** (spin echo, fast spin echo, inversion recovery, echo planar, balanced, no RF spoiling);
+  proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): one
+  tissue in one field keeps its magnitude at the centre of a line and takes another phase, but tissues and lines of different phases add up differently. Measured on a head of 64 x 64 at 1.5 T
+  with patient B0, flip 10 to 60 degrees, TR 10 and 60 ms, TE 4 ms, as rms over the scan and as the largest change over the peak: in the steady state image magnitudes move by
+  0.6 to 3.4 % rms and up to 10 %, k-space magnitudes by 1.1 to 10.3 % rms and up to 8 %. Before it they move far more: with 4 dummies images by up to 42 % rms and 79 % (flip 60, TR 10 ms), k-space by
+  up to 36 % rms (flip 25, TR 10 ms), and 100 dummies of 10 ms are still 33 % rms off at flip 60. **Scans whose phases do not step from line to line keep their magnitudes bit for bit** (spin echo, fast spin echo, inversion recovery, echo planar, balanced, no RF spoiling);
   numbers that are zero but for rounding may differ in it. The `fingerprint` of a frozen contrast changes with the phases of its sequence.
 - `sequence_library` writes MPRAGE and MP2RAGE (`mprage`, `mp2rage`), Dixon with two or three echoes (`dixon`), diffusion-weighted echo planar and stimulated echoes
   (`diffusion_echo_planar`, `steam`), half-pulse ultrashort and zero echo time (`ultrashort_echo`, `zero_echo`), fingerprinting trains (`fingerprinting`), pseudo-continuous,
