@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from spectramr_io import _native, dispatch
+from spectramr_io.dispatch import exact_products
 from spectramr_io.nuclei import PROTON, WATER_PROTONS_MM, Nucleus
 from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, object_coils
@@ -143,8 +144,9 @@ def _sums(weight: Any, hz: Any, encode: Any, coils: Any, t: Any) -> Any:
     turn = lambda s: torch.exp(2j * math.pi * torch.outer(s, hz)).to(torch.complex64)  # noqa: E731
     left = (coils[:, None] * turn(t[::fine])[None]).mul_(weight).flatten(0, 1)
     out = left.new_empty((fine, coils.shape[0], coarse, encode.shape[1]))
-    for i, step in enumerate(turn(t[:fine])):
-        out[i] = ((left * step) @ encode).unflatten(0, (-1, coarse))
+    with exact_products(left):
+        for i, step in enumerate(turn(t[:fine])):
+            out[i] = ((left * step) @ encode).unflatten(0, (-1, coarse))
     return out.permute(1, 3, 2, 0).flatten(2)[..., :n]
 
 

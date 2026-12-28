@@ -31,6 +31,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.velocity_field import VelocityField
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
@@ -98,7 +99,8 @@ class FlowField:
             lambda a: torch.as_tensor(a, dtype=torch.float64, device=points_mm.device),
         )
         turn, count = on(self.rotation), v.shape[:1] + v.shape[2:]
-        place = turn.T @ (points_mm - on(self.shift_mm)[:, None])
+        with exact_products(points_mm):
+            place = turn.T @ (points_mm - on(self.shift_mm)[:, None])
         place = ((place - on(self.first_mm)[:, None]) / on(self.spacing_mm)[:, None]).flip(0)
         low = place.floor()
         part, low = place - low, low.long()
@@ -122,7 +124,8 @@ class FlowField:
                 total = (
                     total + w * share * self._flat[:, t % count[0] * math.prod(count[1:]) + index]
                 )
-        return turn @ (total / weight.clamp_min(1e-12)), weight
+        with exact_products(total):
+            return turn @ (total / weight.clamp_min(1e-12)), weight
 
 
 def divergence(velocity_cm_s: Any, spacing_mm: Sequence[float], lumen: Any) -> dict[str, float]:

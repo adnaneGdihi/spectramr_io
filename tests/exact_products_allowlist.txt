@@ -14,6 +14,7 @@ diffusion/table.py::log_tensor 1 no single precision seen in the tests
 diffusion/table.py::lps_to_fsl 1 NumPy
 flow_edge.py::Edges.lost 2 double precision
 flow_edge.py::beyond_columns 3 NumPy
+flow_import.py::FlowField.__post_init__ 1 NumPy
 flow_pose.py::Poses.placed 2 double precision
 flow_pose.py::Poses.turned 1 NumPy
 flow_pose.py::line_changes 4 double precision
@@ -73,6 +74,8 @@ spatial/register.py::_climb 4 double precision
 spatial/register.py::blurred 1 NumPy
 spatial/register.py::register_run 2 NumPy
 spatial/sampling.py::to_index 2 NumPy
+spectroscopy.py::basis 1 NumPy
+spectroscopy_engine.py::_pools_decay 1 double precision
 velocity_field.py::_factors 1 double precision
 vessel_net.py::_field 1 double precision
 vessel_net.py::_pressure 4 double precision
@@ -83,3 +86,4 @@ vessel_path.py::_carried 2 no single precision seen in the tests
 vessel_path.py::_frame 1 NumPy
 vessel_path.py::_held 1 no single precision seen in the tests
 vessel_path.py::cells_across 1 no single precision seen in the tests
+vessel_waves.py::rows 1 NumPy

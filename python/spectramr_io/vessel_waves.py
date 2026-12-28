@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.vessel_flow import Vessel, waveform
 
 __all__ = ["RowWaves", "groups_of", "part_peaks", "rows", "split", "wave_of_groups"]
@@ -89,7 +90,8 @@ def rows(unit: Any, by_wave: Any, waves_cm_s: np.ndarray) -> tuple[RowWaves, dic
     whole, worst = unit.square().sum().sqrt() * mean, 0.0
     for wave in waves_cm_s.T:
         p = torch.as_tensor(wave, device=unit.device, dtype=unit.dtype)
-        missed = torch.tensordot(p, by_wave, 1) - unit * (p @ level)[row]
+        with exact_products(p):
+            missed = torch.tensordot(p, by_wave, 1) - unit * (p @ level)[row]
         worst = max(worst, float(missed.square().sum().sqrt() / whole))
     own = level.T.cpu().numpy() @ waves_cm_s
     return RowWaves(row, own), {"waveforms": len(own), "rms_left_out": worst}

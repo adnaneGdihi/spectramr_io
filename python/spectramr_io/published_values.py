@@ -71,8 +71,8 @@ TISSUE = (
     Published("tumour_rim", "pd", 80.3 / 69.8, _OROS, f"active tumour, {_ONE}", "derived", "white_matter"),
     Published("oedema", "pd", 77.2 / 69.8, _OROS, _ONE, "derived", "white_matter"),
     Published("stroke", "pd", 89.5 / 82.5, _OROS, f"cortex at 4.5 days, {_ONE}", "derived", "the host", "stroke_subacute", "subacute"),
-    Published("liver_lesion", "t1", 1673 / 840, _CHEN, "metastases of adenocarcinoma, six patients", "derived", "liver"),
-    Published("liver_lesion", "t2", 43 / 28, _CHEN, "metastases of adenocarcinoma, six patients", "derived", "liver"),
+    Published("liver_lesion", "t1", 1673 / 840, _CHEN, "metastases of adenocarcinoma, among six patients with focal lesions", "derived", "liver"),
+    Published("liver_lesion", "t2", 43 / 28, _CHEN, "metastases of adenocarcinoma, among six patients with focal lesions", "derived", "liver"),
     Published("infarct", "t1", 1168 / 1054, _DASTIDAR, "30 patients on day 2, 1.5 T, not viable", "derived", "myocardium", "infarct_acute", "acute"),
     Published("infarct", "t1", 1206 / 1031, _DASTIDAR, "30 patients after a year, 1.5 T, not viable", "derived", "myocardium", "infarct_chronic", "chronic"),
     Published("infarct", "t2", 56.7 / 43.4, "10.1161/circimaging.112.973222", "62 patients at 48 h, 1.5 T", "derived", "myocardium", "infarct_acute", "acute"),
@@ -104,7 +104,6 @@ FOUND: dict[str, dict[str, tuple[Any, str, str]]] = {
                        "K^trans the mean of two group medians, 0.053 and 0.091 1/min, of 43 glioblastomas; v_e and v_p assumed"),
         "ms_enhancing": ((0.0098, 0.2, 0.0118), "10.1097/rli.0b013e31823bfc97",
                          "permeability times surface, and the blood volume for v_p; v_e assumed"),
-        "white_matter": ((0.0004, 0.2, 0.0076), "10.1097/rli.0b013e31823bfc97", "normal-appearing, of patients; v_e assumed"),
         "muscle": ((0.06, 0.32, 0.03), "10.1016/j.mri.2020.01.010", "neck, medians with a population input; v_p assumed"),
     },
     "ANISOTROPY": {
