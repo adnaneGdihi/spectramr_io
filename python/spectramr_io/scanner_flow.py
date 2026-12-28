@@ -49,6 +49,7 @@ from spectramr_io.flow_sum import (
 )
 from spectramr_io.flow_sum import phasor as _phasor
 from spectramr_io.sequence_read import read_roles
+from spectramr_io.tissue_ops import tissue_mask
 from spectramr_io.turbulence import spread_loss
 from spectramr_io.vessel_wall import TISSUE, filled
 from spectramr_io.volume_flow import VolumeFlow, instants, stack_identity
@@ -79,13 +80,15 @@ def check_flow(
     made, here = flow.record.get("stack"), stack_identity(layers)
     if made is not None and made != here:
         raise ValueError(f"volume: the flow is of the layers {made}, not of {here}")
-    names = [m.label_names.index("blood") if "blood" in m.label_names else -1 for m in layers]
-    own = torch.stack([m.labels == code for m, code in zip(layers, names, strict=True)])
+    # A flow of csf_slab moves the fluid of the brain, every other flow blood.
+    fluid = ("csf", "ventricle") if "csf" in flow.record else ("blood",)
+    own = torch.stack([tissue_mask(m, *fluid) for m in layers])
     moves = own.flatten()[flow.cells]
     if flow.wall is not None:
         moves |= flow.wall.kind == TISSUE
     if not bool(moves.all()):
-        raise ValueError("volume: the flow moves cells of these layers that are not blood")
+        names = " or ".join(fluid)
+        raise ValueError(f"volume: the flow moves cells of these layers that are not {names}")
     slab, stack = seq.definitions.get("FOV", "").split(), len(layers) * float(first.slice_mm)
     if len(slab) == 3 and not math.isclose(float(slab[2]) * 1e3, stack, rel_tol=1e-3):
         raise ValueError(

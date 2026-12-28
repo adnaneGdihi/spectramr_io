@@ -726,7 +726,7 @@ The volumes are those of 36 healthy adults (10.1186/s12987-024-00520-0), the lag
 speed follows from the volume and the area of the slice: 5.2 cm/s on average in the aqueduct at the peak, where 5.0 up and 5.6
 down were measured, and below 0.1 cm/s around the brain. `CsfPulse(net_ml_min=-0.47)` adds the small net flow that was measured in the
 aqueduct; the default is 0. Laminar flow in the aqueduct is an assumption (the pulsation flattens it), as is its place.
-`csf_slab(layers)` (`csf_slab`) gives a slab this motion, a `VolumeFlow` for `play_volume`, without blood or inflow. `add_fourth_ventricle(maps)` paints a fourth
+`csf_slab(layers)` (`csf_slab`) gives a slab this motion, a `VolumeFlow` for a volume scan, without blood or inflow. A played scan of this slow fluid also shows a small velocity where nothing moves, the rest of its transverse magnetisation: subtract a scan of the fluid at rest. `add_fourth_ventricle(maps)` paints a fourth
 ventricle of 1.8 mL between -58 and -32 mm, which passes the volume of the aqueduct on evenly to its outlets (assumptions).
 `csf_velocity(maps, breath=CsfBreath(phase=0.25))` adds the speed at one phase of the breath, 0.53 of the cardiac peak in the ventricles and 0.38 around the
 brain, from the means of 10.1186/s12987-017-0074-1 for breaths of 6 s; that CSF rises in inspiration is an assumption, and the

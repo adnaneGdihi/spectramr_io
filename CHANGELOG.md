@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a volume scan refused the flow of `csf_slab`, because its cells are not blood. Both methods scan it now.
 - Fixed: `phosphorus.PulseAcquire` sampled at 2000 Hz by default, so ATP-beta, 1948 Hz from PCr at 7 T, folded to the other side of the spectrum. The default is 6000 Hz now:
   **phosphorus decays without a `bandwidth_hz` change** (their samples lie closer). `spectroscopy` refuses any line outside its bandwidth by name, for protons too.
 - `nuclei`: carbon-13, xenon-129, fluorine-19 and deuterium.
