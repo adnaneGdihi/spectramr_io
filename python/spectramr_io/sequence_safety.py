@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from spectramr_io.nuclei import GAMMA_HZ_PER_T
+
 if TYPE_CHECKING:
     from spectramr_io.pulseq import PulseqSequence
 
@@ -23,7 +25,7 @@ __all__ = ["SafeAxis", "iec_pns", "rf_exposure", "safe_pns", "sequence_rf_exposu
 _RHEOBASE_T_S = 20.0
 _CHRONAXIE_S = 0.36e-3
 _MODES = {"normal": 0.8, "first_level": 1.0}
-_UT_PER_HZ = 1.0 / 42.576
+_UT_PER_HZ = 1e6 / GAMMA_HZ_PER_T
 
 
 @dataclass(frozen=True)

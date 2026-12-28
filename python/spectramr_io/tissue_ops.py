@@ -4,7 +4,7 @@ spacing, stacking, blurring, painting and the displacement of a growing mass."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -136,10 +136,10 @@ def deepest_first(order: Any) -> Any:
     return order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
 
 
-def with_nuclei(table: dict[str, Any]) -> dict[str, Any]:
+def with_nuclei[V](table: Mapping[str, V]) -> dict[str, V]:
     """``table`` with its row of ``deep_grey`` for each nucleus that ``brain_iron.with_iron`` names and that has none."""
     if "deep_grey" not in table:
-        return table
+        return dict(table)
     return {**dict.fromkeys(NUCLEI, table["deep_grey"]), **table}
 
 

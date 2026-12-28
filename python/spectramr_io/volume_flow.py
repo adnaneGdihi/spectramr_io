@@ -125,7 +125,8 @@ class VolumeFlow:
 
     ``spread`` float32 ``(n,)`` is the standard deviation of the velocity inside a cell, along every axis,
     over the speed on the axis (``turbulence``); ``onset_cm_s`` ``(vessel,)`` the speed on the axis at which
-    it begins. ``wall``, a ``vessel_wall.Wall``, are walls that move.
+    it begins. ``wall``, a ``vessel_wall.Wall``, are walls that move. Where the branches of a vessel have waveforms of
+    their own, ``vessel`` numbers these and ``group`` ``(waveform,)`` their vessels (``vessel_waves``).
 
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
     and with ``frame=None`` each readout takes the frame its excitation falls in, at the seconds ``clock_s`` of
@@ -148,6 +149,7 @@ class VolumeFlow:
     onset_cm_s: Any = None
     wall: Any = None
     clock_s: Any = None
+    group: Any = None
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
     # A ``wall_history.Drift``: what moving walls do to the way of the blood.
@@ -368,7 +370,11 @@ class VolumeFlow:
             row = part.vessel * self.shape[0] + part.cells // size
             used, of = torch.unique(row, return_inverse=True)
             out[used] += summed(of)(speed)
-        return out.view(-1, self.shape[0])
+        out = out.view(-1, self.shape[0])
+        if self.group is None:
+            return out
+        of = torch.nn.functional.one_hot(torch.as_tensor(self.group, device=out.device))
+        return of.to(out).T @ out
 
     def moved_mm(
         self, frame: int | Instant | None, tr_s: float, pulses: int, scale: tuple | None = None

@@ -12,6 +12,11 @@ GRIDS = {
     "heart": {"matrix": 128, "fov_mm": 380},
     "abdomen": {"matrix": 128, "fov_mm": 400},
     "prostate": {"matrix": 128, "fov_mm": 400},
+    "breast": {"matrix": 128, "fov_mm": 360},
+    "lumbar_spine": {"matrix": 208, "fov_mm": 300},
+    "neck": {"matrix": 128, "fov_mm": 200},
+    "shoulder": {"matrix": 128, "fov_mm": 180},
+    "fetus": {"matrix": 128, "fov_mm": 420},
 }
 
 

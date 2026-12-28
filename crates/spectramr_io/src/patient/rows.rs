@@ -8,6 +8,11 @@ pub enum Anat {
     Heart(heart::Heart),
     Abdomen(abdomen::Abdomen),
     Prostate(prostate::Prostate),
+    Breast(breast::Breast),
+    Lumbar(lumbar::Lumbar),
+    Neck,
+    Shoulder(shoulder::Shoulder),
+    Fetus,
 }
 
 /// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
@@ -26,7 +31,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 5] = [
+pub(super) const ANATOMIES: [Anatomy; 10] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -64,7 +69,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, _| Ok(Anat::Abdomen(abdomen::build(d, s, r, p))),
+        build: |d, s, r, _, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, p, h.0))),
     },
     Anatomy {
         name: "prostate",
@@ -74,6 +79,51 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         adc_known: true,
         moves: (true, false),
         build: |d, s, r, _, p, _| Ok(Anat::Prostate(prostate::build(d, s, r, p))),
+    },
+    Anatomy {
+        name: "breast",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 160.0,
+        adc_known: true,
+        moves: (false, false),
+        build: |d, s, r, _, _, _| Ok(Anat::Breast(breast::build(d, s, r))),
+    },
+    Anatomy {
+        name: "lumbar_spine",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 160.0,
+        adc_known: true,
+        moves: (false, false),
+        build: |d, s, r, _, _, _| Ok(Anat::Lumbar(lumbar::build(d, s, r))),
+    },
+    Anatomy {
+        name: "neck",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 60.0,
+        adc_known: true,
+        moves: (false, false),
+        build: |d, s, r, _, _, _| Ok(neck::build(d, s, r)),
+    },
+    Anatomy {
+        name: "shoulder",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 3.0,
+        z_limit: 60.0,
+        adc_known: true,
+        moves: (false, false),
+        build: |d, s, r, _, _, _| Ok(Anat::Shoulder(shoulder::build(d, s, r))),
+    },
+    Anatomy {
+        name: "fetus",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 160.0,
+        adc_known: true,
+        moves: (true, false),
+        build: |d, s, r, _, p, _| Ok(fetus::build(d, s, r, p)),
     },
 ];
 
@@ -88,7 +138,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 14] = [
+pub(super) const PATHOLOGIES: [Pathology; 18] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -200,6 +250,38 @@ pub(super) const PATHOLOGIES: [Pathology; 14] = [
         max_pixel_mm: 0.7,
         whole_organ: false,
         apply: ligament::meniscus,
+    },
+    Pathology {
+        name: "breast_cancer",
+        anatomy: "breast",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: breast::cancer,
+    },
+    Pathology {
+        name: "disc_degeneration",
+        anatomy: "lumbar_spine",
+        stages: &[],
+        max_pixel_mm: 2.5,
+        whole_organ: false,
+        apply: lumbar::degeneration,
+    },
+    Pathology {
+        name: "disc_herniation",
+        anatomy: "lumbar_spine",
+        stages: &[],
+        max_pixel_mm: 1.5,
+        whole_organ: false,
+        apply: lumbar::herniation,
+    },
+    Pathology {
+        name: "cuff_tear",
+        anatomy: "shoulder",
+        stages: &[],
+        max_pixel_mm: 1.5,
+        whole_organ: false,
+        apply: shoulder::tear,
     },
 ];
 

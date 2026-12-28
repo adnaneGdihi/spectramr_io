@@ -16,6 +16,18 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
 - `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
   A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
+- Changed: `add_aortic_branches` has coeliac and superior mesenteric arteries, and its side branches have flatter waveforms of their own, from
+  measured resistive indices. The peak speed in the renal arteries is 141 cm/s instead of 340 (measured: 49 to 150) and their flow
+  450 ml/min each instead of 830. **Scans of `add_aortic_branches` change**; other nets keep their bits.
+- `VesselNet(waves=)` gives the free ends of a net waveforms of their own; the flow adds up at every fork in every frame.
+- `flow_import`: a velocity field of the user's, from a flow simulation or a 4-D flow scan, in the layers of a patient, with its divergence reported.
+- `vessel_flow(swirl=Swirl(vessel, share))`: helical flow without divergence, off by default.
+- `nuclei` and `sodium`: sodium-23 images of a patient through `scan` and `play`, with its concentration and two T2 per tissue; the gyromagnetic ratio has one owner per
+  language. Scans of protons keep their bits.
+- `spectroscopy`, `metabolites`, `spin_systems`: PRESS spectra of one voxel or an image, with J coupling, residual water, scalp fat and the field of the patient; `phosphorus`: 31P spectra of the brain at 7 T.
+- `t1rho`: spin-lock contrast in closed form with errors of B0 and B1+.
+- `published_values`: measured T1, T2, density and ADC in the place of assumptions with `with_published(maps)`, and published tables for `ivim`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+  `diffusion_tensor(anisotropy=)`. Defaults keep their bits.
 - Fixed: a tumour that the maps hold shrank for two weeks in an untreated `course`, and small ones lost their necrotic core, since
   the course started from a density with a step at the edge. It starts now from one that agrees with the labels, and no
   compartment recedes unless a treatment kills it. **Every course of a held tumour changes**; one from a seed keeps its bits
@@ -32,12 +44,18 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   A named nucleus keeps the perfusion, permeability, anisotropy and physiological noise of deep grey matter, and a functional series takes the T2* of its iron.
 - `PatientSpec(interaction="combined")`: a tumour displaces the lesions of the other diseases and its oedema adds to them, where the later disease
   hides the earlier without it.
+- The patient twin has five more anatomies: `breast` (with `breast_cancer`), `lumbar_spine` (with `disc_degeneration` and
+  `disc_herniation`), `neck`, `shoulder` (with `cuff_tear`) and `fetus`, a pregnancy at 24 to 36 weeks; and
+  `PatientSpec(details=("pancreas",))` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and
+  T2*. Patients of the earlier anatomies keep their bits.
+- `vessel_anatomy.add_carotid_bifurcations` puts forking carotid arteries into a neck; `carotid_net` takes `turn_deg`.
+- `check_saturation(patient=)` refuses a disease whose lesion has no exchange values, as the scan does.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 - Added: crossing fibres, kurtosis and restricted diffusion as pools of a voxel (`tissue_fibres`, `fibre_layout`,
   `restricted_diffusion`). `TissueMaps.diffusion` holds a diffusion tensor to a cell; `scan` weighs every line with its b-tensor, on the CPU
   and on CUDA, and `play` refuses it.
-- Added: `PatientSpec.details`: sinuses, ears and a face, finer gyri, hippocampi, the ligaments of the knee and patellar cartilage.
+- Added: `PatientSpec.details`: sinuses, ears and a face, finer gyri, hippocampi, the ligaments of the knee, patellar cartilage and the pancreas.
 - Added: the pathologies `dementia`, `hypertrophic_cardiomyopathy`, `dilated_cardiomyopathy`, `ligament_tear` and
   `meniscus_tear`; aneurysms and plaques in nets of vessels (`vessel_disease`).
 - Added: metal implants (`implant_shapes`, `metal_implant`): the void, the dipole field, the loss within a voxel and an optional RF

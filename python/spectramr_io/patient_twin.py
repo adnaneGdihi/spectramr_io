@@ -53,6 +53,10 @@ LESION_LABELS = {
     "dilated_cardiomyopathy": (),
     "ligament_tear": ("ligament_tear",),
     "meniscus_tear": ("meniscus_tear",),
+    "breast_cancer": ("breast_cancer",),
+    "disc_degeneration": ("disc_degenerated",),
+    "disc_herniation": ("disc_herniation",),
+    "cuff_tear": ("cuff_tear",),
 }
 
 
@@ -178,8 +182,8 @@ def render_patient(
 ) -> TissueMaps:
     """The maps of slice ``slice_index`` of the patient ``spec`` on ``device``.
 
-    Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate) or 8 mm (heart) from the reference
-    slice, in -2 to 2. ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
+    Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate, shoulder), 4 mm (breast, lumbar spine,
+    neck, fetus) or 8 mm (heart) from the reference slice, in -2 to 2. ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
     ``(breath, beat)``: 0 to 1 from end-expiration to end-inspiration, and from end-diastole to
     end-systole. A fatty liver is a ``Slab`` of its water and its fat, which ``scan`` adds.
     """

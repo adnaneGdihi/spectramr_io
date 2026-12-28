@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import scanner_errors
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.scanner_steady import Repetition, coherences, repetition
 from spectramr_io.sequence_entries import noise_levels
 
@@ -90,7 +91,7 @@ class SliceStates:
         self.place, kind = pair // kinds.shape[1], pair % kinds.shape[1]
         t1, t2, self.pd, ppm = kinds[:, kind]
         self.t1, self.t2 = t1 * 1e-3, t2 * 1e-3
-        self.hz = ppm * 42.577 * float(first.field_t) + b0[self.place].double()
+        self.hz = ppm * GAMMA_MHZ_T * float(first.field_t) + b0[self.place].double()
         self.b1 = b1[self.place].double()
         self.spread = None if spread is None else spread.reshape(3, -1)[:, self.place].double()
         counts = torch.bincount(state, minlength=len(states)).tolist()

@@ -164,6 +164,12 @@ class Wall:
     # The speeds of the last waveforms: every phase and encoding of a cine asks for them.
     _last: list = field(default_factory=list, init=False, repr=False)
 
+    def for_rows(self, of: np.ndarray) -> Wall:
+        """These walls for a flow whose waveforms are of the vessels ``of``."""
+        beats = None if self.beats is None else self.beats[:, of]
+        curves = {"strain": self.strain[of], "area": self.area[of], "rate": self.rate[of]}
+        return replace(self, **curves, beats=beats)
+
     def only(self, own: Any) -> Wall:
         rows = {n: getattr(self, n)[own] for n in ("kind", "gain", "stored", "before", "room")}
         return replace(self, **rows, source=None if self.source is None else self.source[own])

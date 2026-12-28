@@ -11,14 +11,16 @@ pub const GYRI: &str = "gyri";
 pub const HIPPOCAMPUS: &str = "hippocampus";
 pub const LIGAMENTS: &str = "ligaments";
 pub const PATELLAR_CARTILAGE: &str = "patellar_cartilage";
+pub const PANCREAS: &str = "pancreas";
 
 /// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 5] = [
+const DETAILS: [(&str, &str); 6] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
     (LIGAMENTS, "knee"),
     (PATELLAR_CARTILAGE, "knee"),
+    (PANCREAS, "abdomen"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.

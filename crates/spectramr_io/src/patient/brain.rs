@@ -5,7 +5,7 @@
 use super::before::Before;
 use super::detail::{self, GYRI};
 use super::draw::{Draws, Record, floats, put};
-use super::shape::{Con, Scene, mask};
+use super::shape::{ANY, Con, Scene, mask};
 use super::sizes::Sizes;
 use super::tissue::*;
 use super::{Spec, head};
@@ -93,7 +93,7 @@ pub fn build(
         a,
         rot: 0.0,
     };
-    scene.paint(FAT, u32::MAX, vec![whole(scalp)]);
+    scene.paint(FAT, ANY, vec![whole(scalp)]);
     scene.paint(BONE, mask(&[FAT]), vec![whole(skull)]);
     scene.paint(CSF, mask(&[BONE]), vec![whole(inner)]);
 

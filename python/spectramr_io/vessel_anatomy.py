@@ -1,9 +1,9 @@
-"""Nets of vessels of the body: the circle of Willis, the abdominal aorta with its renal and common iliac
-arteries, and a carotid bifurcation. SIMULATED.
+"""Nets of vessels of the body: the circle of Willis, the abdominal aorta with its coeliac, superior mesenteric,
+renal and common iliac arteries, and a carotid bifurcation. SIMULATED.
 
 Calibres, angles and the division of the flow are published means; their spread between people is drawn, cut
-at :data:`SPREAD` standard deviations. The course of every vessel is an ASSUMPTION, as is what says so below. All speeds
-follow one waveform, so the shares do not change over the beat.
+at :data:`SPREAD` standard deviations. The course of every vessel is an ASSUMPTION, as is what says so below. In the
+brain and the neck all speeds follow one waveform, so the shares do not change over the beat.
 
 * **Circle of Willis.** Diameters in 867 people: internal carotid 5.1 and 4.8 mm (right, left), first part of the
   anterior cerebral 2.2 and 2.3, anterior communicating 1.5, basilar 3.1, first part of the posterior cerebral 2.1,
@@ -16,10 +16,16 @@ follow one waveform, so the shares do not change over the beat.
   doi:10.3349/ymj.2013.54.1.48, as tabulated in doi:10.3390/jcm15020518), 52 degrees apart (interquartile range 46 to
   59; doi:10.3390/jcm13061705); 126 +- 18 mm from the coeliac trunk to the bifurcation
   (doi:10.1007/s00276-024-03502-x), of which the renal arteries leave 30 mm below the trunk (ASSUMPTION, from
-  distances in doi:10.21037/qims-2025-aw-2304). Flow: 23 % of the cardiac output to the kidneys, 13 % to the iliac
-  arteries (doi:10.1038/s41526-024-00348-w, table 1). Renal arteries of 5.5 +- 0.6 mm: ASSUMPTION. The coeliac and
-  mesenteric arteries are missing, and what they would take goes to the kidneys as well. With the waveform of the aorta the blood in
-  a renal artery is about 4 times too fast: 340 cm/s on the axis, against 85 measured (docs/patient-twin.md).
+  distances in doi:10.21037/qims-2025-aw-2304), and the superior mesenteric artery 15 mm below it (ASSUMPTION; 8.6 mm
+  between the two vessels in doi:10.14744/semb.2021.90698). Coeliac trunk of 7.19 +- 1.38 mm in men and 6.60 +- 1.05 in
+  women (doi:10.3390/app142412033), superior mesenteric artery of 7.73 +- 1.05 and 6.71 +- 0.96 mm (doi:10.3390/app16094265).
+  Renal arteries of 5.5 +- 0.6 mm: ASSUMPTION. Flow: 14 % of the cardiac output to the coeliac trunk, 16 % to the
+  mesenteric arteries, 23 % to the kidneys, 13 % to the iliac arteries (doi:10.1038/s41526-024-00348-w, table 1, itself
+  a set of assumed values). The waveform of a branch is the half sine of ``Vessel`` with the resistive index
+  ``1 - least / largest`` of that artery: 0.71 in the renal arteries of ten people (doi:10.1186/s12968-014-0105-x),
+  0.74 and 0.825 in the coeliac and the superior mesenteric one, the middle of the ranges 0.66 to 0.82 and 0.75 to 0.90 in
+  doi:10.1016/j.jus.2010.09.002. The aorta below them and the iliac arteries take what is left. Not drawn: the inferior
+  mesenteric and the lumbar arteries, and what the coeliac and mesenteric arteries divide into.
 * **Carotid bifurcation.** Common carotid 6.1 +- 0.8 mm in women, 6.5 +- 1.0 mm in men (Krejza 2006,
   doi:10.1161/01.STR.0000206440.48756.f7); both branches 0.81 +- 0.06 of it, 48.5 +- 6.3 degrees apart, the internal one
   21.6 +- 6.7 degrees off the axis (young adults, Thomas 2005, doi:10.1161/01.STR.0000185679.62634.0a). Flow 51 to 49
@@ -29,19 +35,20 @@ follow one waveform, so the shares do not change over the beat.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 
 from spectramr_io import _native
 from spectramr_io.net_volume import erase, paint_nets, stack_grid
-from spectramr_io.vessel_flow import Jet, _name, _positions, _regions
+from spectramr_io.vessel_flow import Jet, Vessel, _name, _positions, _regions
 from spectramr_io.vessel_net import VesselNet, largest_cell_mm
 from spectramr_io.vessel_path import Path, cerebral_paths, near_path
 from spectramr_io.vessel_volume import _cell, _checked, _heights, paint_vessels
 
 __all__ = [
-    "COARSEST_MM", "SPREAD", "add_aortic_branches", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
+    "COARSEST_MM", "ORGAN_WAVES", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
     "willis_net",
 ]  # fmt: skip
 
@@ -52,6 +59,13 @@ SPREAD = 1.5
 #: diameter over the square root of 3 (``vessel_net.largest_cell_mm``). Communicating arteries, left out where
 #: they are finer, do not count.
 COARSEST_MM = {"circle_of_willis": 0.86, "aorta": 2.65, "carotid": 2.03}
+
+#: The shape of the beat in the arteries of the abdominal organs: least over largest speed.
+ORGAN_WAVES = {
+    "coeliac": Vessel(1.0, 1.0 - 0.74, (0, 0, 1)),
+    "mesenteric": Vessel(1.0, 1.0 - 0.825, (0, 0, 1)),
+    "renal": Vessel(1.0, 1.0 - 0.71, (0, 0, 1)),
+}
 
 #: In place of a seed: every dimension at the low end of its spread.
 _LEAST: Any = object()
@@ -186,9 +200,14 @@ def add_circle_of_willis(
 def aortic_net(
     size: float = 1.0, seed: int | None = None, *, sex: str = "male", jets: tuple[Jet, ...] = ()
 ) -> VesselNet:
-    """The abdominal aorta where the abdomen of a patient of ``body_size`` ``size`` draws it, with ``renal_left``,
-    ``renal_right``, ``iliac_left`` and ``iliac_right``. The iliac arteries begin about 95 mm below the renal ones."""
+    """The abdominal aorta where the abdomen of a patient of ``body_size`` ``size`` draws it, with ``coeliac``,
+    ``mesenteric``, ``renal_left``, ``renal_right``, ``iliac_left`` and ``iliac_right``. The iliac arteries begin about
+    95 mm below the renal ones. The arteries of the organs have the :data:`ORGAN_WAVES`."""
     known = {"male": (11.9, 1.8), "female": (10.3, 1.5)}
+    organs = {
+        "coeliac": {"male": (7.19, 1.38), "female": (6.60, 1.05)},
+        "mesenteric": {"male": (7.73, 1.05), "female": (6.71, 0.96)},
+    }
     if sex not in known:
         raise ValueError(f"aortic_net: sex {sex!r} is not one of {sorted(known)}")
     of = _draw(seed, "aorta")
@@ -207,8 +226,21 @@ def aortic_net(
         along = np.array([sign * math.sin(half), 0.0, -math.cos(half)])
         start = np.array([9.0, 18.0, fork + 2.0])
         parts[f"iliac_{name}"] = Path([start, start + 60.0 * along], of(*known[sex]) / 2)
-    shares = {"renal_left": 11.5, "renal_right": 11.5, "iliac_left": 6.5, "iliac_right": 6.5}
-    return VesselNet(parts, outflow=shares, jets=jets)
+    front, wide = {
+        "coeliac": [[9.0, 18.0, origin + 30.0], [9.0, 4.0, origin + 29.0], [9.0, -12.0, origin + 25.0]],
+        "mesenteric": [
+            [9.0, 18.0, origin + 15.0], [9.0, 3.0, origin + 11.0], [8.0, -8.0, origin - 4.0],
+            [6.0, -12.0, origin - 24.0], [4.0, -12.0, origin - 52.0],
+        ],
+    }, _draw(seed, "aorta_organs")  # fmt: skip
+    for name, course in front.items():
+        parts[name] = _bent(course, wide(*organs[name][sex]) / 2)
+    shares = {
+        "coeliac": 14.0, "mesenteric": 16.0, "renal_left": 11.5, "renal_right": 11.5,
+        "iliac_left": 6.5, "iliac_right": 6.5,
+    }  # fmt: skip
+    waves = {n: ORGAN_WAVES[n.split("_")[0]] for n in shares if not n.startswith("iliac")}
+    return VesselNet(parts, outflow=shares, jets=jets, waves=waves)
 
 
 def add_aortic_branches(
@@ -236,11 +268,12 @@ def add_aortic_branches(
 
 def carotid_net(
     fork_mm: Any, seed: int | None = None, *, sex: str = "male", internal: float = 1.0,
-    jets: tuple[Jet, ...] = (),
+    jets: tuple[Jet, ...] = (), turn_deg: float = 0.0,
 ) -> VesselNet:  # fmt: skip
     """A carotid bifurcation at ``fork_mm`` ``(x, y, z)``: ``common`` from below, ``internal`` to the side ``internal``
-    (+1 or -1) of x and ``external`` to the other. No anatomy of the twin has a neck: paint it into layers of
-    your own, as ``common_carotid``."""
+    (+1 or -1) of x and ``external`` to the other. ``turn_deg`` turns the plane of the fork about z, from x
+    towards y. :func:`add_carotid_bifurcations` puts it into a neck; in layers of your own paint it as
+    ``common_carotid``."""
     known = {"male": (6.52, 0.98), "female": (6.10, 0.80)}
     if sex not in known or internal not in (1.0, -1.0):
         raise ValueError(f"carotid_net: sex must be one of {sorted(known)} and internal 1 or -1")
@@ -249,16 +282,42 @@ def carotid_net(
     ratio, both = of(0.81, 0.06), of(48.5, 6.3)
     inner = of(21.6, 6.7)
     parts = {"common": Path([fork - [0.0, 0.0, 60.0], fork], common)}
+    along, across = math.cos(math.radians(turn_deg)), math.sin(math.radians(turn_deg))
     for name, angle, sign, share in (
         ("internal", inner, internal, ratio),
         ("external", both - inner, -internal, of(0.81, 0.06)),
     ):
         a = math.radians(angle)
-        side = np.array([sign * math.sin(a), 0.0, math.cos(a)])
+        out = sign * math.sin(a)
+        side = np.array([out * along, out * across, math.cos(a)])
         parts[name] = _bent(
             [fork, fork + 20.0 * side, fork + 20.0 * side + [0.0, 0.0, 40.0]], share * common
         )
     return VesselNet(parts, outflow={"internal": 51.0, "external": 49.0}, jets=jets)
+
+
+def add_carotid_bifurcations(
+    layers: Any, *, seed: int | None = None, sex: str = "male", fork_mm: float = 0.0,
+    jets: Mapping[str, tuple[Jet, ...]] | None = None,
+) -> tuple[Any, ...]:  # fmt: skip
+    """``layers`` of a neck whose carotid arteries are the nets ``carotid_left`` and ``carotid_right`` of
+    :func:`carotid_net`, forking at the height ``fork_mm``. The internal branch runs behind the external one, away from
+    the jugular vein (ASSUMPTION). ``jets`` maps the name of a net to its stenoses."""
+    layers = _checked(layers)
+    record = layers[0].record
+    if record.get("anatomy") != "neck":
+        raise ValueError("add_carotid_bifurcations needs a neck")
+    names, jets = ("carotid_left", "carotid_right"), dict(jets or {})
+    if unknown := sorted(set(jets) - set(names)):
+        raise ValueError(f"add_carotid_bifurcations: jets are of {list(names)}, got {unknown}")
+    nets = {}
+    for name in names:
+        x, y, _ = record["vessels"][name]
+        own = None if seed is None else _native.derive_seed(int(seed), "vessel_anatomy", [name])
+        nets[name] = carotid_net(
+            (x, y, fork_mm), own, sex=sex, internal=1.0, jets=jets.get(name, ()), turn_deg=90.0
+        )
+    return paint_nets(layers, nets, replaces=names)
 
 
 def coarsest_mm(name: str, *, jets: tuple[Jet, ...] = ()) -> float:

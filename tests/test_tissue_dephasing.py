@@ -215,7 +215,8 @@ def test_lesions_have_a_stated_rate():
     cancer = with_r2_prime(patient("prostate", "cancer", matrix=192, fov=300.0))
     assert cancer.record["r2_prime"]["tissues"]["prostate_cancer"]["value"] == 38.5
     for name in LESIONS:
-        assert LESIONS[name].grew_in in (*T2_STAR, "white_matter")
+        # The rest grow in a tissue that no row measures, which the record marks as assumed.
+        assert LESIONS[name].grew_in in (*T2_STAR, "white_matter", "fibroglandular", "nucleus_pulposus", "fluid")
 
 
 def test_a_rate_that_would_be_negative_is_zero_and_said():

@@ -2,6 +2,7 @@
 //! It is held as the flat float64 table both backends evaluate (`backend/cuda/patient/patient.cu`
 //! repeats [`Scene::eval`]); positions are mm, x the readout axis, y the phase axis, z the slice.
 
+use super::tissue::N_TISSUE;
 use std::f64::consts::{PI, TAU};
 
 /// Constraints a primitive can AND together.
@@ -175,12 +176,16 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
 pub struct Prim {
     pub tissue: Option<u8>,
     pub state: Option<u8>,
-    pub over: u32,
+    pub over: u64,
     pub cons: Vec<Con>,
 }
 
+/// Every tissue. A mask is stored as a float64, which holds 53 bits.
+pub const ANY: u64 = (1 << 53) - 1;
+const _: () = assert!(N_TISSUE <= 53);
+
 /// The bit set of `tissues`.
-pub fn mask(tissues: &[u8]) -> u32 {
+pub fn mask(tissues: &[u8]) -> u64 {
     tissues.iter().fold(0, |m, &t| m | 1 << t)
 }
 
@@ -239,7 +244,7 @@ impl Scene {
         row[..4].copy_from_slice(&[
             id(p.tissue),
             id(p.state),
-            f64::from(p.over),
+            p.over as f64,
             p.cons.len() as f64,
         ]);
         for (i, c) in p.cons.iter().enumerate() {
@@ -249,7 +254,7 @@ impl Scene {
     }
 
     /// Paint `tissue` over the tissues of `over`.
-    pub fn paint(&mut self, tissue: u8, over: u32, cons: Vec<Con>) {
+    pub fn paint(&mut self, tissue: u8, over: u64, cons: Vec<Con>) {
         self.push(Prim {
             tissue: Some(tissue),
             state: None,
@@ -263,7 +268,7 @@ impl Scene {
         let q = self.warp.source(p);
         let (mut tissue, mut state) = (0u8, 0u8);
         for row in self.rows.as_chunks::<ROW>().0 {
-            if row[2] as u32 & (1 << tissue) == 0 {
+            if row[2] as u64 & (1 << tissue) == 0 {
                 continue;
             }
             let at = if row[1] < 0.0 { q } else { p };

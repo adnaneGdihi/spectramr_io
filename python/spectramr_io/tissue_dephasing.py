@@ -32,6 +32,7 @@ R2_PRIME_3T = {
     "csf": 0.2,
     "fluid": 0.2,
     "urine": 0.2,
+    "amniotic_fluid": 0.2,
 }
 OTHER_3T = 3.0
 
@@ -95,6 +96,10 @@ LESIONS = {
     "liver_lesion": Lesion("liver"),
     "fatty_liver": Lesion("liver"),
     "cartilage_damage": Lesion("cartilage"),
+    "breast_cancer": Lesion("fibroglandular"),
+    "disc_degenerated": Lesion("nucleus_pulposus"),
+    "disc_herniation": Lesion("nucleus_pulposus"),
+    "cuff_tear": Lesion("fluid"),
 }
 
 

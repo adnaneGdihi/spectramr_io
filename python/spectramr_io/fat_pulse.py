@@ -19,11 +19,10 @@ from itertools import pairwise
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.nuclei import GAMMA_MHZ_T
 
 __all__ = ["FatPulse", "pulse_weight", "weighted", "with_fat_pulse"]
 
-#: MHz/T, as the sequence engine's.
-_GAMMA = 42.577
 #: Equal steps of the pulse, at least, and per ms: the weight is off by 1e-3 with the pulse of the defaults, 3e-3 with twice
 #: its bandwidth.
 _STEPS, _PER_MS = 64, 8
@@ -63,13 +62,13 @@ class FatPulse:
 
     def steps(self, field_t: float) -> tuple[list[float], float]:
         """Relative amplitudes of equal steps of the pulse and the amplitude in uT that they are relative to."""
-        width = self.bandwidth_hz or abs(self.offset_ppm) * _GAMMA * field_t
+        width = self.bandwidth_hz or abs(self.offset_ppm) * GAMMA_MHZ_T * field_t
         count = max(_STEPS, 2 * math.ceil(self.pulse_ms * _PER_MS / 2))
         step = self.pulse_ms * 1e-3 / count
         shape = [
             math.exp(-math.pi * (width * (i + 0.5 - count / 2) * step) ** 2) for i in range(count)
         ]
-        return shape, self.flip_deg / 360.0 / (_GAMMA * sum(shape) * step)
+        return shape, self.flip_deg / 360.0 / (GAMMA_MHZ_T * sum(shape) * step)
 
 
 def _cycle(seq: Any, pulse: FatPulse) -> tuple[float, float, bool]:

@@ -76,7 +76,7 @@ def test_a_patient_without_details_is_drawn_as_before(anatomy, pathology):
 def test_a_detail_changes_the_patient_and_leaves_its_draws(detail, anatomy):
     plain = pt.PatientSpec(anatomy, "healthy", 4)
     more = pt.PatientSpec(anatomy, "healthy", 4, details=(detail,))
-    heights = {"brain": (28, 4.0), "knee": (16, 3.0)}[anatomy]
+    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0)}[anatomy]
     a, b = (volume(s, *heights, matrix=128) for s in (plain, more))
     assert any(not torch.equal(x.labels, y.labels) for x, y in zip(a, b, strict=True))
     assert b[0].record["details"] == [detail] and "details" not in a[0].record

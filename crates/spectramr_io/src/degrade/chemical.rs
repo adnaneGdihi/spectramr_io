@@ -34,7 +34,7 @@ super::op::opts!(Complex ChemicalShift = "chemical_shift" by chemical_shift {
 });
 
 /// `kspace_phase.GAMMA_BAR_HZ_PER_T`, the one native copy.
-pub(crate) const GAMMA_BAR: f64 = 42.577e6;
+pub(crate) const GAMMA_BAR: f64 = crate::kernels::GAMMA_MHZ_T * 1e6;
 
 /// `kspace_phase.chemical_shift_pixels`: `γ̄ B0 σ / BW` px (Hz at `bw = 1`), in its float64 order.
 pub(crate) fn chemical_shift_pixels(b0: f64, bw: f64, sigma_ppm: f64) -> f64 {

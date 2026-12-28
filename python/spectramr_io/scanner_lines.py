@@ -17,6 +17,7 @@ from spectramr_io import _native, scanner_errors
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.dispatch import exact_products
 from spectramr_io.eddy_order import carried_gradients, carried_k
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.nufft_3d import points_of
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
 from spectramr_io.scanner_sequence import echo_amplitude, refuse, refuse_unsteady
@@ -224,7 +225,7 @@ def cells_at(
     cells = Cells(
         where=flat.flatten(1)[:, index] * 1e-3,
         t2_s=occupied("t2_ms").double() * 1e-3,
-        ppm_hz=occupied("ppm").double() * (42.577 * float(first.field_t)),
+        ppm_hz=occupied("ppm").double() * (GAMMA_MHZ_T * float(first.field_t)),
         t2_prime_s=None if t2_prime is None else t2_prime.flatten()[index].double() * 1e-3,
         amplitude=magnetised(tissue, b1.flatten()[index]),
         b0_hz=b0.flatten()[index].double(),

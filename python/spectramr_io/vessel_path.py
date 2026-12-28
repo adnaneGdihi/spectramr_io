@@ -70,7 +70,8 @@ def cerebral_paths(semi_axes_mm: Any) -> dict[str, Path]:
 @dataclass(frozen=True)
 class Tube:
     """The moving cells of one vessel, as ``volume_flow.VolumeFlow`` holds them. ``gain`` and ``stored`` are
-    those of ``vessel_wall.Wall``, ``part`` the part of a net."""
+    those of ``vessel_wall.Wall``, ``part`` the part of a net, ``waves`` the ``vessel_waves.RowWaves`` of
+    a net whose branches have waveforms of their own."""
 
     cells: Any
     unit: Any
@@ -80,6 +81,7 @@ class Tube:
     gain: Any = None
     stored: Any = None
     part: Any = None
+    waves: Any = None
 
 
 def profile_gain(r: Any, rho: Any, profile: str) -> Any:

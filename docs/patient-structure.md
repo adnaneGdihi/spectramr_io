@@ -36,7 +36,7 @@ A scan costs one scan per pool: 11 ms for six pools against 2 ms for the plain m
 Not modelled: exchange between the pools, dispersion within a population, T1 and T2 that differ between them. Apply
 `fibre_pools` last: the operations on slices refuse its pools.
 
-## More of the head and the knee (`PatientSpec.details`)
+## More of an anatomy (`PatientSpec.details`)
 
 `PatientSpec("brain", "healthy", 3, details=("sinuses", "gyri"))` draws structures that the plain anatomy
 leaves out; `list_details()` lists them. The draws of everything else stay as they were.
@@ -48,6 +48,7 @@ leaves out; `list_details()` lists them. The draws of everything else stay as th
 | `hippocampus` | brain | two hippocampi with the temporal horns of the ventricles |
 | `ligaments` | knee | both cruciate ligaments in a notch between the condyles, the patellar and the quadriceps tendon. The reference slice is then the notch; the condyle is some slices away |
 | `patellar_cartilage` | knee | cartilage on the back of the patella |
+| `pancreas` | abdomen | the pancreas, in the place of fat only; it [follows the breath](patient-twin.md#anatomies) |
 
 The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the sphenoid and the ear canals as in a
 head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
@@ -120,6 +121,9 @@ An `Implant` is a set of balls, rods and cups (`Ball`, `Rod`, `Cup`), or one of 
 **Not modelled: distortion across the slice.** A slice-selective pulse excites tissue whose field is off by a kHz elsewhere, or not at
 all. The twin excites every cell of the slice whatever its field, so slices neither bend nor split, and view-angle tilting, SEMAC and
 MAVRIC have nothing to correct. Heating, forces and currents are not modelled either: nothing here says that an implant is safe in a scanner.
+
+An implant goes into any anatomy of the twin, and a plaque or an aneurysm also into the carotid nets of a neck. Details and fibres are those of the
+anatomies named above, and other anatomies refuse them by name.
 
 Cost: one FFT pair of 128^3 per nested grid. One slice of 256 x 256 cells takes 10 to 12 ms on a V100.
 

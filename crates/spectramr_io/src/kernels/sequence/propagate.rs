@@ -85,7 +85,10 @@ impl<'a> Block<'a> {
             adc: get(o.adc, 1.0),
             f_hz: cell
                 .iter()
-                .map(|&i| f64::from(o.b0_hz[i]) + f64::from(o.ppm[i]) * 42.577 * grid.field_t)
+                .map(|&i| {
+                    f64::from(o.b0_hz[i])
+                        + f64::from(o.ppm[i]) * crate::kernels::GAMMA_MHZ_T * grid.field_t
+                })
                 .collect(),
             b1: get(o.b1, 1.0),
             amp: Vec::new(),

@@ -1,8 +1,8 @@
 """A virtual patient as a stack of slices: one anatomy, with lesions that are bodies in 3-D.
 
 Every patient is SIMULATED. The slices are point samples (no slice profile); the drawn anatomy is a
-head around the lateral ventricles, a knee through one condyle, or a trunk that does not change along
-z but for its organs; every range of it is an assumption.
+head around the lateral ventricles, a joint, or a trunk, a spine or a neck whose outline does not change
+along its axis; every range of it is an assumption.
 """
 
 from __future__ import annotations
@@ -32,7 +32,8 @@ def render_volume(
     """``slices`` maps ``slice_mm`` apart, inferior first (knee: medial-lateral).
 
     Slice ``slices // 2`` is at the reference height and equals ``render_patient`` of ``spec``. The
-    volume reaches at most 60 mm (brain; 100 with the detail ``sinuses``), 30 mm (knee) or 160 mm (heart, abdomen, prostate) from it.
+    volume reaches at most 60 mm (brain, neck, shoulder; 100 for a brain with the detail ``sinuses``), 30 mm (knee) or
+    160 mm (the others) from it.
     ``phase`` is that of ``render_patient``. ``offset`` moves the whole stack that many slices up
     from the reference height.
     """

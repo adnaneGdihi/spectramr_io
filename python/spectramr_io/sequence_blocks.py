@@ -13,12 +13,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.nuclei import GAMMA_HZ_PER_T
+
 __all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "planar_train", "until"]
 
 RASTER = 10
 #: Ids of the shapes after the two of the sinc pulse.
 _FIRST_SHAPE = 2
-GAMMA_HZ_PER_T = 42.576e6
 #: Time-bandwidth product of the Hamming-windowed sinc pulses, as in ``write_spin_echo``.
 TBW = 4.0
 
