@@ -7,14 +7,14 @@ frequency, or are ASSUMPTIONS, and go with the frequency as ``(f / 60)^0.5`` (an
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from spectramr_io.tissue_ops import NUCLEI
 
-__all__ = ["BRAIN", "OTHER", "Modulus", "modulus"]
+__all__ = ["TABLE", "Modulus", "Row", "modulus"]
 
 
 @dataclass(frozen=True)
@@ -27,39 +27,71 @@ class Modulus:
     doi: str | None
 
 
-_META = "10.1063/5.0277950"
+def _measured(row: Row, frequency: float) -> list[float]:
+    """Between the frequencies of the study, and nowhere else."""
+    if not row.hz[0] <= frequency <= row.hz[-1]:
+        raise ValueError(
+            f"tissue_stiffness: the brain was measured at {row.hz[0]:g} to {row.hz[-1]:g} Hz, not {frequency:g}; give stiffness="
+        )
+    return [1e3 * float(np.interp(frequency, row.hz, kpa)) for kpa in (row.storage, row.loss)]
+
+
+def _root(row: Row, frequency: float) -> list[float]:
+    """From one frequency on with its square root. ASSUMPTION."""
+    grow = 1e3 * math.sqrt(frequency / row.hz[0])
+    return [kpa[0] * grow for kpa in (row.storage, row.loss)]
+
+
+def _same(row: Row, frequency: float) -> list[float]:
+    return [1e3 * kpa[0] for kpa in (row.storage, row.loss)]
+
+
+@dataclass(frozen=True)
+class Row:
+    """``storage`` and ``loss`` in kPa at ``hz``, and the ``rule`` that takes them to another frequency."""
+
+    storage: tuple[float, ...]
+    loss: tuple[float, ...]
+    hz: tuple[float, ...]
+    rule: Callable[[Row, float], list[float]]
+    status: str = "assumption"
+    doi: str | None = None
+
+
+def _one(storage: float, loss: float, hz: float = 60.0, status: str = "assumption", doi: str | None = None) -> Row:  # fmt: skip
+    return Row((storage,), (loss,), (hz,), _root, status, doi)
+
+
+_META, _BREAST = "10.1063/5.0277950", "10.12659/msm.952112"
 _HZ = (40.0, 50.0, 60.0, 80.0, 90.0)
-#: ``(storage, loss)`` in kPa at :data:`_HZ`.
-BRAIN = {
-    "grey": ((1.41, 1.88, 2.01, 2.36, 2.73), (0.71, 1.10, 0.96, 1.15, 1.72)),
-    "white": ((1.56, 2.07, 2.10, 2.43, 2.53), (0.68, 1.23, 1.05, 1.18, 1.69)),
-}
-_KIND = {
-    "cortical_grey": ("grey", "source"), "deep_grey": ("grey", "source"), "white_matter": ("white", "source"),
-    "cerebellum_brainstem": ("grey", "assumption"), "oedema": ("white", "assumption"), "ms_lesion": ("white", "assumption"),
-    **dict.fromkeys(NUCLEI, ("grey", "assumption")),
-}  # fmt: skip
-#: ``(storage, loss in kPa, Hz they hold at, status, DOI)``.
-OTHER = {
-    "tumour_rim": (1.40, 0.66, 50.0, "source", _META),
-    "tumour_core": (0.8, 0.4, 50.0, "assumption", None),
-    "stroke": (1.4, 0.7, 60.0, "assumption", None),
-    "spleen": (4.5, 1.4, 60.0, "derived", "10.1007/s00247-024-06107-z"),
-    "liver": (2.1, 0.5, 60.0, "assumption", None),
-    "liver_lesion": (6.0, 1.5, 60.0, "assumption", None),
-    "fatty_liver": (2.1, 0.5, 60.0, "assumption", None),
-    "renal_cortex": (4.0, 1.5, 60.0, "assumption", None),
-    "renal_medulla": (4.0, 1.5, 60.0, "assumption", None),
-    "pancreas": (1.2, 0.4, 60.0, "assumption", None),
-    "muscle": (3.0, 1.5, 60.0, "assumption", None),
-    "fibroglandular": (2.9, 0.9, 60.0, "derived", "10.12659/msm.952112"),
-    "fat": (1.8, 0.6, 60.0, "derived", "10.12659/msm.952112"),
-    "breast_cancer": (8.0, 3.0, 60.0, "assumption", None),
-}
+_GREY = Row((1.41, 1.88, 2.01, 2.36, 2.73), (0.71, 1.10, 0.96, 1.15, 1.72), _HZ, _measured, "source", _META)  # fmt: skip
+_WHITE = Row((1.56, 2.07, 2.10, 2.43, 2.53), (0.68, 1.23, 1.05, 1.18, 1.69), _HZ, _measured, "source", _META)  # fmt: skip
 #: Fluid carries no shear wave and bone moves as one: a very soft, damped stand-in for the first and a stiff one for the second. ASSUMPTION.
-_FLUID = ("csf", "ventricle", "blood", "fluid", "urine", "amniotic_fluid", "bowel")
-_HARD = ("bone", "marrow", "vertebral_marrow", "cartilage")
-_ANY = {**dict.fromkeys(_FLUID, (0.3, 0.3)), **dict.fromkeys(_HARD, (40.0, 8.0))}
+_FLUID, _HARD = Row((0.3,), (0.3,), (60.0,), _same), Row((40.0,), (8.0,), (60.0,), _same)
+TABLE: dict[str, Row] = {
+    "cortical_grey": _GREY,
+    "deep_grey": _GREY,
+    "white_matter": _WHITE,
+    **dict.fromkeys(("cerebellum_brainstem", *NUCLEI), replace(_GREY, status="assumption")),
+    "oedema": replace(_WHITE, status="assumption"),
+    "ms_lesion": replace(_WHITE, status="assumption"),
+    "tumour_rim": _one(1.40, 0.66, 50.0, "source", _META),
+    "tumour_core": _one(0.8, 0.4, 50.0),
+    "stroke": _one(1.4, 0.7),
+    "spleen": _one(4.5, 1.4, 60.0, "derived", "10.1007/s00247-024-06107-z"),
+    "liver": _one(2.1, 0.5),
+    "liver_lesion": _one(6.0, 1.5),
+    "fatty_liver": _one(2.1, 0.5),
+    "renal_cortex": _one(4.0, 1.5),
+    "renal_medulla": _one(4.0, 1.5),
+    "pancreas": _one(1.2, 0.4),
+    "muscle": _one(3.0, 1.5),
+    "fibroglandular": _one(2.9, 0.9, 60.0, "derived", _BREAST),
+    "fat": _one(1.8, 0.6, 60.0, "derived", _BREAST),
+    "breast_cancer": _one(8.0, 3.0),
+    **dict.fromkeys(("csf", "ventricle", "blood", "fluid", "urine", "amniotic_fluid", "bowel"), _FLUID),
+    **dict.fromkeys(("bone", "marrow", "vertebral_marrow", "cartilage"), _HARD),
+}  # fmt: skip
 
 
 def modulus(
@@ -69,23 +101,12 @@ def modulus(
     if tissue in (stiffness or {}):
         storage, loss = (float(v) for v in (stiffness or {})[tissue])
         if not (storage > 0 and loss >= 0 and math.isfinite(storage + loss)):
-            raise ValueError(f"elastic_wave: {tissue} needs storage > 0 and loss >= 0 in Pa")
+            raise ValueError(f"tissue_stiffness: {tissue} needs storage > 0 and loss >= 0 in Pa")
         return Modulus(storage, loss, "given", None)
-    if tissue in _KIND:
-        if not _HZ[0] <= frequency <= _HZ[-1]:
-            raise ValueError(
-                f"elastic_wave: the brain was measured at {_HZ[0]:g} to {_HZ[-1]:g} Hz, not {frequency:g}; give stiffness="
-            )
-        kind, status = _KIND[tissue]
-        storage, loss = (1e3 * float(np.interp(frequency, _HZ, row)) for row in BRAIN[kind])
-        return Modulus(storage, loss, status, _META)
-    if tissue in OTHER:
-        storage, loss, at, status, doi = OTHER[tissue]
-        grow = 1e3 * math.sqrt(frequency / at)
-        return Modulus(storage * grow, loss * grow, status, doi)
-    if tissue in _ANY:
-        storage, loss = _ANY[tissue]
-        return Modulus(1e3 * storage, 1e3 * loss, "assumption", None)
-    raise ValueError(
-        f"elastic_wave: no stiffness is held for {tissue!r}; give {{{tissue!r}: (storage, loss)}} in Pa with stiffness="
-    )
+    row = TABLE.get(tissue)
+    if row is None:
+        raise ValueError(
+            f"tissue_stiffness: no stiffness is held for {tissue!r}; give {{{tissue!r}: (storage, loss)}} in Pa with stiffness="
+        )
+    storage, loss = row.rule(row, frequency)
+    return Modulus(storage, loss, row.status, row.doi)

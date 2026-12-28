@@ -18,9 +18,9 @@ from typing import Any
 from spectramr_io.nuclei import DEUTERIUM, Nucleus
 from spectramr_io.phosphorus import PulseAcquire
 from spectramr_io.spectroscopy_engine import Pool
-from spectramr_io.spectrum_fit import first_coil, pool_columns, real_amounts
+from spectramr_io.spectrum_fit import one_signal, pool_columns, real_amounts
 from spectramr_io.spin_systems import WATER_PPM
-from spectramr_io.tissue_ops import with_nuclei
+from spectramr_io.tissue_ops import checked_amounts, with_nuclei
 
 __all__ = ["FIELD_T", "LINES", "TISSUES", "DeuteriumPulse", "Label", "fit_deuterium"]
 
@@ -90,23 +90,15 @@ class DeuteriumPulse(PulseAcquire):
 
     def held(self, tissue: str, concentrations: Mapping | None) -> dict[str, Label]:
         """The label of ``tissue`` at :attr:`minutes`; an amount in ``concentrations`` is taken as it is."""
-        given = (concentrations or {}).get(tissue)
-        if given is None and tissue not in TISSUES and tissue not in _NONE:
-            raise ValueError(
-                f"deuterium: nothing is held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
-            )
+        held = tissue in TISSUES or tissue in _NONE
+        given = checked_amounts(tissue, concentrations, LINES, "deuterium", held=held)
         out = {}
         for name, m in TISSUES.get(tissue, {}).items():
             built = LINES[name][2]
             grown = math.expm1(-self.minutes / built) / math.expm1(-60 / built) if built else 1.0
             out[name] = replace(m, mm=m.mm * grown)
-        for name, mm in (given or {}).items():
-            if name not in LINES:
-                raise ValueError(f"deuterium: unknown signal {name!r}; known: {list(LINES)}")
-            if not (math.isfinite(mm) and mm >= 0):
-                raise ValueError(f"deuterium: {name} in {tissue} must be at least 0 mM, got {mm}")
-            base = out.get(name, _NORMAL[name])
-            out[name] = replace(base, mm=float(mm), status="given", doi=None)
+        for name, mm in given.items():
+            out[name] = replace(out.get(name, _NORMAL[name]), mm=mm, status="given", doi=None)
         return out
 
     def pools(self, tissue: str, f0_mhz: float, concentrations: Mapping | None) -> list[Pool]:
@@ -129,5 +121,5 @@ def fit_deuterium(
     ``replace(spectra, signal=spectra.image()[:, y, x])``."""
     pools = sequence.pools(tissue, spectra.f0_mhz, {tissue: dict.fromkeys(LINES, 1.0)})
     known = pool_columns(sequence, pools, [n.__eq__ for n in LINES], spectra.t_s)
-    fit = real_amounts(known, first_coil(spectra.signal, coil_weights))
+    fit = real_amounts(known, one_signal(spectra.signal, coil_weights))
     return dict(zip(LINES, fit, strict=True))

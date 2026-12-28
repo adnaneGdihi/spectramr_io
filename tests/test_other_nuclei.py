@@ -115,9 +115,9 @@ def test_refusals():
     seq = de.DeuteriumPulse()
     low = replace(HIGH, field_t=3.0)
     for make, match in (
-        (lambda: sp.single_voxel(seven("muscle"), HIGH, seq, **BOX), "nothing is held for 'muscle'"),
+        (lambda: sp.single_voxel(seven("muscle"), HIGH, seq, **BOX), "no metabolites are held for 'muscle'"),
         (lambda: sp.single_voxel(uniform(), low, seq, **BOX), "measured at 7.0 T"),
-        (lambda: sp.single_voxel(seven("liver"), HIGH, seq, concentrations={"liver": {"ATP": 1.0}}, **BOX), "unknown signal"),
+        (lambda: sp.single_voxel(seven("liver"), HIGH, seq, concentrations={"liver": {"ATP": 1.0}}, **BOX), "unknown metabolite"),
         (lambda: de.DeuteriumPulse(minutes=-1.0), "minutes"),
         (lambda: fl.CellDepot((0.0, 0.0), 5.0, 0.0), "a depot needs"),
         (lambda: fl.ReferenceTube((0.0, 0.0), 0.0, 1.0), "a tube needs"),

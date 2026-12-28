@@ -17,6 +17,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `deuterium` (spectra after labelled glucose, 7 T) and `fluorine` (labelled cells counted against a tube).
 - `eeg_fmri`: EEG of the task of a functional series, with gradient and pulse artefacts, their removal and the rhythm that is left.
 - `rodent`: brain and trunk of a mouse or a rat at 7 to 11.75 T, with T1 and T2 from spin echoes.
+- `sequence_encoding.cartesian`: samples to a full Cartesian k-space by their place, whatever order the lines are played in; what does not fill the grid is refused by name. The new branches use it.
+- `slice_layout`: one check of the maps for `sodium` and the new nuclei, and one lookup of slices, heights and cell positions. `Nucleus.pool` and `Nucleus.polarised_share`.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.

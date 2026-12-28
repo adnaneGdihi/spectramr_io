@@ -141,10 +141,9 @@ def _sums(weight: Any, hz: Any, encode: Any, coils: Any, t: Any) -> Any:
     return out.permute(1, 3, 2, 0).flatten(2)[..., :n]
 
 
-def _refuse_folding(name: str, hz: Any, sequence: Readout) -> None:
-    """A line beyond half the bandwidth would come back at another shift; a receiver's filter would take it away. The field of
+def _refuse_folding(name: str, far: float, sequence: Readout) -> None:
+    """A line ``far`` Hz from the centre, beyond half the bandwidth, would come back at another shift; a receiver's filter would take it away. The field of
     the maps is not counted."""
-    far = max((abs(float(v)) for v in hz), default=0.0)
     if far >= sequence.bandwidth_hz / 2:
         raise ValueError(
             f"spectroscopy: {name} lies {far:.0f} Hz from the centre and folds at bandwidth_hz "
@@ -227,7 +226,8 @@ def acquire(
         if pools := sequence.pools(name, f0, concentrations):
             for p in pools:
                 if p.mm:
-                    _refuse_folding(p.name, p.lines[0], sequence)
+                    far = max((abs(float(v)) for v in p.lines[0]), default=0.0)
+                    _refuse_folding(p.name, far, sequence)
             signal += _sums(weight, hz, kept, coils, t) * (
                 pools_decay(pools, sequence, t) * damp
             ).to(signal)
@@ -267,7 +267,7 @@ def _add_water_and_fat(
     share = torch.where(cells.fat[at], 1.0, float(sequence.water_residual))
     if not bool((share > 0).any()):
         return
-    _refuse_folding("fat or water", [(ppm.abs() * (share > 0)).max() * f0], sequence)
+    _refuse_folding("fat or water", float((ppm.abs() * (share > 0)).max()) * f0, sequence)
     level = amount * sequence.left(t1) * torch.exp(-sequence.te_ms / t2) * share
     weight, hz, kept, coils = own
     t2_mean = (level.abs() * t2).sum() / level.abs().sum()

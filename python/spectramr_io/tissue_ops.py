@@ -15,6 +15,7 @@ __all__ = [
     "MAP_NAMES",
     "blur",
     "by_depth",
+    "checked_amounts",
     "deepest_first",
     "displace",
     "fill",
@@ -103,6 +104,24 @@ def refuse_unknown(maps: TissueMaps, given: Mapping[str, Any] | None, op: str) -
     """A ``ValueError`` in the name of ``op`` for a tissue of ``given`` that the maps do not know."""
     if lost := sorted(set(given or {}) - set(maps.label_names)):
         raise ValueError(f"{op}: no tissue {lost}; the maps know {list(maps.label_names)}")
+
+
+def checked_amounts(
+    tissue: str, concentrations: Mapping[str, Mapping[str, float]] | None, known: Mapping[str, Any], op: str, *, held: bool,
+) -> dict[str, float]:  # fmt: skip
+    """The mM that ``concentrations`` ``{tissue: {name: mM}}`` gives ``tissue``, whose names are those of ``known``. A tissue that is neither given nor
+    ``held``, an unknown name and an amount below 0 are refused in the name of ``op``."""
+    given = (concentrations or {}).get(tissue)
+    if given is None and not held:
+        raise ValueError(
+            f"{op}: no metabolites are held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
+        )
+    for name, mm in (given or {}).items():
+        if name not in known:
+            raise ValueError(f"{op}: unknown metabolite {name!r}; known: {sorted(known)}")
+        if not (math.isfinite(mm) and mm >= 0):
+            raise ValueError(f"{op}: {name} in {tissue} must be at least 0 mM, got {mm}")
+    return {name: float(mm) for name, mm in (given or {}).items()}
 
 
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:

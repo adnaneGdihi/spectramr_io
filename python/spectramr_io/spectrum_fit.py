@@ -11,7 +11,7 @@ from typing import Any
 from spectramr_io.dispatch import exact_products
 from spectramr_io.spectroscopy_engine import Pool, Readout, pools_decay
 
-__all__ = ["first_coil", "pool_columns", "real_amounts"]
+__all__ = ["one_signal", "pool_columns", "real_amounts"]
 
 
 def pool_columns(
@@ -27,7 +27,7 @@ def pool_columns(
     return torch.stack(own, 1) * damp[:, None]
 
 
-def first_coil(signal: Any, weights: Any = None) -> Any:
+def one_signal(signal: Any, weights: Any = None) -> Any:
     """``(sample,)`` of ``signal`` ``(coil, sample)``: combined by ``weights`` ``(coil,)``, or the first coil."""
     import torch
 

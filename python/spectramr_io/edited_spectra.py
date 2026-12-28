@@ -3,7 +3,7 @@
 :class:`MegaPress` goes where ``Press`` goes and takes one of the two scans; :func:`edited_voxel` takes both and :func:`fit_edited` turns their
 difference into mM. The editing pulses are followed by the density matrix (``spin_systems.Edit``), so what they
 also touch comes with it: NAA at 2.01 ppm is lost in part, glutamate and glutamine are edited at 3.75 ppm, and with ``macromolecules=True`` the line at
-3.00 ppm lies under GABA. GABA is held by the four tissues of the healthy brain (``metabolites.GABA_MM``); lesions and other tissue hold none
+3.00 ppm lies under GABA. GABA is held by the four tissues of the healthy brain (``metabolites.GABA``); lesions and other tissue hold none
 unless ``concentrations`` gives it.
 
 Not modelled: frequency drift between the two scans, the displacement of the voxel by the chemical shift, homocarnosine, water that the pulses move.
@@ -15,10 +15,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from spectramr_io.metabolites import GABA_MM, Metabolite, tissue_metabolites
+from spectramr_io.metabolites import GABA, Metabolite, tissue_metabolites
 from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.spectroscopy import Press, Spectra, single_voxel
-from spectramr_io.spectrum_fit import first_coil, pool_columns, real_amounts
+from spectramr_io.spectrum_fit import one_signal, pool_columns, real_amounts
 from spectramr_io.spin_systems import SPINS, Edit, SpinSystem, press_lines
 
 __all__ = ["Edited", "MegaPress", "edited_voxel", "fit_edited"]
@@ -48,15 +48,10 @@ class MegaPress(Press):
         return press_lines(system, f0_mhz, self.te1_ms, self.te2_ms, edit)
 
     def held(self, tissue: str, concentrations: Any) -> dict[str, Metabolite]:
-        given = dict((concentrations or {}).get(tissue, {}))
-        if tissue not in GABA_MM or "GABA" in given:
-            return tissue_metabolites(tissue, concentrations)
-        amount = {**(concentrations or {}), tissue: {**given, "GABA": GABA_MM[tissue]}}
-        out = tissue_metabolites(tissue, amount)
-        known = {"status": "assumption", "doi": None}
-        if tissue != "white_matter":
-            known = {"status": "source", "doi": "10.1002/nbm.1754"}
-        return {**out, "GABA": replace(out["GABA"], **known)}
+        out = tissue_metabolites(tissue, concentrations)
+        if tissue in GABA and "GABA" not in out:
+            out["GABA"] = GABA[tissue]
+        return out
 
 
 @dataclass(frozen=True)
@@ -111,6 +106,6 @@ def fit_edited(
         pool_columns(s, s.pools(tissue, d.f0_mhz, amounts), groups, d.t_s)
         for s in (replace(sequence, edited=edited) for edited in (True, False))
     )
-    seen = [first_coil(x, coil_weights) for x in (d.signal, scan.off.signal)]
+    seen = [one_signal(x, coil_weights) for x in (d.signal, scan.off.signal)]
     fit = real_amounts(torch.cat([on - off, off]), torch.cat(seen))
     return dict(zip([*names, *(["MM"] if sequence.macromolecules else [])], fit, strict=True))

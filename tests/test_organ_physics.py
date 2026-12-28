@@ -63,7 +63,7 @@ def test_a_tissue_without_a_value_is_refused_by_name(anatomy):
     held = BODY[tissue][0] if tissue in BODY else {}
     assert held or tissue in BODY_EMPTY
     assert set(spectrum(one).record["tissues"].get(tissue, {})) == set(held)
-    with pytest.raises(ValueError, match=f"phosphorus: nothing is held for '{tissue}'"):
+    with pytest.raises(ValueError, match=f"phosphorus: no metabolites are held for '{tissue}'"):
         spectrum(replace(one, field_t=FIELD_T), FIELD_T, PulseAcquire(samples=16))
 
 

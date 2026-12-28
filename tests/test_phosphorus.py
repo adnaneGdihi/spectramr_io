@@ -86,13 +86,13 @@ def test_refusals():
         ),
         (
             lambda: sp.single_voxel(brain("tumour_rim"), SCANNER, seq, **BOX),
-            "nothing is held for 'tumour_rim'",
+            "no metabolites are held for 'tumour_rim'",
         ),
         (
             lambda: sp.single_voxel(
                 brain(), SCANNER, seq, concentrations={"white_matter": {"NAA": 1.0}}, **BOX
             ),
-            "unknown signal",
+            "unknown metabolite",
         ),
         (lambda: ph.PulseAcquire(flip_deg=0.0), "flip_deg"),
     ):

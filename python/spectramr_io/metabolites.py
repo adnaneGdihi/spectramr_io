@@ -10,15 +10,14 @@ between them; the numbers here are taken as printed.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from spectramr_io.body_metabolites import BODY, BODY_EMPTY
 from spectramr_io.spin_systems import SPINS
-from spectramr_io.tissue_ops import with_nuclei
+from spectramr_io.tissue_ops import checked_amounts, with_nuclei
 
-__all__ = ["BRAIN", "EMPTY", "GABA_MM", "TISSUES", "Metabolite", "tissue_metabolites"]
+__all__ = ["BRAIN", "EMPTY", "GABA", "TISSUES", "Metabolite", "tissue_metabolites"]
 
 
 @dataclass(frozen=True)
@@ -150,11 +149,17 @@ def _elsewhere(amounts: Mapping[str, tuple], own: Mapping[str, tuple]) -> dict[s
 TISSUES: dict[str, dict[str, Metabolite]] = {
     **_BRAIN, **{tissue: _elsewhere(*rows) for tissue, rows in BODY.items()},
 }  # fmt: skip
-#: GABA, mmol per litre, which only an edited spectrum holds (``edited_spectra``): occipital cortex, basal ganglia and cerebellum at
-#: 7 T (doi:10.1002/nbm.1754). White matter is an ASSUMPTION; a lesion holds none.
-GABA_MM = with_nuclei(
-    {"cortical_grey": 1.5, "deep_grey": 1.7, "white_matter": 0.6, "cerebellum_brainstem": 1.5}
-)
+def _gaba(mm: float, status: str, doi: str | None) -> Metabolite:
+    return replace(_RELAXED["GABA"], mm=mm, status=status, doi=doi)
+
+
+#: Only an edited spectrum holds it (``edited_spectra``): occipital cortex, basal ganglia and cerebellum at 7 T; a lesion holds none.
+GABA: dict[str, Metabolite] = with_nuclei({
+    "cortical_grey": _gaba(1.5, "source", _MARJANSKA),
+    "deep_grey": _gaba(1.7, "source", _MARJANSKA),
+    "white_matter": _gaba(0.6, "assumption", None),
+    "cerebellum_brainstem": _gaba(1.5, "source", _MARJANSKA),
+})  # fmt: skip
 #: Tissues without metabolites here. ASSUMPTION: fluid holds a little lactate and glutamine, muscle creatine.
 EMPTY = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle", "blood", "fluid", *BODY_EMPTY)
 
@@ -164,18 +169,9 @@ def tissue_metabolites(
 ) -> dict[str, Metabolite]:
     """The metabolites of ``tissue``. ``concentrations`` ``{tissue: {metabolite: mM}}`` replaces or adds amounts (status ``given``), with the
     relaxation of the tissue, or of white matter where it has none. A tissue that is in no list is refused by name."""
-    own = (concentrations or {}).get(tissue)
-    if own is None and tissue not in TISSUES and tissue not in EMPTY:
-        raise ValueError(
-            f"spectroscopy: no metabolites are held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} "
-            "with concentrations="
-        )
+    held = tissue in TISSUES or tissue in EMPTY
     out = dict(TISSUES.get(tissue, {}))
-    for name, mm in (own or {}).items():
-        if name not in SPINS:
-            raise ValueError(f"spectroscopy: unknown metabolite {name!r}; known: {sorted(SPINS)}")
-        if not (math.isfinite(mm) and mm >= 0):
-            raise ValueError(f"spectroscopy: {name} in {tissue} must be at least 0 mM, got {mm}")
+    for name, mm in checked_amounts(tissue, concentrations, SPINS, "spectroscopy", held=held).items():
         base = out.get(name, _RELAXED[name])
-        out[name] = replace(base, mm=float(mm), status="given", doi=None, note="")
+        out[name] = replace(base, mm=mm, status="given", doi=None, note="")
     return out

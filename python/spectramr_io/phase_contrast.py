@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.flow_moments import echo_moments
+from spectramr_io.image_grid import centred_image
 from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play
 from spectramr_io.sequence_library import parsed_sequence
@@ -259,10 +260,7 @@ def reconstruct_velocity(
         raise ValueError("give background_order and static together")
     volume = scan.kspace.ndim == 6
     dims = (-3, -2, -1) if volume else (-2, -1)
-    images = torch.fft.fftshift(
-        torch.fft.ifftn(torch.fft.ifftshift(scan.kspace, dim=dims), dim=dims, norm="ortho"),
-        dim=dims,
-    )
+    images = centred_image(scan.kspace, dims=dims, norm="ortho")
     if volume:  # every partition is an image of its own, (partition * phase, encoding, coil, ...)
         phases = images.shape[0]
         images = images.movedim(3, 0).flatten(0, 1).contiguous()

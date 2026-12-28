@@ -133,7 +133,7 @@ def test_factors_are_receive_fields():
 def test_moduli_and_refusals():
     assert modulus("white_matter", 60.0) == ew.modulus("white_matter", 60.0)
     assert modulus("cortical_grey", 50.0).storage == pytest.approx(1880)
-    assert modulus("liver", 60.0).status == "assumption"
+    assert modulus("liver", 60.0).status == modulus("putamen", 60.0).status == "assumption"
     maps = brain()
     for make, match in (
         (lambda: modulus("white_matter", 200.0), "40 to 90 Hz"),

@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 
 from spectramr_io.nuclei import PHOSPHORUS, Nucleus
 from spectramr_io.spectroscopy_engine import Pool, Readout
-from spectramr_io.tissue_ops import NUCLEI
+from spectramr_io.tissue_ops import NUCLEI, checked_amounts
 
 __all__ = ["BODY", "BRAIN", "DOI", "FIELD_T", "LINES", "Line", "PulseAcquire"]
 
@@ -110,47 +110,34 @@ class PulseAcquire(Readout):
         return (math.radians(self.flip_deg) * b1).sin()
 
     def pools(self, tissue: str, f0_mhz: float, concentrations: Mapping | None) -> list[Pool]:
-        amounts = _amounts(tissue, concentrations)
-        if amounts and not math.isclose(f0_mhz, self.nucleus.gamma_mhz_t * FIELD_T, rel_tol=1e-6):
+        lines = _with(tissue, concentrations)
+        if lines and not math.isclose(f0_mhz, self.nucleus.gamma_mhz_t * FIELD_T, rel_tol=1e-6):
             raise ValueError(
                 f"phosphorus: the lines were measured at {FIELD_T} T and hold only there"
             )
         return [
-            Pool(name, mm, 1e3 * line.t1_s, 1e3 / (math.pi * line.width_hz), ([line.ppm * f0_mhz], [1.0]))
-            for name, mm in amounts.items()
-            for line in [_held(tissue).get(name, LINES[name])]
+            Pool(name, line.mm, 1e3 * line.t1_s, 1e3 / (math.pi * line.width_hz), ([line.ppm * f0_mhz], [1.0]))
+            for name, line in lines.items()
         ]  # fmt: skip
 
     def note(self, tissue: str, concentrations: Mapping | None) -> dict:
-        held, (_, t1, amounts) = _held(tissue), BODY.get(tissue, (None, None, DOI))
-        out = {}
-        for name, mm in _amounts(tissue, concentrations).items():
-            line = held.get(name, LINES[name])
-            same = name in held and mm == line.mm
-            out[name] = {**line._asdict(), "mm": mm, "doi": amounts if same else None}
-            if tissue in BODY:
-                out[name]["t1_doi"] = t1
-        return out
+        held, t1, amounts = _table(tissue)
+        own = {"t1_doi": t1} if tissue in BODY else {}
+        return {
+            name: {**line._asdict(), "doi": amounts if held.get(name) == line else None, **own}
+            for name, line in _with(tissue, concentrations).items()
+        }
 
 
-def _held(tissue: str) -> dict[str, Line]:
-    if tissue in BODY:
-        return BODY[tissue][0]
-    return LINES if tissue in BRAIN else {}
+def _table(tissue: str) -> tuple[dict[str, Line], str | None, str | None]:
+    """The lines of ``tissue`` and the DOIs of their T1 and amounts, as a row of :data:`BODY`; none where nothing is held."""
+    return BODY.get(tissue, (LINES if tissue in BRAIN else {}, DOI, DOI))
 
 
-def _amounts(tissue: str, concentrations: Mapping | None) -> dict[str, float]:
-    own = (concentrations or {}).get(tissue)
-    held = _held(tissue)
-    if own is None and not held and tissue not in _NONE:
-        raise ValueError(
-            f"phosphorus: nothing is held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
-        )
-    out = {k: v.mm for k, v in held.items()}
-    for name, mm in (own or {}).items():
-        if name not in LINES:
-            raise ValueError(f"phosphorus: unknown signal {name!r}; known: {list(LINES)}")
-        if not (math.isfinite(mm) and mm >= 0):
-            raise ValueError(f"phosphorus: {name} in {tissue} must be at least 0 mM, got {mm}")
-        out[name] = float(mm)
+def _with(tissue: str, concentrations: Mapping | None) -> dict[str, Line]:
+    """The lines of ``tissue`` with the amounts of ``concentrations``; a signal that it does not hold is that of the brain."""
+    out = dict(_table(tissue)[0])
+    held = bool(out) or tissue in _NONE
+    for name, mm in checked_amounts(tissue, concentrations, LINES, "phosphorus", held=held).items():
+        out[name] = out.get(name, LINES[name])._replace(mm=mm)
     return out

@@ -7,12 +7,12 @@ from typing import Any
 __all__ = ["centred_image", "image_coils", "voxel_mean"]
 
 
-def centred_image(kspace: Any) -> Any:
-    """The image of centred ``kspace`` ``(..., ny, nx)``, scaled as ``torch.fft.ifft2``."""
+def centred_image(kspace: Any, *, dims: tuple[int, ...] = (-2, -1), norm: str = "backward") -> Any:
+    """The image of ``kspace`` that is centred along ``dims``, scaled by ``norm`` as in ``torch.fft.ifftn``."""
     import torch
 
-    k = torch.fft.ifftshift(kspace, dim=(-2, -1))
-    return torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
+    k = torch.fft.ifftshift(kspace, dim=dims)
+    return torch.fft.fftshift(torch.fft.ifftn(k, dim=dims, norm=norm), dim=dims)
 
 
 def voxel_mean(cells: Any, over: int) -> Any:

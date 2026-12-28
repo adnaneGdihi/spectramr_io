@@ -11,29 +11,28 @@ __all__ = ["BODY", "BODY_EMPTY"]
 
 _BREAST, _MUSCLE = "10.1002/jmri.23748", "10.1002/nbm.4266"
 
+Amounts = dict[str, tuple[float, str, str | None]]
+
+
+def _guess(**mm: float) -> Amounts:
+    return {name: (amount, "assumption", None) for name, amount in mm.items()}
+
+
 #: Relaxation ``(T1 ms, T2 ms, status, DOIs)`` that differs from that of white matter.
 _OWN = {"Cr": (1100.0, 140.0, "source", (_MUSCLE,))}
-_MUSCULAR = {"Cr": (30.0, "assumption", None), "Cho": (1.0, "assumption", None)}
-_CORD = {
-    "NAA": (9.0, "assumption", None), "Cr": (5.5, "assumption", None), "Cho": (2.0, "assumption", None),
-    "mI": (6.0, "assumption", None), "Glu": (5.0, "assumption", None),
-}  # fmt: skip
 #: In the third trimester NAA and creatine still rise and choline and inositol fall (doi:10.3174/ajnr.a4512): only that was read.
-_FETAL = {
-    "NAA": (3.0, "assumption", None), "Cr": (4.0, "assumption", None), "Cho": (3.0, "assumption", None),
-    "mI": (8.0, "assumption", None), "Glu": (3.0, "assumption", None),
-}  # fmt: skip
+_FETAL = _guess(NAA=3.0, Cr=4.0, Cho=3.0, mI=8.0, Glu=3.0)
 
 #: ``{tissue: ({name: (mM, status, DOI)}, relaxation)}``; relaxation not named is that of white matter, as an assumption.
-BODY: dict[str, tuple[dict[str, tuple[float, str, str | None]], dict[str, tuple]]] = {
+BODY: dict[str, tuple[Amounts, dict[str, tuple]]] = {
     "fibroglandular": ({"Cho": (0.48, "source", _BREAST)}, {}),
-    "breast_cancer": ({"Cho": (2.0, "assumption", None)}, {}),
-    "muscle": (_MUSCULAR, _OWN),
-    "fetal_body": ({"Cr": (10.0, "assumption", None), "Cho": (2.0, "assumption", None)}, _OWN),
-    "spinal_cord": (_CORD, {}),
-    "thyroid": ({"Cho": (0.5, "assumption", None)}, {}),
-    "placenta": ({"Cho": (1.0, "assumption", None)}, {}),
-    "myometrium": ({"Cr": (3.0, "assumption", None), "Cho": (1.5, "assumption", None)}, {}),
+    "breast_cancer": (_guess(Cho=2.0), {}),
+    "muscle": (_guess(Cr=30.0, Cho=1.0), _OWN),
+    "fetal_body": (_guess(Cr=10.0, Cho=2.0), _OWN),
+    "spinal_cord": (_guess(NAA=9.0, Cr=5.5, Cho=2.0, mI=6.0, Glu=5.0), {}),
+    "thyroid": (_guess(Cho=0.5), {}),
+    "placenta": (_guess(Cho=1.0), {}),
+    "myometrium": (_guess(Cr=3.0, Cho=1.5), {}),
     "fetal_white_matter": (_FETAL, {}),
     "fetal_grey_matter": (_FETAL, {}),
 }

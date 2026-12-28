@@ -208,8 +208,9 @@ def _subtract(signal: Any, starts: Any, length: int, window: int) -> Any:
     i = torch.arange(count, device=signal.device)
     width = min(2 * half + 1, count)
     low = (i - half).clamp(0, count - width)
-    total = torch.cat([torch.zeros_like(epochs[:, :1]), epochs.cumsum(1)], 1)
-    mean = (total[:, low + width] - total[:, low] - epochs) / (width - 1)
+    total = epochs.new_zeros((len(epochs), count + 1, length))
+    torch.cumsum(epochs, 1, out=total[:, 1:])
+    mean = total[:, low + width].sub_(total[:, low]).sub_(epochs).div_(width - 1)
     out = signal.clone()
     # Epochs of a fast heart overlap: the later one keeps the shared samples.
     owner = torch.searchsorted(starts, torch.arange(n, device=signal.device), right=True) - 1

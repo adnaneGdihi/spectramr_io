@@ -56,7 +56,7 @@ def test_gaba_comes_back(device, broad):
     maps = uniform("cortical_grey", device)
     clean = ed.edited_voxel(maps, SCANNER, seq, **BOX)
     got = ed.fit_edited(clean, seq)
-    assert got["GABA"] == pytest.approx(met.GABA_MM["cortical_grey"], rel=0.01)
+    assert got["GABA"] == pytest.approx(met.GABA["cortical_grey"].mm, rel=0.01)
     assert clean.on.truth["GABA"] == pytest.approx(1.5, rel=1e-5)
     noisy = ed.edited_voxel(maps, SCANNER, seq, **box(noise_seed=3))
     assert ed.fit_edited(noisy, seq)["GABA"] == pytest.approx(1.5, rel=0.15)

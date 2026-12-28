@@ -24,7 +24,7 @@ from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = [
-    "GAIN", "LIMITS", "SCALE", "RodentSpec", "fit_relaxation", "measure_relaxation", "render_rodent", "rodent_scanner", "volume_mm3",
+    "GAIN", "LIMITS", "SCALE", "RelaxationScan", "RodentSpec", "fit_relaxation", "measure_relaxation", "render_rodent", "rodent_scanner", "volume_mm3",
 ]  # fmt: skip
 
 #: Length over that of a mouse, and SNR of its coil over that of a coil for a human head.
@@ -97,6 +97,11 @@ def _inside(where: Any, shape: _Shape, share: float = 1.0) -> Any:
     return sum(((w - c) / (a * share)) ** 2 for w, c, a in zip(where, centre, axes, strict=True)) <= 1  # fmt: skip
 
 
+def _pair(value: Any) -> tuple[Any, Any]:
+    """``(y, x)`` of one number for both or of two."""
+    return tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+
+
 def _labels(where: Any, region: str) -> Any:
     """uint8 index into ``TISSUES`` at ``where`` (x, y, z) in mm of the mouse of the table."""
     import torch
@@ -107,12 +112,15 @@ def _labels(where: Any, region: str) -> Any:
     def paint(mask: Any, tissue: str) -> None:
         out[mask] = names.index(tissue)
 
+    held = out
     for shape in _BRAIN if region == "brain" else _TRUNK:
-        paint(_inside(where, shape), shape[0])
+        held = _inside(where, shape)
+        paint(held, shape[0])
     if region == "brain":
+        # The last of the shapes is the brain itself.
         brain, upper = _BRAIN[-1], where[1] <= 0
         inner = _inside(where, brain, _INNER)
-        paint(_inside(where, brain) & ~inner & upper, "cortical_grey")
+        paint(held & ~inner & upper, "cortical_grey")
         paint(inner & ~_inside(where, brain, _INNER - _LINING) & upper, "white_matter")
         for shape in _DEEP:
             paint(_inside(where, shape), shape[0])
@@ -120,16 +128,18 @@ def _labels(where: Any, region: str) -> Any:
 
 
 def render_rodent(
-    spec: RodentSpec, *, matrix: int, fov_mm: float, field_t: float, slice_mm: float = 0.8, z_mm: float = 0.0, oversample: int = 2,
+    spec: RodentSpec, *, matrix: int | tuple[int, int], fov_mm: float | tuple[float, float], field_t: float, slice_mm: float = 0.8, z_mm: float = 0.0, oversample: int = 2,
     device: Any = "cpu",
 ) -> TissueMaps:  # fmt: skip
-    """The slice at ``z_mm`` (to the tail) of ``spec`` as maps of ``matrix * oversample`` cells a side. The slice has the tissue of its middle all through."""
+    """The slice at ``z_mm`` (to the tail) of ``spec`` as maps of ``oversample`` cells a voxel; ``matrix`` and ``fov_mm`` are ``(y, x)`` or one side. The slice has the tissue of its middle all through."""
     import torch
 
-    if matrix < 1 or oversample < 1 or not min(fov_mm, slice_mm) > 0:
+    grid, (fov_y, fov_x) = _pair(matrix), _pair(fov_mm)
+    fov = (float(fov_y), float(fov_x))
+    if min(grid) < 1 or oversample < 1 or not min(*fov, slice_mm) > 0:
         raise ValueError("rodent: matrix, oversample, fov_mm and slice_mm must be positive")
-    n, k = matrix * oversample, spec.length()
-    where = positions((n, n), (matrix, matrix), (fov_mm, fov_mm), offset_mm=z_mm, device=device) / k
+    cells, k = (grid[0] * oversample, grid[1] * oversample), spec.length()
+    where = positions(cells, grid, fov, offset_mm=z_mm, device=device) / k
     labels = _labels(tuple(where), spec.region)
     if not bool(labels.any()):
         raise ValueError(f"rodent: the slice at {z_mm} mm lies outside the animal")
@@ -141,9 +151,9 @@ def render_rodent(
         "simulated": "SIMULATED", "rodent": asdict(spec), "length": k, "z_mm": z_mm,
         "tissues": {name: {**asdict(m), "status": status} for name, (m, status) in known.items() if name in present},
     }  # fmt: skip
+    pd = of("pd")
     return TissueMaps(
-        of("t1_ms"), of("t2_ms"), of("pd"), of("adc"), of("ppm"), labels, torch.zeros_like(of("pd")), True, float(field_t),
-        (float(fov_mm), float(fov_mm)), float(slice_mm), tuple(TISSUES), record, oversample,
+        of("t1_ms"), of("t2_ms"), pd, of("adc"), of("ppm"), labels, torch.zeros_like(pd), True, float(field_t), fov, float(slice_mm), tuple(TISSUES), record, oversample,
     )  # fmt: skip
 
 
@@ -171,45 +181,71 @@ def rodent_scanner(field_t: float, species: str = "mouse", **options: Any) -> An
 
     if species not in GAIN:
         raise ValueError(f"rodent: species is one of {list(GAIN)}, got {species!r}")
-    given: dict[str, Any] = {"n_coils": 4, "coil_seed": 0, "snr0": 12.0 * GAIN[species], **options}
+    given: dict[str, Any] = {
+        "n_coils": 4,
+        "coil_seed": 0,
+        "snr0": ScannerCondition.snr0 * GAIN[species],
+        **options,
+    }
     return ScannerCondition(field_t, **given)
 
 
+@dataclass(frozen=True)
+class RelaxationScan:
+    """``kspace`` complex64 ``(scan, coil, ny, nx)`` of spin echoes at ``times``, ``(TR, TE)`` of each in ms; ``coil_maps`` ``(coil, ny, nx)`` on the image grid."""
+
+    kspace: Any
+    coil_maps: Any
+    times: tuple[tuple[float, float], ...]
+    record: dict
+    simulated: bool = True
+
+    def images(self) -> Any:
+        """Signed images ``(scan, ny, nx)`` of all coils, in phase with the first, whose signal is the strongest: noise then has no floor."""
+        import torch
+
+        image = centred_image(self.kspace)
+        image = sense_combine(image, self.coil_maps.expand_as(image).contiguous(), 1)
+        return (image * torch.exp(-1j * image[0].angle())).real
+
+
 def measure_relaxation(
-    maps: TissueMaps, scanner: Any, *, matrix: int, noise_seed: int | None, te_ms: tuple[float, ...] = (10.0, 20.0, 35.0, 55.0),
+    maps: TissueMaps, scanner: Any, *, matrix: int | tuple[int, int], noise_seed: int | None, te_ms: tuple[float, ...] = (10.0, 20.0, 35.0, 55.0),
     tr_ms: tuple[float, ...] = (400.0, 900.0, 2000.0), long_tr_ms: float = 6000.0, dwell_us: float = 10.0,
-) -> tuple[Any, tuple[tuple[float, float], ...]]:  # fmt: skip
-    """``(images, times)``: signed ``(scan, ny, nx)``, in phase with the first, of spin echoes at ``times`` (TR, TE) in ms, every ``te_ms`` at the long TR and every ``tr_ms`` at the first TE."""
+) -> RelaxationScan:  # fmt: skip
+    """Spin echoes of ``matrix`` ``(ny, nx)`` or a side, every ``te_ms`` at the long TR and every ``tr_ms`` at the first TE."""
     import torch
 
     from spectramr_io.scanner_twin import play
     from spectramr_io.sequence_library import parsed_sequence
 
+    grid = _pair(matrix)
     times = (*((long_tr_ms, te) for te in te_ms), *((tr, te_ms[0]) for tr in tr_ms))
-    coils = image_coils(scanner, maps, (matrix, matrix))
-    images = []
+    out = []
     for i, (tr, te) in enumerate(times):
         seq = parsed_sequence(
-            "spin_echo", ideal_spoiling=True, matrix=(matrix, matrix), fov_mm=maps.fov_mm, slice_mm=maps.slice_mm, tr_ms=tr, te_ms=te, dwell_us=dwell_us,
+            "spin_echo", ideal_spoiling=True, matrix=grid, fov_mm=maps.fov_mm, slice_mm=maps.slice_mm, tr_ms=tr, te_ms=te, dwell_us=dwell_us,
             dummies=1, **LIMITS,
         )  # fmt: skip
         seed = scan_seed(noise_seed, "rodent_scan", i)
-        played = play(seq, maps, scanner, matrix=(matrix, matrix), noise_seed=seed)
-        image = centred_image(cartesian(played.signal, played.k, (matrix, matrix), maps.fov_mm))
-        images.append(sense_combine(image, coils, 0))
-    # The phase of the strongest image keeps the rest signed, so noise has no floor.
-    turn = torch.exp(-1j * images[0].angle())
-    return torch.stack([(image * turn).real for image in images]), times
+        played = play(seq, maps, scanner, matrix=grid, noise_seed=seed)
+        out.append(cartesian(played.signal, played.k, grid, maps.fov_mm))
+    record = {"simulated": "SIMULATED", "dwell_us": dwell_us, "patient": maps.record}
+    return RelaxationScan(torch.stack(out), image_coils(scanner, maps, grid), times, record)
 
 
-def fit_relaxation(images: Any, times: tuple[tuple[float, float], ...]) -> tuple[Any, Any]:
-    """``(t1_ms, t2_ms)`` of every voxel of :func:`measure_relaxation`: the best of 600 decays over TE (T2 of 2 to 300 ms), then of 600 recoveries over TR (T1 of 200 to 6000 ms)."""
+def fit_relaxation(scan: RelaxationScan, *, region: Any = None) -> tuple[Any, Any]:
+    """``(t1_ms, t2_ms)`` ``(ny, nx)``: the best of 600 decays over TE (T2 of 2 to 300 ms), then of 600 recoveries over TR (T1 of 200 to 6000 ms). With ``region``, bool
+    ``(ny, nx)``, the two numbers of its mean signal."""
     import torch
 
     from spectramr_io.dispatch import exact_products
 
-    tr, te = torch.tensor(times, device=images.device, dtype=torch.float64).T
-    s = images.double().flatten(1)
+    images = scan.images()
+    if region is not None:
+        images = images[:, region].mean(1)
+    tr, te = torch.tensor(scan.times, device=images.device, dtype=torch.float64).T
+    s = images.double().reshape(len(images), -1)
     longest, first = tr == tr.max(), te == te[0]
     if int(longest.sum()) < 2 or int(first.sum()) < 3:
         raise ValueError("rodent: needs two TE at the longest TR and three TR at the first TE")

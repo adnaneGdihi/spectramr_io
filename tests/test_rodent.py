@@ -23,8 +23,7 @@ def scan(case, device, noise_seed=None, field_t=9.4):
     fov, z, tissues = WHERE[case]
     maps = ro.render_rodent(ro.RodentSpec(*case), matrix=N, fov_mm=fov, field_t=field_t, z_mm=z, slice_mm=1.0, device=device)  # fmt: skip
     scanner = ro.rodent_scanner(field_t, case[0], coil_seed=1)
-    images, times = ro.measure_relaxation(maps, scanner, matrix=N, noise_seed=noise_seed)
-    return maps, tissues, images, times
+    return maps, tissues, ro.measure_relaxation(maps, scanner, matrix=N, noise_seed=noise_seed)
 
 
 def whole(maps, tissue):
@@ -36,9 +35,9 @@ def whole(maps, tissue):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("case", list(WHERE))
 def test_relaxation_comes_back(case, device):
-    maps, tissues, clean, times = scan(case, device)
+    maps, tissues, clean = scan(case, device)
     noisy = scan(case, device, 3)[2]
-    t1, t2 = ro.fit_relaxation(clean, times)
+    t1, t2 = ro.fit_relaxation(clean)
     for tissue in tissues:
         at = whole(maps, tissue)
         assert int(at.sum()) >= 18, tissue
@@ -46,14 +45,28 @@ def test_relaxation_comes_back(case, device):
         assert float(t1[at].median()) == pytest.approx(want.t1_ms, rel=0.04), tissue
         assert float(t2[at].median()) == pytest.approx(want.t2_ms, rel=0.04), tissue
         # The mean signal of a region; 18 voxels of cortex spread its T1 by 5 %.
-        mean = ro.fit_relaxation(noisy[:, at].mean(1, keepdim=True), times)
+        mean = ro.fit_relaxation(noisy, region=at)
         assert float(mean[0]) == pytest.approx(want.t1_ms, rel=0.15), tissue
         assert float(mean[1]) == pytest.approx(want.t2_ms, rel=0.15), tissue
 
 
 def test_the_same_seed_gives_the_same_scan():
-    a, b, c = (scan(("mouse", "brain"), "cpu", s)[2] for s in (3, 3, 4))
+    a, b, c = (scan(("mouse", "brain"), "cpu", s)[2].kspace for s in (3, 3, 4))
     assert torch.equal(a, b) and not torch.equal(a, c)
+
+
+def test_a_matrix_of_two_sides():
+    spec, scanner = ro.RodentSpec(), ro.rodent_scanner(9.4, coil_seed=1)
+    maps = ro.render_rodent(spec, matrix=(24, 32), fov_mm=(15.0, 20.0), field_t=9.4)
+    square = ro.render_rodent(spec, matrix=32, fov_mm=20.0, field_t=9.4)
+    assert maps.pd.shape == (48, 64) and torch.equal(maps.labels, square.labels[8:-8])
+    out = ro.measure_relaxation(maps, scanner, matrix=(24, 32), noise_seed=None)
+    assert (
+        out.kspace.shape == (7, 4, 24, 32)
+        and out.simulated
+        and out.record["patient"] is maps.record
+    )
+    assert ro.fit_relaxation(out)[0].shape == (24, 32)
 
 
 def test_volumes_of_the_mouse_brain():

@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.image_grid import centred_image
 from spectramr_io.macromolecules import SPREAD_HZ_PER_T, T1_MS, T2_MS, broad_lines, broad_note
 from spectramr_io.metabolites import Metabolite, tissue_metabolites
 from spectramr_io.nuclei import WATER_PROTONS_MM
@@ -130,12 +131,9 @@ class Spectra:
 
     def image(self) -> Any:
         """The decays of the voxels of an image, ``(coil, ny, nx, sample)``, without a filter."""
-        import torch
-
         if self.signal.ndim != 4:
             raise ValueError("spectroscopy: this is one voxel; its signal is its image")
-        k = torch.fft.ifftshift(self.signal, dim=(1, 2))
-        return torch.fft.fftshift(torch.fft.ifft2(k, dim=(1, 2), norm="forward"), dim=(1, 2))
+        return centred_image(self.signal, dims=(1, 2), norm="forward")
 
     def spectrum(self, signal: Any = None) -> tuple[Any, Any]:
         """``(ppm, spectrum)`` of ``signal`` (default: the scan's), the first sample at half weight; ppm grows."""

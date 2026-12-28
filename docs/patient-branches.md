@@ -4,6 +4,9 @@ Scans beyond water and fat of the [patient twin](patient-twin.md): heat, hyperpo
 scanner, and small animals. Each has a patient, a scan, its known truth and an analysis that gets the truth back. All are torch on the
 device of the maps, CPU or CUDA. Nothing here runs unless it is called, and every result is SIMULATED.
 
+The lines of a sequence may be played in any order: samples go to their place in k-space, and a sequence that does not fill the matrix is refused.
+A scan of another nucleus takes the proton maps of one slice and refuses flowing blood; use `replace(maps, flow=None)`.
+
 Spectra of protons and phosphorus are in [nuclei-and-spectra.md](nuclei-and-spectra.md), waves and stiffness in [elastography.md](elastography.md).
 
 | Branch | Scan | Analysis | Error of the analysis (tests) |
@@ -90,11 +93,11 @@ There is no model of the head: electrodes differ by a weight, and no source can 
 from spectramr_io.rodent import RodentSpec, fit_relaxation, measure_relaxation, render_rodent, rodent_scanner
 
 maps = render_rodent(RodentSpec("rat", "trunk"), matrix=48, fov_mm=48, field_t=9.4, z_mm=-16)
-images, times = measure_relaxation(maps, rodent_scanner(9.4, "rat"), matrix=48, noise_seed=1)
-t1_ms, t2_ms = fit_relaxation(images, times)
+scan = measure_relaxation(maps, rodent_scanner(9.4, "rat"), matrix=48, noise_seed=1)
+t1_ms, t2_ms = fit_relaxation(scan)
 ```
 
-Serves 7 to 11.75 T. The maps are ellipsoids. The volumes of cortex, hippocampus and deep nuclei of the mouse were read
+`matrix` and `fov_mm` take one side or `(y, x)`; `fit_relaxation(scan, region=)` fits the mean signal of a region. Serves 7 to 11.75 T. The maps are ellipsoids. The volumes of cortex, hippocampus and deep nuclei of the mouse were read
 (doi:10.1002/mrm.30529), as were T1 and T2 of the heart of the rat and T1 of that of the mouse at 9.4 T; every other value is an assumption, and
 `record["tissues"]` says which. A T2 below the first echo time, as in the lungs, is not measured well. Use `rodent.LIMITS` for your own sequences: a
 clinical gradient cannot encode such a field of view in time. Seven spin echoes of 48 x 48 take about 3 s on two CPU threads, of 96 x 96 about 50 s.
