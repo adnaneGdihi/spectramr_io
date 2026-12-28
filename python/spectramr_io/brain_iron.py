@@ -28,7 +28,7 @@ _CENTRES = {"thalamus": (10.5, 9.0), "caudate": (14.0, -17.0), "putamen": (25.0,
 #: assumption.
 _PALLIDUM_MM = 1.5
 #: No nucleus lies further below the reference slice of a head of drawn height, mm; the hippocampi do.
-_LOWEST_MM = -20.0
+_LOWEST_MM = -13.2
 
 
 def with_iron(maps: Any, load: float | dict[str, float] = 1.0) -> Any:
@@ -56,7 +56,7 @@ def with_iron(maps: Any, load: float | dict[str, float] = 1.0) -> Any:
     nearest = torch.stack(away).argmin(0)
     inner = x < _CENTRES["putamen"][0] * wide["putamen"] - _PALLIDUM_MM
     layers = maps if isinstance(maps, (tuple, list)) else getattr(maps, "layers", None) or (maps,)
-    low = _LOWEST_MM * head[2] / 92
+    low = _LOWEST_MM * head[2] / 72.1
     held = [m.record.get("slice_z_mm", 0.0) > low for m in layers]
     held = torch.tensor(held, device=volume.pd.device).reshape(-1, 1, 1)
     deep = tissue_mask(volume, "deep_grey") & (held if volume.pd.ndim == 3 else held[0])

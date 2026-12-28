@@ -4,6 +4,18 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the simulated skulls held a third more than those of the study they cite, since they reached 92 mm above the reference slice; it is 72.1 mm now and a skull holds
+  1503 ml in men and 1326 ml in women. **Every brain changes but for its reference slice**, which keeps its bits; the paths of
+  the cerebral vessels move with the height of the head.
+- Fixed: the hippocampi of `details=("hippocampus",)` and of `dementia` lay 24 to 39 mm below the reference slice, where no `slice_index` reached. They lie at 21 mm now, and `slice_index` goes as
+  far as a volume with details that lie outside -2 to 2. **Volumes with them change**; `brain_iron` follows the lower head.
+- `demographics.Demographics` takes children from birth on (a head by the WHO growth standards, T1 and T2 that mature), the rise of T1 and T2 after 60 as an option (`ageing=`), and gives hearts of 20 to 70
+  years and prostates their size. `PatientSpec(tissue_scale=...)` puts your own factors on tissue values.
+  `demographics.sizes_of` is gone: `demographics.options_of(spec)` returns all that an age hands the renderer, the sizes among them, and `Demographics.sizes()` has a fourth number, for what lies in a child's brain.
+- Details `atria`, `valves` and `coronary_arteries` of a heart and `fetal_organs` of a fetus.
+- `PatientSpec(lungs=LungBreath(...))`: the density of the lungs falls as they fill.
+- `connected_body`: one body from pelvis to head in one frame, in axial, coronal and sagittal planes, built from the single anatomies.
+- `published_values`: ADC of the placenta and of fetal white matter.
 - Fixed: `scanner_twin.object_coils`, and every play that draws coils from `coil_seed`, returned non-finite or misplaced maps for a matrix that is not
   the object grid over one whole oversampling, such as one larger than the grid. It raises now.
 - `ScannerCondition(noise_covariance=, coil_coupling=)`: noise that is correlated between the coils and coils that see each other, in `scan`, `play`
