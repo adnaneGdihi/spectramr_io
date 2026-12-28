@@ -38,7 +38,8 @@ pub(super) fn stretch(record: &mut Record, cv: f64, scale: f64) {
     put(record, "head_height_scale", Rec::F(scale));
 }
 
-fn points(record: &mut Record, scale: f64) {
+/// What `record` says along z, `scale` times as tall.
+pub(super) fn points(record: &mut Record, scale: f64) {
     for (key, value) in record {
         match value {
             Rec::L(v) if POINTS.contains(&key.as_str()) => {

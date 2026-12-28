@@ -48,7 +48,7 @@ assumptions.
   Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
   independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
   slice is the same for every height, so the option shows in volumes and in the other slices.
-  `record["head_height_scale"]` holds the draw.
+  `record["head_height_scale"]` holds the draw. Age and sex are an option of their own: [below](#age-and-sex-demographics).
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
@@ -65,6 +65,39 @@ assumptions.
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
 renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
 and that of muscle, an assumption, for the rest.
+
+## Age and sex (`demographics`)
+
+```python
+from spectramr_io.demographics import Demographics
+
+patient = pt.PatientSpec("brain", "healthy", seed=3, demographics=Demographics(age=72, sex="female"))
+heart = Heartbeat(900.0, filling=Demographics(72, "female").filling())
+```
+
+A brain takes three factors on what its seed draws, so the same seed at two ages is one person who grows older. They come
+from regressions of 300 healthy adults of 21 to 85 years at 3 T (10.1002/brb3.3619), with `a` the age:
+
+| | Male | Female |
+|---|---|---|
+| Volume inside the skull, ml | 1503 | 1326 |
+| Brain, percent of it | 85.0 + 0.211 a - 0.0036 a^2 | 87.1 + 0.192 a - 0.0033 a^2 |
+| CSF, percent of it | 15.1 - 0.224 a + 0.0036 a^2 | 12.9 - 0.193 a + 0.0032 a^2 |
+
+* The head scales, but for the thickness of the cortex and the width of lesions, by the cube root of the first row over the mean of the sexes: 1.020 and 0.979.
+* The surface of the brain moves in from a skull that stays, by the cube root of the second row over its value at 30 years.
+* The ventricles widen so that their area grows by the third row over its value at 30 years.
+
+ASSUMPTIONS: the patient drawn without the option stands for 30 years and the mean of the sexes; the ventricles grow
+as all of the CSF does, although large ones grow faster than the folds; the shape is that of an adult of 30 years. The spread
+between people of one age is that of the seed.
+
+T1 and T2 do not change with age. One study at 3 T found them nearly constant up to about 60 years and rising after
+(10.1097/RLI.0000000000000720), another no difference between age groups from 56 to 98 years (10.1002/brb3.2449). No numbers were
+taken from either. White-matter lesions of old age are not added; `also=` can give a patient a disease.
+
+Children, adolescents and ages above 85 are refused, for want of a source used here, as are other anatomies: a heart takes
+its filling through `Heartbeat`, from 25 to 75 years. `record["demographics"]` holds the age, the sex and the factors.
 
 ## Pathologies
 

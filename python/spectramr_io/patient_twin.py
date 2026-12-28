@@ -12,6 +12,7 @@ from dataclasses import astuple, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io.demographics import Demographics, sizes_of
 from spectramr_io.heart_function import HeartFunction
 from spectramr_io.tissue_maps import TissueMaps, slab
 
@@ -84,6 +85,8 @@ class PatientSpec:
     #: Between-patient coefficient of variation of the height of a head, such as
     #: :data:`HEAD_HEIGHT_CV`; None gives every head the same height.
     head_height_cv: float | None = None
+    #: Age and sex of a brain (``demographics.Demographics``); None is the adult drawn before.
+    demographics: Demographics | None = None
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -221,8 +224,10 @@ def render_slices(
             one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
-            head_height_cv=spec.head_height_cv,
+            head_height_cv=spec.head_height_cv, sizes=sizes_of(spec),
         ))  # fmt: skip
+        if spec.demographics is not None:
+            built[-1]["record"]["demographics"] = spec.demographics.record()
         if z_mm is not None and "fat_table" in built[-1]:
             raise ValueError(
                 f"{op}: a slice of a fatty liver is two pools already; it has no volume"

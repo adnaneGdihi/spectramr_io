@@ -4,6 +4,7 @@
 
 use super::draw::{Draws, Record, floats, put};
 use super::shape::{Con, Scene, mask};
+use super::sizes::Sizes;
 use super::tissue::*;
 
 /// Every tissue inside the skull.
@@ -62,15 +63,17 @@ fn ell(x: f64, y: f64, z: f64, a: [f64; 3], rot_deg: f64) -> Ell {
     }
 }
 
-pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Brain {
+pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, sizes: Sizes) -> Brain {
     let (sx, sy) = (dr.range(0.95, 1.05), dr.range(0.95, 1.05));
-    let vent = dr.range(0.8, 1.35);
+    let (sx, sy) = (sx * sizes.head, sy * sizes.head);
+    let vent = dr.range(0.8, 1.35) * sizes.ventricles;
     let thickness = dr.range(2.6, 3.4);
     let depth = dr.range(0.09, 0.13);
     let sulci = (dr.range(18.0, 25.0)).floor();
     let phase = dr.range(0.0, std::f64::consts::TAU);
     let axes = |d: f64| [(76.0 - d) * sx, (96.0 - d) * sy, 92.0 - d];
     let (scalp, skull, inner, pial) = (axes(0.0), axes(5.0), axes(11.0), axes(13.0));
+    let pial = pial.map(|a| a * sizes.brain);
     let whole = |a: [f64; 3]| Con::In {
         c: [0.0; 3],
         a,
