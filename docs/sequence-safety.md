@@ -46,7 +46,7 @@ report = sequence_report(text, limits)
 ```
 
 `pns_percent` is that of `iec_pns` with `reach_m` (0.3 m) and `mode`, or of `safe_pns` with `hardware`. The reach and the window of 10 s are
-assumptions. The gradients are followed on a raster of 10 us in parts of 2 s, up to about 0.6 s of two CPU threads per second of sequence, only when a report or a
+assumptions. The gradients are followed on a raster of 10 us in parts of 2 s, 0.05 to 0.2 s of two CPU threads per second of sequence, only when a report or a
 limit is asked for. **A file within its limits is not thereby safe to play on anyone.**
 
 ## Sources
