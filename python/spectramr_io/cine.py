@@ -95,6 +95,7 @@ def acquire_cine(
     offset_mm: float = 0.0,
     inflow: bool = False,
     inflow_profile: str = "plug",
+    wall_history: bool = False,
     batch: int = 64,
     threads: int | None = None,
 ) -> Cine:
@@ -124,6 +125,10 @@ def acquire_cine(
     row for each pulse in the middle of a frame, and ``record["inflow_gain"]`` the signal of the blood of the left
     ventricle in each frame over that of blood at rest. ``inflow_profile``: how its speed varies over a section, today
     ``plug`` alone, the same everywhere.
+
+    ``wall_history``: the muscle of such a heart remembers the slice it comes from, as the shortening of the ventricle moves it
+    (``chamber_flow.muscle``: the apex is at rest). ``record["wall_gain"]`` is its signal in each frame over that of muscle
+    at rest. It overshoots what real scans show (docs/patient-twin.md).
 
     The heart's ``beats_ms``, ``triggers_s`` and the breathing go by real time. The states are rounded to
     ``physiology.levels``; ``batch`` of them are rendered and played at a time. ``record`` has
@@ -162,8 +167,9 @@ def acquire_cine(
         raise ValueError("start_up: the stepped method begins in the steady state; leave it out")
     if inflow_profile not in PROFILES:
         raise ValueError(f"inflow_profile {inflow_profile!r} is not one of {PROFILES}")
-    if start_up and inflow:
-        raise ValueError("start_up: the inflow of blood is that of a scan that has run for long")
+    if start_up and (inflow or wall_history):
+        name = "inflow of blood" if inflow else "wall_history"
+        raise ValueError(f"start_up: the {name} is that of a scan that has run for long")
     if start_up and mode != "real_time":
         raise ValueError(f"start_up is for real_time; a {mode} cine waits for the steady state")
     ny, nx = int(matrix[0]), int(matrix[1])
@@ -209,11 +215,12 @@ def acquire_cine(
     states, of = np.unique(np.concatenate([at, true]), axis=0, return_inverse=True)
     of = of.reshape(-1)
     truth, enter = of[len(time) :], None
-    if inflow:
+    if inflow or wall_history:
         enter = Inflow(
             seq, scanner, render, physiology, clock, matrix=(ny, nx), tr_s=tr_s, offset_mm=offset_mm,
             times_s=time, frames_s=frame_time, share=share, states=states, of=of, threads=threads,
             gate_s=heart.gate_ms * 1e-3 if mode == "prospective" else 0.0,
+            blood=inflow, wall=wall_history,
         )  # fmt: skip
         render = enter.render
     place = {"offset_mm": offset_mm, "threads": threads}
@@ -274,13 +281,15 @@ def acquire_cine(
     if method == "steady":
         by = None if mode == "real_time" else views
         off, case = order_error(scanner, flat, ny, tr_s, acceleration, by, offset_mm)
-    many, gain = len(states), None
+    many, gain, wall_gain = len(states), None, None
     if enter is not None:
-        gain, truth, kept = enter.mean(), enter.truth, enter.rows[:, 0]
+        gain, wall_gain = enter.mean("left"), enter.mean("wall")
+        truth, kept = enter.truth, enter.rows[:, 0]
         states, maps = states[kept], [maps[k] for k in kept]
     record = {
         "mode": mode, "method": method, "offset_mm": float(offset_mm),
         "inflow": inflow_profile if inflow else None, "inflow_gain": gain,
+        "wall_history": wall_history, "wall_gain": wall_gain,
         "filling": None if heart is None else {**asdict(heart.filling), "assumed": ASSUMED},
         "settling_lines": 0 if first is None else len(first),
         "through_slice_mm": through, "history_error": history_error(through, flat),

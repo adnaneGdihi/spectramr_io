@@ -409,6 +409,17 @@ the spoiled one. Nor is there the jet through the valve, vortices and mixing. Th
 slice, and of any other vessel, is at rest. It is excited in the slice alone, takes the field and flip angle of the place it is
 seen in, and gets no phase from its velocity.
 
+**Muscle that moves through the slice (`wall_history=True`).** The ventricle shortens, so muscle that has not seen the pulses comes into the slice and is brighter.
+By default the wall is as at rest. With the option, myocardium, infarct and its oedema are followed as the blood is, each with its own relaxation times, and
+`record["wall_gain"]` is the mean signal of the wall in every frame over that at rest. It goes with `inflow` or without it. Assumptions: the apex is at rest, every height over it
+shrinks as the ventricle does (12 % in health) while the section of the wall grows by as much, a column of the wall is of one tissue, and it goes on above
+the base. The rendered ventricle shortens about its centre instead; its shape is not changed, only its signal.
+
+**It overshoots.** Balanced, 3 T, TR 2.9 ms, 8 mm, mean over the off-resonances of a period: end systole is 1.60 times as bright as end diastole at 60 degrees and 1.42
+at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. The cause is open: a true flip angle below the nominal
+one and a softer slice profile both lower it. It is off by default for that reason, and nothing was fitted to the measured value. An independent recursion agrees within 3 %.
+`history_error` stays the estimate for a scan without the option.
+
 Blood is spoiled as the file says: the phase cycle of its pulses and its gradients along the slice, at the time that the file plays
 them, turn what is left of each parcel between two pulses, by the phase of the cell it is seen in, which spreads over the cell with the
 gradients in the plane. A file read with `ideal_spoiling=True` leaves nothing transverse, and so does a file without a phase cycle that is not balanced.

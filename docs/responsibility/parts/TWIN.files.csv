@@ -108,10 +108,10 @@ python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depen
 python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving blood over that of blood at rest
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
-python/spectramr_io/chamber_flow.py,124,py,impl,R-TWIN-007,Blood of the ventricles moved by their volume
-python/spectramr_io/cine.py,301,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
+python/spectramr_io/chamber_flow.py,143,py,impl,R-TWIN-007,Blood of the ventricles and muscle of their wall moved by their volume
+python/spectramr_io/cine.py,310,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cine_errors.py,72,py,impl,R-TWIN-007,What a cine is off for what its lines forget
-python/spectramr_io/cine_inflow.py,414,py,impl,R-TWIN-007,Fresh blood in the slice of a cine
+python/spectramr_io/cine_inflow.py,451,py,impl,R-TWIN-007,Fresh blood and muscle in the slice of a cine
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
