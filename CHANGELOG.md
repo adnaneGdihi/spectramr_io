@@ -10,6 +10,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `VesselNet(waves=)` gives the free ends of a net waveforms of their own; the flow adds up at every fork in every frame.
 - `flow_import`: a velocity field of the user's, from a flow simulation or a 4-D flow scan, in the layers of a patient, with its divergence reported.
 - `vessel_flow(swirl=Swirl(vessel, share))`: helical flow without divergence, off by default.
+- `nuclei` and `sodium`: sodium-23 images of a patient through `scan` and `play`, with its concentration and two T2 per tissue; the gyromagnetic ratio has one owner per
+  language. Scans of protons keep their bits.
+- `spectroscopy`, `metabolites`, `spin_systems`: PRESS spectra of one voxel or an image, with J coupling, residual water, scalp fat and the field of the patient; `phosphorus`: 31P spectra of the brain at 7 T.
+- `t1rho`: spin-lock contrast in closed form with errors of B0 and B1+.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 

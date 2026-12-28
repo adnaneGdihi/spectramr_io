@@ -1281,6 +1281,7 @@ brightness at b = 1000 is T2 shine-through.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No haemorrhage or calcium.
+* The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md).
 * Maps are point samples of the object grid; there is no slice profile.
 
 ## Values

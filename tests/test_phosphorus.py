@@ -1,0 +1,73 @@
+"""Phosphorus spectra: Ernst's steady state, widths and shifts at 7 T, and what is refused."""
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from spectramr_io import phosphorus as ph
+from spectramr_io import spectroscopy as sp
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.sodium import WATER_PROTONS_MM
+from test_spectroscopy import BOX, DEVICES, uniform
+
+SCANNER = ScannerCondition(7.0, 1, coil_seed=None)
+ONE = {"white_matter": {**dict.fromkeys(ph.LINES, 0.0), "PCr": 4.37}}
+
+
+def brain(tissue="white_matter", device="cpu"):
+    return replace(uniform(tissue, device), field_t=7.0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_one_line_in_closed_form(device):
+    seq = ph.PulseAcquire(tr_ms=3000.0, samples=256, bandwidth_hz=6000.0, flip_deg=60.0)
+    maps = replace(brain(device=device), b0_hz=torch.full((64, 64), 50.0, device=device))
+    got = sp.single_voxel(maps, SCANNER, seq, concentrations=ONE, **BOX).signal[0].cpu().numpy()
+    t = np.arange(256) / 6000.0
+    e1 = math.exp(-3000 / 3390)
+    level = math.sin(math.pi / 3) * (1 - e1) / (1 - e1 / 2)
+    # gamma^3 of the signal: one power is the receiver's, which the noise carries here.
+    level *= 4.37 / WATER_PROTONS_MM * 17.235 / 42.577
+    want = level * np.exp(-math.pi * 48.4 * (t + 0.5e-3) + 2j * np.pi * 50 * 17.235 / 42.577 * t)
+    np.testing.assert_allclose(got, want, atol=1e-4 * level)
+
+
+def test_the_spectrum_has_the_lines_of_the_table():
+    seq = ph.PulseAcquire(tr_ms=60_000.0, samples=2048, bandwidth_hz=8000.0, delay_ms=0.0)
+    out = sp.single_voxel(brain(), SCANNER, seq, **BOX)
+    ppm, spectrum = out.spectrum()
+    spectrum = spectrum[0].real
+    for low, high, at in ((-1.0, 1.0, 0.0), (-4.0, -1.5, -2.52), (-18.0, -14.0, -16.15)):
+        part = (ppm > low) & (ppm < high)
+        assert float(ppm[part][spectrum[part].argmax()]) == pytest.approx(at, abs=0.1)
+    assert out.record["tissues"]["white_matter"]["PCr"]["doi"] == ph.DOI
+    assert out.truth["PCr"] == pytest.approx(4.37, rel=1e-5)
+    assert out.record["nucleus"] == "31P"
+
+
+def test_refusals():
+    seq = ph.PulseAcquire(samples=16)
+    low = replace(brain(), field_t=3.0)
+    for make, match in (
+        (
+            lambda: sp.single_voxel(low, replace(SCANNER, field_t=3.0), seq, **BOX),
+            "measured at 7.0 T",
+        ),
+        (
+            lambda: sp.single_voxel(brain("tumour_rim"), SCANNER, seq, **BOX),
+            "nothing is held for 'tumour_rim'",
+        ),
+        (
+            lambda: sp.single_voxel(
+                brain(), SCANNER, seq, concentrations={"white_matter": {"NAA": 1.0}}, **BOX
+            ),
+            "unknown signal",
+        ),
+        (lambda: ph.PulseAcquire(flip_deg=0.0), "flip_deg"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            make()
