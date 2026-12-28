@@ -247,18 +247,19 @@ pub fn build(
     // Frontal horns, atria with occipital horns, third ventricle.
     let mut ventricles = Vec::new();
     for side in [-1.0, 1.0] {
+        let [front, back] = loss.horns;
         ventricles.push(ell(
             side * 7.5 * vent * g,
             -20.0 * g,
             3.0,
-            [4.0 * vent * g, 14.0 * vent.sqrt() * g, 18.0],
+            [4.0 * vent * front * g, 14.0 * vent.sqrt() * g, 18.0],
             side * -20.0,
         ));
         ventricles.push(ell(
             side * 19.0 * vent.sqrt() * g,
             30.0 * g,
             3.0,
-            [4.8 * vent * g, 13.0 * vent.sqrt() * g, 18.0],
+            [4.8 * vent * back * g, 13.0 * vent.sqrt() * g, 18.0],
             side * -30.0,
         ));
     }

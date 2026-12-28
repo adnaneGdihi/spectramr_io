@@ -183,8 +183,8 @@ With a `Balloon` the response of a region is that of its blood flow, and the bal
 deoxyhaemoglobin (equations of 10.1016/j.neuroimage.2007.07.040), integrated in steps of 0.05 s from rest. The fall of R2* is in
 proportion to the deoxyhaemoglobin lost. Sustained activity still reaches `amplitude_per_s`; `record["balloon"]["rest_volume"]`
 holds the venous volume at rest that this size implies, 0.036 for the default at 3 T. The signal lags the flow by about
-`transit_s` and undershoots after activity, beside the undershoot that the `HRF` gives the flow; `HRF(undershoot_ratio=0)` leaves
-the one of the model. `design` holds the response of the flow.
+`transit_s`. It undershoots after activity because the `HRF` makes the flow undershoot: with `HRF(undershoot_ratio=0)` the balloon
+alone leaves 0.03 percent of the peak, as the volume returns with the flow (`alpha`), so do not use it for a post-stimulus undershoot. `design` holds the response of the flow.
 
 Flow also brings fresh water: a T1 of `1 / (1/T1 + (f - 1) F0 / lambda)`, with the flow at rest of cortical grey matter and the
 partition coefficient of `tissue_flow`, changes the steady state of the sequence. It is taken at the flow of each readout, for the
@@ -202,6 +202,12 @@ capillaries. The fall of R2 is 1/3.52 of that of R2*, the ratio at 1.5 T (10.100
 fields. It acts from the excitation; the reversible rest acts with the distance from the echo, so the centre of k-space sees the first
 alone and the edges some of the second. The off-resonance turns the phase from the echo as well. R2' and `percent_change` follow the
 same rule. `FunctionalSpec(veins=...)` is refused here: no R2 of the blood of a vein is given.
+
+Draining veins need `Veins(spin_echo=...)` there, the fall of their R2 over that of the tissue in a spin echo. No published value is
+in the library, so it must be given; without it veins with a spin echo are refused.
+
+`Veins(vessels=("sagittal_sinus",), reach_mm=15)` takes painted vessels or nets as the veins, in the place of drawn cells: every cell of theirs within the
+reach follows its nearest region, late and with the ratio of the vein (`functional_drains`). That one region owns a cell, and the reach, are assumptions.
 
 ## Several echoes (`functional_echoes`)
 

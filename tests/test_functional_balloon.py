@@ -159,6 +159,20 @@ def test_a_spin_echo_sees_the_fall_of_r2_alone(device):
     assert float(on.percent_change[0][inside].median()) == pytest.approx(want_percent, rel=1e-3)
 
 
+def test_veins_in_a_spin_echo_fall_by_the_ratio_that_is_given():
+    maps = head()
+    proto = protocol(1, family="spin_echo_planar", te_ms=80.0, flip_deg=90.0, tr_s=3.0)
+    spec = FunctionalSpec(ALWAYS, 1, masks=patch(maps), amplitude_per_s=2.0)
+    for ratio in (0.5, 3.0):
+        given = dataclasses.replace(spec, veins=Veins(delay_s=0.0, spin_echo=ratio))
+        out = functional_series(maps, SCANNER, proto, given, noise_seed=None)
+        assert out.record["veins"]["ratio"] == ratio
+        assert torch.allclose(out.vein_courses, ratio * out.courses, rtol=1e-5)
+        assert float(out.courses.abs().max()) > 0
+    with pytest.raises(ValueError, match="spin_echo"):
+        Veins(spin_echo=-1.0)
+
+
 def test_a_spin_echo_series_is_a_play_with_its_field():
     """A static off-resonance and R2' through the series and through ``play``."""
     maps = head()

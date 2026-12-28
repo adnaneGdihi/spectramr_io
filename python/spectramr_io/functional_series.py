@@ -134,10 +134,10 @@ def functional_series(
     if field not in FIELDS:
         raise ValueError(f"functional_series: field must be one of {FIELDS}, got {field!r}")
     check_r2_prime(r2_prime, float(maps[0].field_t))
-    if protocol.refocused and spec.veins is not None:
+    if protocol.refocused and spec.veins is not None and spec.veins.spin_echo is None:
         raise ValueError(
             "functional_series: a spin echo refocuses the field around veins, whose own fall of R2 has no value here; "
-            "leave FunctionalSpec.veins out or use echo_planar"
+            "give Veins(spin_echo=), leave FunctionalSpec.veins out or use echo_planar"
         )
     device, slices = maps[0].pd.device, len(maps)
     thick = float(maps[0].slice_mm)
@@ -167,7 +167,7 @@ def functional_series(
     count = len(masks)
     conditions = spec.conditions(count)
     amplitude, sizes = spec.amplitudes(float(maps[0].field_t))
-    parts = activity(maps, spec, masks, amplitude, every, balloon, steady_contrast(protocol))
+    parts = activity(maps, spec, masks, amplitude, every, balloon, steady_contrast(protocol), protocol.refocused)
     cells, course = parts.cells, parts.falls
     prime = [chosen_t2_prime(m, r2_prime) for m in maps]
     other = draw_nuisance(nuisance, every, volume_s * protocol.volumes)
