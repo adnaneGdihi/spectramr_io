@@ -93,7 +93,7 @@ class Veins:
 
     def at(self, field_t: float, refocused: bool = False) -> dict:
         """The ``ratio`` at ``field_t``, or in a spin echo if ``refocused``, its ``status`` and ``doi``."""
-        if refocused:
+        if refocused and self.spin_echo is not None:
             return {"ratio": float(self.spin_echo), "status": "given", "doi": ()}
         if self.ratio is not None:
             return {"ratio": float(self.ratio), "status": "given", "doi": ()}

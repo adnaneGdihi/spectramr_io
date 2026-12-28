@@ -187,7 +187,7 @@ def stroke_course(
         cavity = torch.zeros_like(depth, dtype=torch.bool)
         cavity[depth.topk(round(CAVITY[2] * ramp * int(now.sum()))).indices] = True
         state = fill(state, cavity.reshape(now.shape), fluid, "csf")
-        notes = {
+        notes: dict[str, Any] = {
             "cavity_cells": int(cavity.sum()),
             f"infarct_{measure}": float(now.sum()) * cell,
             f"added_{measure}": added,

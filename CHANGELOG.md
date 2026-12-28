@@ -4,6 +4,17 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the severity of a `tumour` moved its centre. The place now has room for the largest one. **Tumours whose first place was near the skull
+  move**; the others keep their bits.
+- Fixed: `hypertrophic_cardiomyopathy` ejected less than a healthy heart (0.59 to 0.63); it is 0.67 to 0.73 now. **Every such heart changes.**
+- Fixed: `flow_import.place_flow` ran for minutes on a field in wrong units; a speed above `FASTEST_CM_S` (1000 cm/s) is refused.
+- Pathologies `haemorrhage` (five stages, oedema, mass effect) and `white_matter_disease`, three patterns of `dementia` (`stage`), and an `infarct` in a dilated heart.
+- `course(also=[CourseDisease(...)])`: several diseases in one course. `course(options=StrokeCourse(...))`: a reopened artery, territories and
+  a ventricle that widens. Course kind `white_matter_disease`; `dementia_course`: a dementia over the years.
+- `insert_haemorrhage(mass_effect=True)`. `csf_slab`: moving CSF of a slab, a fourth ventricle and breathing (`CsfBreath`).
+- `vessel_vortex.with_sac_vortex`: blood that turns in an aneurysm. `cine_navigator.navigated`: a gated scan that reads while the breath is out.
+  `Veins(spin_echo=)`: draining veins in a spin echo.
+- Docs: the post-stimulus undershoot of a `Balloon` comes from the flow of the `HRF`; the balloon alone gives nearly none.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and

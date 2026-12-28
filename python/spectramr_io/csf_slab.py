@@ -10,10 +10,14 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import fill, tissue_mask, values_of
+
+if TYPE_CHECKING:
+    from spectramr_io.csf_flow import CsfPulse
+    from spectramr_io.heart_rhythm import Heartbeat
 
 __all__ = ["FOURTH_MM", "CsfBreath", "add_fourth_ventricle", "csf_slab"]
 
@@ -83,24 +87,29 @@ def through_fourth(z: float) -> float:
     return min(max((z - middle + c) / (2 * c), 0.0), 1.0)
 
 
-def csf_slab(layers: Sequence[TissueMaps], **options: Any) -> Any:
+def csf_slab(
+    layers: Sequence[TissueMaps], *, pulse: CsfPulse | None = None, frames: int = 16, rr_ms: float = 870.0,
+    heartbeat: Heartbeat | None = None, profile: str = "laminar", breath: CsfBreath | None = None,
+) -> Any:  # fmt: skip
     """The ``volume_flow.VolumeFlow`` of the CSF of ``layers``, axial slices of one brain from the lowest to the highest;
-    ``options`` are those of ``csf_velocity``. Blood in the same slab is refused: one scan takes one flow."""
+    the options are those of ``csf_velocity``. A scan takes one flow, so blood does not move in the same slab."""
     import numpy as np
     import torch
 
-    from spectramr_io.csf_flow import CsfPulse, csf_parts, csf_velocity
+    from spectramr_io.csf_flow import CsfPulse as Pulse
+    from spectramr_io.csf_flow import csf_parts, csf_velocity
     from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
     layers = list(layers)
     if not layers:
         raise ValueError("csf_slab: needs at least one slice")
-    if options.get("blood") is not None:
-        raise ValueError("csf_slab: blood is not joined to the CSF of a slab; scan them apart")
-    if options.get("inflow"):
-        raise ValueError("csf_slab: CSF stays in the slab and has no inflow; leave inflow out")
-    fields = [csf_velocity(m, **{**options, "inflow": False}) for m in layers]
-    pulse, profile = options.get("pulse") or CsfPulse(), options.get("profile", "laminar")
+    fields = [
+        csf_velocity(
+            m, pulse=pulse, frames=frames, rr_ms=rr_ms, heartbeat=heartbeat, profile=profile, breath=breath, inflow=False
+        )
+        for m in layers
+    ]  # fmt: skip
+    pulse = pulse or Pulse()
     shape = (len(layers), *layers[0].pd.shape)
     cells, unit, vessel, waves, notes = [], [], [], [], []
     for k, field in enumerate(fields):
@@ -121,6 +130,6 @@ def csf_slab(layers: Sequence[TissueMaps], **options: Any) -> Any:
     return VolumeFlow(
         shape=shape, cells=index, unit=torch.cat(unit, 1).float(), vessel=torch.cat(vessel),
         waves_cm_s=np.asarray(torch.stack(waves).cpu()), travel_mm=never, onward_mm=never.clone(),
-        heartbeat=options.get("heartbeat"), inflow=False,
+        heartbeat=heartbeat, inflow=False,
         record={**stack_identity(layers), "csf": notes, "status": "assumption"},
     )  # fmt: skip

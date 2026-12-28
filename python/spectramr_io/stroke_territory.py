@@ -6,11 +6,13 @@ them from the record of a rendered stroke. Runs on the device of the maps.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
+from spectramr_io import _native
 from spectramr_io.tissue_maps import TissueMaps
-from spectramr_io.tissue_ops import tissue_mask
+from spectramr_io.tissue_ops import spacing, tissue_mask
 
 __all__ = ["beside", "territory_cells"]
 
@@ -35,7 +37,6 @@ def _planes(name: str) -> tuple[tuple[float, ...], ...]:
 def territory_cells(maps: TissueMaps, base: TissueMaps, name: str, seed: int) -> Any:
     """Bool cells of the territory ``name``, or ``"own"`` for that of the rendered stroke ``maps``, in the tissue of ``base``: on the
     side of the lesion of ``maps``, or on one drawn from ``seed``."""
-    from spectramr_io import _native
     from spectramr_io.vessel_flow import _positions
 
     record = maps.record
@@ -48,7 +49,7 @@ def territory_cells(maps: TissueMaps, base: TissueMaps, name: str, seed: int) ->
     if "pial_semi_axes_mm" not in record:
         raise ValueError("StrokeCourse: a territory needs a brain of the patient twin")
     a, b, _ = record["pial_semi_axes_mm"]
-    y, x = _positions(maps if maps.pd.ndim == 2 else _layer(maps))
+    y, x = _positions(maps if maps.pd.ndim == 2 else replace(maps, pd=maps.pd[0]))
     held = (maps.lesion >= 0.5).nonzero()
     if len(held):
         side = 1.0 if float(x[0][held[:, -1]].mean()) > 0 else -1.0
@@ -63,16 +64,8 @@ def territory_cells(maps: TissueMaps, base: TissueMaps, name: str, seed: int) ->
     return cells
 
 
-def _layer(maps: TissueMaps) -> Any:
-    from dataclasses import replace
-
-    return replace(maps, pd=maps.pd[0])
-
-
 def beside(maps: TissueMaps, centre: tuple[float, ...]) -> tuple[float, ...]:
     """The cell of the ventricles nearest to ``centre`` (cells), moved to the middle of the ventricle around it."""
-    from spectramr_io.tissue_ops import spacing
-
     cells = tissue_mask(maps, "ventricle").nonzero().double()
     if not len(cells):
         raise ValueError("StrokeCourse: ventricle needs maps that hold a ventricle")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,7 @@ from spectramr_io.tissue_ops import tissue_mask
 FIELDS = ("t1_ms", "t2_ms", "pd", "adc", "labels", "lesion")
 
 
-def brain(device="cpu", **more):
+def brain(device="cpu", **more: Any):
     spec = pt.PatientSpec("brain", more.pop("pathology", "healthy"), 3, **more)
     return pt.render_patient(spec, matrix=64, fov_mm=224, field_t=3.0, device=device)
 
@@ -53,17 +54,19 @@ def test_the_seed_decides_and_an_empty_also_changes_nothing():
 
 def test_refusals_of_a_course():
     maps, one = brain(), pc.CourseDisease("stroke")
+    wrong: Any = ["stroke"]
     with pytest.raises(ValueError, match="given twice"):
         pc.course(maps, [0], seed=0, kind="stroke", also=[one])
     with pytest.raises(TypeError, match="CourseDisease"):
-        pc.course(maps, [0], seed=0, kind="tumour", also=["stroke"])
+        pc.course(maps, [0], seed=0, kind="tumour", also=wrong)
     with pytest.raises(ValueError, match="takes no options"):
         pc.course(maps, [0], seed=0, kind="tumour", options=pc.StrokeCourse())
     with pytest.raises(TypeError, match="StrokeCourse"):
         pc.course(maps, [0], seed=0, kind="stroke", options=pc.WhiteMatterCourse())
     with pytest.raises(ValueError, match="rendered stroke"):
         pc.course(maps, [0], seed=0, kind="stroke", options=pc.StrokeCourse(territory="own"))
-    for bad in ({"reopened_day": -1.0}, {"ventricle": 2.0}):
+    wrongs: list[Any] = [{"reopened_day": -1.0}, {"ventricle": 2.0}]
+    for bad in wrongs:
         with pytest.raises(ValueError, match="StrokeCourse"):
             pc.StrokeCourse(**bad)
 
@@ -133,7 +136,7 @@ def test_the_years_of_a_dementia():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 def test_cuda_gives_the_lesions_of_the_cpu():
-    kinds = {"kind": "tumour", "seed": 1, "also": [
+    kinds: dict[str, Any] = {"kind": "tumour", "seed": 1, "also": [
         pc.CourseDisease("stroke", options=pc.StrokeCourse(territory="PCA", ventricle=0.5)),
         pc.CourseDisease("white_matter_disease"),
     ]}  # fmt: skip

@@ -68,8 +68,8 @@ def test_breathing_adds_the_measured_share_and_none_changes_nothing():
 
 def test_refusals_of_a_slab():
     some = layers(0, 1)
-    with pytest.raises(ValueError, match="no inflow"):
-        csf_slab(some, inflow=True)
+    with pytest.raises(ValueError, match="profile"):
+        csf_slab(some, profile="round")
     with pytest.raises(ValueError, match="at least one"):
         csf_slab([])
     assert replace(CsfPulse(), aqueduct_ul=1.0) != CsfPulse()
