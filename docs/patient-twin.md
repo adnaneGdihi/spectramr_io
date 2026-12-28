@@ -548,6 +548,33 @@ over `(1 - narrowing)^2`. The lumen itself is not narrowed. The blood of the cha
 `HeartFunction`: between the two fillings, while that stands still, it moves at up to 50 cm/s. Not modelled: wall motion, transport of
 spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
 
+### Fluid that pulsates (`csf_flow`)
+
+`csf_velocity(maps)` is a `VelocityField` for the cerebrospinal fluid of an axial slice of a brain, for `play` and
+`acquire_phase_contrast`; `blood=vessel_velocity(maps)` puts it beside moving blood. The fluid goes down in systole and up in diastole
+as one sinusoid per beat, and what goes returns. `add_aqueduct(maps)` paints the aqueduct, which the patient lacks, in a slice
+between -32 and -12 mm (`render_volume(..., offset=-10)` with slices of 2 mm); its 1.9 mm need cells below 0.95 mm.
+
+```python
+maps = add_aqueduct(render_volume(spec, matrix=256, fov_mm=154, slices=1, slice_mm=2.0, offset=-10, field_t=3.0)[0])
+maps = replace(maps, flow=csf_velocity(maps, heartbeat=Heartbeat(870.0)))
+cine = acquire_phase_contrast(maps, scanner, matrix=(256, 256), venc_cm_s=12, tr_ms=30, te_ms=12, flip_deg=10, noise_seed=1)
+```
+
+| Place | Volume to and fro, mm^3 | Caudal peak after that of arterial flow | Status |
+| --- | --- | --- | --- |
+| Aqueduct | 43 | 52.5 degrees of the beat | **source** |
+| Ventricles above it | 43 at -12 mm, falling to 0 at 21 mm | as the aqueduct | **assumption** |
+| Around the brain | 615 at the foramen magnum (-75 mm), falling to 0 at the vertex | 5.1 degrees at the neck, 22.1 from -30 mm up | ends **source**, course **assumption** |
+
+The volumes are those of 36 healthy adults (10.1186/s12987-024-00520-0), the lags those of Wagshul et al. 2006
+(10.3171/jns.2006.104.5.810, abstract read; that its negative lag means later is our reading), the diameter that of 10.1002/jmri.70139. The
+speed follows from the volume and the area of the slice: 5.2 cm/s on average in the aqueduct at the peak, where 5.0 up and 5.6
+down were measured, and below 0.1 cm/s around the brain. `CsfPulse(net_ml_min=-0.47)` adds the small net flow that was measured in the
+aqueduct; the default is 0. Laminar flow in the aqueduct is an assumption (the pulsation flattens it), as is its place.
+Left out: velocity in the plane, the jets at the foramina of Monro, the fourth ventricle (not drawn), breathing, and the higher
+harmonics of the beat, so the real downstroke is shorter and faster. A slab with moving CSF is not served.
+
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
 `vessel_volume.vessel_flow(layers, frames=16, profile="laminar", speeds=None, jet=None, heartbeat=None,
@@ -1257,7 +1284,8 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
+  `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity),
+  `velocity_field` and `patient_motion.blood_outflow`, cerebrospinal fluid only through `csf_flow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No haemorrhage or calcium.

@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `csf_flow`: cerebrospinal fluid that moves to and fro with the heartbeat (`csf_velocity`), and the aqueduct of a brain
+  (`add_aqueduct`), for phase contrast and any play of one slice.
 - `perfusion_kinetics.asl_series`: pulsed and pseudo-continuous ASL at several delays with a transit time per tissue (general kinetic
   model). `first_pass.first_pass`: a contrast bolus through the brain with an arterial input, residue functions and optional
   leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
