@@ -35,7 +35,8 @@ the lowest fields) no spread is refused for it.
 ## Anatomies
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
-abdomen, 3 mm for the knee and the prostate, 8 mm for the heart. All shape and folding ranges are
+abdomen, 3 mm for the knee, the prostate and the shoulder, 4 mm for the breast, the lumbar spine, the neck and
+the fetus, 8 mm for the heart. All shape and folding ranges are
 assumptions.
 
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
@@ -57,10 +58,35 @@ assumptions.
 * **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
   spine, chest wall. No atria, valves or coronary vessels.
 * **abdomen** (0.006 to 3 T): axial. Liver of two lobes with three vessels, spleen, kidneys with medulla
-  and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No pancreas, gallbladder,
-  ribs or small bowel.
+  and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No gallbladder, ribs or small bowel.
+  `PatientSpec(pancreas=True)` draws the pancreas in the fat between liver, great vessels and spleen; every other
+  cell keeps its bits. It follows 0.6 of the liver's excursion (assumption). No duct and no splenic vein.
 * **prostate** (0.006 to 3 T): axial pelvis. Peripheral and transition zone, bladder, rectum with gas,
   femoral heads, pubic bones, sacrum. No seminal vesicles, urethra or capsule.
+* **breast** (0.006 to 3 T): axial, prone, both breasts. Glandular tissue as folded lobes with islands of fat,
+  pectoral muscles, ribs, lungs, a heart without its parts, spine. The gland takes 45 to 80 percent of the width of the
+  breast. No skin, ligaments, nipple, lymph nodes or implants; prone, so breathing does not move it.
+* **lumbar_spine** (0.006 to 3 T): sagittal in the middle, x to the back and y to the feet, T11 to S2. Vertebral
+  marrow in 1 mm of cortex, seven discs with nucleus and annulus, dural sac, cord with grey matter down to a conus
+  between T12/L1 and L2, roots of the cauda equina as two bands, pedicles, joints, spinous processes, psoas and
+  back muscles, aorta and vena cava beside the middle. One curve for the whole spine: the sacrum does not
+  tilt more than it. No ligaments, endplates or basivertebral veins. The marrow is one species of water with the T1 and T2
+  measured in L4: its fat share has no chemical shift here.
+* **neck** (0.006 to 3 T): axial at the thyroid. Both lobes and the isthmus, airway with its cartilage, oesophagus,
+  common carotid arteries (5.6 to 7 mm), jugular veins, sternocleidomastoid and strap muscles, vertebra, cord with
+  its grey horns. Only the thyroid ends along z. No vertebral arteries, nerves, lymph nodes or larynx.
+* **shoulder** (0.006 to 3 T): oblique coronal, x to the side and y to the feet. Humeral head and shaft, glenoid,
+  their cartilages (1.2 to 2 mm) and labrum, supraspinatus with its tendon (4.5 to 6 mm), deltoid and the other
+  muscles as one, acromion, clavicle, joint fluid. The cuff is one cap of tendon round the head, without
+  the borders of its four muscles. No biceps tendon, bursa or ligaments.
+* **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies across. Womb,
+  amniotic fluid, placenta on the front or the back wall, fetal skull, cortex (nearly smooth at 24 weeks, folded
+  at 36), white and deep grey matter, ventricles, an arm, and a trunk of one tissue in the slices above; the mother's
+  spine, aorta, vena cava and bowel. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
+  move by itself. No cord, fetal organs, cerebellum or twins.
+
+All sizes of the last five are assumptions, but for the carotid arteries (those of `carotid_net`). No atlas or
+measured shape was used.
 
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
 renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
@@ -78,6 +104,10 @@ and that of muscle, an assumption, for the rest.
 | `liver_lesion` | abdomen | one ball in the right lobe | diameter, 12 to 44 mm |
 | `fatty_liver` | abdomen | fat in the whole liver, with the T1, T2 and chemical shift of fat; a `Slab` of water and fat, which `scan` adds. No volume | fat fraction, 5 to 35 percent |
 | `cancer` [49] | prostate | one ball in the peripheral zone: low T1, T2 and ADC | diameter, 8 to 20 mm |
+| `breast_cancer` [51] | breast | one ball in the gland of one breast: T2 1.48 times that of the gland, T1 the same within the spread, low ADC. No spicules, no enhancement | diameter, 8 to 30 mm |
+| `disc_degeneration` [52] | lumbar_spine | the nucleus of 1 to 4 of the lower discs loses T2: Pfirrmann II to III below a severity of 0.5, IV to V from there. The discs keep their height | number of discs, grade |
+| `disc_herniation` | lumbar_spine | disc tissue from L4/L5 or L5/S1 in the canal, in place of fat, CSF and roots | length, 3 to 10 mm, and width |
+| `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
 `severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
 0 to 9) and `territory` act on stroke only. `hours` without `stage` is refused when the seed draws
@@ -87,7 +117,8 @@ empty mask.
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
 anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
-`multiple_sclerosis`, 3.2 mm for `cancer` or 3.6 mm for `infarct`.
+`multiple_sclerosis`, 3.2 mm for `cancer` and `breast_cancer`, 3.6 mm for `infarct`, 2.5 mm for `disc_degeneration`, or 1.5 mm for
+`disc_herniation` and `cuff_tear`; `pancreas` without an abdomen.
 
 ## Several diseases in one patient
 
@@ -102,12 +133,14 @@ pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour"
 
 The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
 `pathology`; each `Disease` in `also` has its own. Possible combinations: any of
-`multiple_sclerosis`, `stroke` and `tumour` in a brain, and `liver_lesion` with `fatty_liver`.
+`multiple_sclerosis`, `stroke` and `tumour` in a brain, `liver_lesion` with `fatty_liver`, and
+`disc_degeneration` with `disc_herniation`.
 Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
 anatomy. A pixel must be fine enough for every disease.
 
 **Overlap (assumption).** A cell holds one lesion, so where two overlap the one painted later wins:
-`fatty_liver` first, then `multiple_sclerosis`, `stroke`, `tumour`, `liver_lesion`. So a focal liver
+`fatty_liver` first, then `multiple_sclerosis`, `stroke`, `tumour`, `liver_lesion`, `disc_degeneration`,
+`disc_herniation`. So a focal liver
 lesion holds no fat, a stroke replaces MS lesions and a tumour, oedema included, replaces both. A
 disease can therefore be partly or wholly hidden. No interaction of the diseases is modelled. The
 tumour's mass effect moves the anatomy, not the other lesions, which show only where their host
@@ -132,7 +165,7 @@ What the rest of the library does with such maps:
 
 ## Breathing and the heartbeat (`patient_motion`)
 
-`render_patient(..., phase=(breath, beat))` deforms a heart, an abdomen or a prostate; the drawn tissue
+`render_patient(..., phase=(breath, beat))` deforms a heart, an abdomen, a prostate or a pregnancy (`fetus`); the drawn tissue
 values and lesion stay with it. The liver moves 6 to 15 mm to the feet; kidneys follow 0.75 of that,
 stomach and spleen 0.85, the heart 0.6, and the belly wall rises. At end-systole the cavity radius is
 0.64 of its diastolic one and the section of the wall 1.136 times as large, so the wall thickens.
@@ -643,7 +676,7 @@ one shows the layer that the slab would.
 | --- | --- | --- |
 | `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people; the middle cerebral from CT angiography), shares of the flow, carotid flow and its waveform | the course of each artery |
 | `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
-| `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
+| `carotid_left`, `carotid_right`: `add_carotid_bifurcations(neck, seed=7)`, in place of the drawn arteries; `carotid_net` alone (`common_carotid`) for layers of your own | diameters, their ratios, both angles, shares | no bulb; in the neck the plane of the fork, the internal branch behind the external one |
 
 The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
 communicating artery turns round between systole and diastole.
@@ -941,7 +974,8 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 
 `patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
 in stomach, colon and rectum and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
-coarse stack (5 mm), with a polynomial shim in the slice. Tissue is -9.4 ppm relative to air and lung
+coarse stack (5 mm), with a polynomial shim in the slice. It serves every anatomy: the airway of a neck and the
+lungs of the breast and the shoulder count, and the outline of a spine or a neck goes on along its axis. Tissue is -9.4 ppm relative to air and lung
 -2.4 ppm (assumptions).
 
 A field that changes across a voxel also takes signal from it. `ScannerCondition.b0_spread_hz`, `(3, h,
@@ -996,14 +1030,15 @@ the function all slices of a patient together, before a contrast agent changes t
 | cartilage | - | 26.7 | 10.1038/s41598-020-72299-7, patella of 18 people |
 | prostate, peripheral, transition, cancer | - | 35.9, 46.2, 38.5 | 10.1259/bjr.20210461, 145 patients |
 | liver lesion | 42.9 | - | 10.1371/journal.pone.0091751, 79 carcinomas |
+| tendon | - | 14.8 | 10.1177/02841851231222812, supraspinatus of 23 people, ultrashort echo times (abstract read) |
 
 Outside the brain a value holds at its fields and between them, not beyond. Tissue without one (fat, marrow,
-meniscus, blood, cerebellum, bowel, fluids) has an ASSUMPTION, linear in the field: 3 1/s at 3 T, 4 in the
+meniscus, blood, cerebellum, bowel, fluids, and all tissue of the breast, spine, neck and pregnancy that no row names) has an ASSUMPTION, linear in the field: 3 1/s at 3 T, 4 in the
 cerebellum, 0.2 in fluid. `with_r2_prime(maps, "measured")` refuses maps that need one, by name.
 
 Lesions: those of multiple sclerosis have 0.85 of the R2' of white matter (8.5 and 7.7 against 9.5 1/s,
 10.1136/jnnp-2012-302541). Stroke, tumour and oedema keep that of white matter, an infarct that of the
-myocardium, damaged cartilage and a fatty liver that of the healthy organ: ASSUMPTIONS. The twin has no blood
+myocardium, damaged cartilage, a fatty liver, a cancer of the breast and a worn or slipped disc that of the healthy tissue: ASSUMPTIONS. The twin has no blood
 products, whose T2* is far shorter.
 
 `record["r2_prime"]` holds the rate, the source and `clipped` for each tissue. `clipped` says that the measured T2* is longer than
@@ -1081,7 +1116,7 @@ there (trilinear, 0 outside). `cell_positions` gives the millimetre positions of
 
 The maps of the displacement are those of the twins' geometry, read from the records of the two
 renders: the abdomen moves rigidly with the liver centre; the heart follows the ventricle wall (radial
-and long-axis scaling of the wall, rigid outside it); brain and prostate do not move. The change of
+and long-axis scaling of the wall, rigid outside it); a womb moves rigidly with its centre; the others do not move. The change of
 the ventricle's cross-section along the cardiac cycle is left out. The knee has no motion model and is
 refused. The density is carried, not the tissue under it: a voxel keeps its cells, and the conservation
 of the lesion's volume is as good as the map's own.
@@ -1198,7 +1233,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
@@ -1246,6 +1281,29 @@ signal from cortical bone and air; fat values away from 3 T; the 4 percent varia
 shape, size and folding range. The `tissue_cv` of a spec is the caller's assumption. In the trunk also all PD, the ADC of every tissue but the peripheral
 zone, T1 and T2 of lung, spleen, bowel, urine and the transition zone, and the values of the oedema
 around an infarct, of a liver lesion and of a fatty liver's water.
+
+For the breast, spine, neck, shoulder, pancreas and pregnancy (3 T, ms; *assumption*):
+
+| Tissue | T1 | T2 | Source |
+|---|---|---|---|
+| fibroglandular | 1256 | 46 | [51], 15 women |
+| vertebral marrow | 586 | 49 | [48], L4 |
+| nucleus, annulus of a disc | *1500*, *900* | 138.4, *45* | [52], grade I, median |
+| cord, white and grey matter | 876, 973 | 73, 76 | [53], cervical |
+| thyroid | 778 | *70* | [54], healthy people |
+| tendon | *700* | *20* | T2* only |
+| pancreas, myometrium | 725, 1514 | 43, 79 | [48] |
+| placenta | 1825 | 60 | [55], 24 to 37 weeks |
+| fetal white, grey matter | *2400*, *2000* | 215, 146 | [56], 23 to 37 weeks; the grey is the deep grey, taken for the cortex too |
+| amniotic fluid, fetal body | *3500*, *1500* | *1000*, *90* | - |
+
+The myometrium is that of women who are not pregnant. T2 of the fetal brain falls with age and the twin holds the mean. All PD and
+ADC of these tissues are assumptions, as is the exponent of the field in T1 (that of white matter for cord and
+fetal brain, of fat for marrow, 0 for amniotic fluid, of muscle for the rest). A cancer of the breast has 1183 over
+1256 ms in T1 (not significant) and 68 over 46 ms in T2 [51]; its ADC, 1.03e-3 mm^2/s in 10 622 lesions [57], is a ratio to the assumed ADC of the gland.
+The nucleus has 0.83 to 0.56 of the T2 of grade I at grades II and III, and 0.38 to 0.37 at IV and V [52]; T1, ADC
+and everything of a herniation are assumptions. Exchanging pools (`tissue_pools`) are not known for these tissues, so
+magnetisation transfer and CEST are refused by name unless you give `values=`.
 
 ### Field strength
 
@@ -1311,6 +1369,13 @@ itself a secondary table.
 * [49] Panda et al., Invest. Radiol. 54(8):485-493, 2019, doi: 10.1097/RLI.0000000000000569.
 * [50] Kali et al., Circ. Cardiovasc. Imaging 7(3):471-481, 2014,
   doi: 10.1161/CIRCIMAGING.113.001541 (canine).
+* [51] Chen et al., Radiology 290(1):33-40, 2019, doi: 10.1148/radiol.2018180836 (abstract read).
+* [52] Yang et al., BMC Musculoskelet. Disord. 23:1135, 2022, doi: 10.1186/s12891-022-06040-y (table 2: 3 T, 39 people, 195 discs).
+* [53] Smith et al., Magn. Reson. Med. 60(1):213-219, 2008, doi: 10.1002/mrm.21596 (abstract read; the inversion-recovery values).
+* [54] Liu et al., Endocr. Connect. 7(12):1315-1321, 2018, doi: 10.1530/EC-18-0175 (table 1; a look-locker sequence, which reads T1 low).
+* [55] Stout et al., Placenta 114:124-132, 2021, doi: 10.1016/j.placenta.2021.08.058 (abstract read; 31 women, breathing air).
+* [56] Ge et al., J. Magn. Reson. Imaging 63(3):748-758, 2026, doi: 10.1002/jmri.70164 (abstract read; 52 fetuses at 3 T).
+* [57] Surov et al., BMC Cancer 19:955, 2019, doi: 10.1186/s12885-019-6201-4 (abstract read).
 * [Maceira 2006] Maceira et al., J. Cardiovasc. Magn. Reson. 8(3):417-426, 2006, doi: 10.1080/10976640600572889 (tables 5 to 8).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
 * [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).

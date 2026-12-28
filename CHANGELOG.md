@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- The patient twin has five more anatomies: `breast` (with `breast_cancer`), `lumbar_spine` (with `disc_degeneration` and
+  `disc_herniation`), `neck`, `shoulder` (with `cuff_tear`) and `fetus`, a pregnancy at 24 to 36 weeks; and
+  `PatientSpec(pancreas=True)` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and
+  T2*. Patients of the earlier anatomies keep their bits.
+- `vessel_anatomy.add_carotid_bifurcations` puts forking carotid arteries into a neck; `carotid_net` takes `turn_deg`.
+- `check_saturation(patient=)` refuses a disease whose lesion has no exchange values, as the scan does.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 
