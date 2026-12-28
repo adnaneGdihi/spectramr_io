@@ -54,7 +54,10 @@ def _layer(state: TissueMaps, host: TissueMaps) -> TissueMaps:
     changed cell plus one. The labels stay those of the host, which say what may move."""
     import torch
 
-    names = [host.label_names.index(n) if n in host.label_names else -1 for n in state.label_names]
+    names = [
+        host.label_names.index(n) if n in host.label_names else -1
+        for n in state.label_names
+    ]
     table = torch.tensor(names, device=host.pd.device)
     changed = table[state.labels.long()] != host.labels
     code = torch.where(changed, state.labels.float() + 1.0, 0.0)
@@ -72,10 +75,14 @@ def _moved(layer: TissueMaps, pushes: Sequence[Any]) -> TissueMaps:
     return replace(out, **{q: getattr(out, q).masked_fill(left, 1.0) for q in _VALUES})
 
 
-def _mix(host: TissueMaps, layers: list[TissueMaps], names: list[tuple[str, ...]]) -> TissueMaps:
+def _mix(
+    host: TissueMaps, layers: list[TissueMaps], names: list[tuple[str, ...]]
+) -> TissueMaps:
     import torch
 
-    every = tuple(dict.fromkeys([*host.label_names, *(n for own in names for n in own)]))
+    every = tuple(
+        dict.fromkeys([*host.label_names, *(n for own in names for n in own)])
+    )
     solid, rank = (
         torch.tensor(v, device=host.pd.device)
         for v in (
@@ -115,16 +122,28 @@ def together(
     for states in zip(*parts.values(), strict=True):
         own = [s.record["course"] for s in states]
         pushes = [n.get("pushes", []) for n in own]
-        host, layers = healthy, []
-        for push in reversed(pushes):
-            host = _pushed(host, push)
+        host, layers, alone = healthy, [], {}
+        for k in reversed(range(len(pushes))):
+            if (
+                host is healthy
+            ):  # the push of this disease alone, which its layer needs too
+                alone[k] = _pushed(host, pushes[k])
+                host = alone[k]
+            else:
+                host = _pushed(host, pushes[k])
         for k, state in enumerate(states):
-            layer = _layer(state, _pushed(healthy, pushes[k]))
+            layer = _layer(
+                state, alone[k] if k in alone else _pushed(healthy, pushes[k])
+            )
             for before in reversed(pushes[:k]):
                 layer = _moved(layer, before)
             layers.append(layer)
         mixed = _mix(host, layers, [s.label_names for s in states])
         listed = [{**note, **said} for note, said in zip(notes, own, strict=True)]
-        note = {"kind": "+".join(parts), "diseases": listed, "overlap": "combined (assumption)"}
+        note = {
+            "kind": "+".join(parts),
+            "diseases": listed,
+            "overlap": "combined (assumption)",
+        }
         out.append(replace(mixed, record={**maps.record, "course": note}))
     return out

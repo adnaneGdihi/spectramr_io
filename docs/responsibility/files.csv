@@ -2296,7 +2296,7 @@ python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-N
 python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
-python/spectramr_io/course_together.py,130,py,impl,R-TWIN-015,Several diseases of one brain over time
+python/spectramr_io/course_together.py,149,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
 python/spectramr_io/csf_slab.py,125,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
