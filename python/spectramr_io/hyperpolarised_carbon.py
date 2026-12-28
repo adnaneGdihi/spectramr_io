@@ -250,7 +250,8 @@ def fit_kpl(series: CarbonSeries, *, threshold: float = 0.1) -> Any:
     image = centred_image(series.kspace[:2])
     weight = image[0].sum(0)
     size = weight.abs().square().sum(0).sqrt()
-    both = (image * weight.conj()).real.sum(2) / size
+    # A voxel without any signal has pyruvate 0, below every threshold, and must not spread a NaN.
+    both = (image * weight.conj()).real.sum(2) / torch.where(size > 0, size, 1.0)
     sines = [math.sin(math.radians(f)) for f in p.flip_deg[:2]]
     pyruvate, lactate = both[0] / sines[0], both[1] / sines[1]
     dt, r = p.interval_s, 1 / p.t1_s[1]

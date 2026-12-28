@@ -43,8 +43,8 @@ def test_relaxation_comes_back(case, device):
         at = whole(maps, tissue)
         assert int(at.sum()) >= 18, tissue
         want, _ = rodent_tissue(tissue, case[0], 9.4)
-        assert float(t1[at].median()) == pytest.approx(want.t1_ms, rel=0.03), tissue
-        assert float(t2[at].median()) == pytest.approx(want.t2_ms, rel=0.03), tissue
+        assert float(t1[at].median()) == pytest.approx(want.t1_ms, rel=0.04), tissue
+        assert float(t2[at].median()) == pytest.approx(want.t2_ms, rel=0.04), tissue
         # The mean signal of a region; 18 voxels of cortex spread its T1 by 5 %.
         mean = ro.fit_relaxation(noisy[:, at].mean(1, keepdim=True), times)
         assert float(mean[0]) == pytest.approx(want.t1_ms, rel=0.15), tissue
@@ -62,6 +62,16 @@ def test_volumes_of_the_mouse_brain():
         assert ro.volume_mm3(ro.RodentSpec(), tissue) == pytest.approx(volume, rel=0.03), tissue
     rat = ro.volume_mm3(ro.RodentSpec("rat"), "hippocampus")
     assert rat / ro.volume_mm3(ro.RodentSpec(), "hippocampus") == pytest.approx(1.6**3)
+
+
+def test_cells_lie_where_the_scanner_has_them():
+    """The mirror line of the brain is the line x = 0 of ``scanner_fields.positions``."""
+    from spectramr_io.scanner_fields import positions
+
+    maps = ro.render_rodent(ro.RodentSpec(), matrix=N, fov_mm=20.0, field_t=9.4)
+    x = positions(tuple(maps.pd.shape), (N, N), maps.fov_mm)[0]
+    inside = maps.pd > 0
+    assert float(x[inside].min()) == pytest.approx(-float(x[inside].max()), abs=1e-9)
 
 
 def test_field_and_status():

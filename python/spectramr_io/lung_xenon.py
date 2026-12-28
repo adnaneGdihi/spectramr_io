@@ -35,7 +35,7 @@ _GAS_MM = 101325.0 / (8.314 * 310.15)
 
 @dataclass(frozen=True)
 class XenonGas:
-    """``dose_ml`` of xenon-129 with ``polarisation`` in lungs of ``lung_ml``, three quarters of them air. ``dissolved`` is the xenon in barrier and red cells over that
+    """``dose_ml`` of xenon-129 with ``polarisation`` in lungs of ``lung_ml``, air and tissue together. ``dissolved`` is the xenon in barrier and red cells over that
     in the gas, ``blood_ratio`` the red cells over the barrier, ``refill_ms`` the time in which the gas fills both."""
 
     dose_ml: float = 300.0
@@ -52,8 +52,8 @@ class XenonGas:
             raise ValueError(f"lung_xenon: polarisation, dose or dissolved share too large: {self}")
 
     def concentration_mm(self) -> float:
-        """Xenon of the gas per litre of lung."""
-        return 0.75 * _GAS_MM * self.dose_ml / self.lung_ml
+        """Xenon of the gas per litre of lung, as the maps hold it: the moles of the dose over ``lung_ml``."""
+        return _GAS_MM * self.dose_ml / self.lung_ml
 
 
 @dataclass(frozen=True)

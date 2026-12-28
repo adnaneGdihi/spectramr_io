@@ -167,6 +167,7 @@ def heat(
     rise, dose, damage = (torch.zeros_like(volume.pd) for _ in range(3))
     edges = sorted({0.0, *times, *(t for on, _ in powers for t in on if t < times[-1])})
     kept, steps = {}, 0
+    highest = torch.zeros((), device=rise.device, dtype=rise.dtype)
     at_rest = _rate(torch.tensor(core_c, dtype=torch.float64)).item()
     if times[0] == 0.0:
         kept[0.0] = (rise.clone(), dose.clone(), damage.clone())
@@ -183,14 +184,16 @@ def heat(
                 flow.narrow(axis, 1, size).sub_(through)
             before = rise
             rise = rise + dt * flow / capacity
+            highest = torch.maximum(highest, rise.amax())
             middle = core_c + 0.5 * (before + rise)
             dose += dt / 60 * torch.where(middle >= 43, 0.5, 0.25) ** (43 - middle)
             damage += dt * (_rate(middle.double()) - at_rest).clamp_min(0).to(rise)
         steps += n
         if end in times:
             kept[end] = (rise.clone(), dose.clone(), damage.clone())
-    hottest = core_c + max(float(k[0].max()) for k in kept.values())
-    if hottest >= BOILING_C:
+    # Between two kept times, too: the damage of a boiling moment would stay in them.
+    hottest = core_c + float(highest)
+    if not hottest < BOILING_C:
         raise ValueError(
             f"tissue_heating: the tissue reaches {hottest:.0f} degrees; it boils at {BOILING_C:g}, which is not modelled. Lower the power"
         )

@@ -18,6 +18,7 @@ from spectramr_io import _native
 from spectramr_io.coil_ops import sense_combine
 from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.rodent_tissue import TISSUES, rodent_tissue
+from spectramr_io.scanner_fields import positions
 from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = [
@@ -126,9 +127,8 @@ def render_rodent(
     if matrix < 1 or oversample < 1 or not min(fov_mm, slice_mm) > 0:
         raise ValueError("rodent: matrix, oversample, fov_mm and slice_mm must be positive")
     n, k = matrix * oversample, spec.length()
-    at = ((torch.arange(n, device=device, dtype=torch.float64) + 0.5) / n - 0.5) * fov_mm / k
-    y, x = torch.meshgrid(at, at, indexing="ij")
-    labels = _labels((x, y, torch.full_like(x, z_mm / k)), spec.region)
+    where = positions((n, n), (matrix, matrix), (fov_mm, fov_mm), offset_mm=z_mm, device=device) / k
+    labels = _labels(tuple(where), spec.region)
     if not bool(labels.any()):
         raise ValueError(f"rodent: the slice at {z_mm} mm lies outside the animal")
     known = {name: rodent_tissue(name, spec.species, field_t) for name in TISSUES}

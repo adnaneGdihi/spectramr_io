@@ -98,3 +98,15 @@ def test_refusals():
     ):  # fmt: skip
         with pytest.raises(ValueError, match=match):
             make()
+
+
+def test_a_voxel_without_signal_leaves_the_others():
+    p = hc.CarbonProtocol()
+    ny, nx = p.matrix
+    image = torch.zeros((3, p.frames, 1, ny, nx), dtype=torch.complex64)
+    image[:, :, 0, ny // 2, nx // 2] = 1.0
+    k = torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(image, dim=(-2, -1))), dim=(-2, -1))
+    # The transform of one point is flat, so that its inverse is exactly zero elsewhere.
+    series = hc.CarbonSeries(k, None, None, p)
+    rate = hc.fit_kpl(series)
+    assert bool(rate[ny // 2, nx // 2].isfinite()) and int(rate.isfinite().sum()) == 1

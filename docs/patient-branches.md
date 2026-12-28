@@ -15,7 +15,7 @@ Spectra of protons and phosphorus are in [nuclei-and-spectra.md](nuclei-and-spec
 | deuterium | `spectroscopy` with `deuterium.DeuteriumPulse` | `fit_deuterium` | 1 % without noise; unbiased with |
 | fluorine-19 | `fluorine.acquire_fluorine` | `count_cells` | 3 % without noise; within its own error with |
 | EEG with fMRI | `eeg_fmri.record_eeg` | `remove_gradient`, `remove_pulse`, `alpha_course` | 13 % of the rhythm |
-| mouse and rat | `rodent.measure_relaxation` | `fit_relaxation` | median 3 % without noise; mean of a region 15 % with |
+| mouse and rat | `rodent.measure_relaxation` | `fit_relaxation` | median 4 % without noise; mean of a region 15 % with |
 
 ## Heating and ablation: `tissue_heating`, `ablation`
 

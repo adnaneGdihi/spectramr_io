@@ -13,6 +13,7 @@ from _patient import render
 from spectramr_io import patient_twin as pt
 from spectramr_io import spectroscopy as sp
 from spectramr_io import vessel_disease as vd
+from spectramr_io.body_metabolites import BODY, BODY_EMPTY
 from spectramr_io.brain_iron import with_iron
 from spectramr_io.net_volume import paint_nets
 from spectramr_io.patient_volume import render_volume
@@ -58,8 +59,10 @@ def test_a_tissue_without_a_value_is_refused_by_name(anatomy):
     with pytest.raises(ValueError, match=rf"t1rho: nothing was measured .*\b{tissue}\b"):
         _t1rho(maps, SpinLock(40.0), {})
     one = replace(maps, labels=torch.full_like(maps.labels, maps.label_names.index(tissue)))
-    with pytest.raises(ValueError, match=f"no metabolites are held for '{tissue}'"):
-        spectrum(one)
+    # Protons are served since ``body_metabolites``: a tissue has its rows there or is named as empty.
+    held = BODY[tissue][0] if tissue in BODY else {}
+    assert held or tissue in BODY_EMPTY
+    assert set(spectrum(one).record["tissues"].get(tissue, {})) == set(held)
     with pytest.raises(ValueError, match=f"phosphorus: nothing is held for '{tissue}'"):
         spectrum(replace(one, field_t=FIELD_T), FIELD_T, PulseAcquire(samples=16))
 

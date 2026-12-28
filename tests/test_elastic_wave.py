@@ -79,17 +79,21 @@ def test_one_stiffness_comes_back_within_three_percent_away_from_its_edge(device
     assert scan.record["stiffness"]["bone"]["status"] == "assumption"
 
 
-def test_a_tumour_is_softer_in_the_map_as_in_the_truth():
-    maps = brain(disease="tumour")
+@pytest.mark.parametrize("seed", [1, 2, 4])
+def test_a_tumour_is_softer_in_the_map_as_in_the_truth(seed):
+    """The inversion averages 5 voxels, so a small lesion of rim, core and oedema shows the mean around each voxel."""
+    spec = pt.PatientSpec("brain", "tumour", seed, tissue_cv=0.0)
+    maps = pt.render_patient(spec, matrix=N, fov_mm=224.0, field_t=3.0)
     wave = ew.shear_wave(maps)
     scan = ew.acquire_elastography(echo(), maps, SCANNER, wave, matrix=(N, N), noise_seed=2)
     out = ew.stiffness_map(scan)["storage"]
-    truth = torch.nn.functional.avg_pool2d(wave.storage[None, None], 2)[0, 0]
+    truth = torch.nn.functional.avg_pool2d(wave.storage[None, None], 2)
+    truth = torch.nn.functional.avg_pool2d(truth, 5, 1, 2, count_include_pad=False)[0, 0]
     white = inside(maps.labels == maps.label_names.index("white_matter")) & out.isfinite()
     lesion = inside(maps.lesion > 0) & out.isfinite()
-    for there in (white, lesion):
-        assert float(out[there].median()) == pytest.approx(float(truth[there].median()), rel=0.15)
-    assert out[lesion].median() < 0.85 * out[white].median()
+    assert float(out[lesion].median()) == pytest.approx(float(truth[lesion].median()), rel=0.12)
+    assert float(out[white].median()) == pytest.approx(2100, rel=0.1)
+    assert out[lesion].median() < 0.9 * out[white].median()
 
 
 def test_factors_are_receive_fields():

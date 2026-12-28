@@ -48,7 +48,7 @@ one array of coils (`many_fields.play_factors`), so a scan costs one play. `stif
 |---|---|
 | wave between a driven and a free edge, closed form | within 0.2 % of the drive |
 | a head of one modulus, 3.5 mm voxels, noise, five voxels from its edge | storage within 3 %, loss within 5 % |
-| a head of measured moduli, 2.3 mm voxels | white matter 6 % low, tumour 4 % low; the median of all brain tissue 14 % low, for much of the cortex lies beside fluid |
+| a head of measured moduli, 2.3 mm voxels | white matter 4 to 9 % low; a tumour 0 to 10 % below the truth averaged over the 5 voxels of the inversion, and up to 26 % below the value of its own tissue; the median of all brain tissue 14 % low, for much of the cortex lies beside fluid |
 
 Moduli (`tissue_stiffness`): grey and white matter at 40 to 90 Hz and glioblastoma at 50 Hz (doi:10.1063/5.0277950), spleen (doi:10.1007/s00247-024-06107-z), breast (doi:10.12659/msm.952112). **Liver, muscle,
 kidney, pancreas, stroke, breast cancer, fluid and bone are assumptions**, as is the growth with the square root of the frequency outside the brain. `stiffness={"liver": (2100, 500)}` replaces one.

@@ -180,3 +180,10 @@ def test_refusals():
     ):
         with pytest.raises(ValueError, match=match):
             make()
+
+
+def test_boiling_between_two_kept_times_is_refused():
+    """A short strong heating that has cooled by the only time that is kept."""
+    burst = th.Spot((0.0, 0.0, 0.0), (4.0, 4.0, 20.0), 200.0, (0.0, 2.0))
+    with pytest.raises(ValueError, match="it boils at 100"):
+        th.heat(uniform("liver"), [burst], (600.0,), z_mm=[0.0])

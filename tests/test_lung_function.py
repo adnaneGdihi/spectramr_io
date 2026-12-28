@@ -97,6 +97,12 @@ def test_ventilation_of_each_lung(device):
         lv.ventilation_series(still, seq, SCANNER, **run)
 
 
+def test_the_lungs_hold_the_dose():
+    gas = lx.XenonGas(dose_ml=500.0, lung_ml=4000.0)
+    moles = 101325.0 * 500e-6 / (8.314 * 310.15)
+    assert gas.concentration_mm() * 4.0 == pytest.approx(1e3 * moles, rel=1e-6)
+
+
 def test_refusals():
     brain = pt.render_patient(pt.PatientSpec("brain", "healthy", 1), matrix=32, fov_mm=224.0, field_t=1.5)  # fmt: skip
     for make, match in (
