@@ -1257,6 +1257,7 @@ crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit te
 crates/spectramr_io/src/patient/tissue.rs,279,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/tumour.rs,102,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,217,cpu,impl,R-TWIN-003,A patient's material table
+crates/spectramr_io/src/patient/vascular.rs,205,cpu,impl,R-TWIN-003,A haemorrhage and the white-matter disease of a patient
 crates/spectramr_io/src/patient/ventricle.rs,273,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
 crates/spectramr_io/src/patient/ventricle_tests.rs,134,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/patient/wall.rs,148,cpu,impl,R-TWIN-003,"The wall of a ventricle between rest and motion, painted and summed"
@@ -2281,6 +2282,7 @@ python/spectramr_io/chamber_flow.py,148,py,impl,R-TWIN-007,Blood of the ventricl
 python/spectramr_io/cine.py,310,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cine_errors.py,72,py,impl,R-TWIN-007,What a cine is off for what its lines forget
 python/spectramr_io/cine_inflow.py,459,py,impl,R-TWIN-007,Fresh blood and muscle in the slice of a cine
+python/spectramr_io/cine_navigator.py,67,py,impl,R-TWIN-007,A gated scan that reads while the breath is out
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/cleanup/__init__.py,26,py,glue,R-CLEANUP-001,The public names of spectramr_io.cleanup
@@ -2293,13 +2295,16 @@ python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-N
 python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
+python/spectramr_io/course_together.py,149,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csf_flow.py,195,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
+python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
+python/spectramr_io/csf_slab.py,125,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
 python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
 python/spectramr_io/csm_calibrated.py,217,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
+python/spectramr_io/dementia_course.py,88,py,impl,R-TWIN-015,A dementia over the years
 python/spectramr_io/demographics.py,188,py,impl,R-TWIN-003,Size of a brain and filling of a heart by age and sex
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/diffusion/__init__.py,23,py,glue,R-SPATIAL-010,Exports.
@@ -2312,7 +2317,7 @@ python/spectramr_io/diffusion/table.py,99,py,impl,R-SPATIAL-010,The gradient tab
 python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
 python/spectramr_io/diffusion/tracking.py,277,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/disease_interaction.py,124,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
+python/spectramr_io/disease_interaction.py,170,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
 python/spectramr_io/dispatch.py,348,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/elastography.py,183,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
@@ -2468,6 +2473,7 @@ python/spectramr_io/spatial/resample.py,62,py,owner,R-SPATIAL-002,resample_to: f
 python/spectramr_io/spatial/sampling.py,84,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
 python/spectramr_io/spatial/similarity.py,83,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
 python/spectramr_io/stroke_course.py,142,py,impl,R-TWIN-015,"An infarct over time: values, size, swelling and tissue loss"
+python/spectramr_io/stroke_territory.py,76,py,impl,R-TWIN-015,"Territories of the arteries on tissue maps, for a stroke course"
 python/spectramr_io/testing/bruker.py,135,py,test-support,R-CORE-142;R-CORE-143,Synthetic ParaVision experiments for tests
 python/spectramr_io/testing/ge.py,93,py,test-support,R-CORE-147,Synthetic P-files for tests
 python/spectramr_io/testing/philips.py,64,py,test-support,R-CORE-145,Synthetic .list/.data exports for tests
@@ -2489,10 +2495,13 @@ python/spectramr_io/vessel_anatomy.py,338,py,impl,R-TWIN-016,"Circle of Willis, 
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
 python/spectramr_io/vessel_net.py,603,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,352,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
+python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
+python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
 python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
+python/spectramr_io/white_matter_course.py,84,py,impl,R-TWIN-015,The white-matter disease of age over the years
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,122,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"

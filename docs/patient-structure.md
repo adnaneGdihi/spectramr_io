@@ -69,14 +69,15 @@ arteries move with the wall without a motion of their own. In a fetus there are 
 | Pathology | Anatomy | Features | `severity` sets |
 |---|---|---|---|
 | `dementia` | brain | wide ventricles and sulci, thin cortex, small hippocampi (drawn with it) | all of them; at 0.8 the hippocampus has lost 24 percent |
-| `hypertrophic_cardiomyopathy` | heart | a thick wall, thickest at the septum, a small cavity that empties further | thickness |
+| `hypertrophic_cardiomyopathy` | heart | a thick wall, thickest at the septum, a small cavity that empties further: ejection 0.67 to 0.73, median 0.69 in 30 patients and 0.60 in 19 controls (children, doi:10.1017/S1047951119002397) | thickness |
 | `dilated_cardiomyopathy` | heart | a wide cavity with a thin wall that moves little | width and ejection |
 | `ligament_tear` | knee | the anterior cruciate ligament, `stage` `partial` or `complete` | the gap |
 | `meniscus_tear` | knee | a cleft of fluid, `stage` `horizontal` or `vertical` | its length |
 
 The first three change an organ as a whole: their `lesion` is empty, and the change is in `record`. Pixels for the two
 tears are at most 0.7 mm. All rates and sizes are assumptions, and so are the values of a ligament and a tear.
-Dementia here has one pattern, that of the temporal lobe; white-matter disease, and its course over time, are not drawn.
+The `stage` of a dementia is its pattern: `temporal` (the default), `frontal`, whose frontal horns are wider, or `posterior`, with wide atria; the
+last two spare the hippocampus (assumptions). Its years are in [`dementia_course`](patient-twin.md#the-years-of-a-dementia-dementia_course).
 
 ## Aneurysm and plaque (`vessel_disease`)
 
@@ -93,7 +94,13 @@ layers = paint_diseased_net(layers, "aorta", net, plaques={"aorta": Plaque()}, r
 * **Aneurysm**: a ball open to the artery through a neck. Maximum diameter 6.29 +- 4.63 mm and neck 3.66 +- 1.37 mm
   (446 people with an unruptured one, doi:10.3389/fsurg.2023.1148274); the means, or drawn with `seed`. `SITES` holds
   the places on the circle of Willis (assumptions). The blood in it takes part in the flow of the net, which has no
-  inertia: it is slow in the sac, and there is no jet and no vortex. `lesion` marks the sac.
+  inertia: it is slow in the sac, and there is no jet. `with_exchange(flow, layers, net, SacVortex("communicating", 0.3))`
+  (`vessel_vortex`) adds the turn of the blood in the sac, without divergence or net flow; its size is yours to choose. `with_exchange(flow, layers, net, NeckJet("communicating"))` lets blood in
+  along the far side of the neck and out along the near one (`vessel_separation`). `lesion` marks the sac.
+* **Separation behind a fork**: `with_exchange(flow, layers, net, Separation("internal", "common", strength=1.3))` slows the blood at the outer wall of
+  a branch, and turns it round there above a strength of 1. The added flow carries nothing through any section and has no divergence in a
+  straight tube. It is a reduced model: strength (0 to 2) and length (2 to 20 radii) are assumptions that no Reynolds number sets, and they hold for the
+  whole beat. For wall shear stress, or a stream that develops, bring a solved field with `flow_import`.
 * **Plaque**: what a stenosis (`Jet`) takes from the lumen of a net, and the share `outward` by which the wall has grown out:
   fibrous tissue, a lipid core under a cap, calcium. The lumen stays round and central. Values are
   assumptions at 3 T, used at every field. That lipid has a T2 below 42 ms at 3 T is the threshold in doi:10.1186/1532-429X-18-S1-W10.

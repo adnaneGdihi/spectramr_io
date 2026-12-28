@@ -226,6 +226,7 @@ def test_refusals():
         (lambda: fi.FlowField(v, *ok, rotation=np.ones((3, 3))), "orthogonal"),
         (lambda: fi.place_flow(stack(), fi.FlowField(v, ok[0], (0.0, 0.0, 900.0))), "meets no cell"),
         (lambda: fi.place_flow(stack(), fi.FlowField(v, *ok), frames=0), "positive int"),
+        (lambda: fi.place_flow(stack(), fi.FlowField(v * 1e6, *ok)), "in mm/s by 10"),
         (
             lambda: fi.place_flow(stack(), fi.FlowField(v, *ok), heartbeat=Heartbeat(900.0, beats_ms=(800.0, 900.0))),
             "regular beat",
