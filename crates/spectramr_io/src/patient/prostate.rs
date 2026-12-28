@@ -5,7 +5,7 @@ use super::body::*;
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx, Phase};
+use super::{Anat, Ctx, Phase, Spec, sizes};
 use crate::core::error::{Error, Result};
 
 pub struct Prostate {
@@ -16,10 +16,16 @@ pub struct Prostate {
     pub inner: [f64; 3],
 }
 
-pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phase) -> Prostate {
+pub fn build(
+    dr: &mut Draws,
+    scene: &mut Scene,
+    record: &mut Record,
+    phase: Phase,
+    spec: &Spec,
+) -> Result<Prostate> {
     let size = dr.range(0.95, 1.05);
     let fat = dr.range(16.0, 28.0);
-    let gland = dr.range(0.9, 1.15);
+    let gland = dr.range(0.9, 1.15) * sizes::gland(spec)?;
     let growth = dr.range(0.55, 0.72);
     let full = dr.range(0.85, 1.15);
     let gas = dr.range(0.6, 1.0);
@@ -83,12 +89,12 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phas
     put(record, "subcutaneous_fat_mm", Rec::F(fat));
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "gland_axes_mm", floats(&axes));
-    Prostate {
+    Ok(Prostate {
         centre,
         gland: axes,
         inner_centre,
         inner,
-    }
+    })
 }
 
 /// One focus halfway between the transition zone and the capsule, behind or beside it.

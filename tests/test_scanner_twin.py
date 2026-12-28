@@ -5,7 +5,7 @@ import pytest
 import torch
 from _twin_helpers import image, sequence, uniform_maps
 from spectramr_io.pulseq import read_pulseq
-from spectramr_io.scanner_twin import ScannerCondition, scan
+from spectramr_io.scanner_twin import ScannerCondition, object_coils, scan
 
 UNIT = ScannerCondition(3.0, n_coils=1, coil_seed=None)
 
@@ -249,3 +249,12 @@ def test_snr0_is_the_snr_at_the_field_it_was_measured_at():
     assert std(0.0466, snr0=0.7) > 100 * plain
     with pytest.raises(ValueError, match="snr0_field_t"):
         std(0.0466, snr0_field_t=0.0)
+
+
+@pytest.mark.parametrize("matrix", [(32, 32), (16, 32), (5, 8), (0, 8)])
+def test_seeded_coils_refuse_a_matrix_that_does_not_divide_the_object_grid(matrix):
+    maps = uniform_maps(8, 8)
+    with pytest.raises(ValueError, match="whole oversampling"):
+        object_coils(ScannerCondition(3.0, 2, coil_seed=1), maps, matrix)
+    fine = object_coils(ScannerCondition(3.0, 2, coil_seed=1), maps, (16, 16))
+    assert bool(torch.isfinite(torch.view_as_real(fine)).all())

@@ -19,7 +19,7 @@ const HAEMOSIDERIN: u8 = STATE + 5;
 const WHITE_DISEASE: u8 = STATE + 6;
 pub(super) const N_VASCULAR_STATE: usize = 7;
 /// The label of the first of them.
-const LABEL: u8 = 58;
+const LABEL: u8 = 62;
 
 const fn state(name: &'static str, label: u8, v: [f64; 4]) -> State {
     State {

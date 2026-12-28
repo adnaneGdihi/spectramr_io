@@ -5,6 +5,7 @@
 
 use super::body::{BODY, N_BODY};
 use super::organs::{N_ORGAN, ORGANS};
+use super::parts::{N_PART, PARTS};
 pub use super::states::*;
 use super::structure::{N_STRUCTURE, STRUCTURE};
 
@@ -43,7 +44,7 @@ pub(super) const fn a(v: f64) -> V {
 }
 
 /// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 65] = [
+pub const LABELS: [&str; 69] = [
     "background",
     "fat",
     "bone",
@@ -102,6 +103,10 @@ pub const LABELS: [&str; 65] = [
     "disc_degenerated",
     "disc_herniation",
     "cuff_tear",
+    "heart_valve",
+    "fetal_lung",
+    "fetal_liver",
+    "fetal_kidney",
     "haemorrhage_hyperacute",
     "haemorrhage_acute",
     "haemorrhage_early_subacute",
@@ -140,7 +145,7 @@ pub const MENISCUS: u8 = 13;
 pub const FLUID: u8 = 14;
 /// The tissues of the brain and the knee, whose draws come first.
 pub const N_FIRST: usize = 15;
-pub const N_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN;
+pub const N_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART;
 
 /// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
 const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
@@ -204,8 +209,10 @@ pub const TISSUES: [Tissue; N_TISSUE] = {
             BODY[i - N_FIRST]
         } else if i < N_FIRST + N_BODY + N_STRUCTURE {
             STRUCTURE[i - N_FIRST - N_BODY]
-        } else {
+        } else if i < N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN {
             ORGANS[i - N_FIRST - N_BODY - N_STRUCTURE]
+        } else {
+            PARTS[i - N_FIRST - N_BODY - N_STRUCTURE - N_ORGAN]
         };
         i += 1;
     }

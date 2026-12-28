@@ -17,9 +17,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors, scanner_lines
+from spectramr_io.eddy_order import for_lines
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.reception import with_reception
 from spectramr_io.scanner_at_rest import at_rest
+from spectramr_io.scanner_line_terms import active_terms
 from spectramr_io.scanner_sequence import read_cartesian, refuse
 from spectramr_io.tissue_maps import t2_prime_of
 
@@ -155,6 +158,7 @@ def noisy(signal: Any, std: float, seed: int, threads: int | None) -> Any:
     )
 
 
+@with_reception("signal")
 @with_fat_pulse("signal")
 def scan_volume(
     seq: PulseqSequence,
@@ -214,6 +218,7 @@ def _volumes(
         raise TypeError(f"scan_volume: ideal_spoiling must be a bool, got {ideal_spoiling!r}")
     if lines is not None and any(seed is not None for seed in noise_seeds):
         raise ValueError("scan_volume: the noise is that of a whole scan; add it after the lines")
+    scanner = for_lines(scanner)
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
     layers, _, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     t2_prime_ms = t2_prime_of(layers, t2_prime_ms)
@@ -222,6 +227,9 @@ def _volumes(
     flowing = [f for f in flows if f is not None]
     if flowing:
         from spectramr_io.scanner_flow import check_flow
+
+        if scanner.errors is not None and (names := active_terms(scanner.errors)):
+            raise ValueError(f"scan_volume: {', '.join(names)} with flowing blood is not modelled")
 
         if len(flowing) != len(flows) or len(flows) != len(noise_seeds):
             raise ValueError("scan_flows: give a flow and a noise seed (or None) for every scan")
