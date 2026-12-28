@@ -204,9 +204,7 @@ fn coronaries(scene: &mut Scene, record: &mut Record, f: &Frame, groove: f64) {
     vessel(scene, 4, [STEM; 2], |t| {
         [mix(t, lx, origin[0]), mix(t, ly, origin[1]), groove]
     });
-    vessel(scene, long, LAD, |t| {
-        on(f.left, f.wall, -88.0, low(t), 2.0)
-    });
+    vessel(scene, long, LAD, |t| on(f.left, f.wall, -88.0, low(t), 2.0));
     let round = count(TAU * f.wall[0] * 128.0 / 360.0);
     vessel(scene, round, CIRCUMFLEX, |t| {
         on(f.left, f.wall, mix(t, -88.0, 40.0), groove, 2.0)

@@ -180,6 +180,9 @@ Each anatomy is the patient of the same seed, and `parts` puts in one with a dis
 Within 60 mm of a joint both sides are stretched in the plane until their skins agree; the chest narrows to the neck. The breath moves the trunk and the heartbeat the chest.
 A slice at the reference height of the abdomen, the heart or the prostate is that anatomy bit by bit.
 
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. At 480 x 240 and an oversampling of 2 the median of 7 calls is 0.51 s
+on 4 CPU threads and 0.45 s on a V100 for a coronal slice (sampling: 0.13 and 0.09 s), 0.14 and 0.08 s for an axial one. More coronal slices share the scenes.
+
 Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex. Organs, vessels, the spine and the lungs are not joined: they end or step at a joint,
 and what an anatomy does not draw is missing (stomach, uterus, arms, legs, shoulders). An anatomy that is drawn along z without an end goes on so. A fatty liver (two
 pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.

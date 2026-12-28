@@ -36,6 +36,8 @@ def spec(anatomy, **kw):
 @pytest.mark.parametrize("anatomy", PLACES)
 def test_a_detail_of_another_anatomy_is_refused_by_name(anatomy):
     for detail, of in pt.list_details():
+        if of == anatomy:
+            continue
         with pytest.raises(ValueError, match=f"'{detail}' belongs to anatomy '{of}'"):
             render(spec(anatomy, details=(detail,)))
 

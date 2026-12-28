@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
-from spectramr_io.patient_twin import PatientSpec, build_slices, launch
+from spectramr_io.patient_twin import PatientSpec, _pair, build_slices, launch
 from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = ["PLANES", "STATIONS", "Body", "Station", "render_body"]
@@ -191,9 +191,7 @@ def render_body(
         raise TypeError(f"render_body: body is a Body, got {body!r}")
     if plane not in PLANES:
         raise ValueError(f"render_body: plane {plane!r} is not one of {list(PLANES)}")
-    pair = lambda v: tuple(v) if isinstance(v, (tuple, list)) else (v, v)  # noqa: E731
-    (h, w), (fh, fw) = (int(v) for v in pair(matrix)), (float(v) for v in pair(fov_mm))
-    fov = (fh, fw)
+    (h, w), fov = _pair(matrix, int), _pair(fov_mm, float)
     if min(h, w, slices, oversample) < 1 or not min(*fov, slice_mm) > 0:
         raise ValueError(
             "render_body: matrix, fov_mm, slices, slice_mm and oversample must be positive"

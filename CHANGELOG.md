@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   far as a volume with details that lie outside -2 to 2. **Volumes with them change**; `brain_iron` follows the lower head.
 - `demographics.Demographics` takes children from birth on (a head by the WHO growth standards, T1 and T2 that mature), the rise of T1 and T2 after 60 as an option (`ageing=`), and gives hearts of 20 to 70
   years and prostates their size. `PatientSpec(tissue_scale=...)` puts your own factors on tissue values.
+  `demographics.sizes_of` is gone: `demographics.options_of(spec)` returns all that an age hands the renderer, the sizes among them, and `Demographics.sizes()` has a fourth number, for what lies in a child's brain.
 - Details `atria`, `valves` and `coronary_arteries` of a heart and `fetal_organs` of a fetus.
 - `PatientSpec(lungs=LungBreath(...))`: the density of the lungs falls as they fill.
 - `connected_body`: one body from pelvis to head in one frame, in axial, coronal and sagittal planes, built from the single anatomies.
