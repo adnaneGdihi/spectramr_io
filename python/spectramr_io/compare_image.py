@@ -70,8 +70,8 @@ def ghost_level(image: Any, mask: Any, *, axis: int, background: Any = None) -> 
 
     _checked("ghost_level", image, mask)
     n = image.shape[axis]
-    moved = torch.roll(mask, n // 2, axis) & ~mask
-    rest = ~(mask | torch.roll(mask, n // 2, axis))
+    ghost_at = torch.roll(mask, n // 2, axis)
+    moved, rest = ghost_at & ~mask, ~(ghost_at | mask)
     if background is not None:
         rest = rest & background
     if min(int(moved.sum()), int(rest.sum())) < 16:
@@ -96,6 +96,17 @@ def histogram_distance(first: Any, second: Any, *, points: int = 199) -> float:
     return float((scaled[0] - scaled[1].to(scaled[0])).abs().mean())
 
 
+def _frequency(image: Any, field: tuple[float, float]) -> Any:
+    """The size of the spatial frequency of each sample of ``fft2(image)``, in cycles per unit of ``field``."""
+    import torch
+
+    y, x = (
+        torch.fft.fftfreq(n, f / n, dtype=torch.float64, device=image.device)
+        for n, f in zip(image.shape, field, strict=True)
+    )
+    return torch.hypot(y[:, None], x[None])
+
+
 def spectrum_bands(
     image: Any, *, noise_std: float = 0.0, bands: int = 8, field_mm: tuple[float, float]
 ) -> tuple[list[float], list[float]]:
@@ -107,9 +118,7 @@ def spectrum_bands(
 
     ny, nx = image.shape
     k = torch.fft.fft2(image.to(torch.complex128), norm="ortho")
-    fy = torch.fft.fftfreq(ny, field_mm[0] / ny, dtype=torch.float64, device=image.device)
-    fx = torch.fft.fftfreq(nx, field_mm[1] / nx, dtype=torch.float64, device=image.device)
-    radius = torch.hypot(fy[:, None], fx[None])
+    radius = _frequency(image, field_mm)
     top = min(ny / field_mm[0], nx / field_mm[1]) / 2.0
     ring = (radius / top * bands).long().flatten()
     inside = ring < bands
@@ -160,10 +169,7 @@ def _rough(z: Any) -> Any:
     """The circular std of the phase of ``z`` about that of ``z`` blurred by a Gaussian of 8 cycles per field."""
     import torch
 
-    ny, nx = z.shape
-    fy = torch.fft.fftfreq(ny, 1.0 / ny, dtype=torch.float64, device=z.device)
-    fx = torch.fft.fftfreq(nx, 1.0 / nx, dtype=torch.float64, device=z.device)
-    low = torch.exp(-(fy[:, None] ** 2 + fx[None] ** 2) / (2.0 * 8.0**2))
+    low = torch.exp(-_frequency(z, (1.0, 1.0)).square() / (2.0 * 8.0**2))
     smooth = torch.fft.ifft2(torch.fft.fft2(z) * low)
     left = (z * smooth.conj() / smooth.abs().clamp_min(1e-300)).sum() / z.abs().sum()
     return (-2.0 * left.real.clamp(1e-12, 1.0).log()).sqrt()

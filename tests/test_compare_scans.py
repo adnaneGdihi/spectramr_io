@@ -176,7 +176,7 @@ def test_phase_figures_of_a_real_image_a_ramp_and_noise(device):
     figures = phase_figures(ramp, mask, pixel_mm=(2.0, 2.0))
     assert figures.imaginary == pytest.approx(0.5, abs=1e-3)
     assert figures.slope == pytest.approx((0.0, 2 * math.pi * 3 / 64 / 2.0), abs=1e-5)
-    rough = torch.exp(0.4j * _noise((64, 64), 5, device).real / math.sqrt(1.0))
+    rough = torch.exp(0.4j * _noise((64, 64), 5, device).real)
     assert phase_figures(rough, mask, pixel_mm=(2.0, 2.0)).rough == pytest.approx(0.4, rel=0.1)
     with pytest.raises(ValueError, match="complex"):
         phase_figures(real.abs(), mask, pixel_mm=(2.0, 2.0))
