@@ -2368,7 +2368,7 @@ python/spectramr_io/haemorrhage.py,222,py,owner,R-TWIN-061,"A haematoma and its 
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
 python/spectramr_io/heart_filling.py,108,py,impl,R-TWIN-007,Early and atrial filling of a ventricle
 python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
-python/spectramr_io/heart_rhythm.py,277,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
+python/spectramr_io/heart_rhythm.py,282,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/hyperpolarised_carbon.py,253,py,owner,R-TWIN-046,"Pyruvate, lactate and bicarbonate over time and the rate of conversion"
@@ -2496,16 +2496,16 @@ python/spectramr_io/sequence_slices.py,77,py,impl,R-TWIN-040,"Places, order and 
 python/spectramr_io/sequence_trajectories.py,108,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/sequence_ultrashort.py,159,py,impl,R-TWIN-040,Pulseq writers of ultrashort and zero echo time
 python/spectramr_io/slice_layout.py,59,py,owner,R-TWIN-051,"Checks of the maps a branch takes, the slices of an object and where their cells lie"
-python/spectramr_io/spin_blood.py,178,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
+python/spectramr_io/spin_blood.py,197,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
 python/spectramr_io/spin_compartments.py,274,py,impl,R-TWIN-075,"Pools of a cell from bound pools, fibres, capillary blood and tensors"
-python/spectramr_io/spin_engine.py,280,py,owner,R-TWIN-075,"States of a sequence carried through spins with pools that may move, on the device of the maps"
+python/spectramr_io/spin_engine.py,282,py,owner,R-TWIN-075,"States of a sequence carried through spins with pools that may move, on the device of the maps"
 python/spectramr_io/spin_exchange.py,281,py,impl,R-TWIN-075,"Relaxation, exchange, diffusion and labelled blood between two pulses"
-python/spectramr_io/spin_path.py,128,py,impl,R-TWIN-075,The cells of an object that moves while a sequence plays
+python/spectramr_io/spin_path.py,159,py,impl,R-TWIN-075,The cells of an object that moves while a sequence plays
 python/spectramr_io/spin_physics.py,266,py,impl,R-TWIN-075,The options of physics= and what they refuse
 python/spectramr_io/spin_play.py,246,py,impl,R-TWIN-075;R-TWIN-002,"play and play_volume with physics=: refusals, layers, coils and noise"
 python/spectramr_io/spin_pulses.py,184,py,impl,R-TWIN-075,What a hard or full RF pulse does to the pools of a cell
 python/spectramr_io/spin_scene.py,262,py,impl,R-TWIN-075,The cells of an object as spins: which are alike and where they lie
-python/spectramr_io/spin_travel.py,210,py,impl,R-TWIN-075,Where the spins are while a sequence plays and the phase of their way
+python/spectramr_io/spin_travel.py,233,py,impl,R-TWIN-075,Where the spins are while a sequence plays and the phase of their way
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log

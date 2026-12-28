@@ -230,16 +230,22 @@ def end_systoles(h: Heartbeat, until_s: float) -> np.ndarray:
     return waves + np.append(b["systole"], np.inf)[b["waves"] >= 0]
 
 
+def _shots(times: np.ndarray) -> np.ndarray:
+    """The number of the excitation of every entry: readouts of one excitation, as in a train, share its time."""
+    return np.unique(times, return_inverse=True)[1].reshape(times.shape)
+
+
 def real_times(times_s: Any, heartbeat: Heartbeat | None, tr_s: float) -> np.ndarray:
     """When the excitations that a sequence plays at ``times_s`` really happen. They differ only in a
     gated scan with ``beats_ms`` or ``triggers_s``: each group of ``shots_per_beat`` follows, after the
-    gate, the first detected R wave that comes when the scanner is free again."""
+    gate, the first detected R wave that comes when the scanner is free again. Equal times are one excitation."""
     times = np.asarray(times_s, dtype=np.float64)
     h = heartbeat
     if h is None or h.gate_ms is None or (h.regular and h.triggers_s is None):
         return times
     gate, shots = h.gate_ms * 1e-3, h.shots_per_beat
-    groups = -(-len(times) // shots)
+    shot = _shots(times)
+    groups = -(-(int(shot.max(initial=-1)) + 1) // shots)
     busy = gate + shots * tr_s
     waves = h.triggers_s
     if waves is None:
@@ -255,7 +261,6 @@ def real_times(times_s: Any, heartbeat: Heartbeat | None, tr_s: float) -> np.nda
         raise ValueError(
             f"{len(begin)} usable R waves for the {groups} groups of a gated scan; give more"
         )
-    shot = np.arange(len(times))
     return np.asarray(begin)[shot // shots] + gate + (shot % shots) * tr_s
 
 
@@ -271,7 +276,7 @@ def heart_state(times_s: Any, heartbeat: Heartbeat, tr_s: float) -> HeartState:
         cycle = real_times(times, h, tr_s) / rr + h.start
         beat = np.floor(cycle).astype(np.int64)
     else:
-        shot = np.arange(len(times))
+        shot = _shots(times)
         cycle = (h.gate_ms * 1e-3 + shot % h.shots_per_beat * tr_s) / rr
         beat = shot // h.shots_per_beat
     return HeartState(cycle, contraction(cycle, h.filling), beat, np.ones(len(times)))

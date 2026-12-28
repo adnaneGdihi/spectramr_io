@@ -177,7 +177,7 @@ python/spectramr_io/growth_step.py,83,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/haemorrhage.py,222,py,owner,R-TWIN-061,"A haematoma and its course, bleeding into a lesion, microbleeds"
 python/spectramr_io/heart_filling.py,108,py,impl,R-TWIN-007,Early and atrial filling of a ventricle
 python/spectramr_io/heart_function.py,169,py,impl,R-TWIN-003,The work of a heart and the truth of its wall
-python/spectramr_io/heart_rhythm.py,277,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
+python/spectramr_io/heart_rhythm.py,282,py,impl,R-TWIN-007,The beats of a heart and the one map from time to its state
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/hyperpolarised_carbon.py,253,py,owner,R-TWIN-046,"Pyruvate, lactate and bicarbonate over time and the rate of conversion"
 python/spectramr_io/image_grid.py,33,py,impl,R-TWIN-048,Centred image and coils on its grid for the analyses of the branches
@@ -279,16 +279,16 @@ python/spectramr_io/sequence_trajectories.py,108,py,impl,R-TWIN-040,Spoke angles
 python/spectramr_io/sequence_ultrashort.py,159,py,impl,R-TWIN-040,Pulseq writers of ultrashort and zero echo time
 python/spectramr_io/slice_layout.py,59,py,owner,R-TWIN-051,"Checks of the maps a branch takes, the slices of an object and where their cells lie"
 python/spectramr_io/spectrum_fit.py,47,py,impl,R-TWIN-043,Linear least squares on the pools of a sequence
-python/spectramr_io/spin_blood.py,178,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
+python/spectramr_io/spin_blood.py,197,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
 python/spectramr_io/spin_compartments.py,274,py,impl,R-TWIN-075,"Pools of a cell from bound pools, fibres, capillary blood and tensors"
-python/spectramr_io/spin_engine.py,280,py,owner,R-TWIN-075,"States of a sequence carried through spins with pools that may move, on the device of the maps"
+python/spectramr_io/spin_engine.py,282,py,owner,R-TWIN-075,"States of a sequence carried through spins with pools that may move, on the device of the maps"
 python/spectramr_io/spin_exchange.py,281,py,impl,R-TWIN-075,"Relaxation, exchange, diffusion and labelled blood between two pulses"
-python/spectramr_io/spin_path.py,128,py,impl,R-TWIN-075,The cells of an object that moves while a sequence plays
+python/spectramr_io/spin_path.py,159,py,impl,R-TWIN-075,The cells of an object that moves while a sequence plays
 python/spectramr_io/spin_physics.py,266,py,impl,R-TWIN-075,The options of physics= and what they refuse
 python/spectramr_io/spin_play.py,246,py,impl,R-TWIN-075;R-TWIN-002,"play and play_volume with physics=: refusals, layers, coils and noise"
 python/spectramr_io/spin_pulses.py,184,py,impl,R-TWIN-075,What a hard or full RF pulse does to the pools of a cell
 python/spectramr_io/spin_scene.py,262,py,impl,R-TWIN-075,The cells of an object as spins: which are alike and where they lie
-python/spectramr_io/spin_travel.py,210,py,impl,R-TWIN-075,Where the spins are while a sequence plays and the phase of their way
+python/spectramr_io/spin_travel.py,233,py,impl,R-TWIN-075,Where the spins are while a sequence plays and the phase of their way
 python/spectramr_io/stroke_course.py,199,py,impl,R-TWIN-015,"An infarct over time: values, size, swelling and tissue loss"
 python/spectramr_io/stroke_territory.py,76,py,impl,R-TWIN-015,"Territories of the arteries on tissue maps, for a stroke course"
 python/spectramr_io/tissue_fibres.py,267,py,impl,R-TWIN-013,"Pools of a voxel with diffusion tensors: crossing fibres, kurtosis, restriction"

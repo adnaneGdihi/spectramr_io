@@ -34,6 +34,25 @@ from spectramr_io.spin_travel import Conveyor
 __all__ = ["blood_parts"]
 
 
+def _clock(scene: Scene, heartbeat: Any) -> tuple[np.ndarray, Any]:
+    """The time of every pulse on the clock of the heart, and the beat without its gate. The gate counts the excitations
+    that are read; the other pulses keep their distance to the last of these, or to the first."""
+    from spectramr_io.heart_rhythm import heart_state, real_times
+
+    starts, h = np.asarray(scene.starts), heartbeat
+    if h.gate_ms is None:
+        return starts, h
+    events = scene.seq.timeline()
+    shots, tr = np.unique([e.t_excitation_s for e in events]), events[0].tr_s
+    if h.regular and h.triggers_s is None:
+        state = heart_state(shots, h, tr)
+        real = (state.cycle + state.beat - h.start) * h.rr_ms * 1e-3
+    else:
+        real = real_times(shots, h, tr)
+    at = np.maximum(np.searchsorted(shots, starts + 1e-6, side="right") - 1, 0)
+    return real[at] + starts - shots[at], replace(h, gate_ms=None, triggers_s=None)
+
+
 def _velocities(scene: Scene, maps: Any, at: Any) -> tuple[Any, Any, list[int]]:
     """``(cell indices into at, (cell, frame, 3) m/s, the frame of every period)``: a cell of a laminar vessel
     comes once for each velocity."""
@@ -44,7 +63,7 @@ def _velocities(scene: Scene, maps: Any, at: Any) -> tuple[Any, Any, list[int]]:
     from spectramr_io.velocity_field import VelocityField
     from spectramr_io.volume_flow import instants
 
-    flow, starts = maps.flow, np.asarray(scene.starts)
+    flow, pulses = maps.flow, len(scene.starts)
     if not isinstance(flow, (BloodFlow, VelocityField)):
         raise TypeError(f"maps.flow must be a BloodFlow or a VelocityField, got {flow!r}")
     if not (flow.inflow and flow.velocity_phase):
@@ -60,18 +79,18 @@ def _velocities(scene: Scene, maps: Any, at: Any) -> tuple[Any, Any, list[int]]:
         moving = (flow.velocity_cm_s != 0).any(0).any(0).flatten()[at]
         cells = torch.nonzero(moving).flatten()
         if flow.heartbeat is None:
-            frames, index = [flow.frame], np.zeros(len(starts), int)
+            frames, index = [flow.frame], np.zeros(pulses, int)
         else:
-            frames, index = instants(starts, flow.heartbeat, flow.frames, tr)
+            frames, index = instants(*_clock(scene, flow.heartbeat), flow.frames, tr)
         each = [flow.at(f).double().flatten(1)[:, at[cells]].mT * 1e-2 for f in frames]
         return cells, torch.stack(each, 1), [int(v) for v in index]
     blood = maps.labels.flatten()[at] == maps.label_names.index("blood")
     cells = torch.nonzero(blood).flatten()
     if flow.heartbeat is None:
-        means, index = [flow.velocity(flow.systole)], np.zeros(len(starts), int)
+        means, index = [flow.velocity(flow.systole)], np.zeros(pulses, int)
     else:
         means = [flow.velocity(False), flow.velocity(True)]
-        index = np.asarray(in_systole(starts.tolist(), flow.heartbeat, tr), dtype=int)
+        index = np.asarray(in_systole(*_clock(scene, flow.heartbeat), tr), dtype=int)
     count = scene.physics.flow.velocities if flow.profile == "laminar" else 1
     share = np.ones(1) if count == 1 else 2.0 * (np.arange(count) + 0.5) / count
     way = np.asarray(flow.direction) / math.hypot(*flow.direction)
