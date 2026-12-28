@@ -4,6 +4,21 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: a tumour that the maps hold shrank for two weeks in an untreated `course`, and small ones lost their necrotic core, since
+  the course started from a density with a step at the edge. It starts now from one that agrees with the labels, and no
+  compartment recedes unless a treatment kills it. **Every course of a held tumour changes**; one from a seed keeps its bits
+  without radiotherapy.
+- Changed: tissue killed by radiotherapy is cleared with a time constant of 60 days (`Radiotherapy(clearance_days=)`, an assumption)
+  and looks necrotic meanwhile; before, 6 % of a tumour or less was left at the end of the treatment. 0 clears it at once.
+- Changed: the infarct of a `course` grows and swells in the first days and contracts afterwards, by the measured volumes of
+  Gaudinski 2008, and CSF takes the room; its size was constant. **Every stroke course changes** after its first moment.
+- Fixed: a `course` of multiple sclerosis had no new lesion after a year. They come at 3 to 8 a year now for as long as it runs. The first year
+  keeps its bits.
+- Haemorrhage as a lesion (`haemorrhage.insert_haemorrhage`, `insert_microbleeds`), as a `course` and as bleeding into an infarct or a tumour
+  (`Bleeding`); calcification (`insert_lesion(kind="calcification")`); the iron of the deep nuclei (`brain_iron.with_iron`).
+  `with_r2_prime` gives them their T2* and `tissue_susceptibility.carry_susceptibility` their field.
+- `PatientSpec(interaction="combined")`: a tumour displaces the lesions of the other diseases and its oedema adds to them, where the later disease
+  hides the earlier without it.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 
