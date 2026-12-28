@@ -159,7 +159,7 @@ def require_values(
     tissues ``but`` may be missing."""
     import torch
 
-    # Cells without protons go to a bin of their own: a mask and unique() are several times slower on a volume.
+    # Cells without protons go to a bin of their own: a mask and unique(), which sorts, are slower on a volume.
     n = len(maps.label_names)
     cells = torch.where(maps.pd > 0, maps.labels.long(), n).flatten()
     counts = torch.bincount(cells, minlength=n + 1).tolist()
