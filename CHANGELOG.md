@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
+  wheels were not affected. CI checks that version now.
+
 ## [0.1.1]
 
 - Fixed: the root-sum-of-squares coil maps (`csm_calibrated.estimate_smaps_calibrated(method="rss")`) were the central 28 pixels
