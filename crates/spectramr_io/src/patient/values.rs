@@ -47,7 +47,8 @@ fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_S
         (0..N_FIRST, 0..N_FIRST_STATE),
         (N_FIRST..body, N_FIRST_STATE..body_state),
         (body..joint, body_state..joint_state),
-        (joint..N_TISSUE, joint_state..N_STATE),
+        (joint..N_TISSUE, joint_state..N_BEFORE_VASCULAR),
+        (N_TISSUE..N_TISSUE, N_BEFORE_VASCULAR..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
             std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))

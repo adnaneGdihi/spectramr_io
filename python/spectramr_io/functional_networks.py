@@ -74,20 +74,27 @@ class Veins:
     """The cells of a region at the pial surface that hold a draining vein. Their fall of R2* is
     ``ratio`` times that of the tissue, None for the published one of the field (``vein_ratio`` of
     ``functional_values``), and comes ``delay_s`` later (motor cortex to vein 1.3 s,
-    10.1097/00001756-199806220-00010). ``share`` of the cells of a region: an ASSUMPTION."""
+    10.1097/00001756-199806220-00010). ``share`` of the cells of a region: an ASSUMPTION.
+    ``spin_echo`` is the ratio in a spin echo, which refocuses most of the field around a vein: it has no published
+    value here, so it must be given."""
 
     ratio: float | None = None
     delay_s: float = 1.3
     share: float = 0.1
+    spin_echo: float | None = None
 
     def __post_init__(self) -> None:
         if self.ratio is not None and not (math.isfinite(self.ratio) and self.ratio >= 1):
             raise ValueError(f"Veins: ratio must be finite and at least 1, got {self.ratio}")
         if not (math.isfinite(self.delay_s) and self.delay_s >= 0) or not 0 < self.share < 1:
             raise ValueError(f"Veins: delay_s >= 0 and share in (0, 1), got {self}")
+        if self.spin_echo is not None and not (math.isfinite(self.spin_echo) and self.spin_echo >= 0):
+            raise ValueError(f"Veins: spin_echo must be finite and not negative, got {self.spin_echo}")
 
-    def at(self, field_t: float) -> dict:
-        """The ``ratio`` at ``field_t``, its ``status`` and ``doi``."""
+    def at(self, field_t: float, refocused: bool = False) -> dict:
+        """The ``ratio`` at ``field_t``, or in a spin echo if ``refocused``, its ``status`` and ``doi``."""
+        if refocused:
+            return {"ratio": float(self.spin_echo), "status": "given", "doi": ()}
         if self.ratio is not None:
             return {"ratio": float(self.ratio), "status": "given", "doi": ()}
         found = value("vein_ratio", field_t)

@@ -26,6 +26,9 @@ fn severity(spec: &Spec, draws: &mut Draws) -> f64 {
 pub(super) fn apply(ctx: &mut Ctx) -> Result<()> {
     let severity = severity(ctx.spec, &mut ctx.draws);
     put(ctx.record, "severity", Rec::F(severity));
+    if let Some(stage) = &ctx.spec.stage {
+        put(ctx.record, "stage", Rec::S(stage.clone()));
+    }
     Ok(())
 }
 
@@ -39,7 +42,8 @@ pub(super) fn prepare(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<(Spe
     let mut before = Before {
         region: hit.map(|p| heart::region(&p.spec, &mut p.draws())),
         loss: named("dementia").map_or(Loss::default(), |p| {
-            atrophy::loss(severity(&p.spec, &mut p.draws()))
+            let stage = p.spec.stage.as_deref();
+            atrophy::loss(severity(&p.spec, &mut p.draws()), stage)
         }),
     };
     let works = parts.iter().filter_map(|p| {
@@ -49,14 +53,16 @@ pub(super) fn prepare(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<(Spe
         Some((of, severity(&p.spec, &mut p.draws())))
     });
     for (kind, severity) in works {
-        if own.heart.is_some() || hit.is_some() {
+        let (function, region) = (kind.works)(severity);
+        if own.heart.is_some() || (hit.is_some() && region.is_some()) {
             return refuse(format!(
-                "{} sets how the heart works: give it without heart=, an infarct or another cardiomyopathy",
+                "{} sets how the heart works: give it without heart= or another cardiomyopathy, and an infarct \
+                 only with a dilated one",
                 kind.name
             ));
         }
-        let (function, region) = (kind.works)(severity);
-        (own.heart, before.region) = (Some(function), region);
+        // The territory of an infarct moves less in a wide heart too.
+        (own.heart, before.region) = (Some(function), region.or(before.region));
     }
     Ok((own, before))
 }

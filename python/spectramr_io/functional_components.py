@@ -37,10 +37,11 @@ class Components:
 
 def activity(
     maps: Any, spec: Any, masks: Any, amplitude: np.ndarray, times: np.ndarray,
-    balloon: Balloon | None = None, contrast: Contrast | None = None,
+    balloon: Balloon | None = None, contrast: Contrast | None = None, refocused: bool = False,
 ) -> Components:  # fmt: skip
     """The parts of the regions ``masks`` ``(region, slice, h, w)`` at ``times`` ``(volume, slice,
-    time)``, s. With a ``balloon`` their responses are those of the blood flow; ``contrast`` is then that of a cell at rest."""
+    time)``, s. With a ``balloon`` their responses are those of the blood flow; ``contrast`` is then that of a cell at rest.
+    ``refocused``: the veins are those of a spin echo."""
     import torch
 
     count = len(masks)
@@ -61,7 +62,7 @@ def activity(
             more["steady_gains"] = flow_gain(contrast, t1, balloon.sustained(amplitude))
     if spec.veins is None or not count:
         return Components(masks, falls, amplitude, [0] * count, count, **more)
-    record = spec.veins.at(float(maps[0].field_t))
+    record = spec.veins.at(float(maps[0].field_t), refocused)
     at = draw_veins(maps, masks, spec.veins, spec.seed)
     large = amplitude * record["ratio"]
     delay_s = spec.veins.delay_s

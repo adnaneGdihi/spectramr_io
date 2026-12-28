@@ -17,13 +17,14 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.csf_slab import CsfBreath, through_fourth
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_ops import fill, tissue_mask, values_of
 from spectramr_io.velocity_field import VelocityField
 from spectramr_io.vessel_flow import _cell_mm, _positions
 
-__all__ = ["CsfPulse", "add_aqueduct", "csf_velocity"]
+__all__ = ["CsfPulse", "add_aqueduct", "csf_parts", "csf_velocity"]
 
 #: Heights in mm from the reference slice between which the aqueduct runs, and where the foramen magnum lies. Assumptions.
 AQUEDUCT_MM, FORAMEN_MM = (-32.0, -12.0), -75.0
@@ -115,17 +116,41 @@ def _between(z: float, low: float, high: float) -> float:
     return min(max((high - z) / (high - low), 0.0), 1.0)
 
 
+def csf_parts(maps: TissueMaps, pulse: CsfPulse, profile: str) -> dict[str, tuple]:
+    """Of each part of the CSF of a slice: its cells, stroke volume in mm^3, lag in degrees, net flow in mm^3/s and the share of
+    the mean speed per cell (None: all alike)."""
+    import torch
+
+    z = _checked(maps, "csf_velocity")
+    tube, r = _aqueduct(maps)
+    top = float(maps.record["pial_semi_axes_mm"][2])
+    neck, pons = pulse.lags_deg
+    outside = neck + (pons - neck) * _between(-z, 30.0, -FORAMEN_MM)
+    shape = torch.ones_like(r) if profile == "plug" else (1.0 - r**2).clamp_min(0.0)
+    inside = pulse.aqueduct_ul * _between(z, AQUEDUCT_MM[1], VENTRICLE_TOP_MM)
+    net, fourth = pulse.net_ml_min * 1e3 / 60.0, 0.0
+    if "fourth_ventricle" in maps.record:
+        inside, fourth = pulse.aqueduct_ul * through_fourth(z), net * through_fourth(z)
+    around = pulse.subarachnoid_ul * _between(z, FORAMEN_MM, top)
+    ventricle = tissue_mask(maps, "ventricle") & ~tube
+    return {
+        "aqueduct": (tube, pulse.aqueduct_ul, pulse.aqueduct_lag_deg, net, shape),
+        "ventricle": (ventricle, inside, pulse.aqueduct_lag_deg, fourth, None),
+        "subarachnoid": (tissue_mask(maps, "csf") & ~tube, around, outside, 0.0, None),
+    }
+
+
 def csf_velocity(
     maps: TissueMaps, *, pulse: CsfPulse | None = None, frames: int = 16, rr_ms: float = 870.0,
     heartbeat: Heartbeat | None = None, profile: str = "laminar", blood: VelocityField | None = None,
-    inflow: bool = True,
+    inflow: bool = True, breath: CsfBreath | None = None,
 ) -> VelocityField:  # fmt: skip
     """The moving CSF of an axial slice of a brain, ``frames`` over a beat: use ``dataclasses.replace(maps, flow=...)``.
 
     The CSF around the brain moves as a block, that of the ventricles too, and an aqueduct of :func:`add_aqueduct` with
     ``profile`` ``laminar`` or ``plug``. ``heartbeat`` sets the length of the beat, else ``rr_ms`` (870 ms is that of the
     measured stroke volumes). ``blood`` is the field of ``vessel_flow.vessel_velocity`` for the same maps, which the CSF joins; its
-    frames, heartbeat and inflow then hold. Motion within the plane is left out."""
+    frames, heartbeat and inflow then hold. Motion within the plane is left out. ``breath`` adds the speed at one phase of the breath (``csf_slab``)."""
     import torch
 
     z = _checked(maps, "csf_velocity")
@@ -143,20 +168,7 @@ def csf_velocity(
     beat_s = (rr_ms if heartbeat is None else heartbeat.rr_ms) * 1e-3
     if not (math.isfinite(beat_s) and beat_s > 0):
         raise ValueError(f"csf_velocity: rr_ms must be positive, got {rr_ms}")
-    tube, r = _aqueduct(maps)
-    top = float(maps.record["pial_semi_axes_mm"][2])
-    neck, pons = pulse.lags_deg
-    outside = neck + (pons - neck) * _between(-z, 30.0, -FORAMEN_MM)
-    # (cells, stroke volume in mm^3, lag, net flow in mm^3/s, share of the mean speed per cell)
-    shape = torch.ones_like(r) if profile == "plug" else (1.0 - r**2).clamp_min(0.0)
-    inside = pulse.aqueduct_ul * _between(z, AQUEDUCT_MM[1], VENTRICLE_TOP_MM)
-    net = pulse.net_ml_min * 1e3 / 60.0
-    parts = {
-        "aqueduct": (tube, pulse.aqueduct_ul, pulse.aqueduct_lag_deg, net, shape),
-        "ventricle": (tissue_mask(maps, "ventricle") & ~tube, inside, pulse.aqueduct_lag_deg, 0.0, None),
-        "subarachnoid": (tissue_mask(maps, "csf") & ~tube,
-                         pulse.subarachnoid_ul * _between(z, FORAMEN_MM, top), outside, 0.0, None),
-    }  # fmt: skip
+    parts = csf_parts(maps, pulse, profile)
     share = (torch.arange(frames, dtype=torch.float64) + 0.5) / frames
     dy, dx = _cell_mm(maps)
     speed = torch.zeros((frames, *maps.pd.shape), dtype=torch.float32, device=maps.pd.device)
@@ -169,7 +181,8 @@ def csf_velocity(
         size = math.pi * stroke / beat_s / area
         turn = 2 * math.pi * (share - _PEAK - lag / 360.0)
         # mm/s to cm/s; caudal, along -z, first.
-        beat = (0.1 * (steady / area - size * torch.cos(turn))).to(speed)
+        rising = 0.0 if breath is None else breath.over_peak(name) * size
+        beat = (0.1 * (steady / area + rising - size * torch.cos(turn))).to(speed)
         gain = beat.new_ones(count) if of is None else of[cells].to(beat) / of[cells].mean()
         speed[:, cells] = beat[:, None] * gain
         found[name] = {
@@ -177,7 +190,7 @@ def csf_velocity(
             "stroke_ul": stroke,
             "lag_deg": lag,
             "peak_cm_s": 0.1 * size,
-        }
+        } | ({} if breath is None else {"breath_cm_s": 0.1 * rising})
     if not found:
         raise ValueError("csf_velocity: the slice holds no CSF")
     velocity = torch.stack([torch.zeros_like(speed), torch.zeros_like(speed), speed], dim=1)
@@ -187,7 +200,7 @@ def csf_velocity(
         "rr_ms": beat_s * 1e3,
         "csf_profile": profile,
         "status": "assumption",
-    }
+    } | ({} if breath is None else {"breath": breath.record()})
     if blood is not None:
         return replace(
             blood, velocity_cm_s=blood.velocity_cm_s + velocity, record={**blood.record, **note}

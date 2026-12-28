@@ -1,7 +1,7 @@
 """Several diseases of one brain that act on each other, in place of the later one hiding the earlier.
 
 A rule of :data:`INTERACTIONS` is chosen by ``PatientSpec.interaction``. ``"combined"``: the mass effect of a
-tumour moves the lesions of the other diseases with the tissue they lie in; its core and rim replace what is
+tumour or a haemorrhage moves the lesions of the other diseases with the tissue they lie in; its core and rim replace what is
 under them; anywhere else the changes of T1, T2, PD and ADC multiply, so oedema adds to the T2 of a lesion.
 ASSUMPTIONS throughout. SIMULATED. The scenes are sampled by the sampler of the twin, on the CPU or in its
 CUDA kernel.
@@ -12,7 +12,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-__all__ = ["INTERACTIONS", "check_interaction", "combined"]
+from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
+
+__all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "named_rank"]
 
 #: The material table (``patient/values.rs``): its width and the columns of T1, T2, PD and ADC, ppm, the label and
 #: the lesion.
@@ -23,14 +25,22 @@ _ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
 #: Added to a lesion state that is written as a label.
 _MARK = 100
 #: The labels of a lesion that replaces the tissue and any other lesion.
-_SOLID = ("tumour_rim", "tumour_core")
+_BLOOD = (*(name for _, name in STAGES), HAEMOSIDERIN)
+SOLID = ("tumour_rim", "tumour_core", *_BLOOD)
+#: Diseases that push tissue aside; a patient has one of them.
+_PUSHING = ("tumour", "haemorrhage")
 #: Which lesion names a cell that has several: the later one.
-_NAMED = ("oedema", "ms_lesion", "ms_enhancing", "stroke", *_SOLID)
+_NAMED = ("white_matter_disease", "oedema", "ms_lesion", "ms_enhancing", "stroke", *SOLID)
+
+
+def named_rank(label: str) -> int:
+    """Which of several lesions of a cell names it: the one with the highest rank, 0 for a label that is none."""
+    return _NAMED.index(label) + 1 if label in _NAMED else 0
 
 
 def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
     """The scene ``one`` without a lesion, and with the lesion states of each group alone, its labels the number
-    of the tissue or :data:`_MARK` and that of the state. ``groups[0]``, of the tumour, stays where it is; the
+    of the tissue or :data:`_MARK` and that of the state. ``groups[0]``, of the disease that pushes, stays where it is; the
     states of the others are painted as tissues, which the mass effect moves."""
     import numpy as np
 
@@ -71,7 +81,8 @@ def combined(
         name: [s for s, n in enumerate(label_of) if s and n in own]
         for name, own in diseases.items()
     }
-    groups = [numbers.pop("tumour", []), *numbers.values()]
+    first = next((name for name in _PUSHING if name in numbers), "")
+    groups = [numbers.pop(first, []), *numbers.values()]
     each = [scene for one in built for scene in _scenes(one, groups)]
     # A volume has hundreds of scenes, whose maps are not needed.
     marks = torch.cat([sample(each[i : i + 32])[1] for i in range(0, len(each), 32)]).long()
@@ -82,9 +93,9 @@ def combined(
     table = table.reshape(-1, tissues, _COLS)
     values = table[0][host][..., _SCALED]
     rank = torch.tensor(
-        [_NAMED.index(n) + 1 if n in _NAMED else 0 for n in label_of], device=marks.device
+        [named_rank(n) for n in label_of], device=marks.device
     )
-    solid = torch.tensor([n in _SOLID for n in label_of], device=marks.device)
+    solid = torch.tensor([n in SOLID for n in label_of], device=marks.device)
     top = torch.gather(states, 1, rank[states].argmax(1, keepdim=True))[:, 0]
     alone = table[top, host]
     several = ((states > 0).sum(1) > 1) & ~solid[top]
