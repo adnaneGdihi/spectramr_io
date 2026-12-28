@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io.tissue_flow import ALPHA, CBF, PARTITION, T1_BLOOD, _per_tissue
-from spectramr_io.tissue_ops import stack
+from spectramr_io.tissue_ops import stack, with_nuclei
 
 __all__ = ["LABELS", "TRANSIT", "TRANSIT_STATUS", "AslSeries", "Labelling", "asl_series"]
 
@@ -152,7 +152,7 @@ def asl_series(
         raise ValueError(f"asl: a blood T1 is held for {sorted(T1_BLOOD)} T, not {volume.field_t}")
     flow = _values(volume, cbf, CBF, "cbf")
     late = _values(volume, transit_s, TRANSIT, "transit_s")
-    status = {n: TRANSIT_STATUS[n] for n in volume.label_names if n in TRANSIT}
+    status = {n: v for n, v in with_nuclei(TRANSIT_STATUS).items() if n in volume.label_names}
     note = {
         "kind": labelling.kind, "label_s": float(labelling.label_s), "cbf": "assumption" if cbf is None else "given",
         "transit_s": status if transit_s is None else "given", "simulated": "SIMULATED",

@@ -21,7 +21,7 @@ import numpy as np
 from spectramr_io.tissue_flow import CBF, _per_tissue
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_micro import PERMEABILITY, relaxivity
-from spectramr_io.tissue_ops import stack, tissue_mask
+from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
 __all__ = ["ARRIVAL_S", "CBV", "RESIDUES", "Bolus", "FirstPass", "first_pass"]
 
@@ -113,7 +113,7 @@ class FirstPass:
 
 
 def _table(given: dict[str, float] | None, table: dict[str, float], what: str) -> dict[str, float]:
-    out = {**table, **(given or {})}
+    out = with_nuclei({**table, **(given or {})})
     if not all(math.isfinite(v) and v >= 0 for v in out.values()):
         raise ValueError(f"first_pass: {what} must not be negative, got {given}")
     return out

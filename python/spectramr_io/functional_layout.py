@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.tissue_ops import tissue_mask
+from spectramr_io.tissue_ops import tissue_mask, with_nuclei
 
 __all__ = [
     "PHYSIO_WEIGHT", "R2_SHARE", "checked", "decay_times", "disturbed", "heights", "of_slice", "physio_weight",
@@ -96,7 +96,7 @@ def physio_weight(maps: Any) -> Any:
     import torch
 
     out = torch.zeros_like(maps.pd)
-    for name, value in PHYSIO_WEIGHT.items():
+    for name, value in with_nuclei(PHYSIO_WEIGHT).items():
         out = torch.where(tissue_mask(maps, name), value, out)
     return out
 

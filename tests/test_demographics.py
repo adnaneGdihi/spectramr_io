@@ -119,3 +119,23 @@ def test_refusals():
 def test_cuda_matches_the_cpu():
     a, b = (render(aged(75), device=d) for d in ("cpu", "cuda"))
     assert float((a.labels != b.labels.cpu()).float().mean()) < 1e-4
+
+
+def test_age_and_diseases_that_act_on_each_other_go_together():
+    also = (pt.Disease("tumour"),)
+    both = aged(
+        75, spec=pt.PatientSpec("brain", "multiple_sclerosis", 3, also=also, interaction="combined")
+    )
+    got, plain, hides = (
+        render(s) for s in (both, replace(both, demographics=None), replace(both, interaction=None))
+    )
+    assert got.record["demographics"]["age_years"] == 75
+    assert got.record["overlap_rule"] == plain.record["overlap_rule"]
+    assert (
+        "overlap_rule" not in hides.record
+        or hides.record["overlap_rule"] != got.record["overlap_rule"]
+    )
+    # The size is that of the age, the lesions act on each other as they do in any brain.
+    fluid = [float(tissue_mask(m, "ventricle").sum()) for m in (got, plain)]
+    assert fluid[0] > 1.2 * fluid[1]
+    assert not torch.equal(got.t2_ms, hides.t2_ms)
