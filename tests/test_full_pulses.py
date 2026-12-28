@@ -103,6 +103,8 @@ def test_an_adiabatic_inversion_holds_where_a_sinc_does_not():
         **TSE,
         "echo_spacing_ms": 24.0,
         "te_ms": 24.0,
+        "echo_train": 1,
+        "tr_ms": 2000.0,
         "pulse_ms": 8.0,
         "dummies": 0,
     }

@@ -118,9 +118,10 @@ An `Implant` is a set of balls, rods and cups (`Ball`, `Rod`, `Cup`), or one of 
 * **RF shielding**: `rf_shielding=(share, reach_mm)` lowers `b1_scale` near the metal by one falling exponential. An
   assumption and off by default. Metal also shields and focuses along its length, which this does not show.
 
-**Not modelled: distortion across the slice.** A slice-selective pulse excites tissue whose field is off by a kHz elsewhere, or not at
-all. The twin excites every cell of the slice whatever its field, so slices neither bend nor split, and view-angle tilting, SEMAC and
-MAVRIC have nothing to correct. Heating, forces and currents are not modelled either: nothing here says that an implant is safe in a scanner.
+**Distortion across the slice** needs [full pulses](scanner-twin.md#rf-pulses-in-full-pulsesfullpulses) and a stack of layers through the
+slice, each with its own field: tissue whose field is off by a kHz is then excited elsewhere, or not at all. With the default hard pulses every
+cell of the slice is excited whatever its field, so slices neither bend nor split. No writer makes view-angle tilting, SEMAC or
+MAVRIC. Heating, forces and currents are not modelled: nothing here says that an implant is safe in a scanner.
 
 An implant goes into any anatomy of the twin, and a plaque or an aneurysm also into the carotid nets of a neck. Details and fibres are those of the
 anatomies named above, and other anatomies refuse them by name.

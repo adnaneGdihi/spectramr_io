@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
+  place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
+  channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
+- `rf_design.adiabatic_pulse` and `caipi_phases`; `multiband` takes one phase per band. The sequence writers take `excitation`, `refocusing`,
+  `inversion`, `slice_offset_mm` and `read_offset_mm`, and `multislice_gradient_echo` and `multislice_spin_echo` are new families.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
