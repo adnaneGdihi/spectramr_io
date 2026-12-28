@@ -94,7 +94,7 @@ def _behind_fork(flow: Any, net: Any, one: Separation, places: Any, grid: tuple)
     at = int(np.linalg.norm(trunk - end, axis=1).argmin())
     # The stream goes on as in the parent, to the wall of the flow divider.
     outer = -_unit(
-        along[at] - (along[at] @ away) * away,
+        along[at] - np.dot(along[at], away) * away,
         f"Separation: {one.part!r} goes straight on from {one.parent!r} and has no outer wall",
     )
     found, s, off, t = near_path(path, *grid)
@@ -132,7 +132,7 @@ def _through_neck(flow: Any, net: Any, one: NeckJet, places: Any, grid: tuple) -
     ends, (_, trunk, along) = sac.points_mm, parent.dense(0.1)
     centre, way = ends.mean(0), _unit(ends[-1] - ends[0], "NeckJet: the sac has no direction")
     tangent = along[int(np.linalg.norm(trunk - centre, axis=1).argmin())]
-    side = _unit(tangent - (tangent @ way) * way, "NeckJet: the sac lies along its artery")
+    side = _unit(tangent - np.dot(tangent, way) * way, "NeckJet: the sac lies along its artery")
     # Half in the artery and half in the sac, with the neck in the middle.
     half = min(sac.radius_mm, 2.0 * parent.radius_mm)
     mouth = centre - way * math.sqrt(sac.radius_mm**2 - neck.radius_mm**2)
