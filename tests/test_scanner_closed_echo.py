@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 from _error_problems import HEAD, blob_maps, relative
+from _pulse_helpers import maps as full_maps
 from _twin_helpers import uniform_maps
 from spectramr_io import patient_motion as pm
 from spectramr_io import scanner_closed_echo
@@ -16,9 +17,10 @@ from spectramr_io.digitiser import Digitiser
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import ScannerErrors
+from spectramr_io.scanner_twin import ScannerCondition
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_encoding import encode, volume_kspace
-from spectramr_io.sequence_library import write_sequence
+from spectramr_io.sequence_library import parsed_sequence, write_sequence
 
 N, NZ, SLAB = 16, 4, 16.0
 BASE = {
@@ -161,6 +163,20 @@ def test_the_closed_train_is_the_played_train(device, options):
     assert relative(got.signal.cpu(), want.signal.cpu()) < 1e-2
 
 
+@pytest.mark.parametrize("angle", [150.0, 120.0])
+def test_what_a_pulse_stores_and_the_next_returns_has_the_sign_of_the_play(angle):
+    """At five T1 nothing is left of the last repetition that the closed form drops, and the sign shows."""
+    seq = parsed_sequence(
+        "fast_spin_echo", matrix=(16, 16), fov_mm=(160.0, 160.0), slice_mm=5.0, tr_ms=1500.0, te_ms=20.0,
+        echo_train=4, echo_spacing_ms=10.0, refocus_deg=angle, dummies=2, ideal_spoiling=True,
+    )  # fmt: skip
+    maps, scanner = full_maps(t1=300.0, t2=100.0), ScannerCondition(1.5, n_coils=1, coil_seed=None)
+    kw = {"matrix": (1, 16, 16), "slab_mm": 5.0, "noise_seed": None}
+    played = play_volume(seq, [maps], scanner, min_amplitude=1e-3, **kw).signal
+    limit = 0.2 * {150.0: 1.1e-5, 120.0: 9.3e-5}[angle]  # of the error with the other sign
+    assert relative(scan_volume(seq, [maps], scanner, **kw).signal, played) < limit
+
+
 @pytest.mark.parametrize("device", devices())
 def test_a_field_spread_fades_a_train_only_between_its_echoes(device):
     seq, stack, at = written(refocus_deg=150.0), layers(device), scanner(device)
@@ -207,7 +223,6 @@ def test_a_second_scan_reads_the_sequence_once_and_is_the_first(monkeypatch):
 def test_what_the_closed_train_leaves_out_is_refused_by_name():
     seq, stack = written(), layers()
     for change, match in (
-        ({"errors": ScannerErrors(gradient_delay_us=(1.0, 0.0, 0.0))}, "gradient_delay_us"),
         ({"errors": ScannerErrors(slice_profile="bloch")}, "slice_profile"),
         ({"concomitant": True}, "concomitant"),
     ):

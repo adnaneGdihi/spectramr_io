@@ -5,7 +5,7 @@ use super::events::RfUse;
 use super::lines::bad;
 use super::parse::Sequence;
 use super::played::{Pulse, events, ps, sec};
-use super::rf_adc::{frequency, phase as phase_offset};
+use super::rf_adc::{file_phase, frequency};
 use crate::core::error::Result;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
@@ -32,7 +32,8 @@ pub struct PulseShape {
     pub grad: Vec<[f64; 3]>,
     /// Frequency offset of the pulse at `field_t`, Hz; not in `re` and `im`.
     pub offset_hz: f64,
-    /// Phase offset of the event at `field_t`, radians; not in `re` and `im`.
+    /// Phase offset of the event at `field_t`, radians, with the sign of the file, that of `offset_hz`; not in
+    /// `re` and `im`. The players count its negative (`rf_adc::phase`).
     pub phase_rad: f64,
 }
 
@@ -167,7 +168,7 @@ pub fn pulses(s: &Sequence, field_t: f64, distinct: bool) -> Result<Vec<PulseSha
             gz_spread: gz.iter().fold(0.0, |m, g| m.max((g - mean).abs())),
             grad,
             offset_hz: frequency(r.offset, field_t),
-            phase_rad: phase_offset(r.offset, field_t),
+            phase_rad: file_phase(r.offset, field_t),
         });
     }
     Ok(out)

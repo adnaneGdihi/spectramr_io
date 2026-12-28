@@ -25,7 +25,6 @@ from spectramr_io.scanner_sequence import MAX_B_SPREAD, MAX_SURVIVAL, MAX_TRANSI
 from spectramr_io.tissue_maps import refuse_tensor
 
 __all__ = [
-    "check_scanner",
     "echo_amplitudes",
     "is_echo_train",
     "read_echo_train",
@@ -50,14 +49,6 @@ def _is_echo_train(seq: PulseqSequence) -> bool:
         if count > 1:
             return True
     return False
-
-
-def check_scanner(scanner: Any) -> None:
-    """Raise for what the closed form of a fast spin echo leaves out."""
-    wrong = [] if scanner.errors is None else scanner.errors.beyond_scan()
-    wrong += ["concomitant"] if scanner.concomitant else []
-    if wrong:
-        raise refuse(f"a fast spin echo takes no {', '.join(wrong)}; play_volume does")
 
 
 def read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
@@ -129,6 +120,7 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
     order = [r for s in taken for r in s["read"]]
     t_s = np.asarray(readouts[order[0]]["t_s"])
     lines, phases = [], []
+    counted = np.cumsum([p["excitation"] for p in pulses]) - 1
     for s in taken:
         q, exc = np.asarray(of(s["exc"], "q")), of(s["exc"], "phase_rad")
         for r in s["read"]:
@@ -172,6 +164,11 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
         "t_s": np.concatenate([np.asarray(readouts[r]["t_s"]) for r in order]),
         "dwell": float(readouts[order[0]]["dwell_s"]),
         "phase": np.asarray(phases),
+        # Of each line, its readout, its train and the excitation of that; the pulses of every train.
+        "readouts": np.asarray(order),
+        "shot": np.repeat(np.arange(len(taken)), etl),
+        "excitations": np.repeat(counted[[s["exc"] for s in taken]], etl),
+        "pulses": np.asarray([[s["exc"], *s["ref"]] for s in taken]),
         "first": next(i for i, s in enumerate(shots) if s["read"]),
         "b": max(b_echo),
         "b_echo": b_echo,
@@ -190,17 +187,19 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
     plus[0], z[0] = torch.sin(angle) * m, torch.cos(angle) * m
     regrown = 1.0 - e1
 
-    def half_spacing() -> None:
+    def half_spacing(to_pulse: bool) -> None:
         nonlocal plus, minus, z
         plus, minus, z = plus * e2, minus * e2, z * e1
         z[0] += regrown
-        # One dephasing order: F- down, F+ up, and F+(0) the F- that reaches order zero.
+        # One dephasing order: F- down, F+ up, and F+(0) the conjugate of the F- that reaches order zero.
+        # At an echo that comes from the excitation, along the axis of the pulses; at a pulse it comes
+        # from what was longitudinal, across it, and changes sign.
         minus = torch.cat([minus[1:], torch.zeros_like(minus[:1])])
-        plus = torch.cat([minus[:1], plus[:-1]])
+        plus = torch.cat([-minus[:1] if to_pulse else minus[:1], plus[:-1]])
 
     echoes = []
     for a in refocus:
-        half_spacing()
+        half_spacing(True)
         cos2, sin2 = torch.cos(0.5 * a) ** 2, torch.sin(0.5 * a) ** 2
         sin, cos = torch.sin(a), torch.cos(a)
         plus, minus, z = (
@@ -208,7 +207,7 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
             sin2 * plus + cos2 * minus - sin * z,
             0.5 * sin * (minus - plus) + cos * z,
         )
-        half_spacing()
+        half_spacing(False)
         echoes.append(plus[0])
     return torch.stack(echoes), z[0]
 

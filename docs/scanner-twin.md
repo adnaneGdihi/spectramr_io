@@ -39,10 +39,9 @@ abstract read). `snr_exponent=1.65` takes that power above 3 T; it is off by def
 
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
-refuses them by name. Not modelled by either:
-perfusion, flow. `scan` takes [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
-in `maps.diffusion`, `play` refuses them. Magnetisation transfer and exchange are in the
-saturation scans alone ([saturation-twin.md](saturation-twin.md)).
+refuses them by name. Both take [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
+in `maps.diffusion`. Magnetisation transfer, exchange, perfusion, moving blood and motion while a line is read are
+[`play(physics=)`](spin-physics.md); `scan` has none of them.
 
 ## Thick slices
 
@@ -132,8 +131,8 @@ Limits:
   electromagnetic solver there ([`solver_maps`](#maps-of-an-electromagnetic-solver-solver_maps) reads them), or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor). Magnetisation transfer and exchange
-  are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
+* Without `physics=` there is no perfusion, magnetisation transfer, exchange or motion within a readout; [spin-physics.md](spin-physics.md) has them.
+  Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
@@ -171,8 +170,20 @@ Limits:
   so are `slice_profile`, `method="tissues"`, flowing blood, and a `TransmitArray` under a moving object.
 * `slice_bins` (45) over `slice_extent` (3) slice thicknesses must resolve the turns of crushers and spoilers. With 15 bins a
   spoiler of 6 turns per slice left 2 % of the signal; with 45 bins under 0.2 %. A slice that the off-resonance moves out of the extent is lost.
-* The phases of the file enter with their sign reversed, so that a phase that rises follows a spin of positive frequency. The
-  hard pulses take them as written. A spoiled gradient echo then ends with the conjugate of its small residual phase; the size is the same.
+* The phases of the file, of RF pulses and of the receiver, enter with their sign reversed, in hard pulses as in full ones: a proton precesses
+  clockwise, so a phase that rises follows a spin of positive frequency, whose own phase falls in `out.signal`.
+  [`spectroscopy`](nuclei-and-spectra.md) keeps the sign of an NMR display, where a positive frequency is a rising phase. No function takes data
+  from one to the other; to compare them yourself, take the conjugate of the decay of each voxel, not of k-space, whose encoding has one sign in both.
+* Up to 0.1.1 hard pulses took those phases as written, so scans with RF spoiling differ from older ones. For a head of 64 x 64 at 1.5 T with patient B0,
+  TE 4 ms, at the smallest and the largest of flip 10, 25 and 60 degrees and TR 10 and 60 ms, in % of the rms and, after the stroke, of the peak:
+
+  | dummies | image magnitude | k-space magnitude |
+  |---|---|---|
+  | 2000 (TR 10 ms), 400 (TR 60 ms) | 0.6 to 3.4 / 1.2 to 9.6 | 1.1 to 10.3 / 0.4 to 8.3 |
+  | 100 | 0.6 to 33 / 1.6 to 37 | 1.4 to 22 / 0.4 to 43 |
+  | 4 | 0.8 to 42 / 2.2 to 79 | 2.9 to 36 / 0.5 to 13 |
+
+  Flip 60 with TR 10 ms moves images most. One tissue in one field keeps its magnitude at the centre of every line, at any offset, and only its phase changes.
 * An ADC phase shape is refused, and so is a frequency offset for an ADC of one sample.
 
 Cost on a V100 (128 x 128, 4 coils, 2 x 2 cells per voxel, graded B1 and B0): every bin is a run of its own, and no two cells
@@ -495,8 +506,8 @@ It assumes that no transverse magnetisation reaches the next excitation. A seque
 (the way for `scan`, which has no such argument), gives it the perfectly spoiled
 signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
 (add dummies), preparation pulses (but the inversion of a fast spin echo), several readouts and
-non-Cartesian lines are refused by name. Errors, motion and concomitant fields of a fast spin echo
-are refused too.
+non-Cartesian lines are refused by name. What the closed form of a fast spin echo takes and refuses is under
+[Fast spin echo](#fast-spin-echo).
 
 | Against the engine | Difference (relative L2) |
 |---|---|
@@ -601,11 +612,27 @@ k-space gives finer steps than the full scan.
 of the excitation and every refocusing angle, scaled by `b1_scale`, with stimulated echoes, T1 and
 T2 decay over the train, an optional inversion, and the steady state of the repetition. Each
 `(ky, kz)` line takes the amplitude of the echo that read it, so the blurring of the T2 decay is in
-the image. Longitudinal dephasing orders above zero do not carry over to the next repetition.
+the image. Longitudinal dephasing orders above zero do not carry over to the next repetition, which
+matters below 180 degrees when T1 is not short against TR. Against `play_volume` with ideal spoiling (4
+echoes 10 ms apart, T2 100 ms, uniform B1), the relative error of the k-space is:
+
+| Refocusing angle | TR = T1 / 3 | TR = T1 | TR = 3 T1 | TR = 5 T1 |
+| --- | --- | --- | --- | --- |
+| 180 degrees | 2e-7 | 2e-7 | 2e-7 | 2e-7 |
+| 150 degrees | 3e-3 | 7e-4 | 1e-5 | 6e-7 |
+| 120 degrees | 6e-2 | 1.5e-2 | 3e-4 | 7e-6 |
+| 90 degrees | 9e-2 | 2e-2 | 4e-4 | 2e-5 |
+
+Use `play_volume` instead of `scan_volume` below about 150 degrees, by the angle or by `b1_scale`, when TR is shorter than
+three times the longest T1 that matters.
+
 `b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
-breathing or beating patient (`scan_moving_volume`) apply. Refused by name: rigid motion, gradient
-delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fields, all of which
-`play_volume` serves. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
+breathing or beating patient (`scan_moving_volume`) apply. So do rigid motion from train to train, gradient delays and
+eddy currents (`scanner_echo_lines`): what a gradient error leaves between two refocusing pulses gives every pathway of a cell
+a phase of its own, and each shot is taken at its own steady state. Against `play_volume` (180 degrees, 4 echoes) the k-space
+is within 1e-3 for each of them and all three together, where leaving them out costs 0.09 to 0.35. Refused by name: gradient nonlinearity,
+a slab profile, concomitant fields, and motion within a train (the `physics=` option), all of which `play_volume` serves, and `eddy_cross`, `eddy_b0` and
+`field_drift`, which no scan serves for a train. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
 partition.
 
 The default view order of `sequence_library`'s train: lines are ranked by their distance from the centre of

@@ -57,13 +57,15 @@ class Factor:
     """``F`` of a scan. ``k`` ``(line, sample, 3)`` cycles/m as played; ``poses`` is ``None`` or
     ``(R (P, 3, 3), d (P, 3) m, pose of each line, fields(where, cells) -> (b0, amplitude, coils))``;
     ``bend(where)`` the displacement of a nonlinear gradient (m); ``maxwell`` the dict of
-    ``sequence_lines`` with ``larmor_hz`` and ``axis``."""
+    ``sequence_lines`` with ``larmor_hz`` and ``axis``. With ``trains(lines, where, tissue, b1)``, the complex echoes
+    ``(line, n)``, the amplitude of a cell is its transmit scale."""
 
     def __init__(
-        self, k: Any, t_s: Any, dephasing_s: Any, *, poses: Any, bend: Any, maxwell: Any
-    ) -> None:
+        self, k: Any, t_s: Any, dephasing_s: Any, *, poses: Any, bend: Any, maxwell: Any,
+        trains: Any = None,
+    ) -> None:  # fmt: skip
         self.k, self.t_s, self.dephasing_s = k, t_s, dephasing_s
-        self.poses, self.bend, self.maxwell = poses, bend, maxwell
+        self.poses, self.bend, self.maxwell, self.trains = poses, bend, maxwell, trains
 
     def at(
         self, lines: Any, samples: Any, cells: Cells, *, exact: bool = False, apart: bool = False
@@ -96,8 +98,11 @@ class Factor:
         size, angle = torch.exp(-rate), -2.0 * math.pi * (turns - turns.round())
         if not exact:
             size, angle = size.float(), angle.float()
-        size = size * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
+        if self.trains is None:
+            size = size * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
         out = torch.polar(size.expand_as(angle).contiguous(), angle)
+        if self.trains is not None:
+            out = out * self.trains(lines, where, cells.tissue, amplitude)[:, None].to(out.dtype)
         if apart:
             return out, coils
         return out[:, :, None] if coils is None else out[:, :, None] * coils[:, None]

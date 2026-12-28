@@ -28,12 +28,13 @@ truth = fibre_truth(maps, micro)     # directions, fractions, FA, MD, MK
   with walls that nothing passes, at the diffusivity that Gaussian phase gives for the pulse
   timing `timing=(delta_ms, Delta_ms)` (`restricted_diffusion`). It holds for that timing only and where the phase is Gaussian: small
   radii or weak gradients.
-* **`play`** takes no tensor and refuses these maps by name. `fibre_adc(maps, b_tensor, micro)` gives the apparent
-  diffusivity at one b-tensor for it, exact at that b-tensor alone.
+* **`play`** takes the tensor of one pool in `maps.diffusion`, and all pools at once as [`fibre_compartments`](spin-physics.md#pools).
+  `fibre_adc(maps, b_tensor, micro)` gives the apparent diffusivity at one b-tensor, exact at that b-tensor alone.
 
 A scan costs one scan per pool: 11 ms for six pools against 2 ms for the plain maps (128 x 128, 4 coils, V100).
 
-Not modelled: exchange between the pools, dispersion within a population, T1 and T2 that differ between them. Apply
+Not in the pools of `scan`: exchange between them, dispersion within a population, T1 and T2 that differ;
+[`play(physics=)`](spin-physics.md) has these. Apply
 `fibre_pools` last: the operations on slices refuse its pools.
 
 ## More of an anatomy (`PatientSpec.details`)

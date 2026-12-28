@@ -367,8 +367,8 @@ fn sequence_adc_offsets(seq: &Bound<'_, PySeq>, field_t: f64) -> Vec<f64> {
 }
 
 /// Every RF pulse of `seq` with its samples and the gradients under it; `field_t` scales the ppm
-/// part of its offsets. `distinct` gives the first pulse of each set of samples alone (`wave` of
-/// `sequence_pulse_events`).
+/// part of its offsets, whose `offset_hz` and `phase_rad` have the sign of the file. `distinct` gives
+/// the first pulse of each set of samples alone (`wave` of `sequence_pulse_events`).
 #[pyfunction]
 #[pyo3(signature = (seq, field_t=0.0, distinct=false))]
 fn sequence_pulses<'py>(

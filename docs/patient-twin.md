@@ -627,9 +627,9 @@ twice the mean, as in a round vessel) or `plug`.
   loses the share `1 - |sinc|`.
 
 The blood is run a second time on its own, so a scan with flow costs about one more play of the blood
-cells. Not modelled: the history that earlier repetitions leave in moving
-transverse magnetisation (so balanced and fast spin echo are approximations), a preparation pulse before a
-gradient echo (refused), vessels in plane beyond one direction (see the velocity per cell below),
+cells. Not in these factors: the history that earlier repetitions leave in moving
+transverse magnetisation (so balanced and fast spin echo are approximations) and a preparation pulse before a
+gradient echo (refused); [`physics=SpinPhysics(flow=FlowHistory())`](spin-physics.md#blood-and-motion) follows both. Not modelled: vessels in plane beyond one direction (see the velocity per cell below),
 turbulence. A 3-D acquisition takes the flow of a slab instead (below).
 Checked: inflow against 4000 spins followed one by one (2e-3 relative), the moment of a pair of gradient
 lobes against area times distance (1e-6), the laminar loss against its closed form (2e-3).
