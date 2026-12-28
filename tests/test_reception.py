@@ -10,9 +10,11 @@ from _error_problems import blob_maps, gradient_lines
 from _twin_helpers import sequence, uniform_maps
 from spectramr_io import _native
 from spectramr_io.digitiser import Digitiser, digitise
-from spectramr_io.reception import covariance_factor
+from spectramr_io.full_pulses import FullPulses
+from spectramr_io.reception import covariance_factor, refuse
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, play, scan
 from spectramr_io.scanner_volume import play_volume
+from spectramr_io.sequence_library import parsed_sequence
 
 N = 16
 COVARIANCE = [[1.2, [0.3, 0.2], 0.0], [[0.3, -0.2], 0.9, -0.25], [0.0, -0.25, 0.9]]
@@ -107,11 +109,41 @@ def test_a_covariance_that_is_none_is_refused(rows, words):
 def test_scans_that_leave_it_out_refuse_by_name():
     with pytest.raises(ValueError, match="square"):
         replace(BASE, coil_coupling=[[1, 0]])
-    with pytest.raises(ValueError, match="noise_covariance: served by"):
-        play_volume(
-            gradient_lines(N), [blob_maps(N)], replace(BASE, noise_covariance=COVARIANCE),
-            matrix=(1, N, N), slab_mm=5.0, noise_seed=None,
+    with pytest.raises(ValueError, match="noise_covariance: served by scan, play, play_volume"):
+        refuse(replace(BASE, noise_covariance=COVARIANCE))
+
+
+def _volume(scanner, seed, seq=None, device="cpu", **kw):
+    maps = _on(blob_maps(N), device)
+    return play_volume(
+        seq or gradient_lines(N), [maps], scanner, matrix=(1, N, N), slab_mm=5.0, noise_seed=seed, **kw
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("full", [False, True])
+def test_a_played_volume_has_the_covariance_asked_for(full, device):
+    kw, seq = {}, None
+    if full:  # the offset of the readout comes ahead of the noise then
+        kw = {"pulses": FullPulses()}
+        seq = parsed_sequence(
+            "gradient_echo", matrix=(N, N), fov_mm=(224.0, 224.0), slice_mm=5.0, tr_ms=20.0,
+            te_ms=6.0, flip_deg=20.0, dummies=0, read_offset_mm=20.0,
         )  # fmt: skip
+    unit = replace(BASE, noise_covariance=np.eye(3).tolist())
+    plain = _volume(BASE, 5, seq, device, **kw)
+    assert plain.reception is None
+    if not full:
+        assert torch.equal(_volume(unit, 5, seq, device).signal, plain.signal)
+    scanner = replace(BASE, noise_covariance=COVARIANCE)
+    quiet = _volume(scanner, None, seq, device, **kw)
+    assert torch.equal(quiet.signal, _volume(BASE, None, seq, device, **kw).signal)
+    noise = [_volume(scanner, s, seq, device, **kw).signal - quiet.signal for s in range(32)]
+    level = torch.as_tensor(np.repeat(quiet.noise_std, quiet.samples), device=quiet.signal.device)
+    n = torch.cat([v / level for v in noise], 1).to(torch.complex128)
+    got = (n @ n.mH / n.shape[1] / 2).cpu().numpy()
+    factor = covariance_factor(COVARIANCE)
+    np.testing.assert_allclose(got, factor @ factor.conj().T, atol=5 * 1.2 / n.shape[1] ** 0.5)
 
 
 @pytest.mark.parametrize("field", [0.05, 3.0, 7.0, 9.4])

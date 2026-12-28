@@ -22,6 +22,7 @@ from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.full_pulses import FullPulses, PulseStack, demodulated, refuse_beside, selective
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.reception import with_reception
 from spectramr_io.tissue_maps import Slab, t2_prime_of
 
 __all__ = ["play_flows", "play_slice", "play_volume", "slab_layout"]
@@ -361,6 +362,7 @@ def slab_layout(
     return layers, per, voxel, z, scales
 
 
+@with_reception("signal")
 @with_fat_pulse("signal")
 def play_volume(
     seq: PulseqSequence,
