@@ -19,7 +19,8 @@ class Radiotherapy:
     :math:`\exp(-\alpha d - \beta d^2)` of the cells (linear-quadratic, a log-kill per fraction).
 
     60 Gy in 30 fractions: Stupp et al. 2005 (doi:10.1056/NEJMoa043330). ``alpha_beta_gy`` 10:
-    Rockne et al. 2009 (doi:10.1007/s00285-008-0219-6). ``alpha_per_gy`` is an assumption.
+    Rockne et al. 2009 (doi:10.1007/s00285-008-0219-6). ``alpha_per_gy`` is an assumption, and so is
+    ``clearance_days``, the time constant with which dead cells leave; 0 takes them away at once.
     """
 
     start_day: float = 0.0
@@ -28,6 +29,7 @@ class Radiotherapy:
     per_week: int = 5
     alpha_per_gy: float = 0.03
     alpha_beta_gy: float = 10.0
+    clearance_days: float = 60.0
 
     def __post_init__(self) -> None:
         positive = (self.dose_gy, self.alpha_per_gy, self.alpha_beta_gy)
@@ -35,6 +37,10 @@ class Radiotherapy:
             raise ValueError(f"radiotherapy: invalid schedule {self}")
         if not all(math.isfinite(v) and v > 0 for v in positive):
             raise ValueError(f"radiotherapy: dose, alpha and alpha/beta must be positive: {self}")
+        if not (math.isfinite(self.clearance_days) and self.clearance_days >= 0):
+            raise ValueError(
+                f"radiotherapy: clearance_days must be finite and not negative: {self}"
+            )
 
     @property
     def survival(self) -> float:

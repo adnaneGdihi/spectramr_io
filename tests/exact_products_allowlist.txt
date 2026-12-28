@@ -87,3 +87,4 @@ vessel_path.py::_frame 1 NumPy
 vessel_path.py::_held 1 no single precision seen in the tests
 vessel_path.py::cells_across 1 no single precision seen in the tests
 vessel_waves.py::rows 1 NumPy
+volume_flow.py::VolumeFlow.through_cm_s 1 double precision
