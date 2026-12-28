@@ -1226,7 +1226,7 @@ crates/spectramr_io/src/patient/fetus.rs,156,cpu,impl,R-TWIN-003,A pregnancy wit
 crates/spectramr_io/src/patient/heart.rs,296,cpu,impl,R-TWIN-003,Short-axis heart and infarct
 crates/spectramr_io/src/patient/height.rs,59,cpu,impl,R-TWIN-003,The drawn height of a head
 crates/spectramr_io/src/patient/knee.rs,176,cpu,impl,R-TWIN-003,The analytic knee
-crates/spectramr_io/src/patient/lumbar.rs,291,cpu,impl,R-TWIN-003,"The analytic lumbar spine, disc degeneration and herniation"
+crates/spectramr_io/src/patient/lumbar.rs,295,cpu,impl,R-TWIN-003,"The analytic lumbar spine, disc degeneration and herniation"
 crates/spectramr_io/src/patient/mod.rs,333,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/neck.rs,127,cpu,impl,R-TWIN-003,The analytic neck and its vessels

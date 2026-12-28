@@ -1030,7 +1030,6 @@ the function all slices of a patient together, before a contrast agent changes t
 | cartilage | - | 26.7 | 10.1038/s41598-020-72299-7, patella of 18 people |
 | prostate, peripheral, transition, cancer | - | 35.9, 46.2, 38.5 | 10.1259/bjr.20210461, 145 patients |
 | liver lesion | 42.9 | - | 10.1371/journal.pone.0091751, 79 carcinomas |
-| tendon | - | 14.8 | 10.1177/02841851231222812, supraspinatus of 23 people, ultrashort echo times (abstract read) |
 
 Outside the brain a value holds at its fields and between them, not beyond. Tissue without one (fat, marrow,
 meniscus, blood, cerebellum, bowel, fluids, and all tissue of the breast, spine, neck and pregnancy that no row names) has an ASSUMPTION, linear in the field: 3 1/s at 3 T, 4 in the
@@ -1291,7 +1290,7 @@ For the breast, spine, neck, shoulder, pancreas and pregnancy (3 T, ms; *assumpt
 | nucleus, annulus of a disc | *1500*, *900* | 138.4, *45* | [52], grade I, median |
 | cord, white and grey matter | 876, 973 | 73, 76 | [53], cervical |
 | thyroid | 778 | *70* | [54], healthy people |
-| tendon | *700* | *20* | T2* only |
+| tendon | *700* | *20* | - |
 | pancreas, myometrium | 725, 1514 | 43, 79 | [48] |
 | placenta | 1825 | 60 | [55], 24 to 37 weeks |
 | fetal white, grey matter | *2400*, *2000* | 215, 146 | [56], 23 to 37 weeks; the grey is the deep grey, taken for the cortex too |

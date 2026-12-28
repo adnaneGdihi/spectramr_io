@@ -49,7 +49,7 @@ _PROSTATE = "10.1259/bjr.20210461"
 #: Kidney: 17 people, smallest voxel, 13.04 and 19.22, 16.47 and 28.27 1/s. Spleen: 7 people. Muscle: the
 #: calf, mean of three muscles of 22 people. Cartilage: patella, 18 people. Prostate: benign tissue of 145
 #: patients, 27.83 and 21.66 1/s, and their cancers, 25.95 1/s. Liver lesion: 79 hepatocellular
-#: carcinomas, 23.32 1/s. Tendon: end of the supraspinatus of 23 people, ultrashort echo times.
+#: carcinomas, 23.32 1/s.
 T2_STAR = {
     "myocardium": {1.5: (42.7, _STOREY), 3.0: (33.3, _STOREY)},
     "liver": {1.5: (25.5, _STOREY), 3.0: (14.5, _STOREY)},
@@ -63,7 +63,6 @@ T2_STAR = {
     "prostate_transition": {3.0: (46.2, _PROSTATE)},
     "prostate_cancer": {3.0: (38.5, _PROSTATE)},
     "liver_lesion": {1.5: (42.9, "10.1371/journal.pone.0091751")},
-    "tendon": {3.0: (14.8, "10.1177/02841851231222812")},
 }
 _BRAIN = ("cortical_grey", "deep_grey", "white_matter")
 #: Of no matter to an echo: they hold no water, or it is gone in a millisecond.

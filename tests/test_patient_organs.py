@@ -183,12 +183,10 @@ def test_a_scan_holds_the_signal_of_every_tissue(anatomy):
     assert float(got.kspace[0, 16, 16].abs()) == pytest.approx(want, rel=1e-4)
 
 
-def test_dephasing_takes_the_tendon_as_measured_and_marks_the_rest():
+def test_dephasing_of_these_tissues_is_marked_as_assumed():
     notes = with_r2_prime(render(of("shoulder", 1, "cuff_tear"))).record["r2_prime"]["tissues"]
-    assert (notes["tendon"]["value"], notes["tendon"]["status"]) == (14.8, "measured")
+    assert notes["tendon"]["status"] == "assumption"
     assert notes["cuff_tear"]["grew_in"] == "fluid"
-    notes = with_r2_prime(render(of("fetus", 1))).record["r2_prime"]["tissues"]
-    assert notes["placenta"]["status"] == "assumption"
     with pytest.raises(ValueError, match="no T2. was measured at 3.0 T for .*placenta"):
         with_r2_prime(render(of("fetus", 1)), "measured")
 
