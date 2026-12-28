@@ -172,9 +172,10 @@ class _Player:
                 now = self.on(np.flatnonzero(rank == turn))
                 next_[dst[now], to[now]] += x[now]
         next_[0, _Z] += m.between(self._free(i)[1])[2][part.of].mT.to(next_.dtype)
-        if part.label is not None and not part.label.control:
-            if (came := m.delivered(self.starts[i], dt, part.label)) is not None:
-                next_[0, _Z] += came[part.of].mT.to(next_.dtype)
+        label = part.label
+        came = None if label is None or label.control else m.delivered(self.starts[i], dt, label)
+        if came is not None:
+            next_[0, _Z] += came[part.of].mT.to(next_.dtype)
         next_[0, _B] = next_[0, 0]  # the zero state is its own mirror
         return next_
 
