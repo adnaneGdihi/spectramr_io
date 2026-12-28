@@ -32,7 +32,7 @@ crates/spectramr_io/src/kernels/saturation/tests.rs,278,cpu,test-support,R-TWIN-
 crates/spectramr_io/src/kernels/saturation/tests_action.rs,156,cpu,test-support,R-TWIN-021,Acting on states against the matrices
 crates/spectramr_io/src/kernels/saturation/tests_lineshape.rs,36,cpu,test-support,R-TWIN-021,Tests of the bound pool lineshapes
 crates/spectramr_io/src/kernels/scanner_twin/coils.rs,61,cpu,impl,R-TWIN-001,Coil sensitivities of the scanner
-crates/spectramr_io/src/kernels/scanner_twin/kspace.rs,147,cpu,impl,R-TWIN-001,The k-space sums
+crates/spectramr_io/src/kernels/scanner_twin/kspace.rs,148,cpu,impl,R-TWIN-001,The k-space sums
 crates/spectramr_io/src/kernels/scanner_twin/mod.rs,144,cpu,owner,R-TWIN-001,Spin-echo scan in closed form
 crates/spectramr_io/src/kernels/scanner_twin/noise.rs,31,cpu,impl,R-TWIN-001,Receiver noise
 crates/spectramr_io/src/kernels/scanner_twin/plan.rs,227,cpu,impl,R-TWIN-001,The host-side reading of a timeline
@@ -45,7 +45,7 @@ crates/spectramr_io/src/kernels/sequence/graph/tests.rs,250,cpu,test-support,R-T
 crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers that differ in their flip angles alone played in one run
 crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
-crates/spectramr_io/src/kernels/sequence/propagate.rs,309,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
+crates/spectramr_io/src/kernels/sequence/propagate.rs,312,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
 crates/spectramr_io/src/kernels/sequence/readout.rs,177,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
 crates/spectramr_io/src/kernels/sequence/tests.rs,435,cpu,test-support,R-TWIN-002,Unit tests
 crates/spectramr_io/src/patient/abdomen.rs,165,cpu,impl,R-TWIN-003,Abdomen and its liver pathologies
@@ -129,7 +129,7 @@ python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey n
 python/spectramr_io/chamber_flow.py,148,py,impl,R-TWIN-007,Blood of the ventricles and muscle of their wall moved by their volume
 python/spectramr_io/cine.py,310,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
 python/spectramr_io/cine_errors.py,72,py,impl,R-TWIN-007,What a cine is off for what its lines forget
-python/spectramr_io/cine_inflow.py,458,py,impl,R-TWIN-007,Fresh blood and muscle in the slice of a cine
+python/spectramr_io/cine_inflow.py,459,py,impl,R-TWIN-007,Fresh blood and muscle in the slice of a cine
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
@@ -138,7 +138,7 @@ python/spectramr_io/demographics.py,109,py,impl,R-TWIN-003,Size of a brain and f
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
 python/spectramr_io/disease_interaction.py,124,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
-python/spectramr_io/fat_pulse.py,211,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
+python/spectramr_io/fat_pulse.py,210,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/fat_spectrum.py,136,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
 python/spectramr_io/fibre_layout.py,128,py,impl,R-TWIN-013,Directions of the fibre populations of a brain
 python/spectramr_io/first_pass.py,226,py,impl,R-TWIN-013,First pass of a contrast bolus through a brain
@@ -168,13 +168,13 @@ python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image 
 python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
 python/spectramr_io/metal_implant.py,176,py,impl,R-TWIN-008,"Void, dipole field and dephasing of a metal implant in tissue maps"
 python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over time
-python/spectramr_io/net_volume.py,211,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
+python/spectramr_io/net_volume.py,232,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,117,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
-python/spectramr_io/patient_susceptibility.py,339,py,owner,R-TWIN-008,Field of the gas in a patient
+python/spectramr_io/patient_susceptibility.py,340,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,124,py,impl,R-TWIN-015,Treatments of a simulated tumour course
 python/spectramr_io/patient_twin.py,327,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,53,py,impl,R-TWIN-003,A virtual patient as a stack of slices
@@ -190,54 +190,54 @@ python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and mul
 python/spectramr_io/rhythm_draws.py,152,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
 python/spectramr_io/running_errors.py,121,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
 python/spectramr_io/running_order.py,235,py,impl,R-TWIN-002,The lines of a balanced scan in the order it plays them
-python/spectramr_io/running_slice.py,271,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
+python/spectramr_io/running_slice.py,272,py,impl,R-TWIN-002,The cells and coherences of a slice in a running scan
 python/spectramr_io/saturation_check.py,205,py,impl,R-TWIN-021,Refusals of a saturation scan without solving it
 python/spectramr_io/saturation_entries.py,56,py,glue,R-TWIN-021,Entries of the saturation op
 python/spectramr_io/saturation_protocol.py,106,py,impl,R-TWIN-021,Saturation train and readout of a saturation scan
 python/spectramr_io/saturation_scan.py,208,py,owner,R-TWIN-021,Magnetisation transfer and CEST scans of the twin
-python/spectramr_io/scanner_at_rest.py,189,py,impl,R-TWIN-001,Closed-form k-space of layers at rest for one sequence or all encodings of a protocol
+python/spectramr_io/scanner_at_rest.py,190,py,impl,R-TWIN-001,Closed-form k-space of layers at rest for one sequence or all encodings of a protocol
 python/spectramr_io/scanner_closed.py,251,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,278,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,95,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
 python/spectramr_io/scanner_entries.py,142,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,321,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,181,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
-python/spectramr_io/scanner_fields.py,314,py,owner,R-TWIN-011,Fields of a scanner on an object grid
+python/spectramr_io/scanner_fields.py,316,py,owner,R-TWIN-011,Fields of a scanner on an object grid
 python/spectramr_io/scanner_flow.py,497,py,impl,R-TWIN-016,What flowing blood changes in the samples of a volume scan
 python/spectramr_io/scanner_gradients.py,74,py,impl,R-TWIN-010,Nonlinear gradient coils
-python/spectramr_io/scanner_lines.py,330,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
+python/spectramr_io/scanner_lines.py,331,py,impl,R-TWIN-001,The closed form of a volume with scanner errors or motion or concomitant fields
 python/spectramr_io/scanner_running.py,270,py,impl,R-TWIN-002,"The lines of a scan that runs on, for many states of a slice"
 python/spectramr_io/scanner_sequence.py,213,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
 python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
 python/spectramr_io/scanner_steady.py,250,py,impl,R-TWIN-002,The steady state of one repetition and the way to it
 python/spectramr_io/scanner_twin.py,427,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,453,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
-python/spectramr_io/sequence_blocks.py,317,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,318,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_echo_planar.py,43,py,impl,R-TWIN-040,Pulseq writer of a spin-echo planar train
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,314,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
 python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
 python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
-python/spectramr_io/sequence_safety.py,177,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
+python/spectramr_io/sequence_safety.py,179,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
 python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/stroke_course.py,142,py,impl,R-TWIN-015,"An infarct over time: values, size, swelling and tissue loss"
 python/spectramr_io/tissue_fibres.py,267,py,impl,R-TWIN-013,"Pools of a voxel with diffusion tensors: crossing fibres, kurtosis, restriction"
-python/spectramr_io/tissue_flow.py,149,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
-python/spectramr_io/tissue_maps.py,195,py,impl,R-TWIN-013,The object a scanner images
-python/spectramr_io/tissue_micro.py,184,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
+python/spectramr_io/tissue_flow.py,154,py,impl,R-TWIN-013,Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL)
+python/spectramr_io/tissue_maps.py,197,py,impl,R-TWIN-013,The object a scanner images
+python/spectramr_io/tissue_micro.py,192,py,impl,R-TWIN-013,What a voxel holds beyond its scalar values
 python/spectramr_io/tissue_ops.py,219,py,impl,R-TWIN-013,"Operations on tissue maps of one slice (y, x) or of a stack of slices (z, y, x)"
 python/spectramr_io/tissue_pools.py,281,py,impl,R-TWIN-021,Exchanging and bound proton pools of tissue
 python/spectramr_io/tissue_susceptibility.py,138,py,owner,R-TWIN-063,"The field that blood, calcium and iron make around themselves"
 python/spectramr_io/tumour_course.py,209,py,impl,R-TWIN-015,"A tumour over time: living cells, dead ones, surgery and the mass effect"
 python/spectramr_io/tumour_growth.py,293,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/tumour_start.py,72,py,impl,R-TWIN-015,The cell density of a tumour that the maps already hold
-python/spectramr_io/turbulence.py,167,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
-python/spectramr_io/vessel_anatomy.py,307,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
+python/spectramr_io/turbulence.py,172,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
+python/spectramr_io/vessel_anatomy.py,338,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
-python/spectramr_io/vessel_net.py,566,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
-python/spectramr_io/vessel_path.py,350,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_volume.py,425,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/vessel_wall.py,432,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
-python/spectramr_io/volume_flow.py,543,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
+python/spectramr_io/vessel_net.py,603,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_path.py,352,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
+python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
+python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
+python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves

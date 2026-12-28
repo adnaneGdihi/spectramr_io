@@ -16,6 +16,18 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
 - `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
   A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
+- Changed: `add_aortic_branches` has coeliac and superior mesenteric arteries, and its side branches have flatter waveforms of their own, from
+  measured resistive indices. The peak speed in the renal arteries is 141 cm/s instead of 340 (measured: 49 to 150) and their flow
+  450 ml/min each instead of 830. **Scans of `add_aortic_branches` change**; other nets keep their bits.
+- `VesselNet(waves=)` gives the free ends of a net waveforms of their own; the flow adds up at every fork in every frame.
+- `flow_import`: a velocity field of the user's, from a flow simulation or a 4-D flow scan, in the layers of a patient, with its divergence reported.
+- `vessel_flow(swirl=Swirl(vessel, share))`: helical flow without divergence, off by default.
+- `nuclei` and `sodium`: sodium-23 images of a patient through `scan` and `play`, with its concentration and two T2 per tissue; the gyromagnetic ratio has one owner per
+  language. Scans of protons keep their bits.
+- `spectroscopy`, `metabolites`, `spin_systems`: PRESS spectra of one voxel or an image, with J coupling, residual water, scalp fat and the field of the patient; `phosphorus`: 31P spectra of the brain at 7 T.
+- `t1rho`: spin-lock contrast in closed form with errors of B0 and B1+.
+- `published_values`: measured T1, T2, density and ADC in the place of assumptions with `with_published(maps)`, and published tables for `ivim`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+  `diffusion_tensor(anisotropy=)`. Defaults keep their bits.
 - Fixed: a tumour that the maps hold shrank for two weeks in an untreated `course`, and small ones lost their necrotic core, since
   the course started from a density with a step at the edge. It starts now from one that agrees with the labels, and no
   compartment recedes unless a treatment kills it. **Every course of a held tumour changes**; one from a seed keeps its bits

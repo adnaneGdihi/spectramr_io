@@ -29,6 +29,10 @@ pub mod synth;
 pub mod wavelet;
 pub mod window;
 
+/// Gyromagnetic ratio of protons over two pi, MHz/T. The CUDA sources repeat it, and `spectramr_io.nuclei` holds it for
+/// Python; `tests/test_nuclei.py` compares the three.
+pub const GAMMA_MHZ_T: f64 = 42.577;
+
 #[cfg(test)]
 mod tests_bloch;
 #[cfg(test)]

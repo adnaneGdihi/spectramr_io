@@ -712,7 +712,7 @@ beat to show and refuses such a rhythm; a volume over real beats takes it with `
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
 4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: the longer way
-round the outside of a bend, secondary flow.
+round the outside of a bend, secondary flow (`swirl=` below adds a helical part of a chosen size).
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
 | --- | --- |
@@ -743,15 +743,20 @@ union of the tubes, so that the crotch of a fork is rounded (`fillet`), and a st
 truly. The velocity is that of a pressure with `k = R^2 - r^2` as mobility: Poiseuille's parabola in a straight tube, and
 in a loop the division by `L / R^4`. Not modelled there: inertia, so no separation or helical flow behind a fork. It is
 solved for the flux through each face of the grid, over the whole net, also outside the slab; blood is followed through these
-faces cell by cell. The speed of the table is that on the axis of the first part with a free start, and one
-waveform holds for the whole net: the shares do not change over the beat, and an aorta that turns round
-below the kidneys but not above them is not possible. `paint_nets` paints nets of your own; a slice through
+faces cell by cell. The speed of the table is that on the axis of the first part with a free start. `paint_nets` paints nets of your own; a slice through
 one shows the layer that the slab would.
+
+One waveform holds for the whole net, unless `VesselNet(waves={end: Vessel(...)})` gives free ends one of their own. Only
+its shape counts, `outflow` stays the share of the mean flow, and the ends without one take what the others leave, so that the flow
+adds up at every fork in every frame. The velocity is then `sum_g p_g(t) u_g(x)` over the groups of ends with one waveform. Each cell keeps the direction
+of its mean flow, and cells whose shares agree within 1 / 16 have one waveform; `record["nets"][name]["waves"]` has their number
+and `rms_left_out`, the root mean square velocity that this leaves out in the worst frame over that of the mean flow (0.06 for the
+aorta: at the forks). Blood may turn round in one branch and not in another.
 
 | Net | From | Assumed |
 | --- | --- | --- |
 | `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people; the middle cerebral from CT angiography), shares of the flow, carotid flow and its waveform | the course of each artery |
-| `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
+| `aorta`: with coeliac, mesenteric, renal and common iliac arteries, in place of the drawn aorta | diameters of coeliac, mesenteric and iliac arteries, angle of the fork, length of the aorta, resistive indices | the course of the side arteries, the 5.5 mm of the renal ones, the shares of the flow (those of a published model of the circulation) |
 | `carotid_left`, `carotid_right`: `add_carotid_bifurcations(neck, seed=7)`, in place of the drawn arteries; `carotid_net` alone (`common_carotid`) for layers of your own | diameters, their ratios, both angles, shares | no bulb; in the neck the plane of the fork, the internal branch behind the external one |
 
 The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
@@ -764,13 +769,21 @@ mean, fix the speed of every branch by its share of the flow and its calibre (me
 | --- | --- | --- |
 | middle cerebral | 169 ml/min, 124 cm/s | 21 % of 717 ml/min; 73 to 75 cm/s in 4-D flow at 3 T, 77 to 83 in Doppler (doi:10.3390/diagnostics12010023) |
 | aorta at the start of the net | 2.6 l/min, 100 cm/s | 2.3 +- 0.4 l/min (doi:10.1016/S0021-9150(03)00099-6), 102 cm/s |
-| aorta below the kidneys | 0.94 l/min, 36 cm/s | 0.9 +- 0.3 l/min |
-| renal | 830 ml/min, 340 cm/s | 365 to 717 ml/min per kidney (doi:10.1007/s10334-019-00772-0), 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+| aorta below the kidneys | 0.51 l/min | 0.9 +- 0.3 l/min |
+| renal | 450 ml/min, 141 cm/s | 413 +- 122 ml/min (doi:10.1186/s12968-014-0105-x), 365 to 717 (doi:10.1007/s10334-019-00772-0) per kidney; 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+| coeliac | 550 ml/min, 106 cm/s | 100 to 237 cm/s (doi:10.1016/j.jus.2010.09.002) |
+| superior mesenteric | 630 ml/min, 124 cm/s | 380 to 640 ml/min, 124 to 218 cm/s (the same) |
 
 Carotids and basilar bring 92 % of the flow to the brain, and the arteries behind them take 82 % (the rest leaves by branches
-that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The renal
-arteries are **about 4 times too fast**: the kidneys get the blood of the missing coeliac and mesenteric arteries too, and have
-the steep pulse of the aorta (peak 2.9 times the mean), where theirs is flatter. Their speeds are no reference for a renal scan; `seed` spreads them from 250 to 490 cm/s.
+that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The side
+arteries of the aorta have flatter waveforms than the aorta, from their resistive indices: 0.71 in the kidneys (ten people,
+doi:10.1186/s12968-014-0105-x), and 0.74 and 0.825, the middles of the published ranges, in the coeliac and the mesenteric artery. 
+
+The renal speed, 141 cm/s, is **still above the measured mean of 85 cm/s**, though inside the measured range of 49 to 150. The flow is not the reason: 450 ml/min
+is 9 % above the 413 measured. Two assumptions are: the assumed calibre of 5.5 mm, as the speed goes with one over the square of the diameter, and
+Poiseuille's parabola, whose axis runs at twice the mean, where a short artery near the aorta has a flatter profile. A `plug` profile would halve
+the speed on the axis for the same flow. `seed` spreads the renal speed further, from 106 to 153 cm/s in two draws. What is left
+for the legs is too little: the measured flows of the organs add to more than the measured loss of the aorta.
 
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
@@ -790,7 +803,45 @@ follow the breath, the ends of the renal arteries do not.
 | the way of the blood through a fork against points walked in small steps | within 0.5 % |
 
 `vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
-its cells cost.
+its cells cost. The waveforms of the branches make it 2.0 s instead of 1.3 s for the aorta in 48 layers on 7 CPU cores.
+
+### Blood that turns about its vessel (`vessel_swirl`)
+
+`vessel_flow(layers, swirl=Swirl("aorta", 0.3))` adds the speed `c (r / R) v_s(r)` round the axis of one vessel without branches, `v_s` the speed
+along it; `share` is the largest of it over the speed on the axis, positive for a right-handed screw along the flow. It does not depend
+on the angle, so it has no divergence, and the volume flow stays. Its size and form are **assumptions**, no pressure drives it, and the inflow is
+that of the straight flow: blood turns in its own layer. In a vessel that the anatomy draws, the axis is the middle of its
+cells in each layer. Refused for a net. Without `swirl` nothing changes.
+
+### A flow field of your own (`flow_import`)
+
+```python
+from spectramr_io.flow_import import FlowField, acquire_imported, place_flow
+
+given = FlowField(velocity_cm_s, spacing_mm=(1.0, 1.0, 1.0), first_mm=(-20.0, -20.0, -40.0), shift_mm=(9.0, 18.0, 0.0))
+layers, flow = place_flow(layers, given, frames=16, heartbeat=Heartbeat(900.0))
+flow.record["divergence"]                       # {"given": {...}, "resampled": {...}}
+data = acquire_imported(layers, scanner, flow, noise_seed=1, matrix=(16, 64, 64), slab_mm=48.0, venc_cm_s=150.0, ...)
+maps = replace(layers[5], flow=flow.slice(layers[5], 5))   # one slice, for play
+```
+
+`velocity_cm_s` `(T, 3, nz, ny, nx)` is a velocity from a simulation or a 4-D flow scan at `T` even steps over a beat; `lumen` says where the
+vessel is (default: where anything moves), `rotation` and `shift_mm` where the grid lies in the patient. The lumen is painted as blood, the field
+resampled (trilinear among voxels of the lumen, linear in time, periodic). Nothing makes it free of divergence: the record
+reports `rms_per_s`, the root mean square of `div v`, and `relative`, that times the voxel over the root mean square speed, before and
+after resampling. A wrong unit or a mirrored axis shows there. For the inflow the blood of each cell is followed back through the
+changing field to the face of the slab, over 4 beats at most; blood that did not enter in that time is in the steady state (`steady_share`).
+
+`acquire_imported` runs the phases one by one as an ideally gated scan. Not served: beats that differ, `views`, walls that move,
+turbulence inside a voxel. `slice(...)` has the inflow of every `VelocityField`, by the speed through the slice at that moment. No fluid
+solver is part of the library.
+
+| Checked | |
+| --- | --- |
+| Poiseuille's flow through 8 mm at 1.5 mm voxels | volume flow within 4 %, time since the inflow within 2 % |
+| a speed that follows a cosine, against its closed form | within 0.25 mm of the way |
+| the enhancement of the blood against the same tube as a `Path` | within 5 % |
+| divergence of a known field | to 1e-9 |
 
 ### Turbulence behind a stenosis (`turbulence`)
 
@@ -1448,6 +1499,7 @@ brightness at b = 1000 is T2 shine-through.
 * Enhancement exists only as a change of T1. Haemorrhage, calcium and the iron of the nuclei are put into rendered maps
   (`haemorrhage`, `insert_lesion`, `brain_iron`, the calcium of a plaque by `vessel_disease`), not drawn by `PatientSpec`.
 * A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
+* The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md).
 * Maps are point samples of the object grid; there is no slice profile.
 
 ## Values
@@ -1487,6 +1539,34 @@ fetal brain, of fat for marrow, 0 for amniotic fluid, of muscle for the rest). A
 The nucleus has 0.83 to 0.56 of the T2 of grade I at grades II and III, and 0.38 to 0.37 at IV and V [52]; T1, ADC
 and everything of a herniation are assumptions. Exchanging pools (`tissue_pools`) are not known for these tissues, so
 magnetisation transfer and CEST are refused by name unless you give `values=`.
+
+### Published values in the place of assumptions (`published_values`)
+
+`with_published(maps)` puts measured values where the table above holds an assumption (at 3 T, on maps as they are rendered), and scales each cell, so that the patient's own deviation stays. It is off unless called, and
+`record["published"]` lists what changed with its DOI. `PERFUSION`, `CBF`, `PERMEABILITY` and `ANISOTROPY` of the same module go into `ivim(fraction=)`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+`diffusion_tensor(anisotropy=)`; each takes a table of your own as well. "Held" is the default.
+
+| Value | Held | Published | Read in (abstract, unless said) |
+|---|---|---|---|
+| spleen T1 / T2 | 1328 / 61 ms | the same | doi:10.1148/radiol.2303021331: no longer an assumption |
+| lung T1 | 1300 ms | 1002 ms | doi:10.1002/jmri.25487 |
+| transition zone of the prostate T1 / T2 / ADC | 1700 / 85 ms / 1.3e-3 | 1800 / 65 ms / 1.13e-3 mm^2/s | doi:10.1148/radiol.2019181705 |
+| ADC of spleen, liver, 1e-3 mm^2/s | 0.8, 1.2 | 0.83, 1.32 | doi:10.1148/radiol.13130819, doi:10.1002/jmri.23519 |
+| ADC of renal cortex, medulla | 1.9, 1.8 | 2.38, 2.28 (with flow) | doi:10.1002/mrm.30396 |
+| ADC of marrow | 0.5 | 0.60 | doi:10.1016/j.mri.2014.07.009 |
+| density of tumour, oedema, 4.5-day stroke over the other side | 1.1, 1.1, 1.05 | 1.15, 1.11, 1.08 | doi:10.3389/fneur.2019.01333 (full text; one patient each) |
+| liver metastasis T1 / T2 over liver | 1.4 to 1.9 / 1.7 to 2.4 | 1.99 / 1.54 | doi:10.1148/radiol.2016152037 |
+| infarct T1, day 2 / after a year; T2 at 48 h | 1.27 / 1.18; 1.39 (dogs) | 1.11 / 1.17; 1.31 (people, 1.5 T) | doi:10.1007/s10554-018-1467-1, doi:10.1161/circimaging.112.973222 |
+| oedema around an infarct T1 / T2 | 1.12 / 1.3 | 1.24 / 1.45 (dogs) | doi:10.1016/j.jcmg.2012.01.016 |
+| perfusion fraction of a high-grade glioma, marrow, renal cortex, medulla | 0.1, none, none, none | 0.127, 0.14, 0.21, 0.15 | doi:10.3174/ajnr.a3686, doi:10.1016/j.mri.2014.07.009, doi:10.1002/mrm.30396 |
+| blood flow of grey, white matter; enhancing MS lesion | 60, 22; 30 | 50, 23; 22.9 ml / 100 g / min | doi:10.1002/jmri.26773, doi:10.1097/rli.0b013e31823bfc97 |
+| K^trans of a glioblastoma, enhancing MS lesion, muscle | 0.25, 0.05, 0.01 | 0.072, 0.0098, 0.06 1/min | doi:10.3171/2014.5.jns132279, doi:10.1097/rli.0b013e31823bfc97, doi:10.1016/j.mri.2020.01.010 |
+| anisotropy of myocardium, infarct | none | 0.22, 0.15 (FA 0.36, 0.25) | doi:10.1148/radiol.2021203208 |
+
+The held K^trans of a tumour is 3.5 times the published one, and the held one of an enhancing MS lesion 5 times: scans with contrast agent show too much with the defaults. The liver metastases have a longer T1 and a shorter T2 than the held lesion.
+
+**Looked for and not found**, so still assumptions: T2 of the lung (only T2*), T1 and T2 of bowel and urine; density of every trunk tissue, of a tumour's core and of an infarct; T1 of a subacute and of a chronic stroke (1.42 is published for restricted diffusion in the first seven days, doi:10.1016/j.jstrokecerebrovasdis.2023.107383, whose stage is
+the acute one here); ADC of cartilage, meniscus and joint fluid in numbers that an abstract gives; ADC of infarcts, liver lesions and bowel; the perfusion fraction and D* of normal grey and white matter region by region; blood flow of a tumour's rim, core and oedema by arterial spin labelling; fractional anisotropy of brain tissue and lesions as means; v_e of every tissue but muscle.
 
 ### Field strength
 

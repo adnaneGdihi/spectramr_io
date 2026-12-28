@@ -26,12 +26,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
-from spectramr_io.vessel_flow import Jet
+from spectramr_io.vessel_flow import Jet, Vessel
 from spectramr_io.vessel_path import Path
 
 __all__ = [
@@ -61,13 +61,17 @@ class VesselNet:
 
     ``jets`` are stenoses; ``Jet.vessel`` names a part, ``centre_mm`` the place along it (None: its middle).
     The speeds given for the net are those on the axis of its first part with a free start, away from a
-    stenosis."""
+    stenosis.
+
+    ``waves`` gives free ends a waveform of their own, of which only the shape counts: ``outflow`` is then the share
+    of the mean flow over the beat. The ends without one take what the others leave of the waveform of the net."""
 
     parts: Mapping[str, Path]
     inflow: Mapping[str, float] = field(default_factory=dict)
     outflow: Mapping[str, float] = field(default_factory=dict)
     fillet: float = 0.5
     jets: tuple[Jet, ...] = ()
+    waves: Mapping[str, Vessel] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.parts or not all(isinstance(p, Path) for p in self.parts.values()):
@@ -89,6 +93,10 @@ class VesselNet:
             )
         object.__setattr__(self, "inflow", self._shares("inflow", starts))
         object.__setattr__(self, "outflow", self._shares("outflow", ends))
+        if self.waves and not set(self.waves) < set(ends):
+            raise ValueError(
+                f"VesselNet: waves are of free ends {ends}, of which one at least goes without, got {sorted(self.waves)}"
+            )
 
     def _free(self) -> tuple[list[str], list[str]]:
         """The parts whose start, and whose end, lies in no other part."""
@@ -153,7 +161,7 @@ class VesselNet:
             "parts": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in self.parts.items()},
             "inflow": self.inflow, "outflow": self.outflow, "fillet": self.fillet,
             "jets": [[j.vessel, j.narrowing, j.centre_mm, j.length_mm] for j in self.jets],
-        }  # fmt: skip
+        } | ({"waves": {n: asdict(v) for n, v in self.waves.items()}} if self.waves else {})  # fmt: skip
 
     def least_mm(self) -> dict[str, float]:
         """The least diameter of each part."""
@@ -305,7 +313,9 @@ class NetFlow:
     """The flow of a net per unit of speed on the axis of its reference part. ``cells`` is its
     :class:`Lumen`; ``next`` int64 ``(3, 2, n)`` the cell across the lower and the upper face along x, y and z,
     -1 at a wall; ``speed`` float64, alike, the velocity through that face along the axis. ``stored`` ``(n,)`` in cm/s
-    is what a growth of the lumen by 1/s adds to the speed on the axis, along the flow of each cell."""
+    is what a growth of the lumen by 1/s adds to the speed on the axis, along the flow of each cell. ``by_wave``
+    ``(group, 3, 2, n)`` is the part of ``speed`` that the ends of each waveform take (``vessel_waves.groups_of``) and
+    ``ends_by_wave`` what the parts with a free end carry of it."""
 
     cells: Lumen
     next: Any
@@ -316,6 +326,8 @@ class NetFlow:
     ends: dict[str, float]
     reference_mm2: float
     stored: Any = None
+    by_wave: Any = None
+    ends_by_wave: tuple[dict[str, float], ...] = ()
 
     @property
     def unit(self) -> Any:
@@ -334,6 +346,13 @@ class NetFlow:
     def carried(self) -> dict[str, float]:
         """What each part carries along its direction over the flow of the reference part: a part with a free end
         its share, any other what crosses its middle."""
+        return self._crossing(self.speed, self.ends)
+
+    def carried_by_wave(self) -> list[dict[str, float]]:
+        """:meth:`carried` of the flow to the ends of each waveform."""
+        return [self._crossing(v, e) for v, e in zip(self.by_wave, self.ends_by_wave, strict=True)]
+
+    def _crossing(self, speed: Any, ends: dict[str, float]) -> dict[str, float]:
         import torch
 
         cells = self.cells
@@ -343,10 +362,10 @@ class NetFlow:
             middle = float(np.linalg.norm(np.diff(path.points_mm, axis=0), axis=1).sum()) / 2
             own, past = cells.part == i, cells.along_mm >= middle
             across = (self.next >= 0) & own & ~past & own[self.next] & past[self.next]
-            out = self.speed * self.speed.new_tensor([-1.0, 1.0])[:, None] * face[:, None, None]
+            out = speed * speed.new_tensor([-1.0, 1.0])[:, None] * face[:, None, None]
             rows.append((out * across).sum())
         flow = torch.stack(rows) / self.reference_mm2
-        return dict(zip(self.net.parts, flow.tolist(), strict=True)) | self.ends
+        return dict(zip(self.net.parts, flow.tolist(), strict=True)) | ends
 
 
 def _next(at: Any) -> Any:
@@ -445,7 +464,21 @@ def solve(
         stored = (
             torch.where(square > 1e-8, (grown * unit).sum(0) / square.clamp_min(1e-8), 0.0) / 10
         )
-    return NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
+    flow = NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
+    if not net.waves:
+        return flow
+    from spectramr_io.vessel_waves import groups_of
+
+    if int(piece.unique().numel()) > 1:
+        raise ValueError(f"{name!r}: the waves of a net need all its parts in one piece")
+    parts = [
+        _sources(net, cells, size, k, piece, name, only=ends_) for _, ends_ in groups_of(net)
+    ]
+    rest = [through(source)[0] * full / taken for source, *_ in parts[1:]]
+    by_wave = torch.stack([speed - sum(rest), *rest])
+    return replace(flow, by_wave=by_wave, ends_by_wave=tuple(
+        {p: v * float(own) / float(taken) for p, v in e.items()} for _, own, e in parts
+    ))  # fmt: skip
 
 
 def largest_cell_mm(diameters_mm: Iterable[float]) -> float:
@@ -468,10 +501,11 @@ def check(net: VesselNet, grid: Grid, name: str) -> None:
 
 
 def _sources(
-    net: VesselNet, cells: Lumen, size: Any, k: Any, label: Any, name: str
-) -> tuple[Any, float, dict[str, float]]:
+    net: VesselNet, cells: Lumen, size: Any, k: Any, label: Any, name: str,
+    only: tuple[str, ...] | None = None,
+) -> tuple[Any, float, dict[str, float]]:  # fmt: skip
     """What enters each cell, over the last cells before each free end, what the reference part takes in, and
-    what every part with a free end carries over that."""
+    what every part with a free end carries over that; of the flow to the ends ``only``, if given."""
     import torch
 
     ends, weights, roots = [], [], []
@@ -503,6 +537,9 @@ def _sources(
         held.setdefault(root, [0.0, 0.0])[0 if sign > 0 else 1] += share
     if not all(a and b for a, b in held.values()):
         raise ValueError(f"{name!r} has a piece with no free start, or with no free end")
+    if only is not None:
+        ends = [(p, s, v if s > 0 or p in only else 0.0) for p, s, v in ends]
+        held = {root: [into, sum(net.outflow[n] for n in only)] for root, (into, _) in held.items()}
     # Each piece takes in what its ends let out.
     into = [
         share * held[root][1] / held[root][0] if sign > 0 else -share

@@ -10,6 +10,7 @@ Uptake is the extended Tofts model,
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
 from itertools import pairwise
 from typing import Any
@@ -89,11 +90,14 @@ def smooth_direction(maps: TissueMaps, seed: int) -> Any:
     return direction / direction.norm(dim=-1, keepdim=True).clamp_min(1e-6)
 
 
-def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
+def diffusion_tensor(
+    maps: TissueMaps, seed: int, *, anisotropy: Mapping[str, float] | None = None
+) -> Any:
     """``(ny, nx, 3, 3)`` mm^2/s in the Pulseq axes ``(x, y, z)``, with a trace of ``3 adc``.
 
     The principal direction is a SYNTHETIC field that varies smoothly over some centimetres, one
-    per ``seed``, the same at any resolution.
+    per ``seed``, the same at any resolution. ``anisotropy`` ``{tissue: 0 to 1}`` goes in the place of
+    :data:`ANISOTROPY`.
     """
     import torch
 
@@ -101,7 +105,7 @@ def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
         raise ValueError("diffusion_tensor needs an ADC map, and maps.adc_known is false")
     direction = smooth_direction(maps, seed)
     k = torch.zeros_like(maps.adc)
-    for name, value in with_nuclei(ANISOTROPY).items():
+    for name, value in with_nuclei(ANISOTROPY if anisotropy is None else anisotropy).items():
         k = torch.where(tissue_mask(maps, name), value, k)
     outer = direction[..., :, None] * direction[..., None, :]
     eye = torch.eye(3, device=maps.pd.device)
@@ -158,10 +162,13 @@ def relaxivity(field_t: float) -> tuple[float, float]:
     return RELAXIVITY[fields[-1]]
 
 
-def uptake(maps: Any, minutes: float, dose: float = 0.1) -> Any:
+def uptake(
+    maps: Any, minutes: float, dose: float = 0.1, *,
+    permeability: Mapping[str, tuple[float, float, float]] | None = None,
+) -> Any:  # fmt: skip
     """``maps`` ``minutes`` after ``dose`` mmol/kg of contrast agent: T1 and T2 shortened by
     ``r C_t`` with the permeability of each tissue's label. A Slab or a sequence of slices comes back
-    as such."""
+    as such. ``permeability`` goes in the place of :data:`PERMEABILITY`."""
     import torch
 
     if not (math.isfinite(minutes) and minutes >= 0 and math.isfinite(dose) and dose >= 0):
@@ -171,7 +178,8 @@ def uptake(maps: Any, minutes: float, dose: float = 0.1) -> Any:
         raise ValueError("uptake: these maps already hold contrast agent")
     r1, r2 = relaxivity(maps.field_t)
     conc = torch.zeros_like(maps.t1_ms)
-    for name, (ktrans, ve, vp) in with_nuclei(PERMEABILITY).items():
+    chosen = with_nuclei(PERMEABILITY if permeability is None else permeability)
+    for name, (ktrans, ve, vp) in chosen.items():
         c = tissue_concentration(minutes, dose, ktrans, ve, vp)
         conc = torch.where(tissue_mask(maps, name), c, conc)
 
@@ -179,6 +187,6 @@ def uptake(maps: Any, minutes: float, dose: float = 0.1) -> Any:
         return torch.where(conc > 0, 1 / (1 / t_ms + r * conc * 1e-3), t_ms)
 
     note = {"minutes": float(minutes), "dose_mmol_kg": float(dose), "r1": r1, "r2": r2,
-            "values": "assumption", "simulated": "SIMULATED"}  # fmt: skip
+            "values": "assumption" if permeability is None else "given", "simulated": "SIMULATED"}  # fmt: skip
     out = replace(maps, t1_ms=shortened(maps.t1_ms, r1), t2_ms=shortened(maps.t2_ms, r2))
     return restore(out, lambda record: {**record, "uptake": note})

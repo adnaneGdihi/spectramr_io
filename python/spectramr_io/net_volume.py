@@ -8,12 +8,21 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
+
 from spectramr_io.flow_trace import comes_back, way
 from spectramr_io.turbulence import Wake
-from spectramr_io.vessel_flow import _BLOOD_MAPS, _blood_values, _name, _positions, _regions
+from spectramr_io.vessel_flow import (
+    _BLOOD_MAPS,
+    Vessel,
+    _name,
+    _positions,
+    _regions,
+    top_speed,
+)
 from spectramr_io.vessel_net import Grid, NetFlow, VesselNet, check, lumen, solve
 from spectramr_io.vessel_path import Tube
-from spectramr_io.vessel_volume import _cell, _checked, _heights
+from spectramr_io.vessel_volume import _cell, _checked, _heights, as_blood
 
 __all__ = ["erase", "net_cells", "net_tube", "paint_nets", "stack_grid"]
 
@@ -86,7 +95,7 @@ def paint_nets(
                 old[i] |= region
     layers = list(erase(layers, old))
     taken = torch.stack([m.labels == code for m in layers])
-    mask, values = torch.zeros_like(taken), _blood_values(first.field_t)
+    mask = torch.zeros_like(taken)
     for name, net in nets.items():
         check(net, stack_grid(layers), name)
         cells = net_cells(net, layers)
@@ -99,14 +108,7 @@ def paint_nets(
         "vessel_nets": {**record.get("vessel_nets", {}), **nets},
         "vessel_nets_status": "assumption",
     }
-    out = []
-    for m, own in zip(layers, mask, strict=True):
-        new = {n: torch.where(own, values[n], getattr(m, n)) for n in _BLOOD_MAPS}
-        new["labels"] = torch.where(own, code, m.labels)
-        new["lesion"] = torch.where(own, 0.0, m.lesion)
-        new = {n: v.to(getattr(m, n).dtype) for n, v in new.items()}
-        out.append(replace(m, **new, record={**m.record, **more}))
-    return tuple(out)
+    return as_blood(layers, mask, more)
 
 
 def _at_entry(flow: NetFlow, slab: Any) -> Any:
@@ -172,10 +174,15 @@ def net_tube(
     profile: str,
     onward: bool,
     walls: bool = False,
+    vessel: Vessel | None = None,
+    frames: int = 1,
 ) -> tuple[Tube, dict]:
     """The moving cells of ``net`` in ``layers``, per unit of speed on the axis of its reference part, and what
-    each part carries. ``walls`` adds what the blood does that a widening lumen takes up."""
+    each part carries. ``walls`` adds what the blood does that a widening lumen takes up; ``vessel`` and ``frames``
+    give the waveform of the net, from which its branches take theirs (``VesselNet.waves``)."""
     import torch
+
+    from spectramr_io.vessel_waves import part_peaks, rows, wave_of_groups
 
     grid = stack_grid(layers)
     flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
@@ -194,18 +201,32 @@ def net_tube(
         way(flow, here, slab, onward=o) if o in (False, onward) else None for o in (False, True)
     ]
     carries, wakes = flow.carried(), []
+    said: dict = {"reference": net.reference, "carries": carries}
+    if vessel is not None:
+        said["systolic_cm_s"] = part_speeds(net, carries, top_speed(vessel))
+    waves, by_group, by_part = None, np.zeros((0, 0)), None
+    if net.waves and vessel is not None:
+        by_group, by_part = wave_of_groups(net, vessel, frames), flow.carried_by_wave()
+        said["systolic_cm_s"] = part_peaks(net, by_part, vessel)
+        # Of the whole net, so that a slice has the waveforms of the slab.
+        waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group)
+        waves = replace(waves, row=waves.row[here])
     for jet in net.jets:
         path = net.parts[jet.vessel]
         own, behind = behind_throat(net, jet, carries, flow.cells, here)
         axis = part_speeds(net, carries, 1.0)[jet.vessel]
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
-        wakes.append(Wake(*about, jet.narrowing, axis, mean))
+        wave = None
+        if by_part is not None:
+            part = sum(p[jet.vessel] * w for p, w in zip(by_part, by_group, strict=True))
+            wave = part / carries[jet.vessel]
+        wakes.append(Wake(*about, jet.narrowing, axis, mean, wave))
     cells = flow.cells
     gain = torch.ones_like(cells.depth_mm)
     if profile != "plug":
         # On a coarse grid the blood at a wall is faster than the parabola there.
         gain = (1.0 - (1.0 - cells.depth_mm / cells.radius_mm) ** 2).clamp_min(0.1)
     held = (gain[here], None if flow.stored is None else flow.stored[here], cells.part[here])
-    tube = Tube(index[here], flow.unit[:, here].float(), *ways, tuple(wakes), *held)
-    return tube, {"reference": net.reference, "carries": carries}
+    tube = Tube(index[here], flow.unit[:, here].float(), *ways, tuple(wakes), *held, waves)
+    return tube, said

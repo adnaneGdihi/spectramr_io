@@ -13,6 +13,7 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io.contrast_signal import FROZEN
 from spectramr_io.fat_pulse import FatPulse
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.patient_twin import LESION_LABELS, PatientSpec
 from spectramr_io.pool_spread import Spread
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
@@ -31,7 +32,6 @@ from spectramr_io.tissue_pools import (
 __all__ = ["check_poses", "check_saturation", "native_spec"]
 
 #: MHz/T, as the sequence engine's.
-_GAMMA = 42.577
 _SERVED = {"gradient_delay_us", "eddy", "gradient_nonlinearity"}
 #: What a caller may pass on to ``play``; the rest is set by the scan.
 _OPTIONS = {"t2_prime_ms", "offset_mm", "min_amplitude", "method"}
@@ -197,7 +197,7 @@ def _images(
     if offset_hz is not None:
         if not math.isfinite(offset_hz) or offset_hz == 0:
             raise ValueError(f"offset_hz must be off the water line, got {offset_hz!r}")
-        ppm = float(offset_hz) / (_GAMMA * field_t)
+        ppm = float(offset_hz) / (GAMMA_MHZ_T * field_t)
         return [(ppm, 0.0), (ppm, float(train.b1_ut))]
     offsets = [float(o) for o in offsets_ppm]
     if not offsets or not all(math.isfinite(o) for o in offsets):

@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io.dispatch import exact_products
+from spectramr_io.nuclei import GAMMA_CODATA_HZ_T
 from spectramr_io.patient_twin import PatientSpec
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_fields import positions
@@ -59,7 +60,7 @@ REACH_MM = {
 #: That of a patient with a detail of the scene that goes further.
 DETAIL_REACH_MM = {"sinuses": 100.0}
 #: Hz per tesla.
-GAMMA = 42.577478518e6
+GAMMA = GAMMA_CODATA_HZ_T
 
 
 def susceptibility_field(chi_ppm: Any, step_mm: tuple[float, float, float], b0: Any) -> Any:
