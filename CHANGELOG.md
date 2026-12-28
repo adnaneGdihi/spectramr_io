@@ -4,6 +4,14 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `sequence_library` writes MPRAGE and MP2RAGE (`mprage`, `mp2rage`), Dixon with two or three echoes (`dixon`), diffusion-weighted echo planar and stimulated echoes
+  (`diffusion_echo_planar`, `steam`), half-pulse ultrashort and zero echo time (`ultrashort_echo`, `zero_echo`), fingerprinting trains (`fingerprinting`), pseudo-continuous,
+  vessel-encoded and velocity-selective labelling (`*_labelling`), late gadolinium and MOLLI (`late_gadolinium`, `molli`) and several slices of echo planar (`multislice_echo_planar`).
+- Options of the sequence writers, off by default: `partial_fourier`, `acceleration` and `acs_lines` of the Cartesian families, `bands` and `caipi_shift` of the multislice ones,
+  `edge_undersampling` of `spiral`. The files of the older families keep their bytes.
+- `sequence_encoding.played_images` sorts the readouts by a label of the file, `encode(orders=)` follows a stimulated echo, and `sequence_pathway.pathway` any coherence pathway.
+- `sequence_limits`: `sequence_report` estimates nerve stimulation and RF exposure of any file, and `write_sequence(limits=SequenceLimits(...))` refuses one beyond them.
+  Research estimates, not a safety check.
 - `vial_phantom` (a phantom of round vials with your values) and `compare_noise`, `compare_image`, `compare_geometry`, `compare_table`:
   the same figures of a real scan and of its simulation, and one table per scanner of what agrees, what is off and what was not tested. See `docs/scan-comparison.md`.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and

@@ -28,6 +28,27 @@ exposure = sequence_rf_exposure(seq)
 
 `gradients(start_s=, duration_s=)` takes a window; begin it where the gradients are 0.
 
+## Limits for a sequence of the library
+
+`sequence_limits.sequence_report(text, limits=None, device="cpu")` gives all of it for the text of any 1.4 or 1.5 file, of every family of
+`sequence_library` among them: `grad_mt_m`, `slew_t_m_s`, `pns_percent`, `b1_ut`, `b1rms_ut` and `b1rms_window_ut`, the B1+rms over the worst
+`window_s`. `write_sequence(family, limits=SequenceLimits(pns_percent=, b1rms_ut=, b1_ut=), ...)` refuses a file that
+is beyond a limit and names it; None, the default, is no limit and leaves every file as it was.
+
+```python
+from spectramr_io.sequence_library import write_sequence
+from spectramr_io.sequence_limits import SequenceLimits, sequence_report
+
+limits = SequenceLimits(pns_percent=80.0, b1rms_ut=3.0, reach_m=0.3)
+text = write_sequence("echo_planar", limits=limits, matrix=(64, 64), fov_mm=(224.0, 224.0),
+                      slice_mm=5.0, te_ms=40.0, dwell_us=10.0, max_slew_t_m_s=80.0)
+report = sequence_report(text, limits)
+```
+
+`pns_percent` is that of `iec_pns` with `reach_m` (0.3 m) and `mode`, or of `safe_pns` with `hardware`. The reach and the window of 10 s are
+assumptions. The gradients are followed on a raster of 10 us in parts of 2 s, 0.05 to 0.2 s of two CPU threads per second of sequence, only when a report or a
+limit is asked for. **A file within its limits is not thereby safe to play on anyone.**
+
 ## Sources
 
 * SAFE: F. X. Hebrank and M. Gebhardt, "SAFE-Model: a new method for predicting peripheral nerve

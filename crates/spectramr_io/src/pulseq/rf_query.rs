@@ -4,9 +4,10 @@
 use super::events::RfUse;
 use super::lines::bad;
 use super::parse::Sequence;
-use super::played::{Pulse, events, ps};
-use super::rf_adc::frequency;
+use super::played::{Pulse, events, ps, sec};
+use super::rf_adc::{frequency, phase as phase_offset};
 use crate::core::error::Result;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 /// Samples of a pulse whose shape has its own times.
@@ -31,6 +32,45 @@ pub struct PulseShape {
     pub grad: Vec<[f64; 3]>,
     /// Frequency offset of the pulse at `field_t`, Hz; not in `re` and `im`.
     pub offset_hz: f64,
+    /// Phase offset of the event at `field_t`, radians; not in `re` and `im`.
+    pub phase_rad: f64,
+}
+
+/// One played RF pulse as the file states it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PulseEvent {
+    /// Centre from the start of the sequence, seconds.
+    pub center_s: f64,
+    /// Use letter of the file, `u` when it states none.
+    pub letter: char,
+    /// Id of its RF event, and the index of its block.
+    pub event: u64,
+    pub block: usize,
+    /// Which of the different sample sets it plays, counted in the order of play.
+    pub wave: usize,
+}
+
+/// Every RF pulse of `s` in play order.
+pub fn pulse_events(s: &Sequence) -> Result<Vec<PulseEvent>> {
+    let e = events(s)?;
+    let mut waves = HashMap::new();
+    Ok(e.pulses
+        .iter()
+        .map(|p| {
+            let event = s.blocks[p.block].rf;
+            let r = &s.rf[&event];
+            let next = waves.len();
+            PulseEvent {
+                center_s: sec(e.start[p.block] + p.center),
+                letter: r.letter,
+                event,
+                block: p.block,
+                wave: *waves
+                    .entry((r.amp_hz.to_bits(), r.mag, r.phase, r.time))
+                    .or_insert(next),
+            }
+        })
+        .collect())
 }
 
 /// The frequency offset in Hz of every ADC event of `s` in play order.
@@ -47,11 +87,20 @@ pub fn roles(s: &Sequence) -> Result<Vec<(bool, bool)>> {
     Ok(events(s)?.pulses.iter().map(role).collect())
 }
 
-/// `field_t` scales the ppm part of the frequency offsets.
-pub fn pulses(s: &Sequence, field_t: f64) -> Result<Vec<PulseShape>> {
+/// `field_t` scales the ppm part of the offsets. `distinct` keeps the first pulse of each
+/// [`PulseEvent::wave`] alone.
+pub fn pulses(s: &Sequence, field_t: f64, distinct: bool) -> Result<Vec<PulseShape>> {
     let e = events(s)?;
-    let mut out = Vec::with_capacity(e.pulses.len());
-    for p in &e.pulses {
+    let waves = if distinct {
+        pulse_events(s)?
+    } else {
+        Vec::new()
+    };
+    let mut out = Vec::new();
+    for (i, p) in e.pulses.iter().enumerate() {
+        if waves.get(i).is_some_and(|w| w.wave != out.len()) {
+            continue;
+        }
         let r = &s.rf[&s.blocks[p.block].rf];
         let mag = &s.shapes[&r.mag];
         let n = mag.len();
@@ -118,6 +167,7 @@ pub fn pulses(s: &Sequence, field_t: f64) -> Result<Vec<PulseShape>> {
             gz_spread: gz.iter().fold(0.0, |m, g| m.max((g - mean).abs())),
             grad,
             offset_hz: frequency(r.offset, field_t),
+            phase_rad: phase_offset(r.offset, field_t),
         });
     }
     Ok(out)
