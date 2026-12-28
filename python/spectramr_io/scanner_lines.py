@@ -20,6 +20,7 @@ from spectramr_io.eddy_order import carried_gradients, carried_k
 from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.nufft_3d import points_of
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
+from spectramr_io.scanner_line_terms import line_terms
 from spectramr_io.scanner_sequence import echo_amplitude, refuse, refuse_unsteady
 from spectramr_io.sequence_blocks import GAMMA_HZ_PER_T
 
@@ -61,7 +62,7 @@ def _played(seq: Any, a: dict, errors: Any, scanner: Any, on: Any) -> tuple[Any,
     lines, bent = a["readouts"], bool(scanner.concomitant)
     delay = [v * 1e-6 for v in errors.gradient_delay_us]
     eddy = [(v, t * 1e-3) for v, t in errors.eddy if v]
-    if not (any(delay) or eddy or bent):
+    if not (any(delay) or eddy or bent or errors.eddy_cross or errors.eddy_b0):
         ky, kz, kx = on(a["ky"])[:, None], on(a["kz"])[:, None], on(a["kx"])[None]
         return torch.stack(torch.broadcast_tensors(kx, ky, kz), -1), None
     if a["spin_echo"]:
@@ -287,6 +288,11 @@ def played_kspace(
         adc_known=adc_known, ideal_spoiling=ideal_spoiling, checks=checks,
     )  # fmt: skip
     k, maxwell = _played(seq, a, errors, scanner, on)
+    shift, common = line_terms(seq, a, errors, scanner)
+    if shift is not None:
+        if maxwell is not None:
+            raise refuse("eddy_cross with concomitant fields is not in it")
+        k = k + on(shift)
     bend = errors.gradient_nonlinearity
     if bend is not None and a["spin_echo"]:
         raise refuse("the gradient nonlinearity of a spin echo, which changes its b, is not in it")
@@ -304,6 +310,8 @@ def played_kspace(
 
     seen = k
     turns = -on(a["phase"])[:, None] / (2.0 * math.pi)
+    if common is not None:
+        turns = turns + on(common)
     if moved is not None:
         rot, shift, pose = moved[0], moved[1], moved[2]
         seen = k @ rot[pose]  # R^T k

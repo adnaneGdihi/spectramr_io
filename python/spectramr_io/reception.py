@@ -1,0 +1,177 @@
+"""What the receive coils do to each other: noise that is correlated between them and coupling that
+mixes their signals. The result is SIMULATED data.
+
+``ScannerCondition(noise_covariance=..., coil_coupling=...)`` turns the noise-free samples ``S`` and
+the white noise ``n`` of a scan into ``C (S + L n)``, with ``L L^H`` the covariance and ``C`` the
+coupling. Both are matrices of plain numbers, given by the caller; none is measured here.
+
+The covariance has a mean diagonal of 1, so that ``snr0`` keeps its meaning. The coupling acts on
+signal and noise alike: the noise that is received has the covariance ``C L L^H C^H``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import replace
+from functools import wraps
+from typing import Any
+
+__all__ = ["coil_matrix", "coupled", "covariance_factor", "with_reception"]
+
+#: The scans that serve both, for the refusal of all others.
+SERVED = "scan, play and scan_volume"
+
+
+def coil_matrix(name: str, rows: Any) -> tuple[tuple[complex, ...], ...] | None:
+    """``rows``, square, as nested tuples of complex numbers. An entry is a number or a pair
+    ``[real, imaginary]``, as a configuration file holds it."""
+    import numpy as np
+
+    if rows is None:
+        return None
+
+    def entry(v: Any) -> complex:
+        return complex(*v) if isinstance(v, (list, tuple)) else complex(v)
+
+    try:
+        out = tuple(tuple(entry(v) for v in row) for row in rows)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{name} must hold rows of numbers or [real, imaginary] pairs") from error
+    if not out or any(len(row) != len(out) for row in out):
+        raise ValueError(f"{name} must be square, one row a coil")
+    if not np.isfinite(np.array(out)).all():
+        raise ValueError(f"{name} holds a non-finite value")
+    return out
+
+
+def covariance_factor(rows: Any) -> Any:
+    """The lower ``L`` complex128 with ``L L^H`` the covariance ``rows``, checked."""
+    import numpy as np
+
+    matrix = np.array(coil_matrix("noise_covariance", rows))
+    if not np.allclose(matrix, matrix.conj().T, atol=1e-6):
+        raise ValueError("noise_covariance must equal its conjugate transpose")
+    if not np.linalg.eigvalsh(matrix)[0] > 0:
+        raise ValueError("noise_covariance must be positive definite")
+    if abs(np.trace(matrix).real / len(matrix) - 1.0) > 1e-2:
+        raise ValueError(
+            "noise_covariance must have a mean diagonal of 1: snr0 sets the size of the noise"
+        )
+    return np.linalg.cholesky(matrix)
+
+
+def checked(scanner: Any) -> None:
+    """Refuses matrices of ``scanner`` that do not fit its coils."""
+    import numpy as np
+
+    n = int(scanner.n_coils)
+    for name in ("noise_covariance", "coil_coupling"):
+        rows = getattr(scanner, name)
+        if rows is not None and len(rows) != n:
+            raise ValueError(f"{name} needs {n} rows, one a coil, got {len(rows)}")
+    if scanner.noise_covariance is not None:
+        covariance_factor(scanner.noise_covariance)
+    if scanner.coil_coupling is not None and np.linalg.cond(np.array(scanner.coil_coupling)) > 1e6:
+        raise ValueError("coil_coupling is singular: some coils would receive nothing of their own")
+
+
+def _mixed(matrix: Any, signal: Any) -> Any:
+    """``matrix`` over the first axis of ``signal`` (complex64), summed in double precision."""
+    import torch
+
+    on = torch.as_tensor(matrix, dtype=torch.complex128, device=signal.device)
+    out = on @ signal.flatten(1).to(torch.complex128)
+    return out.to(torch.complex64).view(signal.shape)
+
+
+def coupled(scanner: Any, coils: Any) -> Any:
+    """``coils`` ``(coil, ...)`` as the coupling of ``scanner`` leaves them."""
+    return coils if scanner.coil_coupling is None else _mixed(scanner.coil_coupling, coils)
+
+
+def _white(out: Any, seed: int, threads: int | None) -> Any:
+    """The independent noise of ``out``, shaped as its samples: the draws of the scan itself."""
+    import numpy as np
+    import torch
+
+    from spectramr_io import dispatch
+    from spectramr_io.scanner_twin import Scan, _sample_noise
+
+    def drawn(like: Any, level: Any) -> Any:
+        return dispatch.op("scanner_twin:noise", like, level, seed=seed, threads=threads)
+
+    if not isinstance(out, Scan):
+        level = np.broadcast_to(_sample_noise(out), out.signal.shape[1:]).astype(np.float32)
+        return drawn(torch.zeros_like(out.signal), torch.tensor(level).to(out.signal.device))
+    # By (pass, coil, row, sample), so that an undersampled file has the noise of its rows.
+    rows = out.line_index.cpu().numpy()
+    seen: dict[int, int] = {}
+    passes = np.array([seen.update({r: seen.get(r, -1) + 1}) or seen[r] for r in rows.tolist()])
+    n, _, nx = out.kspace.shape
+    shape = (int(passes.max()) + 1, n, out.coil_maps.shape[-2], nx)
+    flat = out.kspace.new_zeros((1, math.prod(shape)))
+    level = flat.real.new_full((flat.shape[1],), float(out.noise_std))
+    all_of = drawn(flat, level).view(shape)
+    at = (torch.from_numpy(v).to(flat.device) for v in (passes, rows))
+    return all_of[next(at), :, next(at)].movedim(0, 1).contiguous()
+
+
+def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """A scan ``(seq, maps or layers, scanner, *, noise_seed, ...)`` that serves ``noise_covariance``
+    and ``coil_coupling``; ``name`` is the field of its result that holds the samples. The scan
+    itself runs without either, without noise and without converter."""
+
+    def wrap(run: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(run)
+        def received(seq: Any, maps: Any, scanner: Any, *args: Any, **kw: Any) -> Any:
+            import numpy as np
+
+            from spectramr_io.scanner_twin import _convert, _seed
+
+            covariance = getattr(scanner, "noise_covariance", None)
+            coupling = getattr(scanner, "coil_coupling", None)
+            if covariance is None and coupling is None:
+                return run(seq, maps, scanner, *args, **kw)
+            checked(scanner)
+            seed = _seed("noise_seed", kw.get("noise_seed"))
+            if seed is not None and kw.get("lines") is not None:
+                raise ValueError("the noise is that of a whole scan; add it after the lines")
+            bare = replace(scanner, noise_covariance=None, coil_coupling=None, digitiser=None)
+            out = run(seq, maps, bare, *args, **{**kw, "noise_seed": None})
+            samples, n = getattr(out, name), int(scanner.n_coils)
+            factor = np.eye(n) if covariance is None else covariance_factor(covariance)
+            if seed is not None:
+                samples = samples + _mixed(factor, _white(out, seed, kw.get("threads")))
+            change: dict[str, Any] = {name: samples}
+            if coupling is not None:
+                factor = np.array(coupling) @ factor
+                change[name] = _mixed(coupling, samples)
+                if hasattr(out, "coil_maps"):
+                    change["coil_maps"] = coupled(scanner, out.coil_maps)
+            record = {
+                "noise_covariance": covariance,
+                "coil_coupling": coupling,
+                "received_covariance": tuple(map(tuple, (factor @ factor.conj().T).tolist())),
+            }
+            level = np.sqrt((np.abs(factor) ** 2).sum(1))
+            out = replace(out, **change, reception=record)
+            return _convert(out, bare_of(scanner), coil_level=level)
+
+        return received
+
+    return wrap
+
+
+def bare_of(scanner: Any) -> Any:
+    """``scanner`` with its converter but without what this module adds."""
+    return replace(scanner, noise_covariance=None, coil_coupling=None)
+
+
+def refuse(scanner: Any) -> None:
+    """Raises if ``scanner`` still has a matrix that the scan at hand would leave out."""
+    left = [
+        n for n in ("noise_covariance", "coil_coupling") if getattr(scanner, n, None) is not None
+    ]
+    if left:
+        raise ValueError(f"{' and '.join(left)}: served by {SERVED}, not by this scan")
