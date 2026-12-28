@@ -8,7 +8,7 @@
 //! them per entry, so the data are fixed per (root, split, subject, slice) across passes, as the
 //! owner's; the draws come from `rng::Stream` (Philox float32 uniforms and normals) where the
 //! owner's come from torch's generator, so values equal the owner's in distribution. Given the
-//! owner's draws every key is allclose (float32; `gen_flow_golden.py` measures the error) and the
+//! owner's draws every key is allclose (float32, against `tests/goldens/flow_golden.npz`) and the
 //! mask is the owner's. Peak memory: the item, about `4 C E T H W` float32 values plus the draws.
 
 use super::super::core::error::{Error, Result};
