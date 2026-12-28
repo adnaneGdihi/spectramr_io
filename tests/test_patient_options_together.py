@@ -39,7 +39,7 @@ STACK: dict[str, Any] = {
 
 
 def volume(spec, device="cpu"):
-    layers = render_volume(spec, **{**STACK, "device": device})
+    layers = render_volume(spec, device=device, **STACK)
     return torch.stack([m.labels for m in layers]), torch.stack([m.t2_ms for m in layers]), layers
 
 
