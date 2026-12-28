@@ -21,6 +21,7 @@ from spectramr_io.hyperpolarised_carbon import polarised_share
 from spectramr_io.image_grid import centred_image
 from spectramr_io.lung_regions import LungRegion, lung_mask, scaled_by_regions
 from spectramr_io.nuclei import XENON
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
 __all__ = [
@@ -148,7 +149,7 @@ def acquire_xenon(
     def image(share: Any, t1_ms: float, t2_ms: float, ppm: float, seq: Any, seed: int | None) -> Any:  # fmt: skip
         body = XENON.maps(clean, share * unit, t1_ms=zero + t1_ms, t2_ms=zero + t2_ms, ppm=zero + ppm)  # fmt: skip
         played = play(seq, body, seen, matrix=p.matrix, noise_seed=seed)
-        return played.signal.unflatten(-1, (p.matrix[0], -1))
+        return cartesian(played.signal, played.k, p.matrix, maps.fov_mm)
 
     seeds = [None if noise_seed is None else _native.derive_seed(int(noise_seed), "lung_xenon", [i]) for i in range(2)]  # fmt: skip
     first, second = p.sequence(maps, gas=True), p.sequence(maps, gas=False)

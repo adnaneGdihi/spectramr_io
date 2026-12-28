@@ -23,6 +23,7 @@ from typing import Any
 from spectramr_io.image_grid import centred_image
 from spectramr_io.many_fields import play_factors
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_stiffness import modulus
 
@@ -203,7 +204,7 @@ def acquire_elastography(
     seq: Any, maps: TissueMaps, scanner: Any, wave: Wave, *, matrix: tuple[int, int],
     noise_seed: int | None, encoding: MotionEncoding | None = None, offsets: int = 4, **options: Any,
 ) -> Elastography:  # fmt: skip
-    """Play ``seq``, a Cartesian gradient echo with one line per readout, twice per offset. The phase of the wave is laid on the signal as it is
+    """Play ``seq``, a Cartesian gradient echo, twice per offset. The phase of the wave is laid on the signal as it is
     received, so the gradients that make it are not in ``seq``: its echo time must leave them room, or the scan is refused.
     ``options`` go to ``play``."""
     import torch
@@ -219,11 +220,9 @@ def acquire_elastography(
         raise ValueError("elastic_wave: the wave is not on the grid of the maps")
     phase = phase_seen(wave, encoding, offsets)
     both = torch.stack([phase, -phase], 1).flatten(0, 1)
-    signal, _ = play_factors(seq, maps, scanner, torch.polar(torch.ones_like(both), both), matrix=matrix,
+    signal, played = play_factors(seq, maps, scanner, torch.polar(torch.ones_like(both), both), matrix=matrix,
                              noise_seed=noise_seed, **options)  # fmt: skip
-    k = signal.unflatten(0, (offsets, 2)).unflatten(-1, (matrix[0], -1))
-    if k.shape[-1] != matrix[1]:
-        raise ValueError(f"elastic_wave: readouts of {k.shape[-1]} samples are not {matrix[1]}")
+    k = cartesian(signal, played.k, matrix, maps.fov_mm).unflatten(0, (offsets, 2))
     voxel = (maps.fov_mm[0] / matrix[0], maps.fov_mm[1] / matrix[1])
     record = {**wave.record, "offsets": offsets, "encoding": vars(encoding), "patient": maps.record}
     return Elastography(k, wave, encoding, voxel, record)

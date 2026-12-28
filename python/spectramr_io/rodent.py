@@ -19,6 +19,7 @@ from spectramr_io.coil_ops import sense_combine
 from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.rodent_tissue import TISSUES, rodent_tissue
 from spectramr_io.scanner_fields import positions
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = [
@@ -192,8 +193,8 @@ def measure_relaxation(
             dummies=1, **LIMITS,
         )  # fmt: skip
         seed = None if noise_seed is None else _native.derive_seed(int(noise_seed), "rodent_scan", [i])  # fmt: skip
-        signal = play(seq, maps, scanner, matrix=(matrix, matrix), noise_seed=seed).signal
-        image = centred_image(signal.unflatten(-1, (matrix, -1)))
+        played = play(seq, maps, scanner, matrix=(matrix, matrix), noise_seed=seed)
+        image = centred_image(cartesian(played.signal, played.k, (matrix, matrix), maps.fov_mm))
         images.append(sense_combine(image, coils, 0))
     # The phase of the strongest image keeps the rest signed, so noise has no floor.
     turn = torch.exp(-1j * images[0].angle())

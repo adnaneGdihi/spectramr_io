@@ -22,6 +22,7 @@ from typing import Any
 
 from spectramr_io.image_grid import centred_image
 from spectramr_io.nuclei import CARBON, GAMMA_MHZ_T, WATER_PROTONS_MM, Nucleus
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_ops import with_nuclei
 
 __all__ = [
@@ -224,21 +225,14 @@ def acquire_carbon(
         seed = None
         if noise_seed is not None:
             seed = _native.derive_seed(int(noise_seed), "hyperpolarised_carbon", [m])
-        signal, _ = play_factors(protocol.sequence(m, maps), body, CARBON.scanner(scanner), share[m],
+        signal, played = play_factors(protocol.sequence(m, maps), body, CARBON.scanner(scanner), share[m],
                                  matrix=protocol.matrix, noise_seed=seed)  # fmt: skip
-        out.append(_lines(signal, protocol.matrix))
+        out.append(cartesian(signal, played.k, protocol.matrix, maps.fov_mm))
     record = {
         "simulated": "SIMULATED", "bolus": asdict(bolus), "protocol": asdict(protocol), "metabolites": METABOLITES,
         "rates": {name: asdict(r) for name, r in held.items()}, "patient": maps.record,
     }  # fmt: skip
     return CarbonSeries(torch.stack(out), k[0].float(), found.float(), protocol, record)
-
-
-def _lines(signal: Any, matrix: tuple[int, int]) -> Any:
-    """``(..., ny, nx)`` of an echo-planar readout, whose every second line runs back."""
-    k = signal.unflatten(-1, matrix).clone()
-    k[..., 1::2, :] = k[..., 1::2, :].flip(-1)
-    return k
 
 
 def fit_kpl(series: CarbonSeries, *, threshold: float = 0.1) -> Any:

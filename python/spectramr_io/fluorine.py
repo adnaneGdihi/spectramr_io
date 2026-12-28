@@ -16,6 +16,7 @@ from typing import Any
 from spectramr_io.coil_ops import sense_combine
 from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.nuclei import FLUORINE, WATER_PROTONS_MM
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
 __all__ = ["CellDepot", "FluorineScan", "ReferenceTube", "acquire_fluorine", "count_cells"]
@@ -121,7 +122,7 @@ def acquire_fluorine(
         "depots": [asdict(d) for d in depots], "tube": asdict(tube), "patient": maps.record,
     }  # fmt: skip
     return FluorineScan(
-        played.signal.unflatten(-1, (matrix[0], -1)), image_coils(scanner, maps, matrix),
+        cartesian(played.signal, played.k, matrix, maps.fov_mm), image_coils(scanner, maps, matrix),
         F.avg_pool2d(held[None], maps.pd.shape[0] // matrix[0])[0], tuple(cells), size / (matrix[0] * matrix[1]), record,
     )  # fmt: skip
 

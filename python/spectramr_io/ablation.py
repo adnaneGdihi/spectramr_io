@@ -17,6 +17,7 @@ from typing import Any
 from spectramr_io.image_grid import centred_image
 from spectramr_io.implant_shapes import Implant, Rod
 from spectramr_io.metal_implant import with_implant
+from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_heating import SHIFT_PPM, Heating, heated
 from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
 
@@ -108,10 +109,8 @@ def acquire_thermometry(
         played = play(
             seq, heated(maps, heating, i), there, matrix=matrix, noise_seed=seed, **options
         )
-        out.append(played.signal.unflatten(1, (matrix[0], -1)))
+        out.append(cartesian(played.signal, played.k, matrix, maps.fov_mm))
     kspace = torch.stack(out)
-    if kspace.shape[-1] != matrix[1]:
-        raise ValueError(f"ablation: readouts of {kspace.shape[-1]} samples are not {matrix[1]}")
     weight = torch.where(fat_cells(maps), 0.0, maps.pd)
     pool = lambda t: F.avg_pool2d(t[:, None], maps.oversample)[:, 0]  # noqa: E731
     water = pool(weight[None])
