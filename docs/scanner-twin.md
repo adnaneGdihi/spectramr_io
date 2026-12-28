@@ -34,12 +34,13 @@ of a real head coil. `snr0_field_t` names the field `snr0` was measured at. On n
 46.6 mT (Zenodo 19661402, one coil, 3-D fast spin echo) `snr0` is 0.6 to 1.3 at that field, with a
 range of 0.4 to 2.3 over people and contrasts; it rests on literature T1, T2 and proton density.
 Another 47 mT scanner, with a phantom, gave about 0.1: measure your own.
-Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
+Measured SNR above 3 T rises faster: by 3.10 from 3 to 7 T, about `B^1.65` in all, in Pohmann et al. 2016 (10.1002/mrm.25677,
+abstract read). `snr_exponent=1.65` takes that power above 3 T; it is off by default and changes nothing at or below 3 T.
 
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
 refuses them by name. Not modelled by either:
-perfusion, flow, coil coupling. `scan` takes [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
+perfusion, flow. `scan` takes [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
 in `maps.diffusion`, `play` refuses them. Magnetisation transfer and exchange are in the
 saturation scans alone ([saturation-twin.md](saturation-twin.md)).
 
@@ -57,7 +58,34 @@ samples as the receiver's analogue-to-digital converter. The gain is common to t
 largest component of the scan at `fill` of the full scale; above 1 it clips. Averaging `oversampling`
 conversions divides the step by its square root where the noise spans at least half a step; below that,
 averaging gains nothing. `result.digitised` holds the full scale, the step, the noise in steps
-and the share clipped. Not modelled: converter nonlinearity, clock jitter, a gain per coil.
+and the share clipped.
+
+| Option, off by default | Model |
+|---|---|
+| `gain="per_coil"` | each coil has the gain of its own largest component, undone in the samples; `full_scale` and `lsb` have one value per coil |
+| `coil_gain` | one factor per coil that stays in the samples, real or complex |
+| `cubic` | the converter delivers `v + cubic v^3 / full_scale^2`: a tone at the full scale gets a third harmonic of `cubic / 4` |
+| `clock_jitter_ps`, `carrier_mhz`, `jitter_seed` | a random phase per sample of `2 pi f sigma / sqrt(oversampling)`, common to all coils, of a converter that samples the carrier itself |
+
+The jitter is white; the slow phase noise of an oscillator is left out. Give each acquisition its own `jitter_seed`.
+
+## Correlated noise and coupled coils (`reception`)
+
+`ScannerCondition(noise_covariance=rows, coil_coupling=rows)`, one row a coil, entries as numbers or `[real, imaginary]`. With the
+noise-free samples `S` and the white noise `n` a scan returns `C (S + L n)`, `L L^H` the covariance and `C` the coupling. The
+covariance needs a mean diagonal of 1, so that `snr0` keeps its meaning. `noise_std` stays that of `n`; `reception` of the
+result has both matrices and the covariance that is received, `C L L^H C^H`. The maps that `scan` returns and those of
+`object_coils` have the coupling in them; do not pass these back as `coil_maps` of a scanner that couples them again. Both matrices
+are inputs: nothing derives them from the coils. `scan`, `play` and `scan_volume` serve them, all else refuses them by name.
+
+## Prescan (`prescan`)
+
+`prescan(scanner, maps, matrix, Prescan(shim_order=2, calibrate_flip=True, ...))` returns the scanner as it is after its
+adjustments, and what was set. The shim is the least-squares fit of the harmonics up to the order to the field over the object,
+of the magnet and of the tissue together, with a noise of the field map (`map_error_hz`) and a limit per shim (`max_shim_hz`).
+The flip angle is set on the mean transmit field over the object, off by `flip_error`; `gain_error` moves the `fill` of the
+digitiser. Left out: iterations, and shims that change from slice to slice (run it once per slice).
+
 
 ## Any sequence: `play`
 
@@ -87,7 +115,7 @@ the largest of them.
 | Input | Where |
 |---|---|
 | B0 strength and direction | `field_t`, `b0_axis` (`"z"` in a solenoid, `"x"` or `"y"` across the bore) |
-| B0 inhomogeneity | `b0_hz`, a number or a map; `scanner_fields.b0_harmonics` makes one |
+| B0 inhomogeneity | `b0_hz`, a number or a map; `scanner_fields.b0_harmonics` makes one, `halbach_magnet` that of a low-field magnet |
 | B1+ | `b1_scale`, a number or a map |
 | B1- | `coil_maps`, or `coil_seed`; `scanner_fields.coil_maps` makes them from wire loops |
 | Concomitant fields | `concomitant=True`: the exact field magnitude, without expansion in 1 / B0 |
@@ -101,10 +129,10 @@ Limits:
 * Without `slice_profile` the slice is excited uniformly; a crusher that is not a whole number of
   turns across it leaks as the sinc of a box.
 * `scanner_fields.coil_maps` is quasi-static and refuses fields above 1.5 T. Pass the maps of an
-  electromagnetic solver there, or the synthetic `dielectric_maps`.
+  electromagnetic solver there ([`solver_maps`](#maps-of-an-electromagnetic-solver-solver_maps) reads them), or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor), coil coupling,
+* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor),
   distortion across the slice next to [metal](patient-structure.md#metal-implants-implant_shapes-metal_implant). Magnetisation transfer and exchange
   are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
@@ -234,7 +262,10 @@ errors = ScannerErrors(
 | Error | Model | Assumed or left out |
 |---|---|---|
 | Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
-| Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
+| Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; cross terms and the B0 term are the next two rows. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
+| Eddy cross terms, `scan_volume` only | `eddy_cross=((from, to, amplitude, tau_ms),)`: the lag of one axis taken off another, in the convention of `eddy` | not with concomitant fields or in a spin echo |
+| Eddy B0 term, `scan_volume` only | `eddy_b0=((axis, mm, tau_ms),)`: a uniform frequency, as if the isocentre of that axis lay `mm` away for the lag | not in a spin echo |
+| Field drift, `scan_volume` only | `field_drift=FieldDrift(hz_per_s, settling)`: a uniform frequency by the time of each excitation | held within a readout; not with flowing blood |
 | Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; a susceptibility field moves with the head only if `carry_b0` gave it to the tissue ([below](#what-moves-with-the-patient)) |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
@@ -576,6 +607,21 @@ conductors expanded in the modes `J_m(k r)`. No surface reflections, tissue laye
 resonance or variation along z. `k` follows from a mean brain permittivity and conductivity
 (`BRAIN_DIELECTRIC`, status assumption). It reproduces the wavelength, central transmit
 brightening and, as `k` goes to 0, the field of the bare wires.
+
+### Maps of an electromagnetic solver (`solver_maps`)
+
+`solver_maps(path, where, field_t=7.0)` reads `(coil_maps, b1_scale)` from an `.npz` of `frequency_mhz`, `x_mm`, `y_mm`, `z_mm`, `b1_minus`
+and, if there, `b1_plus`, and samples them at the cells. It refuses a file of another frequency, uneven axes, a volume that
+does not cover the grid and values that are not finite. This is a reader, not a better model: the library holds no solved fields.
+
+## The magnet of a low-field scanner (`halbach_magnet`)
+
+`halbach_b0(where, HalbachMagnet(strength_spread=0.01, seed=1), field_t=0.047, b0_axis="x")` is the off-resonance in Hz of a discrete Halbach
+array: the sum over all magnets as dipoles, 0 at the isocentre. Its size and the scatter of its magnets are assumptions. Without
+a shim the map is what the array leaves; `prescan` shims it. `warmer_c` scales the whole field by -1400 ppm per degree, the value
+for neodymium in Huang et al., ISMRM 2022, abstract 4374: 2.8 kHz per degree at 47 mT. `temperature_drift` gives the same as
+a `FieldDrift`. The default array spans 12,000 ppm over a disc of 18 cm: its rings are all alike, where built magnets vary their
+diameters to flatten the field. Left out: that, and magnets of different temperatures, which also change the shape of the map.
 
 ## Writing sequences
 

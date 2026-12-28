@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - Fixed: `scanner_twin.object_coils`, and every play that draws coils from `coil_seed`, returned non-finite or misplaced maps for a matrix that is not
   the object grid over one whole oversampling, such as one larger than the grid. It raises now.
+- `ScannerCondition(noise_covariance=, coil_coupling=)`: noise that is correlated between the coils and coils that see each other, in `scan`, `play`
+  and `scan_volume` (`reception`). `snr_exponent=` lets the SNR rise faster than the field above 3 T. All are off by default.
+- `ScannerErrors(eddy_cross=, eddy_b0=, field_drift=)`: eddy currents from one gradient axis on another and in the static field, and a
+  drift of the static field, in `scan_volume` (`scanner_line_terms`).
+- `Digitiser(gain="per_coil", coil_gain=, cubic=, clock_jitter_ps=)`: a gain per coil, a nonlinear converter and an unsteady clock.
+- `halbach_magnet`: the field map of a Halbach magnet and its change with temperature. `solver_maps`: coil maps of an electromagnetic
+  solver from a checked file. `prescan`: shims up to the second order, flip-angle and gain calibration, each with its own error.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
