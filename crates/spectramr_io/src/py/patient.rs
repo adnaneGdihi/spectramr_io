@@ -64,7 +64,8 @@ fn disease(
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
                     matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
                     phase = (0.0, 0.0), tissue_cv = None,
-                    also = Vec::new(), heart = None, head_height_cv = None, sizes = None))]
+                     also = Vec::new(), heart = None, head_height_cv = None, sizes = None,
+                     details = Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -89,6 +90,7 @@ fn patient_build<'py>(
     heart: Option<Working>,
     head_height_cv: Option<f64>,
     sizes: Option<(f64, f64, f64)>,
+    details: Vec<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -107,6 +109,7 @@ fn patient_build<'py>(
             brain,
             ventricles,
         }),
+        details,
         also: also.into_iter().map(disease).collect(),
         heart: heart.map(|(ejection, cavity, wall, region, scar, border_deg)| {
             ventricle::Function {
@@ -205,6 +208,12 @@ fn patient_list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     patient::list()
 }
 
+/// Every `(detail, anatomy)` a spec may ask for.
+#[pyfunction]
+fn patient_details() -> Vec<(&'static str, &'static str)> {
+    patient::detail::list()
+}
+
 #[pyfunction]
 fn patient_labels() -> Vec<&'static str> {
     tissue::LABELS.to_vec()
@@ -237,6 +246,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(patient_breathing, m)?)?;
     m.add_function(wrap_pyfunction!(patient_list, m)?)?;
     m.add_function(wrap_pyfunction!(patient_right_sections, m)?)?;
+    m.add_function(wrap_pyfunction!(patient_details, m)?)?;
     m.add_function(wrap_pyfunction!(patient_labels, m)?)?;
     m.add_function(wrap_pyfunction!(patient_tissue_table, m)?)
 }

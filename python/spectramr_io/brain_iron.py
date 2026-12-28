@@ -27,6 +27,8 @@ _CENTRES = {"thalamus": (10.5, 9.0), "caudate": (14.0, -17.0), "putamen": (25.0,
 #: The lentiform nucleus is pallidum where it lies this much nearer to the midline than its centre, mm. An
 #: assumption.
 _PALLIDUM_MM = 1.5
+#: No nucleus lies further below the reference slice of a head of drawn height, mm; the hippocampi do.
+_LOWEST_MM = -20.0
 
 
 def with_iron(maps: Any, load: float | dict[str, float] = 1.0) -> Any:
@@ -53,7 +55,11 @@ def with_iron(maps: Any, load: float | dict[str, float] = 1.0) -> Any:
     away = [(x - cx * wide[name]) ** 2 + (y - cy) ** 2 for name, (cx, cy) in _CENTRES.items()]
     nearest = torch.stack(away).argmin(0)
     inner = x < _CENTRES["putamen"][0] * wide["putamen"] - _PALLIDUM_MM
-    deep = tissue_mask(volume, "deep_grey")
+    layers = maps if isinstance(maps, (tuple, list)) else getattr(maps, "layers", None) or (maps,)
+    low = _LOWEST_MM * head[2] / 92
+    held = [m.record.get("slice_z_mm", 0.0) > low for m in layers]
+    held = torch.tensor(held, device=volume.pd.device).reshape(-1, 1, 1)
+    deep = tissue_mask(volume, "deep_grey") & (held if volume.pd.ndim == 3 else held[0])
     out = volume
     for i, name in enumerate(_CENTRES):
         out = fill(out, deep & (nearest == i), {}, name)

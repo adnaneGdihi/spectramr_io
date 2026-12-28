@@ -3,7 +3,7 @@
 //! excitation. For line `l` with excitation `a` and refocusing `r`:
 //!
 //! ```text
-//! S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)
+//! S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)      or exp(-B_l : D) with a tensor
 //! s_c(l,t) = sum_r C_c S_l exp(-(t-TE)/T2) exp(-2 pi i f (t-TE)) exp(-2 pi i k(t).r)
 //! ```
 //!
@@ -11,7 +11,7 @@
 //! over TR - TE/2. k-space is scaled by `1 / (os^2 sqrt(ny nx))`, so a noise-free scan of a
 //! uniform unit object is 1 under the orthonormal centred `ifft2c` with unit-RSS coil maps.
 //! Not modelled: slice profile, motion, T2*, eddy currents, gradient delay, concomitant fields,
-//! magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
+//! magnetisation transfer, exchange, perfusion, flow, coil coupling.
 
 mod coils;
 mod kspace;
@@ -86,6 +86,8 @@ pub struct Object<'a> {
     pub b1: &'a [f32],
     /// `(3, cell)`: the spread of the off-resonance across a voxel along x, y and z, Hz.
     pub spread: Option<&'a [f32]>,
+    /// `(6, cell)`: `xx, yy, zz, xy, xz, yz` of a diffusion tensor in place of `adc`, mm^2/s.
+    pub tensor: Option<&'a [f32]>,
 }
 
 #[derive(Debug)]
@@ -122,6 +124,14 @@ pub fn simulate(
         }
     }
     check_spread(object.spread, cells)?;
+    if let Some(d) = object.tensor
+        && d.len() != 6 * cells
+    {
+        return Err(Error::Value(format!(
+            "the diffusion tensor must hold 6 x {cells} values, got {}",
+            d.len()
+        )));
+    }
     if coils.is_empty() || !coils.len().is_multiple_of(cells) {
         return Err(Error::Value(
             "coil maps must be (coil, ny os, nx os)".into(),

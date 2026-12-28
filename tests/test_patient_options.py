@@ -48,7 +48,7 @@ def test_an_option_the_pathology_does_not_read_is_refused(anatomy, pathology):
     refused = {"contrast_agent": True} if pathology != "tumour" else {}
     if pathology != "stroke":
         refused |= {"hours": 2.0, "territory": "MCA"}
-    if pathology not in ("stroke", "infarct"):
+    if pathology not in ("stroke", "infarct", "ligament_tear", "meniscus_tear"):
         refused |= {"stage": "acute"}
     for name, value in refused.items():
         with pytest.raises(ValueError, match=name if name != "stage" else "no stage"):

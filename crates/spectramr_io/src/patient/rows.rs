@@ -10,15 +10,8 @@ pub enum Anat {
     Prostate(prostate::Prostate),
 }
 
-/// Draws an anatomy at a slice height and a phase; the last is the patient and its infarct.
-type Build = fn(
-    &mut Draws,
-    &mut Scene,
-    &mut Record,
-    f64,
-    Phase,
-    (&Spec, Option<ventricle::Region>),
-) -> Result<Anat>;
+/// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
+type Build = fn(&mut Draws, &mut Scene, &mut Record, f64, Phase, (&Spec, Before)) -> Result<Anat>;
 
 pub(super) struct Anatomy {
     pub name: &'static str,
@@ -41,9 +34,9 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, (spec, _)| {
-            let sizes = sizes::of(spec)?;
-            Ok(Anat::Brain(brain::build(d, s, r, sizes)))
+        build: |d, s, r, _, _, h| {
+            let sizes = sizes::of(h.0)?;
+            Ok(Anat::Brain(brain::build(d, s, r, h, sizes)))
         },
     },
     Anatomy {
@@ -53,7 +46,7 @@ pub(super) const ANATOMIES: [Anatomy; 5] = [
         z_limit: 30.0,
         adc_known: false,
         moves: (false, false),
-        build: |d, s, r, z, _, _| Ok(Anat::Knee(knee::build(d, s, r, z))),
+        build: |d, s, r, z, _, h| Ok(Anat::Knee(knee::build(d, s, r, z, h.0))),
     },
     Anatomy {
         name: "heart",
@@ -95,7 +88,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 9] = [
+pub(super) const PATHOLOGIES: [Pathology; 14] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -167,6 +160,46 @@ pub(super) const PATHOLOGIES: [Pathology; 9] = [
         max_pixel_mm: 3.2,
         whole_organ: false,
         apply: prostate::cancer,
+    },
+    Pathology {
+        name: "dementia",
+        anatomy: "brain",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: before::apply,
+    },
+    Pathology {
+        name: "hypertrophic_cardiomyopathy",
+        anatomy: "heart",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: before::apply,
+    },
+    Pathology {
+        name: "dilated_cardiomyopathy",
+        anatomy: "heart",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: before::apply,
+    },
+    Pathology {
+        name: "ligament_tear",
+        anatomy: "knee",
+        stages: &ligament::TEARS,
+        max_pixel_mm: 0.7,
+        whole_organ: false,
+        apply: ligament::tear,
+    },
+    Pathology {
+        name: "meniscus_tear",
+        anatomy: "knee",
+        stages: &ligament::CLEFTS,
+        max_pixel_mm: 0.7,
+        whole_organ: false,
+        apply: ligament::meniscus,
     },
 ];
 

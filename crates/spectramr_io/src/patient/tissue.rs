@@ -5,6 +5,7 @@
 
 use super::body::{BODY, N_BODY};
 pub use super::states::*;
+use super::structure::{N_STRUCTURE, STRUCTURE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -41,7 +42,7 @@ pub(super) const fn a(v: f64) -> V {
 }
 
 /// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 37] = [
+pub const LABELS: [&str; 40] = [
     "background",
     "fat",
     "bone",
@@ -79,6 +80,9 @@ pub const LABELS: [&str; 37] = [
     "liver_lesion",
     "fatty_liver",
     "prostate_cancer",
+    "ligament",
+    "ligament_tear",
+    "meniscus_tear",
 ];
 
 #[derive(Clone, Copy)]
@@ -110,7 +114,7 @@ pub const MENISCUS: u8 = 13;
 pub const FLUID: u8 = 14;
 /// The tissues of the brain and the knee, whose draws come first.
 pub const N_FIRST: usize = 15;
-pub const N_TISSUE: usize = N_FIRST + N_BODY;
+pub const N_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE;
 
 /// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
 const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
@@ -163,15 +167,17 @@ const fn knee(t1: V, t2: V, pd: V, adc: f64, ppm: f64) -> [V; 5] {
 
 const PAZ: &str = "Pazahr 2023";
 
-/// The rows of `super::body` follow, so an index never changes.
+/// The rows of `super::body` and `super::structure` follow, so an index never changes.
 pub const TISSUES: [Tissue; N_TISSUE] = {
     let mut all = [FIRST[0]; N_TISSUE];
     let mut i = 0;
     while i < N_TISSUE {
         all[i] = if i < N_FIRST {
             FIRST[i]
-        } else {
+        } else if i < N_FIRST + N_BODY {
             BODY[i - N_FIRST]
+        } else {
+            STRUCTURE[i - N_FIRST - N_BODY]
         };
         i += 1;
     }

@@ -22,6 +22,7 @@ fn region(chronic: bool) -> Region {
         half: 0.7,
         depth: 0.8,
         chronic,
+        thick: None,
     }
 }
 

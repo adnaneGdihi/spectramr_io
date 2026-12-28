@@ -18,12 +18,14 @@ extern "C" __global__ void st_signal(const double* reps, const double* lines, co
                                      const float* t2_ms, const float* pd, const float* adc,
                                      const float* ppm, const float* b0, const float* b1,
                                      float* S, int* status, u32 ncell, u32 nrep, u32 nline,
-                                     u32 adc_known, double te) {
+                                     u32 adc_known, double te, const double* b_lines,
+                                     const float* tensor) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ncell) return;
     float v[7] = {t1_ms[i], t2_ms[i], pd[i], adc[i], ppm[i], b0[i], b1[i]};
     int flag = 0;
     for (int k = 0; k < 7; ++k) if (!isfinite(v[k])) flag |= 1;
+    for (int k = 0; tensor && k < 6; ++k) if (!isfinite(tensor[(size_t)k * ncell + i])) flag |= 1;
     if (pd[i] < 0.0f) flag |= 1;
     if (pd[i] > 0.0f && !(t1_ms[i] > 0.0f && t2_ms[i] > 0.0f)) flag |= 2;
     float* out = S + (size_t)i * nline;
@@ -47,6 +49,11 @@ extern "C" __global__ void st_signal(const double* reps, const double* lines, co
         while (l < nline && (u32)lines[2 * l] == rep) {
             double half = sin(0.5 * r);
             double b = adc_known ? lines[2 * l + 1] * (double)adc[i] : 0.0;
+            if (tensor) {
+                b = 0.0;
+                for (int k = 0; k < 6; ++k)
+                    b += b_lines[6 * l + k] * (double)tensor[(size_t)k * ncell + i];
+            }
             float s = (float)((double)pd[i] * fabs(mz * sin(a)) * half * half * e_te * exp(-b));
             out[l++] = s;
             lo = s < lo ? s : lo;

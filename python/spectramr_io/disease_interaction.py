@@ -20,8 +20,6 @@ _COLS, _SCALED, _PPM, _LABEL, _LESION = 7, slice(0, 4), 4, 5, 6
 #: A row of a scene (``patient/shape.rs``): its width and the columns of the tissue and the lesion state it paints
 #: and of the bits of the tissues it paints over.
 _ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
-#: The first of the tissues that no brain has (``patient/tissue.rs``). They stand for lesions that move.
-_FREE = 10
 #: Added to a lesion state that is written as a label.
 _MARK = 100
 #: The labels of a lesion that replaces the tissue and any other lesion.
@@ -42,12 +40,14 @@ def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
     table[:, _LABEL] = np.where(codes == _MARK, np.arange(len(table)), codes)
     healthy = rows[rows[:, _STATE] < 0]
     moving = [state for states in groups[1:] for state in states]
-    table[_FREE : _FREE + len(moving), _LABEL] = [_MARK + state for state in moving]
+    # Tissues that this scene does not paint stand for the lesions that move.
+    spare = np.setdiff1d(np.arange(1, tissues), healthy[:, _TISSUE].astype(int))[: len(moving)]
+    table[spare, _LABEL] = [_MARK + state for state in moving]
     out = [healthy]
     for k, states in enumerate(groups):
         own = rows[np.isin(rows[:, _STATE], states)].copy()
         if k and len(own):
-            free = {state: _FREE + moving.index(state) for state in states}
+            free = {state: int(spare[moving.index(state)]) for state in states}
             # A later lesion of a disease still paints over an earlier one.
             own[:, _OVER] += sum(1 << t for t in free.values())
             own[:, _TISSUE] = [free[int(s)] for s in own[:, _STATE]]

@@ -34,6 +34,16 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   hides the earlier without it.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
+- Added: crossing fibres, kurtosis and restricted diffusion as pools of a voxel (`tissue_fibres`, `fibre_layout`,
+  `restricted_diffusion`). `TissueMaps.diffusion` holds a diffusion tensor to a cell; `scan` weighs every line with its b-tensor, on the CPU
+  and on CUDA, and `play` refuses it.
+- Added: `PatientSpec.details`: sinuses, ears and a face, finer gyri, hippocampi, the ligaments of the knee and patellar cartilage.
+- Added: the pathologies `dementia`, `hypertrophic_cardiomyopathy`, `dilated_cardiomyopathy`, `ligament_tear` and
+  `meniscus_tear`; aneurysms and plaques in nets of vessels (`vessel_disease`).
+- Added: metal implants (`implant_shapes`, `metal_implant`): the void, the dipole field, the loss within a voxel and an optional RF
+  shielding. Distortion across the slice is not modelled.
+- Added: `labelled_head.patient_from_labels` makes a patient of a labelled head volume that you supply, and `maps_b0` the field of its
+  air. No atlas is shipped.
 
 ## [0.1.1]
 

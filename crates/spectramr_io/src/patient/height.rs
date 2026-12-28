@@ -12,6 +12,9 @@ const HEIGHT: u64 = 1 << 21;
 const MOST: f64 = 0.1;
 /// The recorded positions and semi-axes, `(x, y, z)` in mm.
 const POINTS: [&str; 3] = ["pial_semi_axes_mm", "head_semi_axes_mm", "centre_mm"];
+/// The recorded volumes, and the one record of volumes by name.
+const VOLUMES: [&str; 2] = ["lesion_volume_mm3", "hippocampus_mm3"];
+const VOLUMES_BY_NAME: &str = "air_ml";
 
 /// How many times taller than the reference the head of `spec` is; 1 unless it asks for a spread.
 pub(super) fn drawn(spec: &Spec) -> Result<f64> {
@@ -52,8 +55,13 @@ pub(super) fn points(record: &mut Record, scale: f64) {
                     points(m, scale);
                 }
             }),
+            Rec::M(m) if key == VOLUMES_BY_NAME => m.iter_mut().for_each(|(_, one)| {
+                if let Rec::F(volume) = one {
+                    *volume *= scale;
+                }
+            }),
             Rec::M(m) => points(m, scale),
-            Rec::F(volume) if key == "lesion_volume_mm3" => *volume *= scale,
+            Rec::F(volume) if VOLUMES.contains(&key.as_str()) => *volume *= scale,
             _ => {}
         }
     }

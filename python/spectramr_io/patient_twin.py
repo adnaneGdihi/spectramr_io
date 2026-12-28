@@ -24,6 +24,7 @@ __all__ = [
     "PatientSpec",
     "TissueMaps",
     "disease_masks",
+    "list_details",
     "list_patients",
     "render_patient",
     "render_phases",
@@ -46,6 +47,12 @@ LESION_LABELS = {
     "liver_lesion": ("liver_lesion",),
     "fatty_liver": ("fatty_liver",),
     "cancer": ("prostate_cancer",),
+    # A change of the whole organ marks no cells.
+    "dementia": (),
+    "hypertrophic_cardiomyopathy": (),
+    "dilated_cardiomyopathy": (),
+    "ligament_tear": ("ligament_tear",),
+    "meniscus_tear": ("meniscus_tear",),
 }
 
 
@@ -86,6 +93,9 @@ class PatientSpec:
     #: Between-patient coefficient of variation of the height of a head, such as
     #: :data:`HEAD_HEIGHT_CV`; None gives every head the same height.
     head_height_cv: float | None = None
+    #: Structures to draw beyond the plain anatomy, of :func:`list_details`; a disease that lies in one
+    #: brings it along.
+    details: tuple[str, ...] = ()
     #: Age and sex of a brain (``demographics.Demographics``); None is the adult drawn before.
     demographics: Demographics | None = None
     #: How several diseases act on each other, a rule of ``disease_interaction.INTERACTIONS``; None lets the
@@ -96,6 +106,11 @@ class PatientSpec:
 def list_patients() -> list[tuple[str, str, str | None]]:
     """Every valid ``(anatomy, pathology, stage)``."""
     return _native.patient_list()
+
+
+def list_details() -> list[tuple[str, str]]:
+    """Every ``(detail, anatomy)`` that ``PatientSpec.details`` may name."""
+    return _native.patient_details()
 
 
 def tissue_table(field_t: float | None = None) -> list[dict]:
@@ -136,6 +151,12 @@ def disease_masks(maps: TissueMaps) -> dict[str, Any]:
                     mask = mask | (maps.labels == maps.label_names.index(label))
             out[name] = mask
     return out
+
+
+def _details(names: Any) -> list[str]:
+    if isinstance(names, str):
+        raise TypeError(f"patient_twin: details is a tuple of names, got {names!r}")
+    return list(names)
 
 
 def _further(also: Any) -> list[tuple]:
@@ -232,6 +253,7 @@ def render_slices(
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
             head_height_cv=spec.head_height_cv, sizes=sizes_of(spec),
+            details=_details(spec.details),
         ))  # fmt: skip
         if spec.demographics is not None:
             built[-1]["record"]["demographics"] = spec.demographics.record()
