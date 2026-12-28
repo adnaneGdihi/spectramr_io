@@ -16,7 +16,7 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
 from spectramr_io._kept import Kept, frozen
@@ -89,6 +89,8 @@ def _typed(value: Any) -> Any:
     """``value`` as part of a key that tells 1 from 1.0 and True, which some options refuse."""
     if isinstance(value, (list, tuple)):
         return tuple(_typed(v) for v in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return type(value), tuple(_typed(getattr(value, f.name)) for f in fields(value))
     return type(value), frozen(value)
 
 

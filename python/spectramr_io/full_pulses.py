@@ -165,7 +165,8 @@ class PulseStack:
 
         p = _native.sequence_pulses(seq.native, self.field_t)[event]
         wave = np.asarray(wave, dtype=np.complex128)
-        channels = len(self.full.transmit.weights)
+        transmit = self.full.transmit
+        channels = 0 if transmit is None else len(transmit.weights)
         if wave.shape != (len(p["re"]), channels) or not np.isfinite(wave).all():
             raise ValueError(
                 f"TransmitArray: the waves of pulse {i} must be finite and "

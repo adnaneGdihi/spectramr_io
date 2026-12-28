@@ -201,7 +201,7 @@ def _play_stack(
             layers=pairs,
             readouts=readouts,
             spread=spread if spread is None or spread.ndim == 3 else spread[:, i].contiguous(),
-            **(turned or gradients),
+            **{**gradients, **turned},
         )
         total, out = res["signal"], res
         for name in {"states", "dropped", "merged"} & res.keys():

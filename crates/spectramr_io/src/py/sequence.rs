@@ -40,6 +40,7 @@ pub(super) struct PySequencePlan {
 }
 
 impl PySequencePlan {
+    #[cfg(feature = "cuda")]
     pub(super) fn spin_kinds(&self) -> usize {
         self.spin_of.iter().map(|k| k + 1).max().unwrap_or(0)
     }
