@@ -505,8 +505,12 @@ shrinks as the ventricle does (12 % in health) while the section of the wall gro
 the base. The rendered ventricle shortens about its centre instead; its shape is not changed, only its signal.
 
 **It overshoots.** Balanced, 3 T, TR 2.9 ms, 8 mm, mean over the off-resonances of a period: end systole is 1.60 times as bright as end diastole at 60 degrees and 1.42
-at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. The cause is open: a true flip angle below the nominal
-one and a softer slice profile both lower it. It is off by default for that reason, and nothing was fitted to the measured value. One over the length
+at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. What sets it is how far the muscle
+goes through the slice. The recursion below, with muscle of 1169 and 44 ms in a slice 56 mm above the apex, where 12 % of shortening is a way of 6.7 mm, has 1.48 as the mean over 16
+off-resonances of a period; 9, 6 and 3 % of shortening give 1.40, 1.30 and 1.18, and slices 45, 30 and 15 mm above the apex 1.44, 1.35 and 1.24. So 1.30 is what a way of about 3.4 mm gives.
+The rest does less: 0.7 of the flip angle gives 1.43, slice edges 0.4 and 0.8 mm soft 1.60 and 1.49, both 1.42, a T1 of 800 ms 1.42. The way follows from the form of the model, an apex at rest and
+shortening that is even along the ventricle. Whether that is too far for the slices of those cines is not known: their height and motion were not measured, and no
+published way at mid-ventricle was found to compare with. It is off by default for that reason, and nothing was fitted to the measured value. One over the length
 of the ventricle is linear in its contraction, as the renderer has it. A plain recursion with the same shortening, layers of 0.016 mm and the pulses of the scan gives the gain
 of every frame within 2.2 % at 60 degrees and 1.4 % at 23 degrees (3 T; 0, 57.5 and 115 Hz). With a length linear in the contraction instead, end systole
 over the first two of 25 frames at 60 degrees and 115 Hz is 1.61, not 1.49: the brightening depends on how the ventricle shortens, not on its shortest length alone.
