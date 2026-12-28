@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `perfusion_kinetics.asl_series`: pulsed and pseudo-continuous ASL at several delays with a transit time per tissue (general kinetic
+  model). `first_pass.first_pass`: a contrast bolus through the brain with an arterial input, residue functions and optional
+  leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
 - `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
   A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The

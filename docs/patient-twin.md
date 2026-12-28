@@ -1190,6 +1190,37 @@ labelling efficiency, partition coefficient).
   TR only.
 * Through-slice inflow (time of flight) is `blood_flow`.
 
+### Labelled blood that is late (`perfusion_kinetics`)
+
+`asl_series(maps, Labelling((0.5, 1.0, 1.5, 2.0), label_s=1.8))` returns a control and a label object per delay, with the truth
+`cbf` and `transit_s` on the cells. Blood reaches a tissue after its transit time and relaxes there with the T1 of the
+tissue: the general kinetic model of Buxton et al. 1998 (10.1002/mrm.1910400308; abstract read, equations recalled and tested
+against an integration of the equation they solve). `kind="pulsed"` takes one label at t = 0 with the delays as inversion times.
+
+`TRANSIT` is 1.46 s in cortical and 1.32 s in deep grey matter (**source**: Juttukonda et al. 2021,
+10.1016/j.neuroimage.2021.117807, 36 to 90 years) and 1.815 s in white matter (**derived**, the mean of its two parts).
+**Assumptions**: cerebellum and brainstem 1.4, tumour rim 1.5, tumour core and enhancing plaque 1.8, oedema and plaque 1.9,
+infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps. Left out: the
+signal of labelled blood in the arteries before it reaches the tissue, dispersion of the bolus, and label lost to the pulses of
+a long readout.
+
+### First pass of a contrast bolus (`first_pass`)
+
+`first_pass(maps, times_s, Bolus(dose=0.1))` returns the object at each time, to be scanned by any sequence, with the truth
+`cbf`, `cbv`, `mtt_s` and `arrival_s` on its cells, the arterial input and the concentrations. The tissue curve is the
+arterial input convolved with CBF times a residue function (`exponential`, `box` or `triangle`), MTT = CBV / CBF. The agent
+raises R2* by 32 1/s per mmol per litre of tissue at 3 T (**source**: 10.1007/s10334-016-0567-y, abstract read), a quarter of it as R2,
+which a spin echo sees too; the rest goes to `r2_prime`. Before the bolus the object is the one given.
+
+**Assumptions**: `CBV` 4.0 (cortical grey), 3.7 (deep grey), 3.5 (cerebellum and brainstem), 2.0 (white matter), 9.0 (tumour rim),
+1.5 (tumour core, oedema, infarct), 1.7 (plaque), 2.5 (enhancing plaque) ml / 100 g; arrival later by 4 s in an infarct, 1 s in a tumour
+core, 0.5 s in white matter; relaxivity in proportion to the field; the quarter; a gamma-variate input that peaks after 4.5 s, whose area is
+dose x 70 kg over a cardiac output of 6 l/min; haematocrit 0.45 in arteries and 0.25 in capillaries; density 1.04 g/ml.
+
+`leakage=True` lets the agent cross where `PERMEABILITY` says so and shortens T1 and T2 there. Left out: recirculation, a loss
+that is not linear in the concentration, the agent in drawn vessels (their blood stays as it was), the T1 effect of agent
+that stays in the capillaries, and the field around large vessels. A frame costs about 1.4 ms for a slice of 256 x 256 cells on two cores.
+
 ## Volumes (`patient_volume`)
 
 `render_volume(spec, matrix=..., fov_mm=..., slices=..., slice_mm=..., field_t=..., device=...)` returns
@@ -1226,7 +1257,7 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
+  `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No haemorrhage or calcium.
