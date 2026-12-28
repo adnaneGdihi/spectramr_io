@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 import pytest
@@ -215,7 +216,7 @@ def test_a_place_at_the_edge_leaves_the_other_discs_alone(device):
     # With noise, or a fit to a part of the pixels would be exact as well.
     image = _disc(128, (0.3, 0.4), 8.0, 0.8, field=128.0, device=device)
     image = image + 0.02 * _noise((128, 128), device=device).real
-    kw = {"fov_mm": (128.0, 128.0), "window_mm": 11.0}
+    kw: dict[str, Any] = {"fov_mm": (128.0, 128.0), "window_mm": 11.0}
     (alone,) = find_discs(image, [(0.0, 0.0)], 8.0, **kw)
     beside, _ = find_discs(image, [(0.0, 0.0), (62.0, 62.0)], 8.0, **kw)
     assert alone is not None and beside is not None
