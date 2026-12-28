@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from spectramr_io import _native, dispatch
@@ -240,7 +240,8 @@ def acquire(
         nucleus.field(scanner.field_t), float(scanner.noise_crossover_t)
     )
     seconds = sequence.averages / sequence.bandwidth_hz
-    noise = 1.0 / (scanner.snr0_at_3t * gain * volume_mm3 * math.sqrt(seconds))
+    seen = replace(scanner, field_t=nucleus.field(scanner.field_t))
+    noise = 1.0 / (seen.snr0_at_3t * gain * volume_mm3 * math.sqrt(seconds))
     if noise_seed is not None:
         flat = signal.reshape(signal.shape[0], -1)
         std = flat.real.new_full((flat.shape[1],), noise)
