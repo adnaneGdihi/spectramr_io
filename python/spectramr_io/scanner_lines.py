@@ -20,7 +20,7 @@ from spectramr_io.eddy_order import carried_gradients, carried_k
 from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.nufft_3d import points_of
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
-from spectramr_io.scanner_line_terms import line_terms
+from spectramr_io.scanner_line_terms import active_terms, line_terms
 from spectramr_io.scanner_sequence import echo_amplitude, refuse, refuse_unsteady
 from spectramr_io.sequence_blocks import GAMMA_HZ_PER_T
 
@@ -62,7 +62,7 @@ def _played(seq: Any, a: dict, errors: Any, scanner: Any, on: Any) -> tuple[Any,
     lines, bent = a["readouts"], bool(scanner.concomitant)
     delay = [v * 1e-6 for v in errors.gradient_delay_us]
     eddy = [(v, t * 1e-3) for v, t in errors.eddy if v]
-    if not (any(delay) or eddy or bent or errors.eddy_cross or errors.eddy_b0):
+    if not (any(delay) or eddy or bent or {"eddy_cross", "eddy_b0"} & {*active_terms(errors)}):
         ky, kz, kx = on(a["ky"])[:, None], on(a["kz"])[:, None], on(a["kx"])[None]
         return torch.stack(torch.broadcast_tensors(kx, ky, kz), -1), None
     if a["spin_echo"]:

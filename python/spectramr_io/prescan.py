@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.reception import white
 from spectramr_io.scanner_fields import HARMONICS, b0_harmonics, positions
 
 __all__ = ["SHIM_TERMS", "Prescan", "prescan", "shim"]
@@ -83,10 +84,6 @@ def shim(
 ) -> tuple[Any, dict[str, float]]:  # fmt: skip
     """``(b0_hz, coefficients)``: the field (float32, ``where.shape[1:]``) after shims up to ``order`` that
     were fitted to it over ``mask``, and what they add in Hz at ``radius_mm``."""
-    import torch
-
-    from spectramr_io import dispatch
-
     if order not in SHIM_TERMS:
         raise ValueError(f"shim: order must be one of {sorted(SHIM_TERMS)}, got {order!r}")
     if not bool(mask.any()):
@@ -94,9 +91,7 @@ def shim(
     names = [n for o in range(order + 1) for n in SHIM_TERMS[o]]
     measured = b0_hz
     if map_error_hz:
-        zeros = torch.zeros((1, b0_hz.numel()), dtype=torch.complex64, device=b0_hz.device)
-        level = zeros.real.new_full((zeros.shape[1],), float(map_error_hz))
-        drawn = dispatch.op("scanner_twin:noise", zeros, level, seed=seed, threads=None)
+        drawn = white((1, b0_hz.numel()), float(map_error_hz), seed, b0_hz.device)
         measured = b0_hz + drawn.real.view(b0_hz.shape)
     found = dict(zip(names, _fit(measured, where, mask, names, radius_mm), strict=True))
     most = math.inf if max_shim_hz is None else float(max_shim_hz)

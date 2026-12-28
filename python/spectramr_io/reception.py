@@ -17,7 +17,7 @@ from dataclasses import replace
 from functools import wraps
 from typing import Any
 
-__all__ = ["coil_matrix", "coupled", "covariance_factor", "with_reception"]
+__all__ = ["coil_matrix", "coupled", "covariance_factor", "white", "with_reception"]
 
 #: The scans that serve both, for the refusal of all others.
 SERVED = "scan, play and scan_volume"
@@ -90,31 +90,38 @@ def coupled(scanner: Any, coils: Any) -> Any:
     return coils if scanner.coil_coupling is None else _mixed(scanner.coil_coupling, coils)
 
 
-def _white(out: Any, seed: int, threads: int | None) -> Any:
+def white(size: tuple[int, int], level: Any, seed: int | None, on: Any, threads: Any = None) -> Any:
+    """``size`` ``(coil, sample)`` complex64 draws of the engine's noise on the device ``on``, alike on every
+    backend. ``level`` is the standard deviation of a component, a number or one per sample."""
+    import torch
+
+    from spectramr_io import dispatch
+
+    zeros = torch.zeros(size, dtype=torch.complex64, device=on)
+    levels = torch.as_tensor(level, dtype=torch.float32, device=on).expand(size[1]).contiguous()
+    return dispatch.op("scanner_twin:noise", zeros, levels, seed=seed, threads=threads)
+
+
+def _noise_of(out: Any, seed: int, threads: int | None) -> Any:
     """The independent noise of ``out``, shaped as its samples: the draws of the scan itself."""
     import numpy as np
     import torch
 
-    from spectramr_io import dispatch
     from spectramr_io.scanner_twin import Scan, _sample_noise
 
-    def drawn(like: Any, level: Any) -> Any:
-        return dispatch.op("scanner_twin:noise", like, level, seed=seed, threads=threads)
-
     if not isinstance(out, Scan):
-        level = np.broadcast_to(_sample_noise(out), out.signal.shape[1:]).astype(np.float32)
-        return drawn(torch.zeros_like(out.signal), torch.tensor(level).to(out.signal.device))
+        level = _sample_noise(out)
+        return white(tuple(out.signal.shape), level, seed, out.signal.device, threads)
     # By (pass, coil, row, sample), so that an undersampled file has the noise of its rows.
     rows = out.line_index.cpu().numpy()
     seen: dict[int, int] = {}
     passes = np.array([seen.update({r: seen.get(r, -1) + 1}) or seen[r] for r in rows.tolist()])
     n, _, nx = out.kspace.shape
     shape = (int(passes.max()) + 1, n, out.coil_maps.shape[-2], nx)
-    flat = out.kspace.new_zeros((1, math.prod(shape)))
-    level = flat.real.new_full((flat.shape[1],), float(out.noise_std))
-    all_of = drawn(flat, level).view(shape)
-    at = (torch.from_numpy(v).to(flat.device) for v in (passes, rows))
-    return all_of[next(at), :, next(at)].movedim(0, 1).contiguous()
+    device = out.kspace.device
+    drawn = white((1, math.prod(shape)), float(out.noise_std), seed, device, threads).view(shape)
+    of_pass, of_row = (torch.from_numpy(v).to(device) for v in (passes, rows))
+    return drawn[of_pass, :, of_row].movedim(0, 1).contiguous()
 
 
 def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -137,12 +144,13 @@ def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., An
             seed = _seed("noise_seed", kw.get("noise_seed"))
             if seed is not None and kw.get("lines") is not None:
                 raise ValueError("the noise is that of a whole scan; add it after the lines")
-            bare = replace(scanner, noise_covariance=None, coil_coupling=None, digitiser=None)
-            out = run(seq, maps, bare, *args, **{**kw, "noise_seed": None})
+            bare = replace(scanner, noise_covariance=None, coil_coupling=None)
+            exact = replace(bare, digitiser=None)
+            out = run(seq, maps, exact, *args, **{**kw, "noise_seed": None})
             samples, n = getattr(out, name), int(scanner.n_coils)
             factor = np.eye(n) if covariance is None else covariance_factor(covariance)
             if seed is not None:
-                samples = samples + _mixed(factor, _white(out, seed, kw.get("threads")))
+                samples = samples + _mixed(factor, _noise_of(out, seed, kw.get("threads")))
             change: dict[str, Any] = {name: samples}
             if coupling is not None:
                 factor = np.array(coupling) @ factor
@@ -156,16 +164,11 @@ def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., An
             }
             level = np.sqrt((np.abs(factor) ** 2).sum(1))
             out = replace(out, **change, reception=record)
-            return _convert(out, bare_of(scanner), coil_level=level)
+            return _convert(out, bare, coil_level=level)
 
         return received
 
     return wrap
-
-
-def bare_of(scanner: Any) -> Any:
-    """``scanner`` with its converter but without what this module adds."""
-    return replace(scanner, noise_covariance=None, coil_coupling=None)
 
 
 def refuse(scanner: Any) -> None:

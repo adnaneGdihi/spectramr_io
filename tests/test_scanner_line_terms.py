@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import torch
 from _error_problems import FOV, blob_maps
+from _twin_helpers import sequence, uniform_maps
 from spectramr_io import _native
 from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import ScannerErrors
@@ -97,6 +98,25 @@ def test_a_drift_equals_a_scan_line_by_line_at_the_frequency_of_its_time(device)
         )
         assert _relative(got[:, line], one[:, line]) < 1e-3
     assert drift.at(1e9) == pytest.approx(8e9 + 20)
+
+
+def test_a_drift_refocuses_at_the_centre_of_a_spin_echo():
+    seq, drift = sequence(ny=N, nx=N), FieldDrift(5.0)
+    maps, grid = [uniform_maps(N, N)], {"matrix": (1, N, N), "slab_mm": 5.0, "noise_seed": None}
+    flat = replace(HEAD, coil_seed=None)
+    drifting = replace(flat, errors=ScannerErrors(field_drift=drift, eddy_b0=(("x", 0.0, 1.0),)))
+    got, plain = (
+        scan_volume(seq, maps, s, **grid).signal.unflatten(1, (N, N)) for s in (drifting, flat)
+    )
+    # One line every 4 s, 20 us a sample; the net dephasing is 0 at sample N / 2.
+    line, tau = np.arange(N), (np.arange(N) - N // 2) * 20e-6
+    dummies = len(_native.sequence_lags(seq.native, [0.0] * 3, [1.0])[0]) // 2 - N
+    hz = 5.0 * 4.0 * (line + dummies)
+    want = plain[0].numpy() * np.exp(-2j * np.pi * hz[:, None] * tau)
+    assert np.abs(got[0].numpy() - want).max() < 1e-4 * np.abs(want).max()
+    with pytest.raises(ValueError, match="spin echo"):
+        crossed = replace(flat, errors=ScannerErrors(eddy_b0=(("x", 1.0, 1.0),)))
+        scan_volume(seq, maps, crossed, **grid)
 
 
 def test_scans_that_leave_them_out_refuse_by_name():

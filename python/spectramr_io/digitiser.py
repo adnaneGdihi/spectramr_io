@@ -11,6 +11,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.reception import white
+
 __all__ = ["GAINS", "Digitised", "Digitiser", "digitise"]
 
 #: How the receiver sets its gain.
@@ -130,11 +132,6 @@ def _jitter(signal: Any, digitiser: Digitiser) -> Any:
     """``(1, ...)`` phase factors of the clock, one per sample for all coils."""
     import torch
 
-    from spectramr_io import dispatch
-
-    zeros = torch.zeros((1, signal[0].numel()), dtype=torch.complex64, device=signal.device)
-    level = zeros.real.new_full((zeros.shape[1],), digitiser.jitter_rad)
-    drawn = dispatch.op(
-        "scanner_twin:noise", zeros, level, seed=digitiser.jitter_seed, threads=None
-    )
+    size = (1, signal[0].numel())
+    drawn = white(size, digitiser.jitter_rad, digitiser.jitter_seed, signal.device)
     return torch.polar(torch.ones_like(drawn.real), drawn.real).view(1, *signal.shape[1:])

@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io._kept import Kept, frozen
 from spectramr_io.sequence_read import read_roles
 
 __all__ = ["FieldDrift", "line_terms"]
@@ -32,6 +33,7 @@ __all__ = ["FieldDrift", "line_terms"]
 _AXES = "xyz"
 #: Amplitude of the unit run of the engine; its answer is linear in it.
 _UNIT = 0.5
+_MOMENTS = Kept(8)
 
 
 @dataclass(frozen=True)
@@ -102,12 +104,14 @@ def active_terms(errors: Any) -> list[str]:
 
 def _lag_moments(seq: Any, scanner: Any, delay: Sequence[float], tau_s: float) -> Any:
     """``int L_j(t) dt`` from the excitation to every sample, ``(readout, sample, 3)`` cycles/m."""
-    given = (float(scanner.field_t), list(delay))
-    plain, lagged = (
-        _native.sequence_lines(seq.native, *given, eddy, False)["q"]
-        for eddy in ([], [(_UNIT, tau_s)])
-    )
-    return (plain - lagged) / _UNIT
+
+    def moments(eddy: list) -> Any:
+        given = (float(scanner.field_t), list(delay), eddy, False)
+        return _MOMENTS.of(
+            seq.native, frozen(given), lambda: _native.sequence_lines(seq.native, *given)["q"]
+        )
+
+    return (moments([]) - moments([(_UNIT, tau_s)])) / _UNIT
 
 
 def line_terms(seq: Any, a: dict, errors: Any, scanner: Any) -> tuple[Any, Any]:
