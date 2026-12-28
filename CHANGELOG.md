@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `sequence_encoding.played_images` sorts the readouts by a label of the file, `encode(orders=)` follows a stimulated echo, and `sequence_pathway.pathway` any coherence pathway.
 - `sequence_limits`: `sequence_report` estimates nerve stimulation and RF exposure of any file, and `write_sequence(limits=SequenceLimits(...))` refuses one beyond them.
   Research estimates, not a safety check.
+- `vial_phantom` (a phantom of round vials with your values) and `compare_noise`, `compare_image`, `compare_geometry`, `compare_table`:
+  the same figures of a real scan and of its simulation, and one table per scanner of what agrees, what is off and what was not tested. See `docs/scan-comparison.md`.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
