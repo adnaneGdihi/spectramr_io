@@ -2272,7 +2272,7 @@ profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writ
 pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
-python/spectramr_io/ablation.py,140,py,impl,R-TWIN-045,"Needles, thermometry scan and temperature change"
+python/spectramr_io/ablation.py,139,py,impl,R-TWIN-045,"Needles, thermometry scan and temperature change"
 python/spectramr_io/age_tables.py,122,py,impl,R-TWIN-003,"Head and tissue of children, hearts and prostates by age and sex"
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving blood over that of blood at rest
@@ -2338,7 +2338,7 @@ python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the 
 python/spectramr_io/flow_pose.py,161,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,410,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
 python/spectramr_io/flow_trace.py,116,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
-python/spectramr_io/fluorine.py,145,py,impl,R-TWIN-048,Labelled cells and a reference tube in fluorine images
+python/spectramr_io/fluorine.py,143,py,impl,R-TWIN-048,Labelled cells and a reference tube in fluorine images
 python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,The public names of spectramr_io.fmri
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
 python/spectramr_io/fmri/glm.py,277,py,owner,R-FMRI-003,"AR(1) estimate, whitened fit and contrasts"
@@ -2367,6 +2367,7 @@ python/spectramr_io/heart_rhythm.py,277,py,impl,R-TWIN-007,The beats of a heart 
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
 python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/hyperpolarised_carbon.py,266,py,owner,R-TWIN-046,"Pyruvate, lactate and bicarbonate over time and the rate of conversion"
+python/spectramr_io/image_grid.py,26,py,impl,R-TWIN-048,Centred image and coils on its grid for the analyses of the branches
 python/spectramr_io/implant_shapes.py,212,py,impl,R-TWIN-008,Metals and solids of implants
 python/spectramr_io/labelled_head.py,214,py,impl,R-TWIN-013,"A caller's label volume as a patient, and the field of its air"
 python/spectramr_io/lesion_carry.py,108,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
@@ -2432,7 +2433,7 @@ python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``re
 python/spectramr_io/restricted_diffusion.py,72,py,impl,R-TWIN-013,Apparent diffusivity in cylinders and spheres
 python/spectramr_io/rf_design.py,291,py,owner,R-TWIN-041,Shinnar-Le Roux and multiband pulse design
 python/spectramr_io/rhythm_draws.py,152,py,impl,R-TWIN-007,Drawn rhythms of a heart and the R waves a scanner misses or invents
-python/spectramr_io/rodent.py,229,py,owner,R-TWIN-050,"Mouse and rat maps, scan and relaxation fit"
+python/spectramr_io/rodent.py,228,py,owner,R-TWIN-050,"Mouse and rat maps, scan and relaxation fit"
 python/spectramr_io/rodent_tissue.py,62,py,impl,R-TWIN-050,"T1, T2, density and diffusion of mouse and rat tissue"
 python/spectramr_io/running_errors.py,121,py,impl,R-TWIN-002,Steady state with concomitant fields and bent gradients
 python/spectramr_io/running_order.py,235,py,impl,R-TWIN-002,The lines of a balanced scan in the order it plays them

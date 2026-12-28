@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from spectramr_io.image_grid import centred_image
 from spectramr_io.nuclei import CARBON, GAMMA_MHZ_T, WATER_PROTONS_MM, Nucleus
 from spectramr_io.tissue_ops import with_nuclei
 
@@ -246,8 +247,7 @@ def fit_kpl(series: CarbonSeries, *, threshold: float = 0.1) -> Any:
     import torch
 
     p = series.protocol
-    k = torch.fft.ifftshift(series.kspace[:2], dim=(-2, -1))
-    image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
+    image = centred_image(series.kspace[:2])
     weight = image[0].sum(0)
     size = weight.abs().square().sum(0).sqrt()
     both = (image * weight.conj()).real.sum(2) / size

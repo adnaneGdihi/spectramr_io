@@ -56,13 +56,14 @@ share of fresh gas from the change of the signal. The regions follow the drawn l
 ```python
 from spectramr_io.deuterium import DeuteriumPulse, fit_deuterium
 
-pulse = DeuteriumPulse(minutes=60, linewidth_hz=5)
-voxel = single_voxel(maps, scanner, pulse, centre_mm=(0, 0), size_mm=(28, 21), noise_seed=1)
+pulse = DeuteriumPulse(minutes=60, linewidth_hz=5, averages=4000)
+voxel = single_voxel(maps, scanner, pulse, centre_mm=(0, 0), size_mm=(42, 42), noise_seed=1)
 fit_deuterium(voxel, pulse)  # {"HDO": ..., "Glc": ..., "Glx": ..., "Lac": ...} in mM
 ```
 
-At 7 T only. The amounts come from the brain and a glioma of the rat (doi:10.1126/sciadv.aat7314). One voxel of 2.9 ml in two
-minutes with one coil has a spread of about 6 mM in water, so metabolites need more averages, larger voxels or more coils. A field that is
+At 7 T only. The amounts come from the brain and a glioma of the rat (doi:10.1126/sciadv.aat7314). With one coil, the voxel of the example (8.8 ml, 20 minutes) has
+a spread of 1.8 mM in water, 0.6 in glucose, 1.1 in Glx and 0.8 in lactate, as much as the metabolites themselves; 2.9 ml in two minutes has 17 mM in water.
+Take the mean of voxels, more coils or a longer scan. A field that is
 not flat over the voxel makes the amounts low.
 
 ## Fluorine-19: `fluorine`
@@ -88,15 +89,15 @@ There is no model of the head: electrodes differ by a weight, and no source can 
 ```python
 from spectramr_io.rodent import RodentSpec, fit_relaxation, measure_relaxation, render_rodent, rodent_scanner
 
-maps = render_rodent(RodentSpec("rat", "trunk"), matrix=96, fov_mm=48, field_t=9.4, z_mm=-16)
-images, times = measure_relaxation(maps, rodent_scanner(9.4, "rat"), matrix=96, noise_seed=1)
+maps = render_rodent(RodentSpec("rat", "trunk"), matrix=48, fov_mm=48, field_t=9.4, z_mm=-16)
+images, times = measure_relaxation(maps, rodent_scanner(9.4, "rat"), matrix=48, noise_seed=1)
 t1_ms, t2_ms = fit_relaxation(images, times)
 ```
 
 Serves 7 to 11.75 T. The maps are ellipsoids. The volumes of cortex, hippocampus and deep nuclei of the mouse were read
 (doi:10.1002/mrm.30529), as were T1 and T2 of the heart of the rat and T1 of that of the mouse at 9.4 T; every other value is an assumption, and
 `record["tissues"]` says which. A T2 below the first echo time, as in the lungs, is not measured well. Use `rodent.LIMITS` for your own sequences: a
-clinical gradient cannot encode such a field of view in time.
+clinical gradient cannot encode such a field of view in time. Seven spin echoes of 48 x 48 take about 3 s on two CPU threads, of 96 x 96 about 50 s.
 
 ## Not modelled
 

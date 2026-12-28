@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from spectramr_io.hyperpolarised_carbon import polarised_share
+from spectramr_io.image_grid import centred_image
 from spectramr_io.lung_regions import LungRegion, lung_mask, scaled_by_regions
 from spectramr_io.nuclei import XENON
 from spectramr_io.tissue_maps import Slab, TissueMaps
@@ -170,8 +171,7 @@ def gas_exchange(scan: XenonScan, *, threshold: float = 0.15) -> dict[str, Any]:
     import torch
 
     def image(k: Any) -> Any:
-        k = torch.fft.ifftshift(k, dim=(-2, -1))
-        return torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
+        return centred_image(k)
 
     gas, dissolved = image(scan.gas), image(scan.dissolved)
     p, model = scan.protocol, scan.gas_model

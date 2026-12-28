@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.image_grid import centred_image
 from spectramr_io.many_fields import play_factors
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.tissue_maps import Slab, TissueMaps
@@ -236,8 +237,7 @@ def stiffness_map(
 
     from spectramr_io.elastography import invert, wave_harmonic
 
-    k = torch.fft.ifftshift(scan.kspace, dim=(-2, -1))
-    image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
+    image = centred_image(scan.kspace)
     phase = 0.5 * torch.angle((image[:, 0] * image[:, 1].conj()).sum(1))
     # Half a turn of the difference is a quarter of the phase: unwrap what was measured, then halve it.
     harmonic = 0.5 * wave_harmonic(2 * phase, mask=mask)

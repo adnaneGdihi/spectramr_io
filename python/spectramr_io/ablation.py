@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.image_grid import centred_image
 from spectramr_io.implant_shapes import Implant, Rod
 from spectramr_io.metal_implant import with_implant
 from spectramr_io.tissue_heating import SHIFT_PPM, Heating, heated
@@ -127,13 +128,11 @@ def temperature_change(
 ) -> Any:  # fmt: skip
     """Degrees ``(time, ny, nx)`` since the first image. ``unheated`` ``(ny, nx)`` marks tissue that stayed at rest: the drift of the field is fitted there as a
     polynomial of ``order`` and taken off (``thermometry.correct_drift``)."""
-    import torch
 
     from spectramr_io.solvers import solve
     from spectramr_io.thermometry import correct_drift
 
-    k = torch.fft.ifftshift(scan.kspace, dim=(-2, -1))
-    image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
+    image = centred_image(scan.kspace)
     # The twin's signal turns as exp(-2 pi i f t), as its gradients do; the solver takes the other sign.
     out = solve("prf_temperature", image, te=scan.te_ms, b0=scan.field_t, alpha=-SHIFT_PPM)
     change = out.outputs["temperature"]

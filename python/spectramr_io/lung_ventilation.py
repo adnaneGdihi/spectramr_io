@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from spectramr_io.image_grid import centred_image
 from spectramr_io.lung_regions import LungRegion, lung_mask, scaled_by_regions
 
 __all__ = ["VentilationSeries", "fractional_ventilation", "ventilation_series"]
@@ -82,8 +83,7 @@ def fractional_ventilation(series: VentilationSeries, regions: Sequence[Any] | N
     counts in a frame that has it wholly in the lung. The signal is fitted by its mean and one harmonic of the breath."""
     import torch
 
-    k = torch.fft.ifftshift(series.kspace, dim=(-2, -1))
-    image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1)).abs().square().sum(1).sqrt()
+    image = centred_image(series.kspace).abs().square().sum(1).sqrt()
     if regions is None:
         half = torch.zeros_like(series.lung[0], dtype=torch.bool)
         half[:, : half.shape[1] // 2] = True

@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.coil_ops import sense_combine
+from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.rodent_tissue import TISSUES, rodent_tissue
 from spectramr_io.tissue_maps import TissueMaps
 
@@ -178,13 +180,11 @@ def measure_relaxation(
     """``(images, times)``: signed ``(scan, ny, nx)``, in phase with the first, of spin echoes at ``times`` (TR, TE) in ms, every ``te_ms`` at the long TR and every ``tr_ms`` at the first TE."""
     import torch
 
-    from spectramr_io.scanner_twin import object_coils, play
+    from spectramr_io.scanner_twin import play
     from spectramr_io.sequence_library import parsed_sequence
 
     times = (*((long_tr_ms, te) for te in te_ms), *((tr, te_ms[0]) for tr in tr_ms))
-    coils = object_coils(scanner, maps, (matrix, matrix))
-    pool = lambda t: torch.nn.functional.avg_pool2d(t, maps.oversample)  # noqa: E731
-    maps_c = torch.complex(pool(coils.real), pool(coils.imag))
+    coils = image_coils(scanner, maps, (matrix, matrix))
     images = []
     for i, (tr, te) in enumerate(times):
         seq = parsed_sequence(
@@ -193,9 +193,8 @@ def measure_relaxation(
         )  # fmt: skip
         seed = None if noise_seed is None else _native.derive_seed(int(noise_seed), "rodent_scan", [i])  # fmt: skip
         signal = play(seq, maps, scanner, matrix=(matrix, matrix), noise_seed=seed).signal
-        k = torch.fft.ifftshift(signal.unflatten(-1, (matrix, -1)), dim=(-2, -1))
-        image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
-        images.append((image * maps_c.conj()).sum(0) / maps_c.abs().square().sum(0))
+        image = centred_image(signal.unflatten(-1, (matrix, -1)))
+        images.append(sense_combine(image, coils, 0))
     # The phase of the strongest image keeps the rest signed, so noise has no floor.
     turn = torch.exp(-1j * images[0].angle())
     return torch.stack([(image * turn).real for image in images]), times

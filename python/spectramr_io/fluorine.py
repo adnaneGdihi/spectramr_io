@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from spectramr_io.coil_ops import sense_combine
+from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.nuclei import FLUORINE, WATER_PROTONS_MM
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
@@ -89,7 +91,7 @@ def acquire_fluorine(
     import torch
     from torch.nn import functional as F
 
-    from spectramr_io.scanner_twin import object_coils, play
+    from spectramr_io.scanner_twin import play
     from spectramr_io.spectroscopy_engine import cell_positions
 
     if not isinstance(maps, TissueMaps) or isinstance(maps, Slab) or "nucleus" in maps.record:
@@ -114,15 +116,13 @@ def acquire_fluorine(
     body = FLUORINE.maps(clean, held / WATER_PROTONS_MM, t1_ms=t1_ms * one, t2_ms=t2_ms * one, ppm=0 * one)  # fmt: skip
     seen = replace(FLUORINE.scanner(scanner), snr0=scanner.snr0 * math.sqrt(averages))
     played = play(seq, body, seen, matrix=matrix, noise_seed=noise_seed)
-    coils = object_coils(scanner, maps, matrix)
-    pool = lambda t: F.avg_pool2d(t, maps.pd.shape[0] // matrix[0])  # noqa: E731
     record = {
         "simulated": "SIMULATED", "averages": averages, "t1_ms": t1_ms, "t2_ms": t2_ms, "loss_doi": _DETECTED,
         "depots": [asdict(d) for d in depots], "tube": asdict(tube), "patient": maps.record,
     }  # fmt: skip
     return FluorineScan(
-        played.signal.unflatten(-1, (matrix[0], -1)), torch.complex(pool(coils.real), pool(coils.imag)),
-        pool(held[None])[0], tuple(cells), size / (matrix[0] * matrix[1]), record,
+        played.signal.unflatten(-1, (matrix[0], -1)), image_coils(scanner, maps, matrix),
+        F.avg_pool2d(held[None], maps.pd.shape[0] // matrix[0])[0], tuple(cells), size / (matrix[0] * matrix[1]), record,
     )  # fmt: skip
 
 
@@ -133,11 +133,9 @@ def count_cells(
     hold the blur of the image. ``tube_mm`` is the fluorine that a voxel of the tube region holds on the mean."""
     import torch
 
-    k = torch.fft.ifftshift(scan.kspace, dim=(-2, -1))
-    image = torch.fft.fftshift(torch.fft.ifft2(k), dim=(-2, -1))
-    c = scan.coil_maps
+    image = centred_image(scan.kspace)
     # With known coils the noise stays of mean zero, which a magnitude does not.
-    flat = ((image * c.conj()).sum(0) / c.abs().square().sum(0)).real
+    flat = sense_combine(image, scan.coil_maps, 0).real
     rest = ~(region | tube) & (scan.fluorine_mm == 0)
     seen, known, noise = torch.stack([flat[region].sum(), flat[tube].mean(), flat[rest].std()]).tolist()  # fmt: skip
     label = 0.5 ** (hours / HALF_LIFE_H) * spins_per_cell / _AVOGADRO * 1e3
