@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Added: `cine.acquire_cine(wall_history=True)`: the muscle of a heart with a `HeartFunction` keeps its magnetisation while the shortening of
+  the ventricle moves it through the slice, so the wall brightens in systole; `record["wall_gain"]` holds it per frame. Off by default, and cines
+  without it keep their bits. It overshoots: 1.6 at 60 degrees where real scans show 1.30 (docs/patient-twin.md).
+
 ## [0.1.1]
 
 - Fixed: the root-sum-of-squares coil maps (`csm_calibrated.estimate_smaps_calibrated(method="rss")`) were the central 28 pixels
