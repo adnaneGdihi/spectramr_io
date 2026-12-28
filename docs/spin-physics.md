@@ -80,5 +80,5 @@ Seconds for one slice of 128 x 128 with 8 coils (median, the first run left out)
 | bound pool | 0.86 | 0.87 | 1.0 | 1.1 |
 | two pools that exchange | 0.76 | 0.83 | 1.0 | 1.0 |
 | labelled blood | 0.75 | 0.74 | 0.7 | 0.7 |
-| `path`, in the plane, through it and with a turn | 1.8 | 6.7 | 12 | not measured |
-| `flow`, a vessel of 12 x 12 cells at 20 cm/s | 1.7 | 1.7 | 1.3 | not measured |
+| `path`, in the plane, through it and with a turn | 1.8 | 6.7 | 12 | 155 |
+| `flow`, a vessel of 12 x 12 cells at 20 cm/s | 1.7 | 1.7 | 1.3 | 21 |
