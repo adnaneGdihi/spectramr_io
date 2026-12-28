@@ -1,4 +1,5 @@
-"""Off-resonance from the gas in and around a virtual patient: lungs, bowel, rectum, and the air outside.
+"""Off-resonance from the gas in and around a virtual patient: lungs, bowel, rectum, the sinuses and ears of
+a head that has them (``details=("sinuses",)``), and the air outside.
 
 The field of a susceptibility ``chi`` in a static field along ``b`` is the convolution with the
 dipole kernel ``1/3 - (k.b)^2 / k^2`` (Lorentz sphere included), which needs the third dimension:
@@ -15,6 +16,7 @@ so the gradient at a gas boundary is smoothed over that length and the loss ther
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io.dispatch import exact_products
@@ -28,6 +30,7 @@ __all__ = [
     "patient_b0",
     "patient_b0_spread",
     "susceptibility_field",
+    "susceptibility_of",
     "volume_b0",
 ]
 
@@ -44,6 +47,8 @@ B0 = {
 }
 #: How far the stack reaches on either side of the slice, mm.
 REACH_MM = {"brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0}
+#: That of a patient with a detail of the scene that goes further.
+DETAIL_REACH_MM = {"sinuses": 100.0}
 #: Hz per tesla.
 GAMMA = 42.577478518e6
 
@@ -69,6 +74,16 @@ def susceptibility_field(chi_ppm: Any, step_mm: tuple[float, float, float], b0: 
     kernel = 1.0 / 3.0 - along / torch.where(square > 0, square, 1.0)
     kernel[0, 0, 0] = 0.0
     return torch.fft.ifftn(torch.fft.fftn(chi_ppm) * kernel).real
+
+
+def susceptibility_of(stack: Sequence[Any]) -> Any:
+    """Susceptibility over air, ppm, ``(slice, h, w)`` float32, of the labels of ``stack``."""
+    import torch
+
+    names = stack[0].label_names
+    values = [CHI_PPM.get(name, WATER_PPM) for name in names]
+    table = torch.tensor(values, dtype=torch.float32, device=stack[0].pd.device)
+    return table[torch.stack([m.labels for m in stack]).long()]
 
 
 def patient_b0(
@@ -264,16 +279,13 @@ def _coarse_shift(
         raise ValueError(f"shim must be 0, 1 or 2, got {shim!r}")
     n = 2 * max(8, round(fov_mm / cell_mm / 2))
     step = fov_mm / n
-    count = 2 * int(REACH_MM[spec.anatomy] / step)
+    further = [DETAIL_REACH_MM[d] for d in spec.details if d in DETAIL_REACH_MM]
+    count = 2 * int(max([REACH_MM[spec.anatomy], *further]) / step)
     stack = render_volume(
         spec, matrix=n, fov_mm=fov_mm, slices=count, slice_mm=step, field_t=field_t,
         device=device, oversample=1, phase=phase,
     )  # fmt: skip
-    names = stack[0].label_names
-    table = torch.full((len(names),), WATER_PPM, dtype=torch.float32, device=stack[0].pd.device)
-    for name, value in CHI_PPM.items():
-        table[names.index(name)] = value
-    chi = table[torch.stack([m.labels for m in stack]).long()]
+    chi = susceptibility_of(stack)
     pad = n // 2
     chi = torch.nn.functional.pad(chi, (pad, pad, pad, pad))
     shift = susceptibility_field(chi, (step, step, step), B0[spec.anatomy])
