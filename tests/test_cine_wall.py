@@ -122,6 +122,22 @@ def test_blood_and_muscle_go_together():
     assert (both.kspace - sum_of).norm() < 0.02 * (both.kspace - off.kspace).norm()
 
 
+def test_blood_and_muscle_are_followed_each_in_its_own_chambers(monkeypatch):
+    from spectramr_io import cine_inflow
+
+    seen, over_rest = [], cine_inflow.over_rest
+    monkeypatch.setattr(
+        cine_inflow,
+        "over_rest",
+        lambda tracks, *a, **k: seen.append((len(tracks), k["e1"])) or over_rest(tracks, *a, **k),
+    )
+    cine(ssfp(), wall_history=True)
+    # Ventricles and wall, each with the one T1 of its tissue.
+    assert [many for many, _ in seen] == [2, 1]
+    assert all(len(torch.unique(e1)) == 1 for _, e1 in seen)
+    assert seen[0][1][0] != seen[1][1][0]
+
+
 @pytest.mark.parametrize("stage", ["acute", "chronic"])
 def test_every_tissue_of_the_wall_has_its_own_relaxation(stage, monkeypatch):
     from spectramr_io import cine_inflow
