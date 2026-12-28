@@ -22,6 +22,7 @@ from spectramr_io.tissue_maps import Slab
 from spectramr_io.tissue_pools import (
     DEFAULT_SOLUTES,
     SOLUTES,
+    TABLES,
     TissuePools,
     assumed,
     check_pools,
@@ -109,6 +110,10 @@ def _check_kind(
 ) -> None:
     kinds = [patient.pathology, *(d.pathology for d in patient.also)]
     lesions = [n for k in kinds for n in LESION_LABELS.get(k, ())]
+    if missing := [n for n in lesions if n not in TABLES[table] and n not in (values or {})]:
+        raise ValueError(
+            f"saturation: no exchange values are known for {missing}; give values= for them"
+        )
     if guessed := {n: q for n in lesions if (q := assumed(n, measured, values, table))}:
         raise ValueError(f"saturation: not measured but assumed: {guessed}; give values= for them")
 
