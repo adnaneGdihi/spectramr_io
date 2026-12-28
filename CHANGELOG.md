@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: `scanner_twin.object_coils`, and every play that draws coils from `coil_seed`, returned non-finite or misplaced maps for a matrix that is not
+  the object grid over one whole oversampling, such as one larger than the grid. It raises now.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and

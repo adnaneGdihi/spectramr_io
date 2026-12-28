@@ -214,6 +214,12 @@ def object_coils(
     if given is not None:
         return given
     seed, ny, nx = _seed("coil_seed", scanner.coil_seed), int(matrix[0]), int(matrix[1])
+    h, w = maps.pd.shape
+    if seed is not None and (min(ny, nx) < 1 or h % ny or w % nx or h // ny != w // nx):
+        raise ValueError(
+            f"object_coils: the object grid {h} x {w} is not the matrix {ny} x {nx} times one whole "
+            "oversampling, so the seeded coils have no place on it; render the maps for that matrix"
+        )
     host = _native.scanner_coil_maps(
         (ny, nx), tuple(maps.pd.shape), int(scanner.n_coils), seed, True, threads
     )
