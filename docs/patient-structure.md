@@ -53,6 +53,8 @@ The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the 
 head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
 There is no nasal septum, no eye and no jaw.
 
+`details`, `demographics` and `interaction` go together. The hippocampus takes the size of the head along z, and no loss with age.
+
 ## Diseases of shape
 
 | Pathology | Anatomy | Features | `severity` sets |
@@ -110,6 +112,7 @@ An `Implant` is a set of balls, rods and cups (`Ball`, `Rod`, `Cup`), or one of 
   added to `maps.b0_hz`. Against the closed forms of a ball and of a cylinder along and across the
   field it is within 8 percent of the field at that distance from 3 mm off the surface on. The readout then shifts the image by itself, by `field / bandwidth
   per pixel`, with its pile-up and voids.
+* It adds to the field that the maps carry already, such as that of blood (`carry_susceptibility`), in either order.
 * **Within a voxel** `b0_spread_hz` takes signal from gradient echoes. The loss assumes a field that is linear across the voxel.
 * **RF shielding**: `rf_shielding=(share, reach_mm)` lowers `b1_scale` near the metal by one falling exponential. An
   assumption and off by default. Metal also shields and focuses along its length, which this does not show.

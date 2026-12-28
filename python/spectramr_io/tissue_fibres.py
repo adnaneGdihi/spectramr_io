@@ -24,6 +24,7 @@ from spectramr_io.dispatch import exact_products
 from spectramr_io.fibre_layout import LAYOUTS, strongest
 from spectramr_io.restricted_diffusion import cylinder_diffusivity, sphere_diffusivity
 from spectramr_io.tissue_maps import Slab, TissueMaps, decay_exponent, slab
+from spectramr_io.tissue_ops import with_nuclei
 
 __all__ = [
     "AXON_SHARE",
@@ -123,7 +124,7 @@ def _table(maps: TissueMaps, base: Mapping, changes: Mapping | None) -> Any:
 
     if unknown := set(changes or {}) - set(maps.label_names):
         raise ValueError(f"fibres: no tissue {sorted(unknown)}; there are {maps.label_names}")
-    merged = {**base, **(changes or {})}
+    merged = with_nuclei({**base, **(changes or {})})
     value = [float(merged.get(name, 0.0)) for name in maps.label_names]
     return torch.tensor(value, dtype=torch.float32, device=maps.pd.device)[maps.labels.long()]
 

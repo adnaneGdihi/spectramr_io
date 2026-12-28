@@ -48,7 +48,7 @@ assumptions.
   Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
   independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
   slice is the same for every height, so the option shows in volumes and in the other slices.
-  `record["head_height_scale"]` holds the draw.
+  `record["head_height_scale"]` holds the draw. Age and sex are an option of their own: [below](#age-and-sex-demographics).
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn unless [asked for](patient-structure.md#more-of-the-head-and-the-knee-patientspecdetails). No knee ADC is sourced: `adc_known` is false
@@ -65,6 +65,40 @@ assumptions.
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
 renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
 and that of muscle, an assumption, for the rest.
+
+## Age and sex (`demographics`)
+
+```python
+from spectramr_io.demographics import Demographics
+
+patient = pt.PatientSpec("brain", "healthy", seed=3, demographics=Demographics(age=72, sex="female"))
+heart = Heartbeat(900.0, filling=Demographics(72, "female").filling())
+```
+
+A brain takes three factors on what its seed draws, so the same seed at two ages is one person who grows older. They come
+from regressions of 300 healthy adults of 21 to 85 years at 3 T (10.1002/brb3.3619), with `a` the age:
+
+| | Male | Female |
+|---|---|---|
+| Volume inside the skull, ml | 1503 | 1326 |
+| Brain, percent of it | 85.0 + 0.211 a - 0.0036 a^2 | 87.1 + 0.192 a - 0.0033 a^2 |
+| CSF, percent of it | 15.1 - 0.224 a + 0.0036 a^2 | 12.9 - 0.193 a + 0.0032 a^2 |
+
+* The head scales, but for the thickness of the cortex and the width of lesions, by the cube root of the first row over the mean of the sexes: 1.020 and 0.979.
+* The surface of the brain moves in from a skull that stays, by the cube root of the second row over its value at 30 years.
+* The ventricles widen so that their area grows by the third row over its value at 30 years. With `dementia` both widen them, up to 2.7 times
+  the drawn width (assumption).
+
+ASSUMPTIONS: the patient drawn without the option stands for 30 years and the mean of the sexes; the ventricles grow
+as all of the CSF does, although large ones grow faster than the folds; the shape is that of an adult of 30 years. The spread
+between people of one age is that of the seed.
+
+T1 and T2 do not change with age. One study at 3 T found them nearly constant up to about 60 years and rising after
+(10.1097/RLI.0000000000000720), another no difference between age groups from 56 to 98 years (10.1002/brb3.2449). No numbers were
+taken from either. White-matter lesions of old age are not added; `also=` can give a patient a disease.
+
+Children, adolescents and ages above 85 are refused, for want of a source used here, as are other anatomies: a heart takes
+its filling through `Heartbeat`, from 25 to 75 years. `record["demographics"]` holds the age, the sex and the factors.
 
 ## Pathologies
 
@@ -105,16 +139,28 @@ pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour"
 
 The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
 `pathology`; each `Disease` in `also` has its own. Possible combinations: any of
-`multiple_sclerosis`, `stroke` and `tumour` in a brain, and `liver_lesion` with `fatty_liver`.
+`multiple_sclerosis`, `stroke`, `tumour` and `dementia` in a brain, and `liver_lesion` with `fatty_liver`.
 Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
 anatomy. A pixel must be fine enough for every disease.
 
 **Overlap (assumption).** A cell holds one lesion, so where two overlap the one painted later wins:
 `fatty_liver` first, then `multiple_sclerosis`, `stroke`, `tumour`, `liver_lesion`. So a focal liver
 lesion holds no fat, a stroke replaces MS lesions and a tumour, oedema included, replaces both. A
-disease can therefore be partly or wholly hidden. No interaction of the diseases is modelled. The
-tumour's mass effect moves the anatomy, not the other lesions, which show only where their host
-tissue is afterwards.
+disease can therefore be partly or wholly hidden. The tumour's mass effect moves the anatomy, not the
+other lesions, which show only where their host tissue is afterwards. That is the default.
+
+**Diseases that act on each other (`interaction="combined"`, assumptions).** In a brain
+`PatientSpec(..., also=..., interaction="combined")` keeps what the rule above hides:
+
+* the mass effect of the tumour moves MS lesions and infarcts with the tissue they lie in;
+* the enhancing rim and the core replace every lesion under them;
+* anywhere else the ratios of T1, T2, PD and ADC of the lesions of a cell multiply, so oedema adds to the T2 of a
+  lesion, up to the values of CSF. The cell has the label of the infarct, else of the MS lesion, else of the
+  oedema, and `disease_masks` counts it there.
+
+Cells with one lesion keep their bits where the tumour moves nothing. `record["overlap_rule"]` says which rule was used. The
+diseases do not change each other's size or course, and `course` takes one disease. Rules are the rows of
+`disease_interaction.INTERACTIONS`; an unknown one, one disease alone and another anatomy are refused.
 
 `maps.lesion` is the union. The labels differ between diseases, and `disease_masks(maps)` gives one
 mask per disease, empty where the slice misses it. The record has `pathology` joined with `+` in the
@@ -550,6 +596,33 @@ stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak b
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. The blood of the chambers does not follow the volume of a
 `HeartFunction`: between the two fillings, while that stands still, it moves at up to 50 cm/s. Not modelled: wall motion, transport of
 spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
+
+### Fluid that pulsates (`csf_flow`)
+
+`csf_velocity(maps)` is a `VelocityField` for the cerebrospinal fluid of an axial slice of a brain, for `play` and
+`acquire_phase_contrast`; `blood=vessel_velocity(maps)` puts it beside moving blood. The fluid goes down in systole and up in diastole
+as one sinusoid per beat, and what goes returns. `add_aqueduct(maps)` paints the aqueduct, which the patient lacks, in a slice
+between -32 and -12 mm (`render_volume(..., offset=-10)` with slices of 2 mm); its 1.9 mm need cells below 0.95 mm.
+
+```python
+maps = add_aqueduct(render_volume(spec, matrix=256, fov_mm=154, slices=1, slice_mm=2.0, offset=-10, field_t=3.0)[0])
+maps = replace(maps, flow=csf_velocity(maps, heartbeat=Heartbeat(870.0)))
+cine = acquire_phase_contrast(maps, scanner, matrix=(256, 256), venc_cm_s=12, tr_ms=30, te_ms=12, flip_deg=10, noise_seed=1)
+```
+
+| Place | Volume to and fro, mm^3 | Caudal peak after that of arterial flow | Status |
+| --- | --- | --- | --- |
+| Aqueduct | 43 | 52.5 degrees of the beat | **source** |
+| Ventricles above it | 43 at -12 mm, falling to 0 at 21 mm | as the aqueduct | **assumption** |
+| Around the brain | 615 at the foramen magnum (-75 mm), falling to 0 at the vertex | 5.1 degrees at the neck, 22.1 from -30 mm up | ends **source**, course **assumption** |
+
+The volumes are those of 36 healthy adults (10.1186/s12987-024-00520-0), the lags those of Wagshul et al. 2006
+(10.3171/jns.2006.104.5.810, abstract read; that its negative lag means later is our reading), the diameter that of 10.1002/jmri.70139. The
+speed follows from the volume and the area of the slice: 5.2 cm/s on average in the aqueduct at the peak, where 5.0 up and 5.6
+down were measured, and below 0.1 cm/s around the brain. `CsfPulse(net_ml_min=-0.47)` adds the small net flow that was measured in the
+aqueduct; the default is 0. Laminar flow in the aqueduct is an assumption (the pulsation flattens it), as is its place.
+Left out: velocity in the plane, the jets at the foramina of Monro, the fourth ventricle (not drawn), breathing, and the higher
+harmonics of the beat, so the real downstroke is shorter and faster. A slab with moving CSF is not served.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -1006,12 +1079,61 @@ cerebellum, 0.2 in fluid. `with_r2_prime(maps, "measured")` refuses maps that ne
 
 Lesions: those of multiple sclerosis have 0.85 of the R2' of white matter (8.5 and 7.7 against 9.5 1/s,
 10.1136/jnnp-2012-302541). Stroke, tumour and oedema keep that of white matter, an infarct that of the
-myocardium, damaged cartilage and a fatty liver that of the healthy organ: ASSUMPTIONS. The twin has no blood
-products, whose T2* is far shorter.
+myocardium, damaged cartilage and a fatty liver that of the healthy organ: ASSUMPTIONS. Blood, calcium and iron
+have [their own](#blood-calcium-and-iron-haemorrhage-brain_iron-tissue_susceptibility).
 
 `record["r2_prime"]` holds the rate, the source and `clipped` for each tissue. `clipped` says that the measured T2* is longer than
 the T2 of the twin, so R2' is 0 and T2* stays T2: white matter, spleen and renal cortex at 1.5 T.
 Two gradient echoes of the patient give the tabled T2* within 3 %, and the centre of a spin echo does not change (tests).
+
+### Blood, calcium and iron (`haemorrhage`, `brain_iron`, `tissue_susceptibility`)
+
+```python
+from spectramr_io.haemorrhage import insert_haemorrhage, insert_microbleeds
+from spectramr_io.brain_iron import with_iron
+from spectramr_io.tissue_dephasing import with_r2_prime
+from spectramr_io.tissue_susceptibility import carry_susceptibility
+
+maps = insert_haemorrhage(maps, mask, age_days=2.0)          # or insert_microbleeds(maps, 10, seed=1)
+maps = insert_lesion(maps, other, kind="calcification")
+maps = with_iron(maps, load=1.5)                             # last, as it renames the deep grey matter
+maps = carry_susceptibility(with_r2_prime(maps))             # T2* and field
+```
+
+None of it is there unless it is called. The first three change T1, T2, PD and ADC (iron only the labels); the scan
+sees T2* and field only after the last line. `with_r2_prime` gives blood, calcium and iron `142 |chi|` 1/s at 3 T, linear in the field: the
+slope was measured in deep grey matter (142 +- 24 1/s per ppm, 10.1002/mrm.70034) and is an ASSUMPTION for blood and
+calcium. `carry_susceptibility` adds the dipole field of `chi` to `TissueMaps.b0_hz`, on the grid of the maps and with
+the convolution of `patient_b0`; a ball has its closed-form field within 5 percent at 1 mm cells (tested to 10). A stack holds the bodies it
+shows, which end at its first and last layer. A single slice does not say how far they reach: they are taken as round, as
+far above and below the slice as they are wide.
+
+| Label | Age, days | chi, ppm | T1, T2 over white matter |
+|---|---|---|---|
+| `haemorrhage_hyperacute` | 0 to 1 | 0.57 | 1.3, 1.5 |
+| `haemorrhage_acute` | 1 to 3 | 1.30 | 1.3, 0.6 |
+| `haemorrhage_early_subacute` | 3 to 7 | 1.14 | 0.45, 0.55 |
+| `haemorrhage_late_subacute` | 7 to 14 | 0.40 | 0.45, 2.0 |
+| `haemorrhage_chronic`, fluid | from 14 | 0 | 3.0, 5.0 |
+| `haemosiderin`, its rim of 2 mm, and `microbleed` | from 14 | 0.71 | 1.1, 0.5 |
+| `calcification` | - | -0.208 | 1.0, 0.6 |
+| `globus_pallidus`, `putamen`, `caudate`, `thalamus` | - | 0.155, 0.129, 0.078, 0.012 | their own |
+
+Ages and `chi` of blood: haematomas of 42 patients (10.1002/jmri.25143). Whether T1 and T2 are long or short: Bradley 1993
+(10.1148/radiology.189.1.8372185); how much is an ASSUMPTION, as are PD, ADC, the thickness of the rim, and a fifth of the
+R2' where the cells have dissolved (late subacute). Calcium: the walls of intracranial arteries
+(10.1038/s41598-023-30745-2). Iron: 13 brains, 0.00089 ppm per mg/kg (10.1016/j.neuroimage.2012.05.049). Blood is
+paramagnetic, calcium diamagnetic, so their fields have opposite signs. `blood_products.magnetic_table()` lists every value.
+
+`insert_lesion` takes each stage and `calcification` as a kind; only `insert_haemorrhage` gives old blood its rim. A microbleed
+has a radius of 1 to 2.5 mm (assumption) and is refused on cells it does not fill. `with_iron` names the nuclei by the place
+of the cell in the analytic brain (the split of the lentiform nucleus is an assumption) and is refused for measured maps. `load` multiplies the
+iron, one number or one per nucleus; no rule for age or disease is built in. The hippocampi of a brain that has them stay deep grey matter. A named nucleus keeps the perfusion, permeability,
+anisotropy, kurtosis and physiological noise of deep grey matter; `tissue_pools` has no row for it and refuses it by name. A rendered patient has no blood: there is no
+`haemorrhage` pathology of `PatientSpec`, only the lesion and the [course](#disease-over-time-patient_course).
+
+Limits: the stages change at once and not from the rim inwards; one susceptibility per label, no layers of settled blood; R2'
+is a rate, not the static dephasing around each body, though the field between the cells of the grid is summed by the scan; vessels and veins have none.
 
 `volume_b0(spec, slices=..., slice_mm=...)` is the field of a slab, `(slices, h, w)`, with a shim that also
 has terms along z.
@@ -1128,10 +1250,17 @@ starting object; a lesion it already holds is where a tumour or infarct starts, 
 assumed to lie under it. SIMULATED: it predicts no patient, and every time, rate and size below that
 names no source is an assumption.
 
-* **tumour**: the reaction-diffusion growth below, from a 2 mm seed in white matter. Half of the added
+A day does not depend on the days that come after it.
+
+* **tumour** (`tumour_course`): the reaction-diffusion growth below, from a 2 mm seed in white matter. Half of the added
   cell area (the integral of the density) displaces tissue radially: `r^2 = r0^2 + area/pi`, whose
   Jacobian is 1, so tissue outside keeps its area. Skull and scalp do not move; what is pushed into them
-  is lost, the outer CSF first. Ventricles are not preferentially compressed.
+  is lost, the outer CSF first, and what is drawn away from them leaves CSF. Ventricles are not preferentially compressed.
+* **a tumour the maps hold** starts from a density that agrees with its labels (`tumour_start.held_density`): within
+  the bounds of each compartment the one that growth comes to, and outside the tail of a front,
+  `exp(-r / sqrt(D / rho))`. The equation alone would thin out a small dense tumour, as its cells wander off faster than they
+  divide. So the density the tumour held at the start is kept as a floor that only treatment lowers (assumption): untreated, no compartment recedes.
+  The compartments are therefore wider or narrower than a front of these `rho` and `D` would have them.
 * **treatments** (tumour only, `patient_treatments.TREATMENTS`): `radiotherapy` leaves
   `exp(-alpha d - beta d^2)` of the cells per fraction (60 Gy in 30 fractions [42], alpha/beta 10 Gy [43],
   alpha 0.03 /Gy assumed), `chemotherapy` kills at a constant rate on 5 of 28 days [42] (rate assumed),
@@ -1140,13 +1269,29 @@ names no source is an assumption.
   a healthy patient are below 0.8 everywhere at day 360. The surgery then
   removes nothing, with a warning. `record["course"]["surgery"]` holds the day and the `removed_area_mm2` (of a stack
   `removed_volume_mm3`) of each surgery done.
-* **stroke**: ADC, T2, T1 and PD run between the table's stage ratios. ADC is 0.58 from 1 h to day 4,
+* **dead tissue**: cells killed by radiotherapy stay and leave with a time constant, `Radiotherapy(clearance_days=60)` (assumption; 0
+  takes them away at once). They count to the density and to the mass effect. Where they outnumber the living and have a density of 0.3 or more
+  (assumption) the tissue looks like the necrotic core; `record["course"]` has its size, `necrotic_area_mm2`. They do not hinder
+  regrowth. Cells killed by a drug leave at once, and healthy tissue is not harmed.
+* **stroke** (`stroke_course`): ADC, T2, T1 and PD run between the table's stage ratios. ADC is 0.58 from 1 h to day 4,
   1 at day 10 (pseudo-normal) and 1.48 from day 90; T2 follows the hourly slope to 9 h and rises to the
   chronic ratio. From day 30 to 90 the deepest 30 percent of the lesion becomes a fluid cavity. The knot
   times and the cavity share are assumptions.
-* **multiple_sclerosis**: 3 to 8 new lesions of 2 to 6 mm radius with onsets over a year. Each grows and
+* **the size of an infarct** over that at the start is 1.78, 0.96 and 0.82 on days 5, 30 and 90, the volumes of 18 patients (19.3, 34.3, 18.6 and
+  15.9 mL, 10.1161/STROKEAHA.107.512269), and 1.5 on day 1 (assumption). A fifth of the expansion after a day and a third after a week is swelling
+  (10.1161/STROKEAHA.118.020788), which pushes tissue out; the rest is tissue that dies around the first infarct, on its side
+  of the brain. Afterwards the lesion contracts, what lies around closes in, and CSF fills the room at the skull. A slice takes the 2/3 power of
+  the volumes. Every infarct follows the same curve; reperfusion, territories and a widening of the nearest ventricle are not modelled.
+* **multiple_sclerosis** (`ms_course`): 3 to 8 new lesions a year for as long as the course runs (mean 5.5), of 2 to 6 mm radius. Each grows and
   is labelled `ms_enhancing` for 28 days, then shrinks to 60 percent with a time constant of 56 days
-  (assumptions). Lesions the maps already hold stay.
+  (all assumptions). The rate does not fall with the years. Lesions the maps already hold stay.
+* **haemorrhage** (`haemorrhage`): a haematoma of 8 to 18 mm radius in white or deep grey matter, or the one the maps hold, in the
+  [stages](#blood-calcium-and-iron-haemorrhage-brain_iron-tissue_susceptibility) of its age. Its volume pushes tissue aside; from day 14 to 90 it falls to 30 percent
+  (assumption). The oedema around it has 1.18 times the volume of the blood on day 1 and 2.26 on day 12
+  (10.1161/STROKEAHA.110.590646, the days of the first MRI assumed) and is gone on day 60 (assumption).
+* **bleeding into a lesion**: `course(..., bleeding=Bleeding(day=2, radius_mm=5, count=1))` for a stroke (haemorrhagic
+  transformation) or a tumour, in its core before its rim before its oedema. One large body is a haematoma, many of 1 mm are
+  petechiae. It ages from its day on and pushes nothing. How often lesions bleed is left to the caller.
 
 `play(method="tissues")`, the fast sum, takes at most 64 tissues. A rendered patient, also with a tumour or MS, has fewer; a soft
 lesion edge (`insert_lesion`, whose default `edge_mm` is 1) and a `course` make hundreds to thousands of values and are
@@ -1193,6 +1338,37 @@ labelling efficiency, partition coefficient).
   TR only.
 * Through-slice inflow (time of flight) is `blood_flow`.
 
+### Labelled blood that is late (`perfusion_kinetics`)
+
+`asl_series(maps, Labelling((0.5, 1.0, 1.5, 2.0), label_s=1.8))` returns a control and a label object per delay, with the truth
+`cbf` and `transit_s` on the cells. Blood reaches a tissue after its transit time and relaxes there with the T1 of the
+tissue: the general kinetic model of Buxton et al. 1998 (10.1002/mrm.1910400308; abstract read, equations recalled and tested
+against an integration of the equation they solve). `kind="pulsed"` takes one label at t = 0 with the delays as inversion times.
+
+`TRANSIT` is 1.46 s in cortical and 1.32 s in deep grey matter (**source**: Juttukonda et al. 2021,
+10.1016/j.neuroimage.2021.117807, 36 to 90 years) and 1.815 s in white matter (**derived**, the mean of its two parts).
+**Assumptions**: cerebellum and brainstem 1.4, tumour rim 1.5, tumour core and enhancing plaque 1.8, oedema and plaque 1.9,
+infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps. Left out: the
+signal of labelled blood in the arteries before it reaches the tissue, dispersion of the bolus, and label lost to the pulses of
+a long readout.
+
+### First pass of a contrast bolus (`first_pass`)
+
+`first_pass(maps, times_s, Bolus(dose=0.1))` returns the object at each time, to be scanned by any sequence, with the truth
+`cbf`, `cbv`, `mtt_s` and `arrival_s` on its cells, the arterial input and the concentrations. The tissue curve is the
+arterial input convolved with CBF times a residue function (`exponential`, `box` or `triangle`), MTT = CBV / CBF. The agent
+raises R2* by 32 1/s per mmol per litre of tissue at 3 T (**source**: 10.1007/s10334-016-0567-y, abstract read), a quarter of it as R2,
+which a spin echo sees too; the rest goes to `r2_prime`. Before the bolus the object is the one given.
+
+**Assumptions**: `CBV` 4.0 (cortical grey), 3.7 (deep grey), 3.5 (cerebellum and brainstem), 2.0 (white matter), 9.0 (tumour rim),
+1.5 (tumour core, oedema, infarct), 1.7 (plaque), 2.5 (enhancing plaque) ml / 100 g; arrival later by 4 s in an infarct, 1 s in a tumour
+core, 0.5 s in white matter; relaxivity in proportion to the field; the quarter; a gamma-variate input that peaks after 4.5 s, whose area is
+dose x 70 kg over a cardiac output of 6 l/min; haematocrit 0.45 in arteries and 0.25 in capillaries; density 1.04 g/ml.
+
+`leakage=True` lets the agent cross where `PERMEABILITY` says so and shortens T1 and T2 there. Left out: recirculation, a loss
+that is not linear in the concentration, the agent in drawn vessels (their blood stays as it was), the T1 effect of agent
+that stays in the capillaries, and the field around large vessels. A frame costs about 1.4 ms for a slice of 256 x 256 cells on two cores.
+
 ## Volumes (`patient_volume`)
 
 `render_volume(spec, matrix=..., fov_mm=..., slices=..., slice_mm=..., field_t=..., device=...)` returns
@@ -1230,10 +1406,13 @@ brightness at b = 1000 is T2 shine-through.
 
 * The rendered ADC is a scalar; anisotropy, crossing fibres and kurtosis exist only through `tissue_micro` and
   [`tissue_fibres`](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres), perfusion only through
-  `tissue_flow`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
+  `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity),
+  `velocity_field` and `patient_motion.blood_outflow`, cerebrospinal fluid only through `csf_flow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
-* A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
-* Enhancement exists only as a change of T1. No haemorrhage; calcium only in a plaque.
+* A rendered chronic stroke shows no tissue loss; one that has gone through a `course` does. Tumour oedema does not
+  infiltrate the cortex.
+* Enhancement exists only as a change of T1. Haemorrhage, calcium and the iron of the nuclei are put into rendered maps
+  (`haemorrhage`, `insert_lesion`, `brain_iron`, the calcium of a plaque by `vessel_disease`), not drawn by `PatientSpec`.
 * A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
 * Maps are point samples of the object grid; there is no slice profile.
 

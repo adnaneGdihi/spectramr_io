@@ -69,10 +69,15 @@ class Slab(TissueMaps):
 
 #: Cells with a chemical shift below this, in ppm from water, are fat.
 FAT_PPM = -1.0
+#: The record key of a layer that holds one line of fat alone (``fat_spectrum``), which may lie beside water.
+FAT_LINE = "fat_line"
 
 
 def fat_cells(maps: Any) -> Any:
-    """Which cells are fat: the one place that says so, by their chemical shift alone."""
+    """Which cells are fat: the one place that says so, by their chemical shift, or all that a layer of
+    one line of fat holds."""
+    if FAT_LINE in getattr(maps, "record", {}):
+        return maps.pd > 0
     return maps.ppm < FAT_PPM
 
 

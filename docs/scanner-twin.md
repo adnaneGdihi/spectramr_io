@@ -303,8 +303,38 @@ For fat with a T1 of 380 ms and water with 1200 ms, both with a T2 of 70 ms:
 * A patient that moves during the scan is served if the scanner's `b0_hz` and `b1_scale` are numbers; give the map to
   the tissue with `carry_b0`. In one pose throughout, a map of the scanner is taken where the cells lie.
 * Cells that the pulse leaves inverted are played alone and subtracted, so such a scan is two plays.
-* Left out: the spread of the field in a cell, the further lines of fat (olefinic fat near water survives in a
-  patient), water that a bound pool saturates, the time after a refocusing pulse in the steady state.
+* Left out: the spread of the field in a cell, water that a bound pool saturates, the time after a refocusing pulse in the
+  steady state. Fat is one line unless you give it its spectrum (next section).
+
+### The lines of fat (`fat_spectrum`)
+
+Fat in the maps is one line, at the shift of methylene. `fat_spectrum` splits it:
+
+```python
+from spectramr_io.fat_spectrum import fat_lines, play_lines
+
+scan(seq, fat_lines(maps), scanner, noise_seed=1)                         # one slice or a Slab
+play_lines(seq, maps, scanner, matrix=(ny, nx), noise_seed=1)             # play
+play_lines(seq, layers, scanner, run=play_volume, matrix=(nz, ny, nx), slab_mm=40.0, noise_seed=1)
+```
+
+| Line | ppm (water 4.7) | Share of the signal | Status | Left by the fat pulse above, every 70 ms, 3 T |
+|---|---|---|---|---|
+| methylene | 1.3 | 0.700 | derived | -0.01 |
+| allylic | 2.1 | 0.120 | derived | 0.05 |
+| methyl | 0.9 | 0.088 | derived | 0.00 |
+| olefinic | 5.3 | 0.047 | assumption | 0.99 |
+| glycerol | 4.2 | 0.039 | assumption | 0.93 |
+| diallylic | 2.75 | 0.006 | source | 0.23 |
+
+Shifts and ratios are those of liver fat in Hamilton et al. 2011 (10.1002/nbm.1622, abstract read), which gives 8.6 % of the fat
+beside water; how that divides between 4.2 and 5.3 ppm is recalled. The pulse leaves 0.085 of such fat.
+
+`fat_lines` returns a `Slab` with a layer per line, which `scan` adds, `play_lines` the sum of one play per line (six in place of one)
+with one noise and one converter. Neither changes what the maps are elsewhere: without a call fat stays one line. An ideal
+`fat_suppression` number takes a share of all lines (`tissue_maps.fat_cells`), a `FatPulse` acts on each at its shift.
+Left out: a T1 and T2 of each line (all have those of the fat), their coupling (the slow decay of fat in a fast spin echo),
+and other fats than that of the liver; `FatLine` rows of your own replace the table.
 
 ### What moves with the patient
 
@@ -559,6 +589,7 @@ common family, which `play` and Pulseq interpreters read:
 | `phase_contrast` | those of `gradient_echo`, `venc_cm_s`, `venc_axis`, `venc_state`, `venc_reference`; [velocity encoding](patient-twin.md#phase-contrast) |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
+| `spin_echo_planar` | `te_ms`, `tr_ms`, `flip_deg` (90), `dummies`: an echo-planar train about the echo of a 180 at `te_ms / 2` |
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 | `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |

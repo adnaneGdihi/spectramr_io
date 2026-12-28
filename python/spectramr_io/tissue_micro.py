@@ -15,7 +15,7 @@ from itertools import pairwise
 from typing import Any
 
 from spectramr_io.tissue_maps import TissueMaps
-from spectramr_io.tissue_ops import stack, tissue_mask
+from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
 __all__ = [
     "ANISOTROPY",
@@ -101,7 +101,7 @@ def diffusion_tensor(maps: TissueMaps, seed: int) -> Any:
         raise ValueError("diffusion_tensor needs an ADC map, and maps.adc_known is false")
     direction = smooth_direction(maps, seed)
     k = torch.zeros_like(maps.adc)
-    for name, value in ANISOTROPY.items():
+    for name, value in with_nuclei(ANISOTROPY).items():
         k = torch.where(tissue_mask(maps, name), value, k)
     outer = direction[..., :, None] * direction[..., None, :]
     eye = torch.eye(3, device=maps.pd.device)
@@ -171,7 +171,7 @@ def uptake(maps: Any, minutes: float, dose: float = 0.1) -> Any:
         raise ValueError("uptake: these maps already hold contrast agent")
     r1, r2 = relaxivity(maps.field_t)
     conc = torch.zeros_like(maps.t1_ms)
-    for name, (ktrans, ve, vp) in PERMEABILITY.items():
+    for name, (ktrans, ve, vp) in with_nuclei(PERMEABILITY).items():
         c = tissue_concentration(minutes, dose, ktrans, ve, vp)
         conc = torch.where(tissue_mask(maps, name), c, conc)
 

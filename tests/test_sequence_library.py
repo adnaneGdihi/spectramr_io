@@ -24,6 +24,7 @@ OPTIONS = {
     "inversion_recovery": {"tr_ms": 2000.0, "te_ms": 15.0, "ti_ms": 500.0},
     "phase_contrast": {"tr_ms": 25.0, "te_ms": 8.0, "flip_deg": 25.0, "venc_cm_s": 100.0},
     "spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "dwell_us": 20.0},
+    "spin_echo_planar": {"te_ms": 40.0, "dwell_us": 10.0},
 }
 TE = {name: o.get("te_ms", 3.0) for name, o in OPTIONS.items()}
 
@@ -55,7 +56,11 @@ def test_every_family_covers_the_grid_once_with_its_stated_timing():
         if "tr_ms" in OPTIONS[family]:
             assert code.tr_ms == pytest.approx(OPTIONS[family]["tr_ms"], abs=1e-6), family
         assert code.ti_ms == pytest.approx(OPTIONS[family].get("ti_ms", 0.0), abs=1e-6), family
-        assert code.echo_train == {"fast_spin_echo": 8, "echo_planar": N}.get(family, 1)
+        assert code.echo_train == {
+            "fast_spin_echo": 8,
+            "echo_planar": N,
+            "spin_echo_planar": N,
+        }.get(family, 1)
 
 
 @pytest.mark.parametrize("family", sorted(set(OPTIONS) - {"spin_echo"}))
@@ -94,6 +99,7 @@ def test_the_signals_follow_their_closed_forms():
         want = e(te, t2) * (1 - e(3000.0 - 80.0, t1))
         assert centre("fast_spin_echo", maps, te_ms=te) == pytest.approx(want, rel=0.02), te
     assert centre("echo_planar", maps) == pytest.approx(e(30.0, t2), rel=2e-3)
+    assert centre("spin_echo_planar", maps) == pytest.approx(e(40.0, t2), rel=2e-3)
     a = math.radians(25.0)
     ernst = math.sin(a) * (1 - e(20, t1)) / (1 - math.cos(a) * e(20, t1)) * e(5, t2)
     assert centre("gradient_echo", maps) == pytest.approx(ernst, rel=0.05)
@@ -122,6 +128,7 @@ def test_what_a_family_cannot_play_is_refused_by_name():
         ("fast_spin_echo", {"echo_spacing_ms": 5.0, "te_ms": 40.0}, "echo_spacing_ms"),
         ("balanced_ssfp", {"tr_ms": 3.0}, "too short"),
         ("echo_planar", {"te_ms": 5.0}, "te_ms"),
+        ("spin_echo_planar", {"te_ms": 20.0}, "te_ms"),
         ("inversion_recovery", {"ti_ms": 2.0}, "ti_ms"),
     ):
         with pytest.raises(ValueError, match=match):
@@ -166,7 +173,7 @@ def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
     pulses = _native.sequence_pulses(native)
     roles = _native.sequence_pulse_roles(native)
     assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
-    refocused = {"spin_echo", "fast_spin_echo", "inversion_recovery"}
+    refocused = {"spin_echo", "spin_echo_planar", "fast_spin_echo", "inversion_recovery"}
     assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)
 
 
