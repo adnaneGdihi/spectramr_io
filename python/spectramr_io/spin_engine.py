@@ -182,7 +182,7 @@ class _Player:
     def _read(self, i: int, index: int, amp: Any) -> None:
         import torch
 
-        r, part, cells = self.readouts[index], self.part, self.part.travel.cells(i)
+        r, part, cells = self.readouts[index], self.part, self.part.travel.cells(i, index)
         m, sheet = part.materials, self.sheet
         q, t = self.on(r["q"]), self.on(r["t_s"])
         state, slot = self.on(r["sees"]).unbind(1)
@@ -246,6 +246,8 @@ class _Player:
         step = self.on(q - q[0])
         with exact_products(step):
             turns = step @ cells.xyz[some].mT + t[:, None] * hz
+            if cells.before is not None:
+                turns = turns + cells.before[some]
             if way is not None:
                 turns = turns + self.on(way) @ cells.features[some].mT
         columns = self.part.of[:: self.part.bins][cells.column[some]]

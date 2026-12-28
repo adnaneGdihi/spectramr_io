@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -22,9 +22,65 @@ from spectramr_io.spin_travel import Along
 __all__ = ["moving_parts"]
 
 
+def _placed(points: Any, turn: np.ndarray, shift: np.ndarray) -> Any:
+    """``points`` ``(p, 3)`` m of the object where the scanner has them."""
+    with exact_products(points):
+        return points @ points.new_tensor(turn).mT + points.new_tensor(shift)
+
+
 def _seen_fields(layer: Layer, xyz_mm: Any, stack: Any) -> Any:
     """``stack`` ``(n, L, h, w)`` at the points ``(p, 3)`` mm: ``(n, p)`` float64."""
     return scanner_errors.field_at(stack, xyz_mm.mT[None].float(), layer.grid)[0].double()
+
+
+@dataclass(frozen=True)
+class _View:
+    """What the spins at ``origin`` and the cells at ``body`` ``(n, 3)`` m of the object see of the scanner in the pose
+    ``(turn, shift m)``. ``b0``, ``b1`` ``(1, L, h, w)`` and the parts of the coils ``ri`` are None where they are even;
+    ``plane_m`` is the height of a slice whose bins hold their own places."""
+
+    layer: Layer
+    origin: Any
+    body: Any
+    still: Any
+    b0: Any
+    b1: Any
+    ri: Any
+    plane_m: float | None
+
+    def _seen(self, stack: Any, points: Any, turn: np.ndarray, shift: np.ndarray) -> Any:
+        if stack is None:
+            return None
+        return _seen_fields(self.layer, 1e3 * _placed(points, turn, shift), stack)
+
+    def spins(self, name: str, turn: np.ndarray, shift: np.ndarray) -> Any:
+        """``(spin,)`` of the field ``name``, or None."""
+        found = self._seen(getattr(self, name), self.origin, turn, shift)
+        return None if found is None else found[0]
+
+    def cells(self, turn: np.ndarray, shift: np.ndarray) -> Any:
+        """``(cell,)`` B0 in Hz, or None."""
+        found = self._seen(self.b0, self.body, turn, shift)
+        return None if found is None else found[0]
+
+    def coils(self, turn: np.ndarray, shift: np.ndarray) -> Any:
+        """``(coil, cell)``."""
+        import torch
+
+        found = self._seen(self.ri, self.body, turn, shift)
+        if found is None:
+            return self.still
+        parts = found.unflatten(0, (-1, 2))
+        return torch.complex(parts[:, 0].float(), parts[:, 1].float())
+
+    def places(self, turn: np.ndarray, shift: np.ndarray) -> Any:
+        """``(cell, 3)`` m."""
+        import torch
+
+        there = _placed(self.body, turn, shift)
+        if self.plane_m is None:
+            return there
+        return torch.cat((there[:, :2], torch.full_like(there[:, 2:], self.plane_m)), 1)
 
 
 def moving_parts(scene: Scene, layer: Layer, at: Any, volume: bool) -> Iterator[Part]:
@@ -56,11 +112,6 @@ def moving_parts(scene: Scene, layer: Layer, at: Any, volume: bool) -> Iterator[
     ri = torch.view_as_real(coils.resolve_conj().contiguous()).movedim(-1, 1).flatten(0, 1)
     varied = bool((coils != coils[:, :1, :1, :1]).any())
 
-    def placed(points: Any, turn: np.ndarray, shift: np.ndarray) -> Any:
-        """``points`` ``(p, 3)`` m of the object in mm of the scanner."""
-        with exact_products(points):
-            return 1e3 * (points @ points.new_tensor(turn).mT + points.new_tensor(shift))
-
     for some in _chunks(len(key), count * bins, made.m0.shape[1], scene.held):
         mine = key[some]
         origin = (where[mine][:, None, None] + grid).expand(-1, count, -1, -1).flatten(0, 2) * 1e-3
@@ -84,33 +135,13 @@ def moving_parts(scene: Scene, layer: Layer, at: Any, volume: bool) -> Iterator[
             body = origin.unflatten(0, (len(mine), -1))[col].flatten(0, 1)
         cells = replace(cells, features=torch.cat((body, torch.ones_like(body[:, :1])), 1))
 
-        def fields(turn: np.ndarray, shift: np.ndarray, origin: Any = origin) -> tuple[Any, Any]:
-            if not any(uneven):
-                return None, None
-            there = placed(origin, turn, shift)
-            found = [
-                _seen_fields(layer, there, v[None])[0] if u else None
-                for v, u in zip((b0, b1), uneven, strict=True)
-            ]
-            return found[0], found[1]
-
-        def seen(
-            turn: np.ndarray, shift: np.ndarray, body: Any = body, still: Any = cells.coils
-        ) -> tuple:
-            there = placed(body, turn, shift)
-            got, off = still, None
-            if varied:
-                parts = _seen_fields(layer, there, ri).unflatten(0, (-1, 2))
-                got = torch.complex(parts[:, 0].float(), parts[:, 1].float())
-            if uneven[0]:
-                off = _seen_fields(layer, there, b0[None])[0]
-            if not (volume or tilts):  # the bins hold their own place along z
-                there = torch.cat((there[:, :2], torch.full_like(there[:, 2:], scene.centre_mm)), 1)
-            return there * 1e-3, got, off
-
+        view = _View(
+            layer, origin, body, cells.coils, b0[None] if uneven[0] else None, b1[None] if uneven[1] else None,
+            ri if varied else None, None if volume or tilts else scene.centre_mm * 1e-3,
+        )  # fmt: skip
         travel = Along(
             cells, origin, b1.flatten()[0].double().expand(len(of)), seq=scene.seq, path=path, starts=scene.starts,
-            periods=scene.periods, readouts=scene.readouts, centre_m=scene.centre_mm * 1e-3, fields=fields, seen=seen,
+            periods=scene.periods, readouts=scene.readouts, centre_m=scene.centre_mm * 1e-3, view=view,
         )  # fmt: skip
         hz = own[mine].repeat_interleave(count * bins) + (0.0 if uneven[0] else flat)
         pulses = pulses_of(scene, layer, made, of, line, hz, travel.b1(0), origin[:, 2])

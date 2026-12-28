@@ -11,8 +11,10 @@ is one row for a period and one for a sample, whatever the spins are.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -22,13 +24,15 @@ from spectramr_io.dispatch import exact_products
 __all__ = ["Along", "Cells", "Conveyor", "Rest"]
 
 _RASTER_S = 1e-5
+#: The longest piece of a way over which a field is integrated by Simpson's rule, and the most pieces of a period.
+_PIECE_S, _PIECES = 5e-3, 64
 
 
 @dataclass(frozen=True)
 class Cells:
     """What is read: the ``column`` of every cell, its density ``pd``, place ``xyz`` ``(cell, 3)`` m, the off-resonance
     ``hz`` that its magnetisation has had all the time and ``carried`` Hz or None, that which its spins carry in their
-    phase, ``coils`` ``(coil, cell)``, T2' in s and ``spread`` ``(3, cell)`` Hz or None, and ``features``
+    phase and have during the readout, with the turns ``before`` that this misses of the time since the pulse, ``coils`` ``(coil, cell)``, T2' in s and ``spread`` ``(3, cell)`` Hz or None, and ``features``
     ``(cell, n)`` or None."""
 
     column: Any
@@ -39,6 +43,7 @@ class Cells:
     t2_prime: Any = None
     spread: Any = None
     carried: Any = None
+    before: Any = None
     features: Any = None
 
 
@@ -52,8 +57,8 @@ class Rest:
     def __init__(self, cells: Cells, z_m: Any, b1: Any) -> None:
         self._cells, self._z, self._b1 = cells, z_m, b1
 
-    def cells(self, i: int) -> Cells:
-        """What the readouts after pulse ``i`` read, as it lies when the pulse acts."""
+    def cells(self, i: int, readout: int) -> Cells:
+        """What ``readout`` after pulse ``i`` reads, as it lies when the pulse acts."""
         return self._cells
 
     def z_m(self, i: int) -> Any:
@@ -107,7 +112,7 @@ class Conveyor(Rest):
             self.place.append(here.masked_fill(stays, float("inf")))
             way = way + v[i][:, 2] * p["dt_s"]
 
-    def cells(self, i: int) -> Cells:
+    def cells(self, i: int, readout: int) -> Cells:
         return replace(self._cells, features=self.speed(i))
 
     def z_m(self, i: int) -> Any:
@@ -135,23 +140,22 @@ class Conveyor(Rest):
 
 class Along(Rest):
     """The spins of an object on a ``MotionPath``. ``origin`` ``(spin, 3)`` m is where each lies in the object and
-    ``cells.features`` ``(cell, 4)`` that of each cell with a 1. ``fields(R, d)`` gives ``(b0 Hz, b1)`` of the spins, each
-    ``(spin,)`` or None where it does not change, and ``seen(R, d)`` ``(xyz, coils, b0)`` of the cells."""
+    ``cells.features`` ``(cell, 4)`` that of each cell with a 1. ``view`` gives the fields and coils of a pose
+    (``spin_path``)."""
 
     def __init__(
         self, cells: Cells, origin: Any, b1: Any, *, seq: Any, path: Any, starts: list[float],
-        periods: list[dict], readouts: list[dict], centre_m: float, fields: Callable, seen: Callable,
+        periods: list[dict], readouts: list[dict], centre_m: float, view: Any,
     ) -> None:  # fmt: skip
         import torch
 
         super().__init__(cells, origin[:, 2] - centre_m, b1)
         self.seq, self.path, self.starts, self.periods = seq, path, starts, periods
-        self.readouts, self.centre, self.fields, self.seen = readouts, centre_m, fields, seen
+        self.readouts, self.centre, self.view = readouts, centre_m, view
         self.features = torch.cat((origin, torch.ones_like(origin[:, :1])), 1)
         ends = [*starts, starts[-1] + periods[-1]["dt_s"]]
         self.turn, shift = path.at(ends)
         self.shift = shift * 1e-3
-        self._last: tuple[int, Any] = (-1, None)
         self._swept: tuple[int, Any] = (-1, None)
 
     def _at(self, i: int) -> np.ndarray:
@@ -167,18 +171,37 @@ class Along(Rest):
         return self._placed(self._at(i))[:, 2] - self.centre
 
     def b1(self, i: int) -> Any:
-        found = self.fields(self.turn[i], self.shift[i])[1]
+        found = self.view.spins("b1", self.turn[i], self.shift[i])
         return self._b1 if found is None else found
 
-    def hz(self, i: int) -> Any:
-        both = [self.fields(self.turn[j], self.shift[j])[0] for j in (i, i + 1)]
-        return None if both[0] is None else 0.5 * (both[0] + both[1])
+    def _mean(self, field: Callable, begin: float, end: float) -> Any:
+        """The mean of ``field(R, d)`` along the way from ``begin`` to ``end`` s, or None."""
+        n = 2 * min(_PIECES, max(1, math.ceil((end - begin) / _PIECE_S)))
+        turn, shift = self.path.at(np.linspace(begin, end, n + 1))
+        total = field(turn[0], shift[0] * 1e-3)
+        if total is None:
+            return None
+        for k in range(1, n + 1):
+            share = 1.0 if k == n else 4.0 if k % 2 else 2.0
+            total = total + share * field(turn[k], shift[k] * 1e-3)
+        return total / (3.0 * n)
 
-    def cells(self, i: int) -> Cells:
-        if self._last[0] != i:
-            xyz, coils, b0 = self.seen(self.turn[i], self.shift[i])
-            self._last = i, replace(self._cells, xyz=xyz, coils=coils, carried=b0)
-        return self._last[1]
+    def hz(self, i: int) -> Any:
+        begin = self.starts[i]
+        return self._mean(partial(self.view.spins, "b0"), begin, begin + self.periods[i]["dt_s"])
+
+    def cells(self, i: int, readout: int) -> Cells:
+        """The coils and the field are those of the middle of the readout, and the field before it counts by its mean."""
+        t = self.readouts[readout]["t_s"]
+        middle, begin = float(t[len(t) // 2]), self.starts[i]
+        (turn,), (shift,) = self.path.at([begin + middle])
+        off, before = self.view.cells(turn, shift * 1e-3), None
+        if off is not None:
+            before = middle * (self._mean(self.view.cells, begin, begin + middle) - off)
+        return replace(
+            self._cells, xyz=self.view.places(self.turn[i], self.shift[i]), coils=self.view.coils(turn, shift * 1e-3),
+            carried=off, before=before,
+        )  # fmt: skip
 
     def _sweep(self, i: int) -> tuple[np.ndarray, np.ndarray]:
         """``(edges s, int g_a W_a dt (edge, 4))`` over period ``i``."""
