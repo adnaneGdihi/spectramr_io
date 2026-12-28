@@ -26,19 +26,19 @@ def walls(seq, device="cpu", **kw):
     return cine(seq, device, **({"inflow": False, "wall_history": True} | kw))
 
 
-def column(t1, t2, flip, shares, high, short, laps=14):
-    """Muscle as points 0.05 mm apart over an apex at rest, ``high`` mm under the middle of a slice of 8 mm: their signal per
+def column(t1, t2, flip, shares, high, short, off_hz, laps=14):
+    """Muscle as points 0.02 mm apart over an apex at rest, ``high`` mm under the middle of a slice of 8 mm: their signal per
     length of the slice over that at rest, at the ``shares`` of the beat. Written apart from the library."""
     n = round(0.9 / TR)
     # The length is one over a line in the contraction.
     length = 1 / (1 + (1 / (1 - short) - 1) * np.asarray(contraction(np.arange(n) / n)))
-    z0 = np.arange(high - 12, high + 24, 0.05)
-    seen = {}
+    z0 = np.arange(high - 12, high + 24, 0.02)
+    turn, seen = -np.exp(-2j * np.pi * off_hz * TR), {}
     for size in (length, np.ones(n)):
         xy, z, sums = np.zeros(len(z0), complex), np.ones(len(z0)), []
         for p in range(laps * n):
             inside = np.abs(z0 * size[p % n] - high) < 4
-            xy, z = -xy * math.exp(-TR / t2), 1 + (z - 1) * math.exp(-TR / t1)
+            xy, z = turn * xy * math.exp(-TR / t2), 1 + (z - 1) * math.exp(-TR / t1)
             c, s = np.cos(flip * inside), np.sin(flip * inside)
             xy, z = c * xy.real + s * z + 1j * xy.imag, c * z - s * xy.real
             sums.append(abs(xy[inside].sum()) * size[p % n])
@@ -47,16 +47,17 @@ def column(t1, t2, flip, shares, high, short, laps=14):
     return (seen[True] / seen[False])[at]
 
 
-@pytest.mark.parametrize("flip", [60.0, 23.0])
-def test_muscle_is_that_of_an_independent_recursion(flip):
-    scan = walls(ssfp(flip), scanner=WHOLE, heart=pm.Heartbeat(900.0), **SHOWN)
+@pytest.mark.parametrize(("flip", "off_hz"), [(60.0, 0.0), (23.0, 0.0), (60.0, 55.0), (23.0, 55.0)])
+def test_muscle_is_that_of_an_independent_recursion(flip, off_hz):
+    scanner = ScannerCondition(1.5, 1, coil_seed=None, b0_hz=off_hz)
+    scan = walls(ssfp(flip), scanner=scanner, heart=pm.Heartbeat(900.0), **SHOWN)
     rest, full = painter()([(0.0, 0.0), (0.0, 1.0)])
     on = rest.labels == rest.label_names.index("myocardium")
     t1, t2 = (float(v[on][0]) * 1e-3 for v in (rest.t1_ms, rest.t2_ms))
     length, end = (m.record["heart"]["now"]["half_lengths_mm"] for m in (rest, full))
     high = length[1] + rest.record["slice_z_mm"] - rest.record["lv_centre_mm"][2]
     shares = (np.arange(12) + 0.5) / 12
-    want = column(t1, t2, np.radians(flip), shares, high, 1 - end[0] / length[0])
+    want = column(t1, t2, np.radians(flip), shares, high, 1 - end[0] / length[0], off_hz)
     np.testing.assert_allclose(scan.record["wall_gain"], want, rtol=0.03)
     assert want.max() > 1.2
 

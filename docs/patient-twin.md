@@ -417,7 +417,10 @@ the base. The rendered ventricle shortens about its centre instead; its shape is
 
 **It overshoots.** Balanced, 3 T, TR 2.9 ms, 8 mm, mean over the off-resonances of a period: end systole is 1.60 times as bright as end diastole at 60 degrees and 1.42
 at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. The cause is open: a true flip angle below the nominal
-one and a softer slice profile both lower it. It is off by default for that reason, and nothing was fitted to the measured value. An independent recursion agrees within 3 %.
+one and a softer slice profile both lower it. It is off by default for that reason, and nothing was fitted to the measured value. One over the length
+of the ventricle is linear in its contraction, as the renderer has it. A plain recursion with the same shortening, layers of 0.016 mm and the pulses of the scan gives the gain
+of every frame within 2.2 % at 60 degrees and 1.4 % at 23 degrees (3 T; 0, 57.5 and 115 Hz). With a length linear in the contraction instead, end systole
+over the first two of 25 frames at 60 degrees and 115 Hz is 1.61, not 1.49: the brightening depends on how the ventricle shortens, not on its shortest length alone.
 `history_error` stays the estimate for a scan without the option.
 
 Blood is spoiled as the file says: the phase cycle of its pulses and its gradients along the slice, at the time that the file plays
