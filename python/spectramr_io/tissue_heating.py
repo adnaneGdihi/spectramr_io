@@ -37,7 +37,7 @@ RATE, ENERGY, DEAD = 7.39e39, 2.577e5, 4.6
 _GAS = 8.314
 #: Above this the equation is not that of tissue any more.
 BOILING_C = 100.0
-#: ppm per degree of water, independent of the tissue (doi:10.1002/jmri.21265).
+#: ppm per degree of water: near independent of the tissue (doi:10.1002/jmri.21265); its size is an ASSUMPTION.
 SHIFT_PPM = -0.01
 #: Change of T1 per degree: fat measured (doi:10.1002/mrm.24228), water an ASSUMPTION.
 T1_FAT, T1_WATER = 0.014, 0.010

@@ -32,7 +32,7 @@ change = temperature_change(scan)
 `heat` steps the bioheat equation of Pennes and keeps temperature, thermal dose and the damage integral; `Heating.dead()` is the
 tissue lost. `heated` gives the maps at one time. A temperature of 100 degrees is refused, for boiling is not modelled. A needle
 thinner than a cell of the maps hits no cell: render finer maps. Values of liver and of the damage were read (doi:10.1038/s41598-021-84546-6);
-those of other tissue are assumptions. Fat does not shift with temperature, so `temperature_change` holds for tissue with water only.
+those of other tissue are assumptions, and so is the shift of water, -0.01 ppm per degree. Fat does not shift with temperature, so `temperature_change` holds for tissue with water only.
 
 ## Hyperpolarised carbon-13: `hyperpolarised_carbon`
 

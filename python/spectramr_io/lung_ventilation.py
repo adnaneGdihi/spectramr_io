@@ -1,7 +1,7 @@
 """Ventilation from protons: lungs that darken as they fill, seen in images of free breathing. SIMULATED.
 
 :func:`ventilation_series` renders a chest with ``LungBreath`` at every image of a sinusoidal breath, scans it and keeps the true share of fresh gas. :func:`fractional_ventilation` reads
-that share back from the change of the lung signal at the breathing frequency, over a region, as Fourier decomposition does (doi:10.1002/mrm.24236). In healthy people such
+that share back from the change of the lung signal at the breathing frequency, over a region, as Fourier decomposition does. In healthy people such
 methods gave 0.14 from the signal and 0.11 from the volume (doi:10.1002/mrm.70239); the default breath of 500 ml into 2800 ml has 0.15.
 
 The images are not registered: the regions follow the drawn lungs. Not modelled: perfusion and its own frequency, T2* that changes with the breath, breaths of unequal depth, motion within an image.
