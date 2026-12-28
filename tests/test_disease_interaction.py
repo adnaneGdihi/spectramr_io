@@ -69,6 +69,34 @@ def test_a_volume_and_a_single_slice_agree():
     assert torch.equal(stack[1].t2_ms, pt.render_patient(spec, **grid).t2_ms)
 
 
+def test_the_herniation_of_a_degenerated_disc_has_its_t2():
+    seen = set()
+    grid: dict[str, Any] = {"matrix": 160, "fov_mm": 200, "field_t": 3.0}
+    for seed in range(12):
+        spec = pt.PatientSpec("lumbar_spine", "disc_degeneration", seed, severity=0.7, tissue_cv=0.0,
+                              also=(pt.Disease("disc_herniation", severity=1.0),))  # fmt: skip
+        plain = pt.render_patient(spec, **grid)
+        acting = pt.render_patient(replace(spec, interaction="combined"), **grid)
+        out = tissue_mask(plain, "disc_herniation")
+        of = {d["pathology"]: d for d in plain.record["diseases"]}
+        ill = of["disc_herniation"]["disc"] in of["disc_degeneration"]["discs"]
+        assert torch.equal(plain.labels, acting.labels) and torch.equal(plain.t1_ms, acting.t1_ms)
+        assert torch.equal(plain.t2_ms[~out], acting.t2_ms[~out])
+        well = pt.PatientSpec("lumbar_spine", "healthy", seed, tissue_cv=0.0)
+        well = pt.render_patient(well, **grid)
+        lost, nucleus = (
+            tissue_mask(plain, "disc_degenerated"),
+            tissue_mask(well, "nucleus_pulposus"),
+        )
+        if bool(out.any()) and bool(lost.any()) and bool(nucleus.any()):
+            seen.add(ill)
+            ratio = float(plain.t2_ms[lost][0] / well.t2_ms[nucleus][0]) if ill else 1.0
+            assert (ratio < 1) is ill
+            got = float(acting.t2_ms[out][0] / plain.t2_ms[out][0])
+            assert got == pytest.approx(ratio, rel=1e-4)
+    assert True in seen
+
+
 def test_refusals_name_what_is_wrong():
     for spec, words in (
         (pt.PatientSpec("brain", "tumour", 1, also=(MS,), interaction="mixed"), "unknown interaction"),

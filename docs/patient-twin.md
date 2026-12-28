@@ -194,6 +194,8 @@ pools) and `interaction` are refused. `record["stations"]` holds the record of e
 | `multiple_sclerosis` | brain | 3 to 20 ovoid lesions, 3 to 15 mm, periventricular (perpendicular to the ventricle), juxtacortical, infratentorial [33]; lesion 0 is on slice 0 | count and size |
 | `stroke` | brain | one of ACA, MCA, PCA, vertebrobasilar, one side; acute (0 to 9 h), subacute, chronic | size |
 | `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect; `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
+| `haemorrhage` | brain | a haematoma of the `stage` `hyperacute`, `acute`, `early_subacute`, `late_subacute` or `chronic`, with the values of `blood_products`, oedema and, unless chronic, mass effect | radius, 8 to 22 mm |
+| `white_matter_disease` | brain | caps and bands along the lateral ventricles and up to 24 deep foci; a milder patient has a part of what the same seed has when severe | width of the bands, 0.5 to 7 mm, and foci |
 | `cartilage_damage` | knee | 1 to 3 focal defects filled with fluid, degenerated cartilage around and below | depth (fraction of thickness) and width (4 to 20 mm) |
 | `infarct` [50] | heart | a wedge of the LAD, LCx or RCA territory from the cavity outwards; acute with oedema around it, or a chronic scar. The wall keeps moving and a scar does not thin it unless the spec has a `HeartFunction` ("The work of the heart") | width and transmurality, 50 to 100 percent |
 | `liver_lesion` | abdomen | one ball in the right lobe | diameter, 12 to 44 mm |
@@ -231,7 +233,8 @@ pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour"
 
 The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
 `pathology`; each `Disease` in `also` has its own. Possible combinations: any of
-`multiple_sclerosis`, `stroke`, `tumour` and `dementia` in a brain, `liver_lesion` with `fatty_liver`, and
+`multiple_sclerosis`, `stroke`, `tumour`, `haemorrhage`, `white_matter_disease` and `dementia` in a brain (not a tumour with a haemorrhage: one patient has one
+mass effect), `infarct` with `dilated_cardiomyopathy`, `liver_lesion` with `fatty_liver`, and
 `disc_degeneration` with `disc_herniation`.
 Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
 anatomy. A pixel must be fine enough for every disease.
@@ -246,14 +249,15 @@ other lesions, which show only where their host tissue is afterwards. That is th
 **Diseases that act on each other (`interaction="combined"`, assumptions).** In a brain
 `PatientSpec(..., also=..., interaction="combined")` keeps what the rule above hides:
 
-* the mass effect of the tumour moves MS lesions and infarcts with the tissue they lie in;
+* the mass effect of the tumour or haemorrhage moves MS lesions and infarcts with the tissue they lie in;
 * the enhancing rim and the core replace every lesion under them;
 * anywhere else the ratios of T1, T2, PD and ADC of the lesions of a cell multiply, so oedema adds to the T2 of a
   lesion, up to the values of CSF. The cell has the label of the infarct, else of the MS lesion, else of the
   oedema, and `disease_masks` counts it there.
 
 Cells with one lesion keep their bits where the tumour moves nothing. `record["overlap_rule"]` says which rule was used. The
-diseases do not change each other's size or course, and `course` takes one disease. Rules are the rows of
+diseases do not change each other's size. `course` takes several with `also`, below. In a `lumbar_spine` the
+rule gives a `disc_herniation` the loss of T2 of its `disc_degeneration`, if both are of one disc (assumption). A `liver_lesion` in a `fatty_liver` needs no rule: it holds no fat. Rules are the rows of
 `disease_interaction.INTERACTIONS`; an unknown one, one disease alone and another anatomy are refused.
 
 `maps.lesion` is the union. The labels differ between diseases, and `disease_masks(maps)` gives one
@@ -270,7 +274,8 @@ What the rest of the library does with such maps:
 * `render_volume`: every disease is a body in 3-D, as alone. A combination with `fatty_liver` has no
   volume.
 * `insert_lesion`: adds its lesion on top.
-* `course` and `tumour_growth.with_tumour`: **refused**, since they rewrite the one lesion of the
+* `course`: give every disease of the maps, the first as `kind` and the others in `also`; fewer are refused.
+* `tumour_growth.with_tumour`: **refused**, since it rewrites the one lesion of the
   maps and would lose the others. Growth densities (`grow_tumour`) can be computed but not applied.
 
 ## Breathing and the heartbeat (`patient_motion`)
@@ -448,6 +453,8 @@ got.kspace, got.sampling, got.time_s, got.beat, got.true_kspace(), got.maps[got.
   the next frame the lines beside them.
 * `prospective`: after each R wave the scanner sees and `gate_ms`, `views` lines of every frame in turn, the next
   `views` in the next beat.
+  `cine_navigator.navigated(physiology, Navigator(window=0.2), scan_s)` returns the physiology of a scan that reads only after R waves at which the breath is
+  out, and its efficiency; window and error are assumptions, and the time and saturation of the navigator are left out.
 * `retrospective`: `views` lines over and over until the next wave the scanner sees; afterwards each frame takes, for each line, the readout nearest in
   `measured_phase`, the share of the interval between the two detected waves. A real beat of another length is
   so stretched to one, and a missed wave makes one interval of two beats: the errors of a real reconstruction.
@@ -559,8 +566,12 @@ shrinks as the ventricle does (12 % in health) while the section of the wall gro
 the base. The rendered ventricle shortens about its centre instead; its shape is not changed, only its signal.
 
 **It overshoots.** Balanced, 3 T, TR 2.9 ms, 8 mm, mean over the off-resonances of a period: end systole is 1.60 times as bright as end diastole at 60 degrees and 1.42
-at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. The cause is open: a true flip angle below the nominal
-one and a softer slice profile both lower it. It is off by default for that reason, and nothing was fitted to the measured value. One over the length
+at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. What sets it is how far the muscle
+goes through the slice. A recursion like the one below, in layers of 0.05 mm, with muscle of 1169 and 44 ms in a slice 56 mm above the apex, where 12 % of shortening is a way of 6.7 mm, has 1.48 as the mean over 16
+off-resonances of a period; 9, 6 and 3 % of shortening give 1.40, 1.30 and 1.18, and slices 45, 30 and 15 mm above the apex 1.44, 1.35 and 1.24. So 1.30 is what a way of about 3.4 mm gives.
+The rest does less: 0.7 of the flip angle gives 1.43, slice edges 0.4 and 0.8 mm soft 1.60 and 1.49, both 1.42, a T1 of 800 ms 1.42. The way follows from the form of the model, an apex at rest and
+shortening that is even along the ventricle. Whether that is too far for the slices of those cines is not known: their height and motion were not measured, and no
+published way at mid-ventricle was found to compare with. It is off by default for that reason, and nothing was fitted to the measured value. One over the length
 of the ventricle is linear in its contraction, as the renderer has it. A plain recursion with the same shortening, layers of 0.016 mm and the pulses of the scan gives the gain
 of every frame within 2.2 % at 60 degrees and 1.4 % at 23 degrees (3 T; 0, 57.5 and 115 Hz). With a length linear in the contraction instead, end systole
 over the first two of 25 frames at 60 degrees and 115 Hz is 1.61, not 1.49: the brightening depends on how the ventricle shortens, not on its shortest length alone.
@@ -715,8 +726,13 @@ The volumes are those of 36 healthy adults (10.1186/s12987-024-00520-0), the lag
 speed follows from the volume and the area of the slice: 5.2 cm/s on average in the aqueduct at the peak, where 5.0 up and 5.6
 down were measured, and below 0.1 cm/s around the brain. `CsfPulse(net_ml_min=-0.47)` adds the small net flow that was measured in the
 aqueduct; the default is 0. Laminar flow in the aqueduct is an assumption (the pulsation flattens it), as is its place.
-Left out: velocity in the plane, the jets at the foramina of Monro, the fourth ventricle (not drawn), breathing, and the higher
-harmonics of the beat, so the real downstroke is shorter and faster. A slab with moving CSF is not served.
+`csf_slab(layers)` (`csf_slab`) gives a slab this motion, a `VolumeFlow` for `play_volume`, without blood or inflow. `add_fourth_ventricle(maps)` paints a fourth
+ventricle of 1.8 mL between -58 and -32 mm, which passes the volume of the aqueduct on evenly to its outlets (assumptions).
+`csf_velocity(maps, breath=CsfBreath(phase=0.25))` adds the speed at one phase of the breath, 0.53 of the cardiac peak in the ventricles and 0.38 around the
+brain, from the means of 10.1186/s12987-017-0074-1 for breaths of 6 s; that CSF rises in inspiration is an assumption, and the
+phase holds for the whole scan.
+Left out: velocity in the plane, the jets at the foramina of Monro, and the higher
+harmonics of the beat, so the real downstroke is shorter and faster.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -1427,7 +1443,13 @@ A day does not depend on the days that come after it.
   15.9 mL, 10.1161/STROKEAHA.107.512269), and 1.5 on day 1 (assumption). A fifth of the expansion after a day and a third after a week is swelling
   (10.1161/STROKEAHA.118.020788), which pushes tissue out; the rest is tissue that dies around the first infarct, on its side
   of the brain. Afterwards the lesion contracts, what lies around closes in, and CSF fills the room at the skull. A slice takes the 2/3 power of
-  the volumes. Every infarct follows the same curve; reperfusion, territories and a widening of the nearest ventricle are not modelled.
+  the volumes. Every infarct follows the same curve.
+* **`options=StrokeCourse(reopened_day=0.25, territory="MCA", ventricle=0.5)`**: after an artery reopens the infarct grows by 0.29 of what it would, the
+  medians of 8.12 and 27.85 mL to day 5 with 90 percent reperfused or less (10.1148/radiol.2015151586, 35 patients). A
+  `territory` holds the infarct inside the half planes of the twin, which are not an atlas. `ventricle` is the share of the lost tissue whose room the
+  nearest ventricle takes (assumption). All are off by default.
+* **white_matter_disease** (`white_matter_course`): from the lesions the maps hold, or 5 mL along the ventricles (assumption), it grows outwards in white matter by
+  0.56 mL a year (0.06 to 1.06, 10.1212/WNL.0000000000201205). A slice takes its share of 36 mm of height (assumption).
 * **multiple_sclerosis** (`ms_course`): 3 to 8 new lesions a year for as long as the course runs (mean 5.5), of 2 to 6 mm radius. Each grows and
   is labelled `ms_enhancing` for 28 days, then shrinks to 60 percent with a time constant of 56 days
   (all assumptions). The rate does not fall with the years. Lesions the maps already hold stay.
@@ -1442,6 +1464,23 @@ A day does not depend on the days that come after it.
 `play(method="tissues")`, the fast sum, takes at most 64 tissues. A rendered patient, also with a tumour or MS, has fewer; a soft
 lesion edge (`insert_lesion`, whose default `edge_mm` is 1) and a `course` make hundreds to thousands of values and are
 refused. Give `edge_mm=0`, or play them with `method="cells"`, best on a GPU.
+
+### Several diseases in one course (`course_together`)
+
+```python
+course(maps, [0, 60, 200], kind="tumour", seed=1,
+       also=[CourseDisease("multiple_sclerosis"), CourseDisease("stroke", options=StrokeCourse(territory="PCA"))])
+```
+
+Each disease runs as if it were alone. On every day the tissue is pushed by each mass effect in turn, a lesion moves with the pushes of the others, and lesions
+overlap by the rule `combined` above (assumption). The diseases do not change each other's rate, no treatment of one acts on another, and a kind
+comes once. `record["course"]["diseases"]` has the numbers of each.
+
+### The years of a dementia (`dementia_course`)
+
+`dementia_course(PatientSpec("brain", "dementia", 3), [0, 1, 2], render)` renders one patient at a severity that rises, so nothing moves by
+chance. The hippocampus loses 4.66 percent a year, or 1.41 with `DementiaCourse(per_year="ageing")` (10.1016/j.neurobiolaging.2008.01.010); the
+ventricles and the cortex follow the table of the severity, which is linear in time (assumptions). Past a severity of 1 it is refused.
 
 ### Courses, lesions and uptake on several slices
 
@@ -1553,11 +1592,11 @@ brightness at b = 1000 is T2 shine-through.
 * The rendered ADC is a scalar; anisotropy, crossing fibres and kurtosis exist only through `tissue_micro` and
   [`tissue_fibres`](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres), perfusion only through
   `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity),
-  `velocity_field` and `patient_motion.blood_outflow`, cerebrospinal fluid only through `csf_flow`.
+  `velocity_field` and `patient_motion.blood_outflow`, cerebrospinal fluid only through `csf_flow` and `csf_slab`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A rendered chronic stroke shows no tissue loss; one that has gone through a `course` does. Tumour oedema does not
   infiltrate the cortex.
-* Enhancement exists only as a change of T1. Haemorrhage, calcium and the iron of the nuclei are put into rendered maps
+* Enhancement exists only as a change of T1. Microbleeds, calcium and the iron of the nuclei are put into rendered maps
   (`haemorrhage`, `insert_lesion`, `brain_iron`, the calcium of a plaque by `vessel_disease`), not drawn by `PatientSpec`.
 * A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
 * The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md).

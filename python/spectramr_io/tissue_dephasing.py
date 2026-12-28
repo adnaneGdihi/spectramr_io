@@ -100,6 +100,7 @@ LESIONS = {
     "disc_degenerated": Lesion("nucleus_pulposus"),
     "disc_herniation": Lesion("nucleus_pulposus"),
     "cuff_tear": Lesion("fluid"),
+    "white_matter_disease": Lesion("white_matter"),
 }
 
 
