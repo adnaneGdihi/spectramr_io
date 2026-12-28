@@ -1,5 +1,5 @@
 //! `FlowSyntheticDataset` against the owner's frozen output (`tests/goldens/flow_golden.npz`,
-//! `gen_flow_golden.py`): the phantom and every item key from the owner's own draws (injected),
+//! frozen from the retired Python dataset): the phantom and every item key from the owner's own draws (injected),
 //! the Rust draws by a two-sample KS test, and the option contract.
 
 use super::super::core::npy::Npy;
