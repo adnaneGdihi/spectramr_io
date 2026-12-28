@@ -731,7 +731,7 @@ Every Cartesian family but `spin_echo` takes:
 * `acceleration`: every so many lines, counted from the centre, with `acs_lines` about the centre all the same.
 
 `played_kspace` says which lines were sampled. In an echo-planar train both shorten the train, so that an earlier echo time is
-possible and the distortion falls with the wider steps; `acs_lines` are refused there, since steps of two sizes would distort in two ways:
+possible and the distortion falls with the wider steps; those families do not take `acs_lines`, since steps of two sizes would distort in two ways:
 write the calibration as a file without `acceleration`. A fast spin echo keeps its echo spacing and its effective echo time.
 
 The multislice families take `bands`, the slices excited at a time (slice `g` with `g + slices / bands` and so on;

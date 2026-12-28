@@ -30,7 +30,7 @@ exposure = sequence_rf_exposure(seq)
 
 ## Limits for a sequence of the library
 
-`sequence_limits.sequence_report(text, limits=None, device="cpu")` gives all of it for the text of any 1.5 file, of every family of
+`sequence_limits.sequence_report(text, limits=None, device="cpu")` gives all of it for the text of any 1.4 or 1.5 file, of every family of
 `sequence_library` among them: `grad_mt_m`, `slew_t_m_s`, `pns_percent`, `b1_ut`, `b1rms_ut` and `b1rms_window_ut`, the B1+rms over the worst
 `window_s`. `write_sequence(family, limits=SequenceLimits(pns_percent=, b1rms_ut=, b1_ut=), ...)` refuses a file that
 is beyond a limit and names it; None, the default, is no limit and leaves every file as it was.

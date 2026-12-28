@@ -2444,30 +2444,34 @@ python/spectramr_io/scanner_steady.py,250,py,impl,R-TWIN-002,The steady state of
 python/spectramr_io/scanner_twin.py,427,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,453,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
-python/spectramr_io/sequence_blocks.py,419,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,378,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_cardiac.py,102,py,impl,R-TWIN-040,Pulseq writers of late gadolinium and MOLLI
-python/spectramr_io/sequence_diffusion.py,131,py,impl,R-TWIN-040,Pulseq writers of diffusion-weighted echo planar and stimulated echoes
-python/spectramr_io/sequence_echo_planar.py,65,py,impl,R-TWIN-040,Pulseq writers of the echo-planar families
+python/spectramr_io/sequence_cartesian.py,174,py,impl,R-TWIN-002;R-TWIN-040,"Gradient-echo, balanced and fast spin-echo writers of one slice or slab"
+python/spectramr_io/sequence_diffusion.py,137,py,impl,R-TWIN-040,Pulseq writers of diffusion-weighted echo planar and stimulated echoes
+python/spectramr_io/sequence_echo_planar.py,64,py,impl,R-TWIN-040,Pulseq writers of the echo-planar families
 python/spectramr_io/sequence_encoding.py,190,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,263,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
-python/spectramr_io/sequence_events.py,97,py,impl,R-TWIN-040,Blocks with gradients through points and shaped pulses
-python/spectramr_io/sequence_fingerprint.py,73,py,impl,R-TWIN-040,Pulseq writer of a fingerprinting train
-python/spectramr_io/sequence_labelling.py,186,py,impl,R-TWIN-040,Pulseq writers of blood labelling
-python/spectramr_io/sequence_library.py,284,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
-python/spectramr_io/sequence_limits.py,164,py,impl,R-TWIN-042,Report and refusal of the estimates for a sequence file
-python/spectramr_io/sequence_multi_echo.py,70,py,impl,R-TWIN-040,Pulseq writer of a Dixon scan
-python/spectramr_io/sequence_multislice.py,82,py,impl,R-TWIN-040,Pulseq writers of interleaved slices
-python/spectramr_io/sequence_noncartesian.py,131,py,impl,R-TWIN-040,The radial and spiral gradient echoes
-python/spectramr_io/sequence_parts.py,95,py,impl,R-TWIN-040,What the writers of several families share
-python/spectramr_io/sequence_pathway.py,117,py,impl,R-TWIN-002,k and b of a coherence pathway and the pulses of a file
-python/spectramr_io/sequence_planar.py,97,py,impl,R-TWIN-040,The echo-planar trains of several families
+python/spectramr_io/sequence_events.py,86,py,impl,R-TWIN-040,Blocks with gradients through points and shaped pulses
+python/spectramr_io/sequence_fingerprint.py,71,py,impl,R-TWIN-040,Pulseq writer of a fingerprinting train
+python/spectramr_io/sequence_geometry.py,75,py,impl,R-TWIN-002;R-TWIN-040,The image and gradient system a sequence writer starts from
+python/spectramr_io/sequence_labelling.py,200,py,impl,R-TWIN-040,Pulseq writers of blood labelling
+python/spectramr_io/sequence_library.py,85,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_limits.py,167,py,impl,R-TWIN-042,Report and refusal of the estimates for a sequence file
+python/spectramr_io/sequence_multi_echo.py,71,py,impl,R-TWIN-040,Pulseq writer of a Dixon scan
+python/spectramr_io/sequence_multislice.py,83,py,impl,R-TWIN-040,Pulseq writers of interleaved slices
+python/spectramr_io/sequence_noncartesian.py,133,py,impl,R-TWIN-040,The radial and spiral gradient echoes
+python/spectramr_io/sequence_options.py,63,py,impl,R-TWIN-040,The checks of the options that the sequence writers share
+python/spectramr_io/sequence_parts.py,96,py,impl,R-TWIN-040,What the writers of several families share
+python/spectramr_io/sequence_pathway.py,97,py,impl,R-TWIN-002,k and b of a coherence pathway and the pulses of a file
+python/spectramr_io/sequence_planar.py,82,py,impl,R-TWIN-040,The echo-planar trains of several families
 python/spectramr_io/sequence_prepared.py,77,py,impl,R-TWIN-040,Pulseq writers of MPRAGE and MP2RAGE
 python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
+python/spectramr_io/sequence_registry.py,40,py,impl,R-TWIN-040,The table of the sequence families
 python/spectramr_io/sequence_safety.py,179,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
-python/spectramr_io/sequence_sampling.py,46,py,impl,R-TWIN-040,Phase encodes left out and partition steps
-python/spectramr_io/sequence_slices.py,80,py,impl,R-TWIN-040,"Places, order and groups of slices"
+python/spectramr_io/sequence_sampling.py,41,py,impl,R-TWIN-040,Phase encodes left out and partition steps
+python/spectramr_io/sequence_slices.py,77,py,impl,R-TWIN-040,"Places, order and groups of slices"
 python/spectramr_io/sequence_trajectories.py,108,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
-python/spectramr_io/sequence_ultrashort.py,158,py,impl,R-TWIN-040,Pulseq writers of ultrashort and zero echo time
+python/spectramr_io/sequence_ultrashort.py,159,py,impl,R-TWIN-040,Pulseq writers of ultrashort and zero echo time
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
