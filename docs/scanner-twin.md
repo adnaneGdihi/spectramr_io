@@ -587,6 +587,7 @@ common family, which `play` and Pulseq interpreters read:
 | `phase_contrast` | those of `gradient_echo`, `venc_cm_s`, `venc_axis`, `venc_state`, `venc_reference`; [velocity encoding](patient-twin.md#phase-contrast) |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
+| `spin_echo_planar` | `te_ms`, `tr_ms`, `flip_deg` (90), `dummies`: an echo-planar train about the echo of a 180 at `te_ms / 2` |
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 | `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |

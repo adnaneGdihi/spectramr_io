@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
+  (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
+- Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
+  deoxyhaemoglobin, with the effect of flow on T1; `family="spin_echo_planar"` (new in `sequence_library`) gives spin-echo BOLD, and
+  `functional_echoes.multi_echo_series` several echoes. The default series keeps its bits.
 - `csf_flow`: cerebrospinal fluid that moves to and fro with the heartbeat (`csf_velocity`), and the aqueduct of a brain
   (`add_aqueduct`), for phase contrast and any play of one slice.
 - `perfusion_kinetics.asl_series`: pulsed and pseudo-continuous ASL at several delays with a transit time per tissue (general kinetic

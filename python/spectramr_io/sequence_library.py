@@ -307,4 +307,5 @@ def _echo_planar(
             until(w, start, raster("tr_ms", tr_ms), "tr_ms")
 
 
+from spectramr_io import sequence_echo_planar as _sequence_echo_planar  # noqa: E402,F401
 from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)
