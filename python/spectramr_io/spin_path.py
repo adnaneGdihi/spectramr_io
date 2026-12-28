@@ -121,7 +121,7 @@ def _window(scene: Scene, path: Any, where: Any) -> np.ndarray:
     """The bins along z, mm from the slice in the object at rest, that some pose brings into the slice."""
     turn, shift = path.at(path.times_s)
     corner = np.array([float(v) for v in where[:2].abs().amax((1, 2))])
-    way = np.abs(turn[:, 2, :2]) @ corner + np.abs(turn[:, 2, 2] - 1) * abs(scene.centre_mm)
+    way = np.dot(np.abs(turn[:, 2, :2]), corner) + np.abs(turn[:, 2, 2] - 1) * abs(scene.centre_mm)
     low, high = float((shift[:, 2] - way).min()), float((shift[:, 2] + way).max())
     dz, bins = scene.bin_mm, len(scene.z_mm)
     before, after = (math.ceil(max(0.0, v) / dz - 1e-9) for v in (high, -low))

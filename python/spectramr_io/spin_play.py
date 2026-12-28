@@ -124,7 +124,7 @@ def spin_stack(
     kept: dict[str, Any] = {}
     if pulses is not None:
         most = [
-            min(180.0, 360.0 * float(np.hypot(p["re"], p["im"]) @ p["dt_s"]))
+            min(180.0, 360.0 * float(np.dot(np.hypot(p["re"], p["im"]), p["dt_s"])))
             for p in _native.sequence_pulses(seq.native, field_t)
         ]
         kept = {"spin_of": [0] * len(most), "spin_flips": [[s * v for v in most] for s in _SHARES]}
@@ -205,6 +205,8 @@ def spin_stack(
 
 def _parts(scene: Scene, layer: Layer, at: Any, volume: bool) -> Any:
     """The parts of a layer, by what of it moves."""
+    if not len(at):
+        return ()
     physics = scene.physics
     if physics.path is not None:
         return moving_parts(scene, layer, at, volume)

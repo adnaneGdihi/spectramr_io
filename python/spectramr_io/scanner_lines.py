@@ -302,6 +302,9 @@ def played_kspace(
     moved = _moved(a, scanner, errors, seq, fields, grid, magnetised, on)
     factor = Factor(k, on(a["t"]), on(a["dephasing"]), poses=moved, bend=bent, maxwell=maxwell, trains=trains)
     at_line, at_sample, weights, error = _expansion(factor, cells)
+    if trains is not None:  # by shot, whose echoes are kept
+        order = torch.argsort(at_line, stable=True)
+        at_line, at_sample, weights = at_line[order], at_sample[order], weights[:, order]
 
     seen = k
     turns = -on(a["phase"])[:, None] / (2.0 * math.pi)

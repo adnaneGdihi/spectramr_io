@@ -12,6 +12,7 @@ from spectramr_io import gpu
 from spectramr_io import tissue_fibres as fb
 from spectramr_io.full_pulses import FullPulses
 from spectramr_io.nuclei import GAMMA_MHZ_T
+from spectramr_io.perfusion_kinetics import Labelling
 from spectramr_io.saturation_scan import SaturationTrain, prepared
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.spin_compartments import (
@@ -21,7 +22,7 @@ from spectramr_io.spin_compartments import (
     tensor_pool,
     watson_angles,
 )
-from spectramr_io.spin_physics import CellPools, SpinPhysics
+from spectramr_io.spin_physics import CellPools, LabelledBlood, SpinPhysics
 from spectramr_io.tissue_flow import ivim
 
 SCANNER = ScannerCondition(1.5, n_coils=1, coil_seed=None)
@@ -233,3 +234,38 @@ def test_the_pools_on_cuda_are_those_of_the_cpu():
         host = played(seq, m, pools, **kw)
         device = played(seq, on_cuda(m), dataclasses.replace(pools, **moved), **kw)
         assert device.is_cuda and apart(device.cpu(), host) < 1e-5
+
+
+def labelled(kind, delay_s, t1=1200.0, **kw):
+    """The control less the label over the equilibrium, read by one 90 degree pulse ``delay_s`` after the label began
+    (with a pulse of next to nothing at its start, from which the engine counts)."""
+    b = LongBuilder()
+    b.wait(1000)
+    one_line(b, flip=1e-6, phase=0.0, sampled=False)
+    before = b.sequence(ideal_spoiling=True).duration_s
+    b.wait(round((delay_s - before) * 1e6 / 10) * 10)
+    one_line(b, flip=90.0, phase=0.0, sampled=True)
+    seq = b.sequence(ideal_spoiling=True)
+    reads = seq.timeline()[0].t_excitation_s
+    m = maps(t1=t1)
+    label = LabelledBlood(
+        (reads - delay_s,), 60.0, 0.8, Labelling(label_s=1.0, kind=kind), 1.35, **kw
+    )
+    out = [
+        play(
+            seq, m, SCANNER, matrix=m.pd.shape, noise_seed=None, physics=SpinPhysics(label=one)
+        ).signal
+        for one in (dataclasses.replace(label, control=True), label)
+    ]
+    return complex(torch.vdot(out[0].flatten(), (out[0] - out[1]).flatten()) / out[0].norm() ** 2)
+
+
+@pytest.mark.parametrize("kind", ["pseudo_continuous", "pulsed"])
+@pytest.mark.parametrize("delay_s", [0.6, 1.3, 2.5])
+def test_labelled_blood_is_that_of_the_kinetic_model(kind, delay_s):
+    model = Labelling(label_s=1.0, kind=kind)
+    after = delay_s - (1.0 if kind == "pseudo_continuous" else 0.0)
+    one = torch.tensor(1.0, dtype=torch.float64)
+    want = float(model.share(after, 60.0 * one, 0.8 * one, 1.2 * one, 1.35))
+    got = labelled(kind, delay_s)
+    assert got.real == pytest.approx(want, rel=2e-3, abs=1e-7) and abs(got.imag) < 1e-7

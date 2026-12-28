@@ -59,21 +59,32 @@ class Trains:
         # What the period after each refocusing pulse has beyond two orders; the last one is crushed.
         self.rest = on(q[a["pulses"][:, 1:]] - 2.0 * first[:, None])
         self.shot, self.echo = on(a["shot"]).long(), on(np.asarray(a["echo"])).long()
+        self._last: tuple[Any, ...] = (None, None, None)
 
     def __call__(self, lines: Any, where: Any, tissue: Any, b1: Any) -> Any:
         """``(line, n)`` complex128: the echo that each of ``lines`` reads of cells at ``where`` ``(3, n)`` or
-        ``(line, 3, n)`` m in the scanner, ``b1`` ``(n,)`` or ``(line, n)``."""
+        ``(line, 3, n)`` m in the scanner, ``b1`` ``(n,)`` or ``(line, n)``. The echoes of the last shot asked
+        for by one line are kept: ask line by line in the order of the shots."""
         import torch
 
-        a, rad = self.a, math.pi / 180.0
-        t1, t2, pd, adc, excite, refocus = tissue
-        t1, t2 = t1 * 1e-3, t2 * 1e-3
         # Lines of one shot share their graph, as they share the pose.
         shots, at = torch.unique(self.shot[lines], return_inverse=True)
         one = torch.zeros(len(shots), dtype=torch.long, device=at.device)
         one[at] = torch.arange(len(at), device=at.device)
         place = where if where.ndim == 2 else where[one]
         b1 = b1 if b1.ndim == 1 else b1[one]
+        alone = int(shots[0]) if len(lines) == 1 else None
+        if alone is None or self._last[0] != alone or self._last[1] is not tissue:
+            self._last = alone, tissue, self._echoes(shots, place, tissue, b1)
+        return self._last[2][self.echo[lines], at]
+
+    def _echoes(self, shots: Any, place: Any, tissue: Any, b1: Any) -> Any:
+        """``(echo, shot, n)`` complex128 of ``shots``, with ``place`` and ``b1`` for each of them or for all."""
+        import torch
+
+        a, rad = self.a, math.pi / 180.0
+        t1, t2, pd, adc, excite, refocus = tissue
+        t1, t2 = t1 * 1e-3, t2 * 1e-3
         turns = (self.rest[shots][..., None] * place.unsqueeze(-3)).sum(-2)  # (shot, echo, n)
         turn = torch.polar(torch.ones_like(turns), -2.0 * math.pi * turns)
         scale = (b1 * rad).expand(len(shots), -1)
@@ -88,11 +99,9 @@ class Trains:
         rest = torch.exp(-(a["tr"] - a["ti"] - len(a["refocus"]) * a["esp"]) / t1)
         dz = z[1] - z[0]
         m = (1.0 - rest * (1.0 - z[0] - dz * lift)) / (1.0 - rest * dz * keep)
-        out = echoes[self.echo[lines], at] * (lift + keep * m)[at] * pd
+        out = echoes * (lift + keep * m) * pd
         if self.known and a["b"] > 0:
-            out = out * torch.exp(
-                -out.real.new_tensor(a["b_echo"])[self.echo[lines]][:, None] * adc
-            )
+            out = out * torch.exp(-t1.new_tensor(a["b_echo"])[:, None, None] * adc)
         return out
 
 
