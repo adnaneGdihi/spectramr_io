@@ -45,14 +45,22 @@ leaves out; `list_details()` lists them. The draws of everything else stay as th
 |---|---|---|
 | `sinuses` | brain | frontal, ethmoid, sphenoid and maxillary sinuses, ear canals, mastoid air, a face and a neck. A volume then reaches 100 mm from the reference slice instead of 60 |
 | `gyri` | brain | a second, finer set of folds in the cortex |
-| `hippocampus` | brain | two hippocampi with the temporal horns of the ventricles |
+| `hippocampus` | brain | two hippocampi with the temporal horns of the ventricles, 21 mm below the reference slice: `slice_index=-4` shows them |
 | `ligaments` | knee | both cruciate ligaments in a notch between the condyles, the patellar and the quadriceps tendon. The reference slice is then the notch; the condyle is some slices away |
 | `patellar_cartilage` | knee | cartilage on the back of the patella |
 | `pancreas` | abdomen | the pancreas, in the place of fat only; it [follows the breath](patient-twin.md#anatomies) |
+| `atria` | heart | both atria above the ventricles, with the roots of the aorta and the pulmonary trunk. They empty while the ventricles fill, between the mean volumes of 10.1186/s12968-020-00683-3 (left 68 and 24 ml) |
+| `valves` | heart | the four valves as thin discs in one plane, closed at every phase |
+| `coronary_arteries` | heart | left main, anterior descending, circumflex and right coronary artery in the grooves of the heart, with the lumens of 10.1161/01.cir.86.1.232 (3.7 to 1.9 mm along the anterior descending). Pixels of at most 1 mm |
+| `fetal_organs` | fetus | lungs, heart, liver, stomach, kidneys and bladder in the trunk. The lungs have 21 ml at 23 weeks and 94 ml at 40 (10.1097/00006250-199406000-00010); the shares of the others are assumptions |
 
 The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the sphenoid and the ear canals as in a
 head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
 There is no nasal septum, no eye and no jaw.
+
+In the heart, courses, shapes and the plane of the valves are assumptions. There are no pulmonary veins and no venae cavae, the leaflets do not open, and the coronary
+arteries move with the wall without a motion of their own. In a fetus there are no vessels, bowel or bones. The values of a valve, and all but the ADC of the fetal lung and kidney
+(10.1038/s41598-024-73902-x), are assumptions.
 
 `details`, `demographics` and `interaction` go together. The hippocampus takes the size of the head along z, and no loss with age.
 

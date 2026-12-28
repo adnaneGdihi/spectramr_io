@@ -12,15 +12,23 @@ pub const HIPPOCAMPUS: &str = "hippocampus";
 pub const LIGAMENTS: &str = "ligaments";
 pub const PATELLAR_CARTILAGE: &str = "patellar_cartilage";
 pub const PANCREAS: &str = "pancreas";
+pub const ATRIA: &str = "atria";
+pub const VALVES: &str = "valves";
+pub const CORONARIES: &str = "coronary_arteries";
+pub const FETAL_ORGANS: &str = "fetal_organs";
 
 /// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 6] = [
+const DETAILS: [(&str, &str); 10] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
     (LIGAMENTS, "knee"),
     (PATELLAR_CARTILAGE, "knee"),
     (PANCREAS, "abdomen"),
+    (ATRIA, "heart"),
+    (VALVES, "heart"),
+    (CORONARIES, "heart"),
+    (FETAL_ORGANS, "fetus"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
@@ -28,6 +36,14 @@ const HOLDS: [(&str, &str); 2] = [("dementia", HIPPOCAMPUS), ("ligament_tear", L
 
 /// The block of a patient's draws that holds the shapes of the details.
 pub const DRAWS: u64 = 1 << 24;
+
+/// The structures that a slice within two of the reference one misses.
+const FAR: [&str; 5] = [HIPPOCAMPUS, ATRIA, VALVES, CORONARIES, FETAL_ORGANS];
+
+/// Whether `spec` draws a structure outside the usual slices.
+pub(super) fn far(spec: &Spec) -> bool {
+    FAR.iter().any(|d| has(spec, d))
+}
 
 /// Every `(detail, anatomy)`.
 pub fn list() -> Vec<(&'static str, &'static str)> {

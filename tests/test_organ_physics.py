@@ -70,7 +70,8 @@ def test_published_values_change_only_the_tissues_they_name(anatomy):
     got = with_published(maps)
     changed = {row["tissue"] for row in got.record["published"]}
     here = {maps.label_names[i] for i in maps.labels.unique().tolist()}
-    assert changed <= here and NEW[anatomy] not in changed
+    # The placenta has a published ADC, the other new tissues none.
+    assert changed <= here and (NEW[anatomy] in changed) == (anatomy == "fetus")
     same = torch.tensor([n not in changed for n in maps.label_names])[maps.labels.long()]
     for name in MAP_NAMES:
         assert torch.equal(getattr(got, name)[same], getattr(maps, name)[same]), name

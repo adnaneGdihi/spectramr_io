@@ -6,13 +6,16 @@ use super::Spec;
 use super::body::{GAS, solid};
 use super::brain::{INTRACRANIAL, ell};
 use super::detail::{self, HIPPOCAMPUS, SINUSES};
-use super::draw::{Draws, Rec, Record, put};
+use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Scene, mask};
 use super::tissue::*;
 use std::f64::consts::PI;
 
 /// How far below or above the reference slice a head with its skull base may be cut, mm.
 const REACH: f64 = 100.0;
+/// The height of the middle of the hippocampi, mm: under the thalami, which end 12 mm below the reference slice.
+/// An assumption.
+const HIPPOCAMPUS_Z: f64 = -21.0;
 /// Bone around a cavity.
 const WALL: f64 = 1.5;
 
@@ -74,25 +77,30 @@ pub(super) fn hippocampi(
     scene: &mut Scene,
     record: &mut Record,
     spec: &Spec,
-    ([sx, sy], vent, left): ([f64; 2], f64, f64),
+    ([sx, sy], vent, left, g): ([f64; 2], f64, f64, f64),
 ) {
     let mut draws = Draws::own(spec.seed, detail::DRAWS + 1);
     let size = draws.range(0.93, 1.07);
-    let healthy = [6.0, 19.0, 7.0].map(|v| v * size);
+    let healthy = [6.0 * g, 19.0 * g, 7.0].map(|v| v * size);
     let a = healthy.map(|v| v * left.cbrt());
     for side in [-1.0, 1.0] {
-        let c = [side * 27.0 * sx, 0.0, -33.0];
+        let c = [side * 27.0 * sx, 0.0, HIPPOCAMPUS_Z];
         let horn = ell(
-            c[0] + side * 4.0,
-            c[1] - 1.0,
+            c[0] + side * 4.0 * g,
+            c[1] - g,
             c[2] + 3.0,
-            [healthy[0] + 0.5 * vent, 16.0 * sy, 5.0 + 1.5 * vent],
+            [healthy[0] + 0.5 * vent * g, 16.0 * sy, 5.0 + 1.5 * vent],
             side * 8.0,
         );
         scene.paint(VENTRICLE, mask(&[WHITE, CORTEX]), vec![horn.inside()]);
         let body = ell(c[0], c[1], c[2], a, side * 8.0);
         scene.paint(DEEP, mask(&[WHITE, CORTEX, VENTRICLE]), vec![body.inside()]);
     }
+    put(
+        record,
+        "hippocampus_centre_mm",
+        floats(&[27.0 * sx, 0.0, HIPPOCAMPUS_Z]),
+    );
     let volume = 4.0 / 3.0 * PI * a[0] * a[1] * a[2];
     put(record, "hippocampus_mm3", Rec::F(volume));
     put(record, "hippocampus_left", Rec::F(left));

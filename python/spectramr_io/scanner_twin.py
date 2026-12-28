@@ -10,7 +10,7 @@ component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an 
 the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
 Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
 fields; ``play`` has them. ``maps.diffusion`` replaces ``b ADC`` by
-``B : D`` with the b-tensor of each line. Not modelled: perfusion, flow, coil coupling;
+``B : D`` with the b-tensor of each line. Not modelled: perfusion, flow;
 magnetisation transfer and exchange are ``saturation_scan``'s. Flowing blood (``maps.flow``, ``blood_flow``) is added to
 both ``scan`` and ``play`` by running the blood alone a second time.
 
@@ -31,6 +31,8 @@ from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.full_pulses import FullPulses, refuse_beside
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.reception import coil_matrix, coupled, with_reception
+from spectramr_io.reception import refuse as refuse_reception
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.tissue_maps import Slab, refuse_tensor, t2_prime_of, total_ppm, whole_thickness
 
@@ -58,6 +60,10 @@ class ScannerCondition:
     off-resonance changes across a voxel along x, y and z (``patient_susceptibility.
     intravoxel_spread``). A sample at net dephasing time ``tau`` keeps the share
     ``prod sinc(spread tau)``: T2* loss, none at the centre of a spin echo.
+
+    ``noise_covariance`` and ``coil_coupling`` are square, one row a coil (``reception``); None is
+    independent noise of equal size and coils that do not see each other. ``snr_exponent`` lets
+    the SNR go as ``B^snr_exponent`` above 3 T, where ``noise_crossover_t`` alone gives about ``B``.
     """
 
     field_t: float
@@ -74,23 +80,48 @@ class ScannerCondition:
     errors: ScannerErrors | None = None
     snr0_field_t: float = 3.0
     b0_spread_hz: Any = None
+    noise_covariance: Any = None
+    coil_coupling: Any = None
+    snr_exponent: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("noise_covariance", "coil_coupling"):
+            object.__setattr__(self, name, coil_matrix(name, getattr(self, name)))
+        p = self.snr_exponent
+        if p is not None and (isinstance(p, bool) or not 1.0 <= p <= 2.0):
+            raise ValueError(f"snr_exponent must be in [1, 2] or None, got {p!r}")
+
+    def _steeper(self, field_t: float) -> float:
+        """The SNR at ``field_t`` with ``snr_exponent`` over that without."""
+        if self.snr_exponent is None or field_t <= 3.0:
+            return 1.0
+        gain = _native.scanner_snr_gain(float(field_t), float(self.noise_crossover_t))
+        return (float(field_t) / 3.0) ** self.snr_exponent / gain
 
     @property
     def snr0_at_3t(self) -> float:
-        """``snr0`` on the scale the kernels take."""
-        if self.snr0_field_t == 3.0:
-            return float(self.snr0)
-        if not (math.isfinite(self.snr0_field_t) and self.snr0_field_t > 0):
-            raise ValueError(f"snr0_field_t must be positive, got {self.snr0_field_t}")
-        crossover = float(self.noise_crossover_t)
-        return float(self.snr0) / _native.scanner_snr_gain(float(self.snr0_field_t), crossover)
+        """``snr0`` on the scale the kernels take. Every scan reads it, so it refuses what the scan
+        at hand would leave out."""
+        refuse_reception(self)
+        if self.errors is not None:
+            self.errors.refuse_line_terms()
+        out = float(self.snr0)
+        if self.snr0_field_t != 3.0:
+            if not (math.isfinite(self.snr0_field_t) and self.snr0_field_t > 0):
+                raise ValueError(f"snr0_field_t must be positive, got {self.snr0_field_t}")
+            crossover = float(self.noise_crossover_t)
+            out /= _native.scanner_snr_gain(float(self.snr0_field_t), crossover)
+        if self.snr_exponent is None:
+            return out
+        return out * self._steeper(float(self.field_t)) / self._steeper(float(self.snr0_field_t))
 
 
 @dataclass(frozen=True)
 class Scan:
     """``kspace`` ``(coil, n_lines, nx)`` complex64, ``line_index`` ``(n_lines,)`` int64,
     ``coil_maps`` ``(coil, ny, nx)`` complex64, all on the maps' device. ``b_value`` (s/mm^2),
-    ``b_tensor`` and ``tr_ms`` are those of the line nearest ky = 0."""
+    ``b_tensor`` and ``tr_ms`` are those of the line nearest ky = 0. ``coil_maps`` have the coupling
+    of the coils in them and ``reception`` holds its matrices; ``noise_std`` is that before both."""
 
     kspace: Any
     line_index: Any
@@ -103,6 +134,7 @@ class Scan:
     method: str
     digitised: Digitised | None = None
     simulated: bool = True
+    reception: dict[str, Any] | None = None
 
 
 def _seed(name: str, v: int | None) -> int | None:
@@ -208,19 +240,27 @@ def object_coils(
 ) -> Any:
     """The coils of ``scanner`` on the object grid of ``maps``. Those of ``coil_seed`` are placed for
     an image of ``matrix``: to scan one patient at two matrices, draw them here once and pass them
-    as ``coil_maps``, or they move by half the difference of the voxels."""
+    as ``coil_maps``, or they move by half the difference of the voxels. The maps have the
+    ``coil_coupling`` of ``scanner`` in them, as its samples do."""
     import torch
 
     given = _given_coils(scanner, maps.pd)
     if given is not None:
-        return given
+        return coupled(scanner, given)
     seed, ny, nx = _seed("coil_seed", scanner.coil_seed), int(matrix[0]), int(matrix[1])
+    h, w = maps.pd.shape
+    if seed is not None and (min(ny, nx) < 1 or h % ny or w % nx or h // ny != w // nx):
+        raise ValueError(
+            f"object_coils: the object grid {h} x {w} is not the matrix {ny} x {nx} times one whole "
+            "oversampling, so the seeded coils have no place on it; render the maps for that matrix"
+        )
     host = _native.scanner_coil_maps(
         (ny, nx), tuple(maps.pd.shape), int(scanner.n_coils), seed, True, threads
     )
-    return torch.from_numpy(host).to(maps.pd.device)
+    return coupled(scanner, torch.from_numpy(host).to(maps.pd.device))
 
 
+@with_reception("kspace")
 @with_fat_pulse("kspace")
 def scan(
     seq: PulseqSequence,
@@ -249,6 +289,8 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
+    if scanner.errors is not None:
+        scanner.errors.refuse_line_terms()
     beyond = [] if scanner.errors is None else scanner.errors.beyond_scan()
     if beyond == ["slice_profile"] or (not beyond and getattr(maps, "r2_prime", None) is not None):
         if method != "auto":
@@ -299,12 +341,17 @@ def _scan_slab(
     return replace(scans[0], kspace=total)
 
 
-def _convert(out: Any, scanner: ScannerCondition) -> Any:
-    """``out`` with its samples through the scanner's converter, if it has one."""
+def _convert(out: Any, scanner: ScannerCondition, coil_level: Any = None) -> Any:
+    """``out`` with its samples through the scanner's converter, if it has one. ``coil_level`` is the
+    noise of each coil over that of ``out``."""
+    refuse_reception(scanner)
     if scanner.digitiser is None:
         return out
     name = "kspace" if isinstance(out, Scan) else "signal"
-    samples, info = digitise(getattr(out, name), scanner.digitiser, _sample_noise(out))
+    level = _sample_noise(out)
+    if coil_level is not None:
+        level = level * coil_level.reshape(-1, *(1,) * (getattr(out, name).ndim - 1))
+    samples, info = digitise(getattr(out, name), scanner.digitiser, level)
     return replace(out, **{name: samples}, digitised=info)
 
 
@@ -346,8 +393,10 @@ class Played:
     k_played: Any = None
     merged: float | None = None
     fit_error: float | None = None
+    reception: dict[str, Any] | None = None
 
 
+@with_reception("signal")
 @with_fat_pulse("signal")
 def play(
     seq: PulseqSequence,

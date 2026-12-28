@@ -45,6 +45,7 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
                 continue;
             }
             let [V(t1, ..), V(t2, ..)] = of(h, c.field_t);
+            let (t1, t2) = (t1 * c.scale[h][0], t2 * c.scale[h][1]);
             let at = |cv1: f64, cv2: f64| {
                 let mut low = t1 * (1.0 - CLIP * cv1) * state.t1[0].0;
                 let mut high = t2 * (1.0 + CLIP * cv2) * state.t2[1].0;
@@ -58,10 +59,11 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
             };
             let (nominal1, nominal2) = at(0.0, 0.0);
             let (low, high) = at(c.cv[0], c.cv[1]);
-            if nominal2 <= nominal1 && high > low {
+            let own = [t1 / c.scale[h][0], t2 / c.scale[h][1]];
+            if (nominal2 <= nominal1 || own[1] <= own[0]) && high > low {
                 let name = if i == 0 { TISSUES[h].name } else { state.name };
                 return refuse(format!(
-                    "tissue_cv {:?} of t1 and t2 allows T2 ({high:.0} ms) above T1 ({low:.0} ms) \
+                    "tissue_cv {:?} of t1 and t2, or tissue_scale, allows T2 ({high:.0} ms) above T1 ({low:.0} ms) \
                      in {name} at {} T",
                     &c.cv[..2],
                     c.field_t

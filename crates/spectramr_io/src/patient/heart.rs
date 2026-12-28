@@ -11,7 +11,7 @@ use super::shape::{Con, Scene, mask};
 use super::tissue::*;
 use super::ventricle::{Beating, Region};
 use super::wall::Ventricle;
-use super::{Anat, Ctx, Phase, Spec};
+use super::{Anat, Ctx, Phase, Spec, heart_parts};
 use crate::core::error::{Error, Result};
 
 pub struct Heart {
@@ -147,11 +147,22 @@ pub fn build(
     // Descending aorta, spine and canal.
     scene.paint(BLOOD, chest, vec![column(24.0, 56.0, 11.0, 11.0)]);
     spine(scene, 72.0 * size);
+    let [short, long] = ventricle.map_or([LENGTH, LENGTH + wall], |(_, v)| v.healthy.half_lengths);
+    let frame = heart_parts::Frame {
+        left: c,
+        right: hub,
+        cavity: [endo, endo, short],
+        wall: [epi, epi, long],
+        right_cavity: rv,
+        right_wall: shell,
+        beat: phase.beat,
+    };
 
     put(record, "body_size", Rec::F(size));
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "lv_centre_mm", floats(&c));
     put(record, "lv_radii_mm", floats(&[endo, epi]));
+    heart_parts::draw(scene, record, spec, &frame);
     let mut region = [endo, epi];
     if let (Some((b, v)), Some((_, r))) = (&ventricle, &beside) {
         region = v.radii(true);

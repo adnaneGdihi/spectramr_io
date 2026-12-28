@@ -65,7 +65,7 @@ fn disease(
                     matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
                     phase = (0.0, 0.0), tissue_cv = None,
                      also = Vec::new(), heart = None, head_height_cv = None, sizes = None,
-                     details = Vec::new()))]
+                     details = Vec::new(), tissue_scale = Vec::new(), gland = None))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -89,8 +89,10 @@ fn patient_build<'py>(
     also: Vec<Further>,
     heart: Option<Working>,
     head_height_cv: Option<f64>,
-    sizes: Option<(f64, f64, f64)>,
+    sizes: Option<(f64, f64, f64, f64)>,
     details: Vec<String>,
+    tissue_scale: Vec<(String, [f64; 4])>,
+    gland: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -104,11 +106,14 @@ fn patient_build<'py>(
         knee_adc,
         tissue_cv,
         head_height_cv,
-        sizes: sizes.map(|(head, brain, ventricles)| patient::sizes::Sizes {
+        sizes: sizes.map(|(head, brain, ventricles, inner)| patient::sizes::Sizes {
             head,
             brain,
             ventricles,
+            inner,
         }),
+        tissue_scale,
+        gland,
         details,
         also: also.into_iter().map(disease).collect(),
         heart: heart.map(|(ejection, cavity, wall, region, scar, border_deg)| {

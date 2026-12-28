@@ -11,7 +11,12 @@ const HEIGHT: u64 = 1 << 21;
 /// The largest coefficient of variation: at two deviations a head is then a fifth taller.
 const MOST: f64 = 0.1;
 /// The recorded positions and semi-axes, `(x, y, z)` in mm.
-const POINTS: [&str; 3] = ["pial_semi_axes_mm", "head_semi_axes_mm", "centre_mm"];
+const POINTS: [&str; 4] = [
+    "pial_semi_axes_mm",
+    "head_semi_axes_mm",
+    "centre_mm",
+    "hippocampus_centre_mm",
+];
 /// The recorded volumes, and the one record of volumes by name.
 const VOLUMES: [&str; 2] = ["lesion_volume_mm3", "hippocampus_mm3"];
 const VOLUMES_BY_NAME: &str = "air_ml";

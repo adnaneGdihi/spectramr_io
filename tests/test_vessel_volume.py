@@ -304,8 +304,11 @@ def test_thin_vessels_carry_their_flow_or_are_refused():
         flow = vv.vessel_flow(vv.add_cerebral_paths(layers), frames=1)
         names = list(flow.record["vessels"])
         q = flow_of_layers(flow, names.index("anterior_cerebral"), (110.0 / matrix) ** 2)
-        # Its path begins inside the slab, in the second layer.
-        assert q[0] == 0 and np.abs(q[1:] / (2 * math.pi) - 1).max() < 0.04
+        # Its path begins inside the slab.
+        start = -0.3 * layers[0].record["pial_semi_axes_mm"][2]
+        held = np.array([m.record["slice_z_mm"] > start for m in layers])
+        assert 0 < held.sum() < len(held) and not q[~held].any()
+        assert np.abs(q[held] / (2 * math.pi) - 1).max() < 0.04
     coarse = render_volume(
         pt.PatientSpec("brain", "healthy", 1), matrix=32, fov_mm=200.0, slices=8, slice_mm=6.0,
         field_t=3.0,

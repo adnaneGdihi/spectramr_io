@@ -8,13 +8,19 @@ use super::heart::spine;
 use super::organs::*;
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Phase};
+use super::{Anat, Phase, Spec, detail, fetal_organs};
 use std::f64::consts::TAU;
 
 /// Share of the liver's excursion that the womb follows.
 const FOLLOWS: f64 = 0.4;
 
-pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phase) -> Anat {
+pub fn build(
+    dr: &mut Draws,
+    scene: &mut Scene,
+    record: &mut Record,
+    phase: Phase,
+    spec: &Spec,
+) -> Anat {
     let size = dr.range(0.95, 1.05);
     let fat = dr.range(10.0, 22.0);
     let weeks = dr.range(24.0, 36.0);
@@ -80,14 +86,12 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phas
     let shell = |d: f64| vec![solid(head, brain.map(|v| v + d))];
     let womb_in = mask(&[AMNIOTIC, PLACENTA]);
     let trunk_c = [head[0] - 6.0 * face, head[1], head[2] + 58.0 + 26.0 * grown];
-    let torso = solid(
-        trunk_c,
-        [
-            32.0 + 14.0 * grown,
-            28.0 + 11.0 * grown,
-            52.0 + 16.0 * grown,
-        ],
-    );
+    let trunk_a = [
+        32.0 + 14.0 * grown,
+        28.0 + 11.0 * grown,
+        52.0 + 16.0 * grown,
+    ];
+    let torso = solid(trunk_c, trunk_a);
     scene.paint(FETAL_BODY, womb_in, vec![within, torso]);
     let limb = [head[0] + face * (brain[0] + 17.0), head[1] + 6.0];
     let arm = [limb[0], limb[1], head[2] + 14.0];
@@ -151,6 +155,9 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phas
     put(record, "fetal_brain_axes_mm", floats(&brain));
     let wall = if front { "anterior" } else { "posterior" };
     put(record, "placenta", Rec::S(wall.into()));
+    if detail::has(spec, detail::FETAL_ORGANS) {
+        fetal_organs::draw(scene, record, (trunk_c, trunk_a), (face, weeks));
+    }
     put(record, "vessels", Rec::M(vessels));
     Anat::Fetus
 }

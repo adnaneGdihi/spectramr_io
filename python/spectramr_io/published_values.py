@@ -54,6 +54,7 @@ _CHEN = "10.1148/radiol.2016152037"
 _UGANDER = "10.1016/j.jcmg.2012.01.016"
 _DASTIDAR = "10.1007/s10554-018-1467-1"
 _KIDNEY = "10.1002/mrm.30396"
+_FETAL = "10.1038/s41598-024-73902-x"
 _ONE = "one patient; water content over that of the other side"
 
 TISSUE = (
@@ -68,6 +69,8 @@ TISSUE = (
     Published("renal_cortex", "adc", 2.38e-3, _KIDNEY, "16 volunteers, median at a diffusion time of 24 ms; flow included"),
     Published("renal_medulla", "adc", 2.28e-3, _KIDNEY, "16 volunteers, median at a diffusion time of 24 ms; flow included"),
     Published("marrow", "adc", 0.60e-3, "10.1016/j.mri.2014.07.009", "first lumbar vertebra, fat suppressed, SD 0.09e-3"),
+    Published("placenta", "adc", 1.94e-3, _FETAL, "103 pregnancies of 20 to 38 weeks, b up to 700 s/mm^2, SD 0.11e-3"),
+    Published("fetal_white_matter", "adc", 1.64e-3, _FETAL, "the same, frontal, SD 0.08e-3"),
     Published("tumour_rim", "pd", 80.3 / 69.8, _OROS, f"active tumour, {_ONE}", "derived", "white_matter"),
     Published("oedema", "pd", 77.2 / 69.8, _OROS, _ONE, "derived", "white_matter"),
     Published("stroke", "pd", 89.5 / 82.5, _OROS, f"cortex at 4.5 days, {_ONE}", "derived", "the host", "stroke_subacute", "subacute"),

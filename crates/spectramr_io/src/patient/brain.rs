@@ -66,6 +66,10 @@ pub(super) fn ell(x: f64, y: f64, z: f64, a: [f64; 3], rot_deg: f64) -> Ell {
     }
 }
 
+/// Half the height of the scalp, mm. It gives the inner skull the 1.41 l that the mean of the sexes has inside it
+/// (`demographics.py`, 10.1002/brb3.3619); the length and the width are those of the drawn head.
+const TOP: f64 = 72.1;
+
 /// The widest that the draw, age and disease together make the ventricles: the largest draw at the largest
 /// size a caller may give. Wider ones would reach the cortex.
 const WIDEST: f64 = 1.35 * 2.0;
@@ -81,11 +85,13 @@ pub fn build(
     let (sx, sy) = (dr.range(0.95, 1.05), dr.range(0.95, 1.05));
     let (sx, sy) = (sx * sizes.head, sy * sizes.head);
     let vent = (dr.range(0.8, 1.35) * sizes.ventricles * loss.ventricle).min(WIDEST);
-    let thickness = dr.range(2.6, 3.4) * loss.cortex;
+    // In plane, what does not follow `sx` and `sy` follows the size of a child's head; along z the grid does.
+    let g = sizes.inner;
+    let thickness = dr.range(2.6, 3.4) * loss.cortex * g;
     let depth = dr.range(0.09, 0.13) * loss.sulcus;
     let sulci = (dr.range(18.0, 25.0)).floor();
     let phase = dr.range(0.0, std::f64::consts::TAU);
-    let axes = |d: f64| [(76.0 - d) * sx, (96.0 - d) * sy, 92.0 - d];
+    let axes = |d: f64| [(76.0 - d) * sx, (96.0 - d) * sy, TOP - d];
     let (scalp, skull, inner, pial) = (axes(0.0), axes(5.0), axes(11.0), axes(13.0 + loss.sunk));
     let pial = pial.map(|a| a * sizes.brain);
     let whole = |a: [f64; 3]| Con::In {
@@ -128,8 +134,8 @@ pub fn build(
     // Interhemispheric fissure, anterior and posterior to the corpus callosum.
     for (sign, y0) in [(-1.0, 32.0 * sy), (1.0, 44.0 * sy)] {
         for (half, tissue, over) in [
-            (4.0, CORTEX, mask(&[WHITE])),
-            (1.1, CSF, mask(&[CORTEX, WHITE])),
+            (4.0 * g, CORTEX, mask(&[WHITE])),
+            (1.1 * g, CSF, mask(&[CORTEX, WHITE])),
         ] {
             scene.paint(
                 tissue,
@@ -157,18 +163,42 @@ pub fn build(
     // Sylvian fissures.
     for side in [-1.0, 1.0] {
         let x = side * 0.76 * pial[0];
-        let lining = ell(x, -6.0, 0.0, [19.0, 5.0, 25.0], side * -18.0);
+        let lining = ell(x, -6.0 * g, 0.0, [19.0 * g, 5.0 * g, 25.0], side * -18.0);
         scene.paint(CORTEX, mask(&[WHITE]), vec![lining.inside()]);
-        let slit = ell(x + side * 3.0, -7.0, 0.0, [18.0, 1.4, 22.0], side * -18.0);
+        let slit = ell(
+            x + side * 3.0 * g,
+            -7.0 * g,
+            0.0,
+            [18.0 * g, 1.4 * g, 22.0],
+            side * -18.0,
+        );
         scene.paint(CSF, mask(&[CORTEX, WHITE]), vec![slit.inside()]);
     }
     // Thalami, caudate heads, lentiform nuclei.
     let w = mask(&[WHITE]);
     for side in [-1.0, 1.0] {
         for e in [
-            ell(side * 10.5 * sx, 9.0, 1.0, [9.0, 14.0, 13.0], side * -20.0),
-            ell(side * 14.0 * vent.sqrt(), -17.0, 4.0, [5.0, 9.5, 13.0], 0.0),
-            ell(side * 25.0 * sx, -4.0, 0.0, [7.5, 17.0, 13.0], side * -22.0),
+            ell(
+                side * 10.5 * sx,
+                9.0 * g,
+                1.0,
+                [9.0 * g, 14.0 * g, 13.0],
+                side * -20.0,
+            ),
+            ell(
+                side * 14.0 * vent.sqrt() * g,
+                -17.0 * g,
+                4.0,
+                [5.0 * g, 9.5 * g, 13.0],
+                0.0,
+            ),
+            ell(
+                side * 25.0 * sx,
+                -4.0 * g,
+                0.0,
+                [7.5 * g, 17.0 * g, 13.0],
+                side * -22.0,
+            ),
         ] {
             scene.paint(DEEP, w, vec![e.inside()]);
         }
@@ -206,7 +236,7 @@ pub fn build(
     );
     let arbor = folia(&grow(&cerebellum, -5.0), 0.3, 9.0, 2.0);
     scene.paint(CB_WHITE, mask(&[CB_GREY]), vec![arbor]);
-    let stem = ell(0.0, 25.0 * sy, -24.0, [13.0, 12.0, 30.0], 0.0);
+    let stem = ell(0.0, 25.0 * sy, -24.0, [13.0 * g, 12.0 * g, 30.0], 0.0);
     scene.paint(
         CSF,
         mask(&[WHITE, DEEP, CB_GREY, CB_WHITE]),
@@ -218,28 +248,34 @@ pub fn build(
     let mut ventricles = Vec::new();
     for side in [-1.0, 1.0] {
         ventricles.push(ell(
-            side * 7.5 * vent,
-            -20.0,
+            side * 7.5 * vent * g,
+            -20.0 * g,
             3.0,
-            [4.0 * vent, 14.0 * vent.sqrt(), 18.0],
+            [4.0 * vent * g, 14.0 * vent.sqrt() * g, 18.0],
             side * -20.0,
         ));
         ventricles.push(ell(
-            side * 19.0 * vent.sqrt(),
-            30.0,
+            side * 19.0 * vent.sqrt() * g,
+            30.0 * g,
             3.0,
-            [4.8 * vent, 13.0 * vent.sqrt(), 18.0],
+            [4.8 * vent * g, 13.0 * vent.sqrt() * g, 18.0],
             side * -30.0,
         ));
     }
-    ventricles.push(ell(0.0, 4.0, 0.0, [1.6 * vent, 10.0, 14.0], 0.0));
+    ventricles.push(ell(
+        0.0,
+        4.0 * g,
+        0.0,
+        [1.6 * vent * g, 10.0 * g, 14.0],
+        0.0,
+    ));
     let over = mask(&[WHITE, DEEP, CORTEX, CSF, CB_GREY, CB_WHITE]);
     for v in &ventricles {
         scene.paint(VENTRICLE, over, vec![v.inside()]);
     }
 
     if head::wants_hippocampi(spec) {
-        head::hippocampi(scene, record, spec, ([sx, sy], vent, loss.hippocampus));
+        head::hippocampi(scene, record, spec, ([sx, sy], vent, loss.hippocampus, g));
     }
     if head::wants_air(spec) {
         head::skull_base(scene, record, spec.seed, [sx, sy]);
