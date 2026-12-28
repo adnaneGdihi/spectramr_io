@@ -32,6 +32,8 @@ play(seq, flowing_maps, scanner, physics=SpinPhysics(flow=FlowHistory()))
 * `perfused_pools(maps)` takes tissue and capillary blood (IVIM), and `tensor_pool(maps, tensor)` one tensor per cell.
   Maps with `diffusion` are played with their tensor without an option.
 
+Labelled blood goes to every pool but the bound one, by its share, and exchange takes it on to the bound pool.
+
 The residence time, dispersion and relaxation times you pass are yours: the library has no published values for them.
 
 ## Blood and motion
@@ -59,6 +61,7 @@ straight along z; `bins` cut a uniform slice, and blood is followed for `reach_m
 | two pools that exchange against the stepped Bloch-Torrey equations, b = 2000 s/mm² | below 1e-3 |
 | tensors, fibre pools and IVIM against `scan` | below 2e-3 |
 | labelled blood against `Labelling.share`, both kinds | below 2e-3 |
+| label in a bound pool, an empty pool and water, with and without exchange, against its stepped equations | below 1e-4 |
 | moving object against 200 000 points followed one by one; gradient echo, fast spin echo, balanced | below 1 %; 1.5 % with a tilt |
 | blood along z: gradient echo, balanced, 4 echoes at 5 cm/s, against points followed one by one | below 1 %, 1 %, 2 % |
 | blood along z against a `MotionPath` at the same speed, with and without an inversion, 90 bins | below 2e-3 |
@@ -67,4 +70,15 @@ The last two need many points or bins. In a train of 4 echoes the points themsel
 1536 thousand of them. At 20 cm/s the whole train agrees to 0.5 % with 1.5 million points, but its 4th echo, nearly empty by then,
 is still 27 % from them: **that echo is not shown to be right**.
 
-<!-- cost -->
+## Cost
+
+Seconds for one slice of 128 x 128 with 8 coils (median, the first run left out), on a V100 and on 8 cores of a CPU:
+
+| Option | gradient echo, V100 | fast spin echo of 8 echoes, V100 | gradient echo, CPU | fast spin echo, CPU |
+|---|---|---|---|---|
+| none | 0.02 | 0.02 | 1.3 | 2.4 |
+| bound pool | 0.86 | 0.87 | 1.0 | 1.1 |
+| two pools that exchange | 0.76 | 0.83 | 1.0 | 1.0 |
+| labelled blood | 0.75 | 0.74 | 0.7 | 0.7 |
+| `path`, in the plane, through it and with a turn | 1.8 | 6.7 | 12 | not measured |
+| `flow`, a vessel of 12 x 12 cells at 20 cm/s | 1.7 | 1.7 | 1.3 | not measured |

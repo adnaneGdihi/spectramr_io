@@ -16,11 +16,10 @@ fn rows<'py, const N: usize>(py: Python<'py>, v: &[[f64; N]]) -> Bound<'py, PyAn
 }
 
 /// `(periods, readouts)` of `plan`. A period holds its pulse (`flip_deg`, `phase_rad`), the `excitation`
-/// it follows, its length `dt_s`, `spoiled`, the moments `q` and `m1` (`int q dt`), the gradient's
-/// `nodes` `[seconds, gx, gy, gz]` (Hz/m) in time order, and the graph: `keys` `[kx, ky, kz, tau]` of its
-/// states, `routes` `[source, slot, target, slot]` (slots F_K, F_-K, Z_K) with their weighting `b` and
+/// it follows, its length `dt_s`, the moments `q` and `m1` (`int q dt`), and the graph: `keys` `[kx, ky, kz, tau]` of its
+/// states, `routes` `[source, slot, target, slot]` (slots F_K, F_-K, Z_K) with their weighting
 /// `bt` (s/mm^2). A readout holds its `period`, `phase_rad`, `t_s`, `q`, and what it
-/// `sees`: `[state, slot]`, with `k`, `tau`, `own` (that in the object's frame), `b` and `bt` up to its middle.
+/// `sees`: `[state, slot]`, with `k`, `tau_s`, `own` (that in the object's frame) and `bt` up to its middle.
 #[pyfunction]
 fn sequence_states<'py>(
     py: Python<'py>,
@@ -38,10 +37,8 @@ fn sequence_states<'py>(
             d.set_item("phase_rad", v.phase_rad)?;
             d.set_item("excitation", v.excitation)?;
             d.set_item("dt_s", v.dt_s)?;
-            d.set_item("spoiled", v.spoiled)?;
             d.set_item("q", v.q)?;
             d.set_item("m1", v.m1)?;
-            d.set_item("nodes", rows(py, &v.nodes))?;
             d.set_item("keys", rows(py, keys))?;
             let table = Array2::from_shape_fn((routes.len(), 4), |(i, j)| {
                 let r = &routes[i];
@@ -53,8 +50,6 @@ fn sequence_states<'py>(
                 ][j]
             });
             d.set_item("routes", table.into_pyarray(py))?;
-            let b = routes.iter().map(|r| f64::from(r.b)).collect();
-            d.set_item("b", PyArray1::from_vec(py, b))?;
             let bt: Vec<[f64; 6]> = routes.iter().map(|r| r.bt.map(f64::from)).collect();
             d.set_item("bt", rows(py, &bt))?;
             Ok(d)
@@ -81,8 +76,6 @@ fn sequence_states<'py>(
             )?;
             let tau = seen.iter().map(|s| s.tau).collect();
             d.set_item("tau_s", PyArray1::from_vec(py, tau))?;
-            let b = seen.iter().map(|s| s.b).collect();
-            d.set_item("b", PyArray1::from_vec(py, b))?;
             d.set_item(
                 "bt",
                 rows(py, &seen.iter().map(|s| s.bt).collect::<Vec<_>>()),

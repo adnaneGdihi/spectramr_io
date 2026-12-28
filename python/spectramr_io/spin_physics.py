@@ -19,7 +19,8 @@ __all__ = ["BoundPool", "CellPools", "FlowHistory", "LabelledBlood", "MotionPath
 
 #: The most one pool may give another over what it takes back, relative: exchange keeps the equilibrium.
 _BALANCE = 1e-4
-#: The largest turn of a :class:`MotionPath` away from its first pose, degrees: see ``docs/scanner-twin.md``.
+#: The largest turn of a :class:`MotionPath` from the pose of the maps, degrees: the cells keep their orientation
+#: (``spin_path``).
 MAX_TURN_DEG = 10.0
 
 

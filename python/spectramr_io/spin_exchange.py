@@ -109,8 +109,12 @@ class Materials:
         r1 = torch.where(there, 1.0 / torch.where(there, t1, 1.0), 0.0)
         r2 = torch.where(there, 1.0 / torch.where(there, t2, 1.0), 0.0)
         self.flow, self.transit = flow, transit
-        if flow is not None:
-            r1 = torch.cat((r1[:, :1] + flow[:, None], r1[:, 1:]), 1)
+        if flow is not None:  # blood brings and takes the water of every pool but the bound one
+            self.supplied = torch.ones_like(m0[0])
+            if bound is not None:
+                self.supplied[bound] = 0.0
+            r1 = r1 + flow[:, None] * self.supplied * there
+            self.arrives = transit.min().item(), transit.max().item()
         self.r1, n = r1, m0.shape[1]
         self.pairs = [(p, p) for p in range(n)]
         self.fastest = 0.0
@@ -221,28 +225,57 @@ class Materials:
         return bool(((self.across - first).abs() * there <= 1e-9 * first.abs()).all())
 
     def delivered(self, start_s: float, dt: float, label: Any) -> Any:
-        """``(material,)``: what labelled blood of ``label`` that arrives from ``start_s`` for ``dt`` s changes in the
-        magnetisation along z at the end, per unit of the first pool's equilibrium."""
-        import torch
+        """``(material, pool)``: what labelled blood of ``label`` that arrives from ``start_s`` for ``dt`` s changes in
+        the magnetisation along z at the end. Every pool but the bound one takes its share, or None if none arrives."""
 
         from spectramr_io.perfusion_kinetics import LABELS
 
         kind = label.labelling
         alpha = LABELS[kind.kind][1] if kind.efficiency is None else kind.efficiency
-        r1, r1b, out = self.r1[:, 0], 1.0 / label.t1_blood_s, torch.zeros_like(self.transit)
+        r1b, out = 1.0 / label.t1_blood_s, None
+        rule = self._linked if self.along.ndim == 3 else self._apart
         for begun in label.starts_s:
-            low = (begun + self.transit - start_s).clamp(0.0, dt)
-            high = (begun + kind.label_s + self.transit - start_s).clamp(0.0, dt)
-            if kind.kind == "pulsed":  # it relaxes from the pulse until it arrives
-                gap = r1 - r1b
-                flat = gap.abs() < 1e-9
-                area = torch.where(
-                    flat,
-                    high - low,
-                    (torch.exp(gap * high) - torch.exp(gap * low)) / torch.where(flat, 1.0, gap),
-                )
-                out += area * torch.exp(-r1 * dt - r1b * (start_s - begun))
-            else:
-                area = (torch.exp(-r1 * (dt - high)) - torch.exp(-r1 * (dt - low))) / r1
-                out += area * torch.exp(-self.transit * r1b)
-        return -2.0 * alpha * self.flow * out
+            since = start_s - begun
+            if since >= self.arrives[1] + kind.label_s or since + dt <= self.arrives[0]:
+                continue
+            low = (begun + self.transit - start_s).clamp(0.0, dt)[:, None]
+            high = (begun + kind.label_s + self.transit - start_s).clamp(0.0, dt)[:, None]
+            came = rule(self.m0 * self.supplied, low, high, dt, since, r1b, kind.kind == "pulsed")
+            out = came if out is None else out + came
+        return None if out is None else -2.0 * alpha * self.flow[:, None] * out
+
+    def _apart(
+        self, source: Any, low: Any, high: Any, dt: float, since: float, r1b: float, pulsed: bool
+    ) -> Any:
+        """What is left at the end of a period of ``source`` per s that came from ``low`` to ``high`` ``(material, 1)``,
+        with the pools by themselves. A ``pulsed`` label relaxes from its pulse, ``since`` s ago, until it arrives."""
+        import torch
+
+        if pulsed:
+            gap = self.r1 - r1b
+            flat = gap.abs() < 1e-9
+            grown = (torch.exp(gap * high) - torch.exp(gap * low)) / torch.where(flat, 1.0, gap)
+            left = torch.where(flat, high - low, grown) * torch.exp(-self.r1 * dt - r1b * since)
+        else:
+            r1 = self.r1.masked_fill(self.r1 == 0, 1.0)  # an empty pool
+            left = (torch.exp(-r1 * (dt - high)) - torch.exp(-r1 * (dt - low))) / r1
+            left = left * torch.exp(-self.transit * r1b)[:, None]
+        return left * source
+
+    def _linked(
+        self, source: Any, low: Any, high: Any, dt: float, since: float, r1b: float, pulsed: bool
+    ) -> Any:
+        """:meth:`_apart` for pools that exchange, from one exponential of their rates with ``source`` as a further
+        column: exact, and without the inverse, which an empty pool does not have."""
+        import torch
+
+        n = source.shape[1]
+        a = self.along.new_zeros((len(source), n + 1, n + 1))
+        a[:, :n, :n] = self.along
+        if pulsed:
+            a[:, :n, :n] += r1b * torch.eye(n, dtype=a.dtype, device=a.device)
+        a[:, :n, n] = source
+        came = torch.linalg.matrix_exp(a * (high - low)[..., None])[:, :n, n]
+        came = came * torch.exp(-r1b * (high + since if pulsed else self.transit[:, None]))
+        after = torch.linalg.matrix_exp(self.along * (dt - high)[..., None])
+        return (after * came[:, None]).sum(2)
