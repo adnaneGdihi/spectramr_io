@@ -37,11 +37,13 @@ from spectramr_io.velocity_field import VelocityField
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
 __all__ = [
-    "HISTORY_BEATS", "FlowField", "ImportedFlow", "acquire_imported", "divergence", "place_flow",
+    "FASTEST_CM_S", "HISTORY_BEATS", "FlowField", "ImportedFlow", "acquire_imported", "divergence", "place_flow",
 ]  # fmt: skip
 
 #: Beats over which blood is followed back.
 HISTORY_BEATS = 4
+#: The fastest blood that is followed, cm/s. The jet of a severe stenosis has some 500; more is a wrong unit. Assumption.
+FASTEST_CM_S = 1000.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -229,6 +231,11 @@ def place_flow(
         raise ValueError("place_flow: a field over one beat needs a regular beat, without beats_ms")
     if isinstance(frames, bool) or not isinstance(frames, int) or frames < 1:
         raise ValueError(f"place_flow: frames must be a positive int, got {frames!r}")
+    if (top := float(given.velocity_cm_s.square().sum(1).max().sqrt())) > FASTEST_CM_S:
+        raise ValueError(
+            f"place_flow: the fastest blood has {top:.4g} cm/s, above the {FASTEST_CM_S:g} cm/s that blood can reach; "
+            "velocity_cm_s is in cm/s: divide a field in mm/s by 10, and set voxels that hold noise to 0"
+        )
     first, z, size = layers[0], _heights(layers), _cell(layers[0])
     device, given = first.pd.device, given.to(first.pd.device)
     y, x = (v.flatten() for v in _positions(first))
