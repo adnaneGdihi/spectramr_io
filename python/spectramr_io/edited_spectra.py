@@ -18,7 +18,7 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io.metabolites import GABA_MM, Metabolite, tissue_metabolites
 from spectramr_io.spectroscopy import Press, Spectra, single_voxel
-from spectramr_io.spectroscopy_engine import pools_decay
+from spectramr_io.spectrum_fit import first_coil, pool_columns, real_amounts
 from spectramr_io.spin_systems import SPINS, Edit, SpinSystem, press_lines
 
 __all__ = ["Edited", "MegaPress", "edited_voxel", "fit_edited"]
@@ -104,27 +104,15 @@ def fit_edited(
     flat has wider lines than the fit and comes out low."""
     import torch
 
-    from spectramr_io.dispatch import exact_products
-
     d = scan.difference
-    weights = torch.zeros(len(d.signal)).index_fill(0, torch.tensor([0]), 1.0)
-    weights = (weights if coil_weights is None else coil_weights).to(d.signal)
     amounts = {tissue: dict.fromkeys(names, 1.0)}
-    rows = []
-    for edited in (True, False):
-        s = replace(sequence, edited=edited)
-        pools = s.pools(tissue, d.f0_mhz, amounts)
-        damp = torch.exp(-torch.pi * s.linewidth_hz * d.t_s)
-        own = [pools_decay([p for p in pools if p.name == n], s, d.t_s) for n in names]
-        if s.macromolecules:
-            own.append(pools_decay([p for p in pools if p.name.startswith("MM")], s, d.t_s))
-        rows.append(torch.stack(own, 1) * damp[:, None])
-    on, off = rows
-    known = torch.cat([on - off, off]).to(torch.complex128)
-    with exact_products(known):
-        seen = torch.cat([weights @ d.signal, weights @ scan.off.signal]).to(torch.complex128)
-        # The normal equations of real amounts: a few columns, far from dependent.
-        a = (known.mH @ known).real
-        b = (known.mH @ seen[:, None]).real
-    fit = torch.linalg.solve(a, b)[:, 0].tolist()
+    groups: list[Any] = [n.__eq__ for n in names]
+    if sequence.macromolecules:
+        groups.append(lambda pool: pool.startswith("MM"))
+    on, off = (
+        pool_columns(s, s.pools(tissue, d.f0_mhz, amounts), groups, d.t_s)
+        for s in (replace(sequence, edited=edited) for edited in (True, False))
+    )
+    seen = [first_coil(x, coil_weights) for x in (d.signal, scan.off.signal)]
+    fit = real_amounts(torch.cat([on - off, off]), torch.cat(seen))
     return dict(zip([*names, *(["MM"] if sequence.macromolecules else [])], fit, strict=True))
