@@ -2,7 +2,7 @@
 
 use super::field::concomitant_hz;
 use super::graph::{A, B, Graph, Z};
-use super::{C32, C64, Grid, Object, Poses, occupied};
+use super::{C32, C64, Grid, Object, Poses, Spins, occupied};
 use crate::core::error::Result;
 use crate::pulseq::{Period, Program};
 use std::f64::consts::TAU;
@@ -213,6 +213,7 @@ impl<'a> Block<'a> {
         p: &Program,
         g: &Graph,
         grid: &Grid,
+        spins: Option<&Spins<'_>>,
         mut see: impl FnMut(&Block, usize, &[Vec<f64>]),
     ) {
         let n = self.cell.len();
@@ -227,13 +228,18 @@ impl<'a> Block<'a> {
         }
         let mut decay = vec![[0f32; 2]; n];
         let mut timing = f64::NAN;
-        for ((period, routes), keys) in p.periods.iter().zip(&g.routes).zip(&g.keys) {
+        for (index, ((period, routes), keys)) in
+            p.periods.iter().zip(&g.routes).zip(&g.keys).enumerate()
+        {
             if let Some(pose) = self.poses.of(period)
                 && pose != self.pose
             {
                 self.set_pose(pose, keys);
             }
-            self.rotate(period, states);
+            match spins {
+                None => self.rotate(period, states),
+                Some(s) => s.rotate(index, period, &self.cell, &mut self.amp, states),
+            }
             let mut cycles = vec![0f64; n];
             let mut done = 0;
             for i in period.readouts.clone() {

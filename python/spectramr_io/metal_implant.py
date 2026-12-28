@@ -7,9 +7,8 @@ into ``maps.b0_hz``: the scanner twin then distorts the image along the readout 
 field changes across a voxel is returned for ``ScannerCondition.b0_spread_hz``, whose T2* loss is none
 at a spin echo.
 
-Not modelled: distortion across the slice. A slice-selective pulse excites tissue whose field is
-off by a kHz in another place, or not at all; here every cell of the slice is excited, whatever its field, so
-the pile-up along z, and what multispectral sequences do about it, are missing. Metal is taken as
+Distortion across the slice is played by ``pulses=FullPulses()`` through a stack of layers, each with its
+own field. Hard pulses, the default, excite every cell of the slice whatever its field. Metal is taken as
 magnetised by the main field alone, linearly. RF shielding is one falling number, not currents.
 """
 

@@ -9,7 +9,7 @@ use super::events::RfUse;
 use super::parse::Sequence;
 use super::played::{axis_pieces, events, ps, sec};
 use super::program::{Period, Program, Readout, Segment};
-use super::rf_adc::{first_adc, one_rotation, phase, sampled};
+use super::rf_adc::{Pulses, first_adc, one_rotation, phase, sampled};
 use super::walk::Segment as Piece;
 use crate::core::error::Result;
 use std::f64::consts::{PI, TAU};
@@ -175,7 +175,7 @@ fn refined(mut edges: Vec<i64>, terms: &[(f64, f64)]) -> Vec<i64> {
 pub fn moments(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Program> {
     errors.check()?;
     let e = events(s)?;
-    let adcs = sampled(s, &e.start, field_t)?;
+    let adcs = sampled(s, &e.start, field_t, Pulses::Hard)?;
     let end = e.start[s.blocks.len()];
     let at: Vec<i64> = e
         .pulses

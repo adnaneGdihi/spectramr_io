@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
+  place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
+  channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
+- `rf_design.adiabatic_pulse` and `caipi_phases`; `multiband` takes one phase per band. The sequence writers take `excitation`, `refocusing`,
+  `inversion`, `slice_offset_mm` and `read_offset_mm`, and `multislice_gradient_echo` and `multislice_spin_echo` are new families.
 - Fixed: the severity of a `tumour` moved its centre. The place now has room for the largest one. **Tumours whose first place was near the skull
   move**; the others keep their bits.
 - Fixed: `hypertrophic_cardiomyopathy` ejected less than a healthy heart (0.59 to 0.63); it is 0.67 to 0.73 now. **Every such heart changes.**
@@ -32,7 +37,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `published_values`: ADC of the placenta and of fetal white matter.
 - Fixed: `scanner_twin.object_coils`, and every play that draws coils from `coil_seed`, returned non-finite or misplaced maps for a matrix that is not
   the object grid over one whole oversampling, such as one larger than the grid. It raises now.
-- `ScannerCondition(noise_covariance=, coil_coupling=)`: noise that is correlated between the coils and coils that see each other, in `scan`, `play`
+- `ScannerCondition(noise_covariance=, coil_coupling=)`: noise that is correlated between the coils and coils that see each other, in `scan`, `play`, `play_volume`
   and `scan_volume` (`reception`). `snr_exponent=` lets the SNR rise faster than the field above 3 T. All are off by default.
 - `ScannerErrors(eddy_cross=, eddy_b0=, field_drift=)`: eddy currents from one gradient axis on another and in the static field, and a
   drift of the static field, in `scan_volume` (`scanner_line_terms`).

@@ -1135,6 +1135,7 @@ crates/spectramr_io/src/kernels/sequence/mod.rs,300,cpu,owner,R-TWIN-002,Any Pul
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
 crates/spectramr_io/src/kernels/sequence/propagate.rs,312,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
 crates/spectramr_io/src/kernels/sequence/readout.rs,177,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
+crates/spectramr_io/src/kernels/sequence/spins.rs,61,cpu,impl,R-TWIN-002,"The rotation that a pulse's samples make in every cell, applied to the states"
 crates/spectramr_io/src/kernels/sequence/tests.rs,435,cpu,test-support,R-TWIN-002,Unit tests
 crates/spectramr_io/src/kernels/shift.rs,197,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
 crates/spectramr_io/src/kernels/simd.rs,144,cpu,impl,R-SOLVERS-001,A register type and the dispatch to the widest one
@@ -2341,6 +2342,7 @@ python/spectramr_io/fmri/quality.py,95,py,owner,R-FMRI-005,"tSNR, displacement, 
 python/spectramr_io/fmri/slice_timing.py,101,py,owner,R-FMRI-001,Header slice times and the phase-shift correction
 python/spectramr_io/fmri/smoothing.py,46,py,owner,R-FMRI-007,"Smoothing by full width at half maximum, inside a mask"
 python/spectramr_io/fmri/thresholds.py,120,py,owner,R-FMRI-004,"Incomplete beta, p, z, FDR and Bonferroni"
+python/spectramr_io/full_pulses.py,262,py,impl,R-TWIN-002,"RF pulses played from their samples: option, transmit channels, refusals and the rotations of a stack"
 python/spectramr_io/gated_volume.py,121,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
@@ -2407,6 +2409,7 @@ python/spectramr_io/phase_contrast_volume.py,219,py,impl,R-TWIN-016,Phase contra
 python/spectramr_io/pool_spread.py,325,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pool_values.py,189,py,impl,R-TWIN-021,Values of the exchanging pools of the brain and the solutes
 python/spectramr_io/pool_values_organs.py,191,py,impl,R-TWIN-021,Values of the exchanging pools outside the brain
+python/spectramr_io/pulse_rotation.py,324,py,impl,R-TWIN-002,"The spinor of an RF pulse over frequency and B1, stepped or from a table"
 python/spectramr_io/pulseq.py,143,py,impl,R-TWIN-009,Pulseq .seq files (1.4.x and 1.5.x text)
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
 python/spectramr_io/read.py,32,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
@@ -2446,6 +2449,7 @@ python/spectramr_io/sequence_echo_planar.py,43,py,impl,R-TWIN-040,Pulseq writer 
 python/spectramr_io/sequence_encoding.py,167,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,258,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_library.py,314,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq writers of the common sequence families, one registered function each"
+python/spectramr_io/sequence_multislice.py,104,py,impl,R-TWIN-040,Pulseq writers of interleaved slices
 python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial and spiral gradient echoes
 python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
 python/spectramr_io/sequence_safety.py,179,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates

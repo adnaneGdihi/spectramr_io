@@ -16,7 +16,7 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
 from spectramr_io._kept import Kept, frozen
@@ -89,6 +89,8 @@ def _typed(value: Any) -> Any:
     """``value`` as part of a key that tells 1 from 1.0 and True, which some options refuse."""
     if isinstance(value, (list, tuple)):
         return tuple(_typed(v) for v in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return type(value), tuple(_typed(getattr(value, f.name)) for f in fields(value))
     return type(value), frozen(value)
 
 
@@ -247,9 +249,10 @@ def _fast_spin_echo(
     if partitions is None and view_order != "radial":
         raise ValueError(f"view_order {view_order!r} needs partitions; a slice is read radially")
     half, crush = (w.half if selective else 0.0), w.crush
+    half_refocus = w.half_refocus if selective else 0.0
     if partitions is not None:
         turn = nz * 1e3 / w.g.slice_mm
-        crush = math.ceil(half / turn + 3) * turn - half
+        crush = math.ceil(half_refocus / turn + 3) * turn - half_refocus
     views = _VIEW_ORDERS[view_order](ny, nz, echo_train, te // esp - 1)
     before = int(esp // 2 - w.after_pulse - w.to_echo) // 10 * 10
     after = esp - 2 * w.after_pulse - before - w.read_us
@@ -312,3 +315,4 @@ def _echo_planar(
 
 from spectramr_io import sequence_echo_planar as _sequence_echo_planar  # noqa: E402,F401
 from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)
+from spectramr_io import sequence_multislice as _sequence_multislice  # noqa: E402,F401  (multislice_*)

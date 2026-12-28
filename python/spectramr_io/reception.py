@@ -22,7 +22,7 @@ from spectramr_io.dispatch import exact_products
 __all__ = ["coil_matrix", "coupled", "covariance_factor", "white", "with_reception"]
 
 #: The scans that serve both, for the refusal of all others.
-SERVED = "scan, play and scan_volume"
+SERVED = "scan, play, play_volume and scan_volume"
 
 
 def coil_matrix(name: str, rows: Any) -> tuple[tuple[complex, ...], ...] | None:

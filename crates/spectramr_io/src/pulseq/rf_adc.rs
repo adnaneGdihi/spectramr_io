@@ -1,4 +1,5 @@
-//! What the players take from RF pulses and ADC events, and what they refuse of them.
+//! What the players take from RF pulses and ADC events, and what they refuse of them. A pulse is
+//! one hard rotation, or with [`Pulses::Full`] a rotation the caller computes from its samples.
 
 use super::events::Rf;
 use super::lines::bad;
@@ -7,15 +8,33 @@ use super::played::ps;
 use super::{GAMMA_HZ_PER_T, Offset};
 use crate::core::error::Result;
 
+/// How the RF pulses and the frequency offsets of a sequence are played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pulses {
+    /// One rotation of the nominal flip angle; what that cannot stand for is refused.
+    #[default]
+    Hard,
+    /// The caller has the rotation of every pulse. Phases are then the negative of the file's, for a
+    /// phase that rises in the file follows a spin of positive frequency, whose own phase falls here.
+    Full,
+}
+
 pub(super) fn phase(o: Offset, field_t: f64) -> f64 {
     o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t
+}
+
+/// The frequency of an offset in Hz.
+pub fn frequency(o: Offset, field_t: f64) -> f64 {
+    o.hz + o.freq_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t
 }
 
 fn no_frequency(o: Offset, line: usize, what: &str) -> Result<()> {
     if o.hz != 0.0 || o.freq_ppm != 0.0 {
         return Err(bad(
             line,
-            format!("{what} has a frequency offset, which the sequence engine does not model"),
+            format!(
+                "{what} has a frequency offset, which hard pulses do not model; play it with pulses=FullPulses()"
+            ),
         ));
     }
     Ok(())
@@ -64,17 +83,24 @@ pub(super) fn one_rotation(s: &Sequence, r: &Rf) -> Result<()> {
     {
         return Err(bad(
             r.line,
-            "an RF phase that turns during the pulse (adiabatic or multiband) is not modelled",
+            "an RF phase that turns during the pulse (adiabatic or multiband) is not modelled by hard pulses; play it with pulses=FullPulses()",
         ));
     }
     Ok(())
 }
 
-pub(super) fn sampled(s: &Sequence, start: &[i64], field_t: f64) -> Result<Vec<Sampled>> {
+pub(super) fn sampled(
+    s: &Sequence,
+    start: &[i64],
+    field_t: f64,
+    how: Pulses,
+) -> Result<Vec<Sampled>> {
     let mut out = Vec::new();
     for (i, b) in s.blocks.iter().enumerate().filter(|(_, b)| b.adc != 0) {
         let a = &s.adc[&b.adc];
-        no_frequency(a.offset, a.line, "the ADC")?;
+        if how == Pulses::Hard {
+            no_frequency(a.offset, a.line, "the ADC")?;
+        }
         if a.phase_shape != 0 {
             return Err(bad(a.line, "an ADC phase shape is not modelled"));
         }
@@ -83,7 +109,10 @@ pub(super) fn sampled(s: &Sequence, start: &[i64], field_t: f64) -> Result<Vec<S
                 .map(|n| start[i] + ps(a.delay_s + a.dwell_s * (n as f64 + 0.5)))
                 .collect(),
             dwell_s: a.dwell_s,
-            phase_rad: phase(a.offset, field_t),
+            phase_rad: match how {
+                Pulses::Hard => phase(a.offset, field_t),
+                Pulses::Full => -phase(a.offset, field_t),
+            },
             line: b.line,
         });
     }

@@ -4,13 +4,13 @@
 //!
 //! Moments restart at 0 at every RF centre. A pulse is one rotation at its centre; pulses that a
 //! single rotation cannot stand for (a frequency offset, a phase that turns during the pulse) are
-//! refused.
+//! refused, unless the caller brings the rotations of [`program_full`].
 
 use super::distort::{Gradients, clip};
 use super::events::RfUse;
 use super::parse::Sequence;
 use super::played::{axis_pieces, events, sec};
-use super::rf_adc::{first_adc, one_rotation, phase, sampled};
+use super::rf_adc::{Pulses, first_adc, frequency, one_rotation, phase, sampled};
 use super::walk::{Segment as Piece, walk};
 use crate::core::error::Result;
 use std::f64::consts::TAU;
@@ -114,9 +114,20 @@ pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
 
 /// [`program`] with the gradients as `errors` play them.
 pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Program> {
+    build(s, field_t, errors, Pulses::Hard)
+}
+
+/// [`program`] for rotations computed from the samples of the pulses, about axes that count from
+/// the phase of a period: that of the file at the centre of the pulse, turned round
+/// ([`Pulses::Full`]). A flip angle is 1, to be scaled by the caller's.
+pub fn program_full(s: &Sequence, field_t: f64) -> Result<Program> {
+    build(s, field_t, &Gradients::default(), Pulses::Full)
+}
+
+fn build(s: &Sequence, field_t: f64, errors: &Gradients, how: Pulses) -> Result<Program> {
     errors.check()?;
     let e = events(s)?;
-    let adcs = sampled(s, &e.start, field_t)?;
+    let adcs = sampled(s, &e.start, field_t, how)?;
     let end = e.start[s.blocks.len()];
     let at: Vec<i64> = e
         .pulses
@@ -139,7 +150,17 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
     let mut excited = 0usize;
     for (i, pulse) in e.pulses.iter().enumerate() {
         let r = &s.rf[&s.blocks[pulse.block].rf];
-        one_rotation(s, r)?;
+        let centre = sec(pulse.center) - r.delay_s;
+        let (flip_deg, phase_rad) = match how {
+            Pulses::Hard => {
+                one_rotation(s, r)?;
+                (pulse.flip_deg, pulse.phase_rad + phase(r.offset, field_t))
+            }
+            Pulses::Full => (
+                1.0,
+                -phase(r.offset, field_t) - TAU * frequency(r.offset, field_t) * centre,
+            ),
+        };
         let (t0, t1) = (at[i], at.get(i + 1).copied().unwrap_or(end));
         let last = e.pulses.get(i + 1).map_or(s.blocks.len(), |q| q.block + 1);
         excited += usize::from(pulse.use_ == RfUse::Excitation);
@@ -228,8 +249,8 @@ pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Pr
         let z = points.len() - 1;
         out.periods.push(Period {
             excitation: excited.saturating_sub(1),
-            flip_deg: pulse.flip_deg,
-            phase_rad: (pulse.phase_rad + phase(r.offset, field_t)).rem_euclid(TAU),
+            flip_deg,
+            phase_rad: phase_rad.rem_euclid(TAU),
             dt_s: sec(t1 - t0),
             spoiled: e.spoiled_after(s, i),
             q: w.k[z],

@@ -30,10 +30,13 @@ pub(crate) static MODULE: Module = Module {
         "sq_start",
         "sq_pose",
         "sq_coef",
+        "sq_spin",
         "sq_relax",
         "sq_see",
+        "sq_see_spun",
         "sq_cycles",
         "sq_step",
+        "sq_step_spun",
         "sq_readout",
         "sq_sum",
         "sq_line",
@@ -71,6 +74,8 @@ pub struct Buffers {
     /// `(3, cell)` float32 intravoxel spread, Hz; 0 for none.
     pub spread: u64,
     pub coils: u64,
+    /// `(kind, 2, cell)` complex64, the table of `kernels::sequence::Spins`; 0 for flip angles.
+    pub spins: u64,
     pub nodes: u64,
     pub routes: u64,
     pub route_b: u64,
@@ -148,6 +153,8 @@ struct Pass<'a> {
     layers: &'a [Layer],
     combine: bool,
     direct: bool,
+    /// The kind of pulse of every period in `Buffers::spins`, which it is read for alone.
+    spin_of: &'a [usize],
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
@@ -167,6 +174,7 @@ pub fn play(
     capacity: usize,
     taken: Option<&[bool]>,
     direct: bool,
+    spin_of: &[usize],
     b: Buffers,
 ) -> Result<()> {
     if layers.is_empty() {
@@ -178,6 +186,7 @@ pub fn play(
             layers: &own,
             combine: false,
             direct,
+            spin_of,
         };
         return run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b);
     }
@@ -187,6 +196,7 @@ pub fn play(
             layers: chunk,
             combine,
             direct,
+            spin_of,
         };
         run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b)?;
     }
@@ -271,6 +281,10 @@ fn run(
     // The flip angles and pose `coef` holds, and the time and pose of `relax`: a train of equal
     // periods computes them once.
     let mut turned: Vec<Option<(u64, usize)>> = vec![None; pass.layers.len()];
+    let (see, step) = match b.spins {
+        0 => ("sq_see", "sq_step"),
+        _ => ("sq_see_spun", "sq_step_spun"),
+    };
     let mut relaxed = None;
     let (mut node, mut sample, mut first) = (0, 0, 0);
     let mut pose = p.periods.first().and_then(|p| motion.of(p)).unwrap_or(0);
@@ -300,7 +314,22 @@ fn run(
             pose = next_pose;
         }
         key += keys.len();
-        for (k, layer) in pass.layers.iter().enumerate() {
+        if b.spins != 0 {
+            let (kind, phase) = (pass.spin_of[index], period.phase_rad);
+            if turned[0].replace((phase.to_bits(), kind)) != Some((phase.to_bits(), kind)) {
+                let mut a = [
+                    coef(0),
+                    f.block(b.spins, 2 * kind, 8),
+                    at,
+                    u(n),
+                    u(cells),
+                    Arg::D(phase),
+                ];
+                l.run("sq_spin", per_evolved, BLOCK, &mut a)?;
+            }
+        }
+        let flipped = pass.layers.iter().filter(|_| b.spins == 0);
+        for (k, layer) in flipped.enumerate() {
             let flip = period.flip_deg * layer.flips[index];
             if turned[k].replace((flip.to_bits(), pose)) == Some((flip.to_bits(), pose)) {
                 continue;
@@ -349,7 +378,7 @@ fn run(
                             Arg::F(share as f32),
                             Arg::U(u32::from(k > 0)),
                         ];
-                        l.run("sq_see", grid_checked(b.occupied)?, BLOCK, &mut a)?;
+                        l.run(see, grid_checked(b.occupied)?, BLOCK, &mut a)?;
                     }
                     match &mut sums {
                         Some(sums) => sums.written()?,
@@ -390,7 +419,7 @@ fn run(
                 Arg::P(b.route_bt),
                 f.warp(pose),
             ];
-            l.run("sq_step", grid_checked(threads)?, BLOCK, &mut a)?;
+            l.run(step, grid_checked(threads)?, BLOCK, &mut a)?;
             std::mem::swap(amp, &mut spare);
         }
     }

@@ -76,7 +76,7 @@ noise-free samples `S` and the white noise `n` a scan returns `C (S + L n)`, `L 
 covariance needs a mean diagonal of 1, so that `snr0` keeps its meaning. `noise_std` stays that of `n`; `reception` of the
 result has both matrices and the covariance that is received, `C L L^H C^H`. The maps that `scan` returns and those of
 `object_coils` have the coupling in them; do not pass these back as `coil_maps` of a scanner that couples them again. Both matrices
-are inputs: nothing derives them from the coils. `scan`, `play` and `scan_volume` serve them, all else refuses them by name.
+are inputs: nothing derives them from the coils. `scan`, `play`, `play_volume` and `scan_volume` serve them, all else refuses them by name.
 
 ## Prescan (`prescan`)
 
@@ -124,20 +124,64 @@ the largest of them.
 
 Limits:
 
-* A pulse is one rotation at its centre. A frequency offset, an adiabatic or a multiband pulse is
-  refused by name, so slice shifts are not available, and a fat saturation pulse is given as a [`FatPulse`](#a-fat-pulse-with-a-bandwidth).
+* By default a pulse is one rotation at its centre, and a frequency offset, an adiabatic or a multiband pulse is
+  refused by name; [`pulses=FullPulses()`](#rf-pulses-in-full-pulsesfullpulses) plays them. A fat saturation pulse is given as a [`FatPulse`](#a-fat-pulse-with-a-bandwidth).
 * Without `slice_profile` the slice is excited uniformly; a crusher that is not a whole number of
   turns across it leaks as the sinc of a box.
 * `scanner_fields.coil_maps` is quasi-static and refuses fields above 1.5 T. Pass the maps of an
   electromagnetic solver there ([`solver_maps`](#maps-of-an-electromagnetic-solver-solver_maps) reads them), or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor),
-  distortion across the slice next to [metal](patient-structure.md#metal-implants-implant_shapes-metal_implant). Magnetisation transfer and exchange
+* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor). Magnetisation transfer and exchange
   are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
+
+### RF pulses in full: `pulses=FullPulses()`
+
+`play(..., pulses=FullPulses())` and `play_volume(..., pulses=FullPulses())` give every cell the rotation that the samples of
+each pulse make at its own frequency (chemical shift, B0, the gradients under the pulse), place and B1. The default is `None`:
+hard pulses, with the bits they had.
+
+| Served then | How |
+|---|---|
+| A slice off the centre | the frequency offset of the pulse; `slice_offset_mm` of the [writers](#writing-sequences). The maps lie at `offset_mm` |
+| A shifted field of view | the frequency offset of the ADC, whose phase counts from the start of the event; `read_offset_mm` of the writers |
+| Pulses under any gradient | constant or not, along any axis |
+| Multiband with CAIPI | `rf_design.multiband(pulse, offsets, schroeder_phases(n) + caipi_phases(n, shift, shot))` |
+| Adiabatic pulses | `rf_design.adiabatic_pulse` |
+| Several transmit channels | `FullPulses(transmit=TransmitArray(maps, weights, waves))`: a B1+ map per channel with a static shim, and a waveform per channel where `waves` gives one |
+| Cross-talk and slice order | a `multislice_*` sequence through a stack of thin layers with `play_volume(matrix=(1, ny, nx))`: every pulse acts on every layer |
+| Distortion across the slice | the same stack with the field of each layer: a spin off by `f` is excited where `gz z = -f`, next to metal too |
+
+Method. The samples of a pulse are multiplied as spinors, and the free precession up to its centre and on from there, which the
+engine plays, is divided out. Under a constant gradient what is left depends on frequency and B1 alone: it is computed once per
+different pulse on a grid of both and interpolated by cubics. The grid is refined until the error of the spinor on 512 points
+between its nodes is below `tolerance` (`1e-3`); where that takes too many nodes, and under a gradient that changes, every cell
+is stepped. On 20,000 random cells the first grid was off by `1.3e-5` for a sinc of 90 degrees, `2.8e-5` for one of 180, `2.1e-4` for a two-band
+refocusing pulse and `3.4e-3` for a hyperbolic secant, which is refined.
+
+Limits:
+
+* Relaxation, diffusion and concomitant fields act as if the pulse were at its centre. A play is refused when
+  that puts the magnetisation on resonance off by more than `relaxation_bound` (`0.05` of the equilibrium, an assumption),
+  averaged over the tissues by density. A hyperbolic secant of 10 ms is off by 0.03 at T2 80 ms and by 0.11 at 20 ms.
+* The gradients under a pulse are those of the file: gradient delays, eddy currents and nonlinear gradients are refused by name, and
+  so are `slice_profile`, `method="tissues"`, flowing blood, and a `TransmitArray` under a moving object.
+* `slice_bins` (45) over `slice_extent` (3) slice thicknesses must resolve the turns of crushers and spoilers. With 15 bins a
+  spoiler of 6 turns per slice left 2 % of the signal; with 45 bins under 0.2 %. A slice that the off-resonance moves out of the extent is lost.
+* The phases of the file enter with their sign reversed, so that a phase that rises follows a spin of positive frequency. The
+  hard pulses take them as written. A spoiled gradient echo then ends with the conjugate of its small residual phase; the size is the same.
+* An ADC phase shape is refused, and so is a frequency offset for an ADC of one sample.
+
+Cost on a V100 (128 x 128, 4 coils, 2 x 2 cells per voxel, graded B1 and B0): every bin is a run of its own, and no two cells
+share their amplitudes.
+
+| | hard, uniform | hard, `bloch`, 15 bins | full, 15 bins | full, 45 bins |
+|---|---|---|---|---|
+| Gradient echo | 0.04 s | 0.18 s | 1.0 s | 2.6 s |
+| Fast spin echo, 8 echoes | 0.04 s | 0.6 s | 4.0 s | 12.7 s |
 
 ### `method="tissues"`: a patient of a few tissues
 
@@ -639,9 +683,12 @@ common family, which `play` and Pulseq interpreters read:
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 | `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
+| `multislice_gradient_echo`, `multislice_spin_echo` | `tr_ms`, `te_ms`, `slices`, `gap_mm`, `slice_order` (`interleaved`, `ascending`, `descending`), `dummies`: every slice once per repetition. `sequence_multislice.slice_of_readout` tells whose line a readout is |
 | `spiral` | `tr_ms`, `te_ms`, `flip_deg`, `interleaves`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
 
-The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
+The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
+`read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of
+length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
 option a family does not have is refused, and so is a timing the gradients cannot play.
 A variable angle train is a list the caller chooses; no schedule is designed here. A 3-D file's
 samples go on their grid with `sequence_encoding.volume_kspace`.

@@ -22,6 +22,8 @@ OPTIONS = {
     "fast_spin_echo": {"tr_ms": 3000.0, "te_ms": 40.0, "echo_train": 8, "echo_spacing_ms": 10.0},
     "gradient_echo": {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0},
     "inversion_recovery": {"tr_ms": 2000.0, "te_ms": 15.0, "ti_ms": 500.0},
+    "multislice_gradient_echo": {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0, "slices": 1},
+    "multislice_spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "slices": 1},
     "phase_contrast": {"tr_ms": 25.0, "te_ms": 8.0, "flip_deg": 25.0, "venc_cm_s": 100.0},
     "spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "dwell_us": 20.0},
     "spin_echo_planar": {"te_ms": 40.0, "dwell_us": 10.0},
@@ -173,7 +175,13 @@ def test_the_pulse_roles_are_those_of_the_sampled_pulses(family):
     pulses = _native.sequence_pulses(native)
     roles = _native.sequence_pulse_roles(native)
     assert roles == [(p["excitation"], p["refocusing"]) for p in pulses]
-    refocused = {"spin_echo", "spin_echo_planar", "fast_spin_echo", "inversion_recovery"}
+    refocused = {
+        "multislice_spin_echo",
+        "spin_echo",
+        "spin_echo_planar",
+        "fast_spin_echo",
+        "inversion_recovery",
+    }
     assert any(e for e, _ in roles) and any(r for _, r in roles) == (family in refocused)
 
 
