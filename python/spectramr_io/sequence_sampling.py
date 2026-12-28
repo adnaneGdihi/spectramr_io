@@ -3,10 +3,11 @@ sampled centre, and the partition steps of a controlled aliasing (CAIPIRINHA) sc
 
 from __future__ import annotations
 
-__all__ = ["caipi_steps", "sampled_rows"]
+__all__ = ["caipi_steps", "sampled_rows", "whole"]
 
 
-def _whole(name: str, v: object, least: int) -> int:
+def whole(name: str, v: object, least: int = 1) -> int:
+    """``v``, refused unless it is a whole number from ``least``."""
     if isinstance(v, bool) or not isinstance(v, int) or v < least:
         raise ValueError(f"{name} must be a whole number from {least}, got {v!r}")
     return v
@@ -18,8 +19,8 @@ def sampled_rows(
     """Rows of a matrix of ``ny`` lines in rising order. ``partial_fourier`` in (0.5, 1] keeps that share of
     them, leaving out the first; ``acceleration`` keeps every so many counted from the centre row ``ny // 2``;
     ``acs_lines`` rows about the centre are kept all the same."""
-    step = _whole("acceleration", acceleration, 1)
-    centre, acs = ny // 2, _whole("acs_lines", acs_lines, 0)
+    step = whole("acceleration", acceleration, 1)
+    centre, acs = ny // 2, whole("acs_lines", acs_lines, 0)
     if isinstance(partial_fourier, bool) or not 0.5 < partial_fourier <= 1:
         raise ValueError(f"partial_fourier must be in (0.5, 1], got {partial_fourier!r}")
     first = ny - round(partial_fourier * ny)
@@ -40,6 +41,6 @@ def caipi_steps(rows: list[int], centre: int, shift: int, every: int = 1) -> lis
     """The partition step of each row, whole numbers about 0 that repeat every ``shift`` rows of ``every``:
     0 at the ``centre`` row. A step of ``1 / (shift gap)`` moves the next slice ``gap`` away by
     ``1 / (shift every)`` of the field of view."""
-    _whole("caipi_shift", shift, 1)
+    whole("caipi_shift", shift, 1)
     half = shift // 2
     return [((r - centre) // every + half) % shift - half for r in rows]

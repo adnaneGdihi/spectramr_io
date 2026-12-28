@@ -6,18 +6,13 @@ from collections.abc import Collection, Sequence
 
 from spectramr_io.rf_design import RFPulse, multiband
 from spectramr_io.sequence_blocks import TBW, Writer, raster
+from spectramr_io.sequence_sampling import whole
 
 __all__ = ["balanced_train", "band_pulses", "choice", "partition_count", "spoiled_line", "whole"]
 
 #: Half the transition of a Hamming window over the duration, which bounds the sidelobes of the sinc.
 _EDGE = 1.65
 _SAMPLE_US = 2
-
-
-def whole(name: str, v: object, least: int = 1) -> int:
-    if isinstance(v, bool) or not isinstance(v, int) or v < least:
-        raise ValueError(f"{name} must be a whole number from {least}, got {v!r}")
-    return v
 
 
 def choice(name: str, value: str, known: Collection[str]) -> None:

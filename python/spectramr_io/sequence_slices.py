@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from spectramr_io.sequence_blocks import Writer, raster
-from spectramr_io.sequence_parts import whole
-from spectramr_io.sequence_sampling import caipi_steps
+from spectramr_io.sequence_sampling import caipi_steps, whole
 
 __all__ = [
     "SLICE_ORDERS", "groups_of", "partition_moments", "slice_of_readout", "slice_places_mm",
@@ -21,8 +20,7 @@ SLICE_ORDERS = {
 
 def slice_sequence(slices: int, slice_order: str) -> list[int]:
     """The slices of one repetition in the order of play."""
-    if isinstance(slices, bool) or not isinstance(slices, int) or slices < 1:
-        raise ValueError(f"slices must be a whole number from 1, got {slices!r}")
+    whole("slices", slices)
     if slice_order not in SLICE_ORDERS:
         raise ValueError(f"unknown slice_order {slice_order!r}; known: {sorted(SLICE_ORDERS)}")
     return SLICE_ORDERS[slice_order](slices)
@@ -53,8 +51,8 @@ def slices_of_readout(slices: int, slice_order: str, readouts: int, bands: int =
 
 def groups_of(
     w: Writer, tr_ms: float, slices: int, slice_order: str, gap_mm: float, bands: int
-) -> tuple[int, list[tuple[int, float]], float]:
-    """``(us per group, [(group, centre in mm)] in the order of play, mm between the slices of a group)``:
+) -> tuple[int, list[tuple[int, float, float]], float]:
+    """``(us per group, [(group, its centre, its lowest slice)] in the order of play, distance of its slices)``, in mm:
     ``slices`` in groups of ``bands`` that are excited together, as far from each other as they can be."""
     slice_sequence(slices, slice_order)
     if whole("bands", bands) > slices or slices % bands:
@@ -67,7 +65,11 @@ def groups_of(
     centre = {g: (places[g] + places[g + (bands - 1) * groups]) / 2 for g in order}
     if bands == 1:
         centre = dict(enumerate(places))
-    return tr // groups, [(g, centre[g]) for g in order], groups * (w.g.slice_mm + gap_mm)
+    return (
+        tr // groups,
+        [(g, centre[g], places[g]) for g in order],
+        groups * (w.g.slice_mm + gap_mm),
+    )
 
 
 def partition_moments(w: Writer, bands: int, caipi_shift: int, gap_mm: float) -> list[float]:

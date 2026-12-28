@@ -56,12 +56,10 @@ def _multislice_echo_planar(
     train = refocused_planar if refocused else gradient_planar
     skip = dummy_count(dummies, tr_ms)
     for i in range(-skip, 1):
-        for group, z in places:
+        for group, z, low in places:
             start = w.time
             if i == 0:
                 w.mark(SLC=group)
-            train(
-                w, te, flip, sampled=i == 0, kz=kz, offset_mm=z, still_mm=z - (bands - 1) / 2 * gap
-            )
+            train(w, te, flip, sampled=i == 0, kz=kz, offset_mm=z, still_mm=low)
             w.spoiler(5)
             until(w, start, each, "tr_ms")

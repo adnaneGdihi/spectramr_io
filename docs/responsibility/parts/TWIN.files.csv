@@ -224,7 +224,7 @@ python/spectramr_io/scanner_volume.py,453,py,impl,R-TWIN-001,"A sequence played 
 python/spectramr_io/sequence_blocks.py,419,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_cardiac.py,102,py,impl,R-TWIN-040,Pulseq writers of late gadolinium and MOLLI
 python/spectramr_io/sequence_diffusion.py,131,py,impl,R-TWIN-040,Pulseq writers of diffusion-weighted echo planar and stimulated echoes
-python/spectramr_io/sequence_echo_planar.py,67,py,impl,R-TWIN-040,Pulseq writers of the echo-planar families
+python/spectramr_io/sequence_echo_planar.py,65,py,impl,R-TWIN-040,Pulseq writers of the echo-planar families
 python/spectramr_io/sequence_encoding.py,190,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,263,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_events.py,97,py,impl,R-TWIN-040,Blocks with gradients through points and shaped pulses
@@ -235,14 +235,14 @@ python/spectramr_io/sequence_limits.py,166,py,impl,R-TWIN-042,Report and refusal
 python/spectramr_io/sequence_multi_echo.py,70,py,impl,R-TWIN-040,Pulseq writer of a Dixon scan
 python/spectramr_io/sequence_multislice.py,82,py,impl,R-TWIN-040,Pulseq writers of interleaved slices
 python/spectramr_io/sequence_noncartesian.py,131,py,impl,R-TWIN-040,The radial and spiral gradient echoes
-python/spectramr_io/sequence_parts.py,100,py,impl,R-TWIN-040,What the writers of several families share
+python/spectramr_io/sequence_parts.py,95,py,impl,R-TWIN-040,What the writers of several families share
 python/spectramr_io/sequence_pathway.py,117,py,impl,R-TWIN-002,k and b of a coherence pathway and the pulses of a file
 python/spectramr_io/sequence_planar.py,97,py,impl,R-TWIN-040,The echo-planar trains of several families
 python/spectramr_io/sequence_prepared.py,77,py,impl,R-TWIN-040,Pulseq writers of MPRAGE and MP2RAGE
 python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
 python/spectramr_io/sequence_safety.py,179,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
-python/spectramr_io/sequence_sampling.py,45,py,impl,R-TWIN-040,Phase encodes left out and partition steps
-python/spectramr_io/sequence_slices.py,78,py,impl,R-TWIN-040,"Places, order and groups of slices"
+python/spectramr_io/sequence_sampling.py,46,py,impl,R-TWIN-040,Phase encodes left out and partition steps
+python/spectramr_io/sequence_slices.py,80,py,impl,R-TWIN-040,"Places, order and groups of slices"
 python/spectramr_io/sequence_trajectories.py,108,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
 python/spectramr_io/sequence_ultrashort.py,158,py,impl,R-TWIN-040,Pulseq writers of ultrashort and zero echo time
 python/spectramr_io/stroke_course.py,142,py,impl,R-TWIN-015,"An infarct over time: values, size, swelling and tissue loss"

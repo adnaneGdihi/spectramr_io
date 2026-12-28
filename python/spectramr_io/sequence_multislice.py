@@ -44,11 +44,11 @@ def multislice_gradient_echo(
     skip, centre = dummy_count(dummies, tr_ms), w.rows.index(w.g.matrix[0] // 2)
     for i in range(skip + len(w.rows)):
         phase, j = rf_spoil_deg * i * (i + 1) / 2, i - skip if i >= skip else centre
-        for _, z in places:
+        for _, z, low in places:
             start = w.time
             spoiled_line(
                 w, w.rows[j], flip, phase, te, kz=kz[j], most=max(map(abs, kz)), sampled=i >= skip,
-                offset_mm=z, still_mm=z - (bands - 1) / 2 * gap,
+                offset_mm=z, still_mm=low,
             )  # fmt: skip
             until(w, start, each, "tr_ms")
 
@@ -71,12 +71,12 @@ def multislice_spin_echo(
     for i in range(-skip, len(w.rows)):
         j = i if i >= 0 else w.rows.index(centre)
         ky = w.ky(w.rows[j])
-        for _, z in places:
+        for _, z, low in places:
             start = w.time
             w.pulse(90.0, 0.0, "e", offset_mm=z)
             w.move(te // 2 - 2 * w.after_pulse, "te_ms", x=w.read_pre, z=w.crush - w.half)
             w.pulse(180.0, 90.0, "r", offset_mm=z)
             w.move(before, "te_ms", y=ky, z=w.crush + kz[j])
-            w.read(phase_deg=0.36 * kz[j] * (z - (bands - 1) / 2 * gap), sampled=i >= 0)
+            w.read(phase_deg=0.36 * kz[j] * low, sampled=i >= 0)
             w.spoiler(5, y=-ky, z=-kz[j], most=max(map(abs, kz)))
             until(w, start, each, "tr_ms")
