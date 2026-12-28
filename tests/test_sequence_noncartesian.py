@@ -1,6 +1,7 @@
 """The radial and spiral families: the k-space the reader reports against the design, the limits on
 the file's own samples, and a phantom played by the twin and gridded back. SIMULATED data."""
 
+import hashlib
 import math
 from dataclasses import replace
 
@@ -26,11 +27,23 @@ OPTIONS = {
     "half": ("radial", {"te_ms": 2.2, "half_spokes": True}),
     "spiral": ("spiral", {"te_ms": 3.0, "interleaves": 8, "dwell_us": DWELL * 1e6}),
 }
+#: MD5 of the files that the two families of 0.1.1 wrote.
+BYTES = {
+    "full": "7b80fdb67b47b7b361c3f38e3a1798cd",
+    "golden": "4e24440461f79c0e889c43d021180001",
+    "half": "06b1350ddafbf9a84a4ecc493c8d44d6",
+    "spiral": "2eae643ec24297e01bb4447f762f82f7",
+}
 
 
 def written(name, **more):
     family, options = OPTIONS[name]
     return write_sequence(family, **{**GEOMETRY, **COMMON, **options, **more})
+
+
+@pytest.mark.parametrize("name", sorted(OPTIONS))
+def test_the_files_without_new_options_keep_their_bytes(name):
+    assert hashlib.md5(written(name).encode()).hexdigest() == BYTES[name]
 
 
 @pytest.mark.parametrize("name", sorted(OPTIONS))

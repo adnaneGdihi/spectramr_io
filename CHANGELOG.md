@@ -19,6 +19,29 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `rodent`: brain and trunk of a mouse or a rat at 7 to 11.75 T, with T1 and T2 from spin echoes.
 - `sequence_encoding.cartesian`: samples to a full Cartesian k-space by their place, whatever order the lines are played in; what does not fill the grid is refused by name. The new branches use it.
 - `slice_layout`: one check of the maps for `sodium` and the new nuclei, and one lookup of slices, heights and cell positions. `Nucleus.pool` and `Nucleus.polarised_share`.
+- `play` and `play_volume` take `physics=SpinPhysics(...)` for any sequence ([docs](docs/spin-physics.md)): magnetisation transfer and CEST, compartments with diffusion
+  tensors, exchange, dispersion and relaxation times of their own, IVIM, labelled blood, blood followed through every pulse, and motion within a
+  readout and out of the slice. Without it every play keeps its bits. Maps with a `diffusion` tensor, which `play` refused, are played with it.
+- `scan_volume` of a fast spin echo takes rigid motion between its trains, gradient delays and eddy currents (`scanner_echo_lines`), which it refused.
+- Fixed: the closed form of a fast spin echo gave the wrong sign to magnetisation that a refocusing pulse makes transverse and a later one stores again, so the
+  signal before the next excitation was off. **`scan_volume` of a train changes where a refocusing pulse is not 180
+  degrees, by its angle or by B1**: at a TR of a third of T1 by 2 % for 90 degrees, and by 4 to 14 % where B1 is 0.8. It is nearer to `play_volume` in each case; 180 degrees with an even B1 of 1
+  keep their bits.
+- Fixed: hard pulses, the default of `play` and `play_volume`, took the phases of RF pulses and of the receiver with the opposite sign to that of a precessing
+  proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): on resonance
+  the steady state takes the conjugate of its small phase (6 to 14 degrees in all for flip angles of 25) with the same size to 0.02 %, off resonance magnitudes move by up to
+  2 %. **Scans whose phases do not step from line to line keep their magnitudes bit for bit** (spin echo, fast spin echo, inversion recovery, echo planar, balanced, no RF spoiling);
+  numbers that are zero but for rounding may differ in it. The `fingerprint` of a frozen contrast changes with the phases of its sequence.
+- `sequence_library` writes MPRAGE and MP2RAGE (`mprage`, `mp2rage`), Dixon with two or three echoes (`dixon`), diffusion-weighted echo planar and stimulated echoes
+  (`diffusion_echo_planar`, `steam`), half-pulse ultrashort and zero echo time (`ultrashort_echo`, `zero_echo`), fingerprinting trains (`fingerprinting`), pseudo-continuous,
+  vessel-encoded and velocity-selective labelling (`*_labelling`), late gadolinium and MOLLI (`late_gadolinium`, `molli`) and several slices of echo planar (`multislice_echo_planar`).
+- Options of the sequence writers, off by default: `partial_fourier`, `acceleration` and `acs_lines` of the Cartesian families, `bands` and `caipi_shift` of the multislice ones,
+  `edge_undersampling` of `spiral`. The files of the older families keep their bytes.
+- `sequence_encoding.played_images` sorts the readouts by a label of the file, `encode(orders=)` follows a stimulated echo, and `sequence_pathway.pathway` any coherence pathway.
+- `sequence_limits`: `sequence_report` estimates nerve stimulation and RF exposure of any file, and `write_sequence(limits=SequenceLimits(...))` refuses one beyond them.
+  Research estimates, not a safety check.
+- `vial_phantom` (a phantom of round vials with your values) and `compare_noise`, `compare_image`, `compare_geometry`, `compare_table`:
+  the same figures of a real scan and of its simulation, and one table per scanner of what agrees, what is off and what was not tested. See `docs/scan-comparison.md`.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.

@@ -158,7 +158,7 @@ fn build(s: &Sequence, field_t: f64, errors: &Gradients, how: Pulses) -> Result<
             }
             Pulses::Full => (
                 1.0,
-                -phase(r.offset, field_t) - TAU * frequency(r.offset, field_t) * centre,
+                phase(r.offset, field_t) - TAU * frequency(r.offset, field_t) * centre,
             ),
         };
         let (t0, t1) = (at[i], at.get(i + 1).copied().unwrap_or(end));

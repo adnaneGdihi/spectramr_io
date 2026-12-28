@@ -19,7 +19,7 @@ from spectramr_io import tissue_fibres as fb
 from spectramr_io.diffusion import kurtosis
 from spectramr_io.fibre_layout import anatomical_layout
 from spectramr_io.patient_volume import render_volume
-from spectramr_io.scanner_twin import ScannerCondition, play, scan
+from spectramr_io.scanner_twin import ScannerCondition, scan
 from spectramr_io.tissue_maps import decay_exponent
 from spectramr_io.tissue_ops import stack, tissue_mask
 
@@ -220,8 +220,6 @@ def test_refusals_name_the_way_out():
     maps = brain(matrix=8)
     seq = sequence()
     pools = fb.fibre_pools(maps)
-    with pytest.raises(ValueError, match="fibre_adc"):
-        play(seq, pools.layers[0], UNIT, matrix=(8, 8), noise_seed=None)
     with pytest.raises(ValueError, match="fibre_adc"):
         stack(pools.layers[0], "blurring")
     with pytest.raises(ValueError, match="pools of one slice"):

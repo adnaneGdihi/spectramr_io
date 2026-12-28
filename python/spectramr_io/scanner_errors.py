@@ -165,6 +165,20 @@ def rotation(rotation_deg: Any) -> Any:
     return out
 
 
+def rotations(rotation_deg: Any) -> Any:
+    """:func:`rotation` of every row of ``(n, 3)`` degrees at once, to the rounding of cos and sin."""
+    import numpy as np
+
+    a = np.radians(np.asarray(rotation_deg, dtype=np.float64))
+    (cx, cy, cz), (sx, sy, sz) = np.cos(a).T, np.sin(a).T
+    rows = (
+        (cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx),
+        (sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx),
+        (-sy, cy * sx, cy * cx),
+    )
+    return np.stack([np.stack(row, -1) for row in rows], -2)
+
+
 def poses(motion: Motion | None, seq: Any) -> tuple[list[tuple[Any, Any]], list[int]]:
     """The distinct ``(R, d_mm)`` of ``motion`` and the one each excitation takes; empty for a
     still object."""

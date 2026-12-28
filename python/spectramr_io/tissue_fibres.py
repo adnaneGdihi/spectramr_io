@@ -192,7 +192,7 @@ def _isotropic(maps: TissueMaps, micro: Microstructure) -> tuple[Any, Any, Any]:
 
 def fibre_pools(maps: TissueMaps, micro: Microstructure | None = None) -> Slab:
     """The pools of one slice as a Slab for ``scan``, each with its diffusion tensor. Apply it last: the
-    other patient operations and ``play`` refuse the result. A scan costs one scan per pool, six for
+    other patient operations refuse the result, and ``play`` takes ``spin_compartments.fibre_compartments`` instead. A scan costs one scan per pool, six for
     three populations."""
     import torch
 

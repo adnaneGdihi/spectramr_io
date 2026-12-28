@@ -13,7 +13,8 @@ R, C = torch.float64, torch.complex128
 
 def shots(kind, t1, t2, hz, flip_deg, tr, te, count, *, isochromats=400, ideal=False):
     """``(material, shot)`` at the echo of ``count`` shots from equilibrium, the receiver on the phase of
-    the pulse: balanced with alternating pulses and half a one ahead, or spoiled with 117 degrees."""
+    the pulse: balanced with alternating pulses and half a one ahead, or spoiled with 117 degrees.
+    A phase of the file counts as the precession of a positive frequency does: it falls."""
     balanced, flip = kind == "balanced_ssfp", math.radians(flip_deg)
     turns = (torch.arange(1 if balanced else isochromats, dtype=R) + 0.5) / isochromats
     spoil = torch.exp(2j * math.pi * turns * (not balanced)) * (not ideal)
@@ -32,7 +33,7 @@ def shots(kind, t1, t2, hz, flip_deg, tr, te, count, *, isochromats=400, ideal=F
         m, z = wait(*pulse(m, z, flip / 2, math.pi), tr / 2)
     out = []
     for i in range(count):
-        phase = math.pi * (i % 2) if balanced else math.radians(117.0 * i * (i + 1) / 2 % 360)
+        phase = math.pi * (i % 2) if balanced else -math.radians(117.0 * i * (i + 1) / 2 % 360)
         m, z = wait(*pulse(m, z, flip, phase), te)
         out.append(m.mean(1) * complex(math.cos(phase), -math.sin(phase)))
         m, z = wait(m, z, tr - te)

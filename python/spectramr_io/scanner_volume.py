@@ -380,6 +380,7 @@ def play_volume(
     threads: int | None = None,
     flow: Any = None,
     pulses: FullPulses | None = None,
+    physics: Any = None,
 ) -> Any:
     """Play ``seq``, whose z gradients encode, through a stack of ``layers`` of tissue maps for an
     image of ``matrix`` ``(nz, ny, nx)`` over a slab of ``slab_mm``.
@@ -392,10 +393,20 @@ def play_volume(
     play order: only they are sampled and returned, without noise. ``method`` is that of ``play``.
     ``flow`` (``volume_flow.VolumeFlow``) makes blood of the layers move (``scanner_flow``).
     ``pulses`` is that of ``play``: the slices that a sequence without partitions excites in the stack are
-    then those of its pulses, for a ``matrix`` of ``nz = 1``.
+    then those of its pulses, for a ``matrix`` of ``nz = 1``. ``physics`` is that of ``play``, its ``pools`` one per layer.
     Returns a ``Played``.
     """
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
+    stack = layers.layers if isinstance(layers, Slab) else layers
+    if physics is None and any(getattr(m, "diffusion", None) is not None for m in stack):
+        from spectramr_io.spin_compartments import tensor_physics
+
+        physics = tensor_physics(stack)
+    if physics is not None:
+        from spectramr_io.spin_play import refuse, spin_stack
+
+        if refuse(physics, scanner, method, pulses, ()).active() and flow is not None:
+            raise ValueError("volume: SpinPhysics does not serve the VolumeFlow of flow=")
     if pulses is not None:
         refuse_beside(scanner, method, flow)
     if flow is not None:
@@ -409,6 +420,15 @@ def play_volume(
     first = layers[0]
     dz = float(first.slice_mm)
     shape = (len(layers), *first.pd.shape)
+    if physics is not None and physics.active():
+        out = spin_stack(
+            seq, layers, scanner if lines is None else replace(scanner, digitiser=None), physics, matrix=(ny, nx),
+            z_mm=z, bins_mm=[0.0], layer_mm=dz, weight=dz / voxel / math.sqrt(nz), voxel_z=(per, nz, voxel, float(offset_mm)),
+            centre_mm=float(offset_mm), noise_std_of=_noise_std(seq, first, scanner, matrix, voxel), noise_seed=noise_seed,
+            t2_prime_ms=t2_prime_ms, min_amplitude=min_amplitude, threads=threads, pulses=pulses, volume=True,
+            coils=_coils(scanner, first, shape, (ny, nx), threads), readouts=_taken(seq, lines, noise_seed),
+        )  # fmt: skip
+        return out if lines is None else _only(out, lines, scanner)
     out = _stack_player(method)(
         seq,
         layers,
