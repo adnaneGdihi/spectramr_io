@@ -29,6 +29,7 @@ follow one waveform, so the shares do not change over the beat.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -41,7 +42,7 @@ from spectramr_io.vessel_path import Path, cerebral_paths, near_path
 from spectramr_io.vessel_volume import _cell, _checked, _heights, paint_vessels
 
 __all__ = [
-    "COARSEST_MM", "SPREAD", "add_aortic_branches", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
+    "COARSEST_MM", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
     "willis_net",
 ]  # fmt: skip
 
@@ -236,11 +237,12 @@ def add_aortic_branches(
 
 def carotid_net(
     fork_mm: Any, seed: int | None = None, *, sex: str = "male", internal: float = 1.0,
-    jets: tuple[Jet, ...] = (),
+    jets: tuple[Jet, ...] = (), turn_deg: float = 0.0,
 ) -> VesselNet:  # fmt: skip
     """A carotid bifurcation at ``fork_mm`` ``(x, y, z)``: ``common`` from below, ``internal`` to the side ``internal``
-    (+1 or -1) of x and ``external`` to the other. No anatomy of the twin has a neck: paint it into layers of
-    your own, as ``common_carotid``."""
+    (+1 or -1) of x and ``external`` to the other. ``turn_deg`` turns the plane of the fork about z, from x
+    towards y. :func:`add_carotid_bifurcations` puts it into a neck; in layers of your own paint it as
+    ``common_carotid``."""
     known = {"male": (6.52, 0.98), "female": (6.10, 0.80)}
     if sex not in known or internal not in (1.0, -1.0):
         raise ValueError(f"carotid_net: sex must be one of {sorted(known)} and internal 1 or -1")
@@ -249,16 +251,42 @@ def carotid_net(
     ratio, both = of(0.81, 0.06), of(48.5, 6.3)
     inner = of(21.6, 6.7)
     parts = {"common": Path([fork - [0.0, 0.0, 60.0], fork], common)}
+    along, across = math.cos(math.radians(turn_deg)), math.sin(math.radians(turn_deg))
     for name, angle, sign, share in (
         ("internal", inner, internal, ratio),
         ("external", both - inner, -internal, of(0.81, 0.06)),
     ):
         a = math.radians(angle)
-        side = np.array([sign * math.sin(a), 0.0, math.cos(a)])
+        out = sign * math.sin(a)
+        side = np.array([out * along, out * across, math.cos(a)])
         parts[name] = _bent(
             [fork, fork + 20.0 * side, fork + 20.0 * side + [0.0, 0.0, 40.0]], share * common
         )
     return VesselNet(parts, outflow={"internal": 51.0, "external": 49.0}, jets=jets)
+
+
+def add_carotid_bifurcations(
+    layers: Any, *, seed: int | None = None, sex: str = "male", fork_mm: float = 0.0,
+    jets: Mapping[str, tuple[Jet, ...]] | None = None,
+) -> tuple[Any, ...]:  # fmt: skip
+    """``layers`` of a neck whose carotid arteries are the nets ``carotid_left`` and ``carotid_right`` of
+    :func:`carotid_net`, forking at the height ``fork_mm``. The internal branch runs behind the external one, away from
+    the jugular vein (ASSUMPTION). ``jets`` maps the name of a net to its stenoses."""
+    layers = _checked(layers)
+    record = layers[0].record
+    if record.get("anatomy") != "neck":
+        raise ValueError("add_carotid_bifurcations needs a neck")
+    names, jets = ("carotid_left", "carotid_right"), dict(jets or {})
+    if unknown := sorted(set(jets) - set(names)):
+        raise ValueError(f"add_carotid_bifurcations: jets are of {list(names)}, got {unknown}")
+    nets = {}
+    for name in names:
+        x, y, _ = record["vessels"][name]
+        own = None if seed is None else _native.derive_seed(int(seed), "vessel_anatomy", [name])
+        nets[name] = carotid_net(
+            (x, y, fork_mm), own, sex=sex, internal=1.0, jets=jets.get(name, ()), turn_deg=90.0
+        )
+    return paint_nets(layers, nets, replaces=names)
 
 
 def coarsest_mm(name: str, *, jets: tuple[Jet, ...] = ()) -> float:
