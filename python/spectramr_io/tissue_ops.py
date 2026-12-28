@@ -157,13 +157,7 @@ def require_values(
 ) -> None:
     """Refuse ``maps`` with a tissue that ``table`` has no value for: it would silently count as 0. :data:`UNPERFUSED` and the
     tissues ``but`` may be missing."""
-    import torch
-
-    # Cells without protons go to a bin of their own: a mask and unique(), which sorts, are slower on a volume.
-    n = len(maps.label_names)
-    cells = torch.where(maps.pd > 0, maps.labels.long(), n).flatten()
-    counts = torch.bincount(cells, minlength=n + 1).tolist()
-    present = {name for name, count in zip(maps.label_names, counts, strict=False) if count}
+    present = {maps.label_names[i] for i in maps.labels[maps.pd > 0].unique().tolist()}
     if missing := sorted(present.difference(table, UNPERFUSED, but)):
         raise ValueError(
             f"{op} has no value for {missing}: give one for each, 0 where there is none"
