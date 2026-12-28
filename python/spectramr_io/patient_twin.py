@@ -259,8 +259,25 @@ def render_slices(
     """The slices of one patient that ``slices`` list by ``slice_index`` or ``z_mm``, and ``phase``,
     sampled in one launch."""
     dev = dispatch.device_of(device=device, op=op)
-    ny, nx = _pair(matrix, int)
     fov = _pair(fov_mm, float)
+    built, rule = build_slices(spec, matrix, fov, field_t, oversample, slices, op=op)
+    whole = _sampled(built, fov, field_t, oversample, dev, rule)
+    if "fat_table" not in built[0]:
+        return whole
+    fat = [{**b, "table": b["fat_table"]} for b in built]
+    pools = [
+        slab(pair) for pair in zip(whole, _sampled(fat, fov, field_t, oversample, dev), strict=True)
+    ]
+    # ``pools`` tells ``tissue_ops.stack`` that the layers are not z slices.
+    return [replace(p, record={**p.record, "pools": "water_fat"}) for p in pools]
+
+
+def build_slices(
+    spec: PatientSpec, matrix: int | tuple[int, int], fov: tuple[float, float], field_t: float,
+    oversample: int, slices: Sequence[Mapping[str, Any]], *, op: str,
+) -> tuple[list[dict], Any]:  # fmt: skip
+    """The scenes, tables and records of ``slices`` before they are sampled, and the rule by which their diseases act on each other."""
+    ny, nx = _pair(matrix, int)
     if spec.heart is not None and not isinstance(spec.heart, HeartFunction):
         raise TypeError(f"patient_twin: heart is a HeartFunction, got {spec.heart!r}")
     rule = None
@@ -296,18 +313,11 @@ def render_slices(
             raise ValueError(
                 f"{op}: a slice of a fatty liver is two pools already; it has no volume"
             )
-    whole = _sampled(built, fov, field_t, oversample, dev, rule)
-    if "fat_table" not in built[0]:
-        return whole
-    fat = [{**b, "table": b["fat_table"]} for b in built]
-    pools = [
-        slab(pair) for pair in zip(whole, _sampled(fat, fov, field_t, oversample, dev), strict=True)
-    ]
-    # ``pools`` tells ``tissue_ops.stack`` that the layers are not z slices.
-    return [replace(p, record={**p.record, "pools": "water_fat"}) for p in pools]
+    return built, rule
 
 
-def _launch(built: list[dict], dev: Any) -> tuple[Any, Any]:
+def launch(built: list[dict], dev: Any) -> tuple[Any, Any]:
+    """The six maps ``(P, 6, h, w)`` and the labels of the ``P`` scenes ``built``."""
     import torch
 
     cells = built[0]["cells"]
@@ -322,13 +332,13 @@ def _sampled(
 ) -> list[TissueMaps]:
     names = tuple(_native.patient_labels())
     if rule is None:
-        maps, labels = _launch(built, dev)
+        maps, labels = launch(built, dev)
     else:
         combine, says = rule
         found = {
             d["pathology"]: LESION_LABELS[d["pathology"]] for d in built[0]["record"]["diseases"]
         }
-        maps, labels = combine(built, lambda scenes: _launch(scenes, dev), names, found)
+        maps, labels = combine(built, lambda scenes: launch(scenes, dev), names, found)
         built = [{**b, "record": {**b["record"], "overlap_rule": says}} for b in built]
     return [
         _maps(b, m, marks, fov, field_t, oversample, names)

@@ -1241,7 +1241,7 @@ crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/neck.rs,127,cpu,impl,R-TWIN-003,The analytic neck and its vessels
 crates/spectramr_io/src/patient/organs.rs,143,cpu,impl,R-TWIN-003,"Tissues and lesion states of the breast, spine, neck, shoulder, pancreas and pregnancy"
 crates/spectramr_io/src/patient/pancreas.rs,37,cpu,impl,R-TWIN-003,The pancreas of an abdomen
-crates/spectramr_io/src/patient/parts.rs,35,cpu,impl,R-TWIN-003,Tissues of the parts of a heart and of a fetus
+crates/spectramr_io/src/patient/parts.rs,37,cpu,impl,R-TWIN-003,Tissues of the parts of a heart and of a fetus
 crates/spectramr_io/src/patient/prostate.rs,125,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
 crates/spectramr_io/src/patient/render.rs,99,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
@@ -2291,6 +2291,7 @@ python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift u
 python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
 python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
 python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/connected_body.py,271,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csf_flow.py,195,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
@@ -2389,12 +2390,12 @@ python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier 
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,117,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
-python/spectramr_io/patient_entries.py,85,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
+python/spectramr_io/patient_entries.py,89,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,340,py,owner,R-TWIN-008,Field of the gas in a patient
 python/spectramr_io/patient_treatments.py,124,py,impl,R-TWIN-015,Treatments of a simulated tumour course
-python/spectramr_io/patient_twin.py,358,py,impl,R-TWIN-003,The patient twin
+python/spectramr_io/patient_twin.py,368,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,53,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/perfusion_kinetics.py,170,py,impl,R-TWIN-013,ASL at several delays with a transit time per tissue
 python/spectramr_io/phase_contrast_volume.py,219,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth

@@ -15,12 +15,12 @@ from spectramr_io import patient_twin as pt
 from spectramr_io.patient_susceptibility import patient_b0
 from spectramr_io.patient_volume import render_volume
 
-#: Checksum of the labels of every patient that was there before the details, seeds 0 and 7, three slices each.
+#: Checksum of the labels of every patient without details, seeds 0 and 7, three slices each.
 BEFORE = {
-    ("brain", "healthy"): 1780285775,
-    ("brain", "multiple_sclerosis"): 610705751,
-    ("brain", "stroke"): 4071056243,
-    ("brain", "tumour"): 2367764182,
+    ("brain", "healthy"): 1453371351,
+    ("brain", "multiple_sclerosis"): 3638286555,
+    ("brain", "stroke"): 402642716,
+    ("brain", "tumour"): 290252898,
     ("knee", "healthy"): 4033296407,
     ("knee", "cartilage_damage"): 3517479974,
     ("heart", "healthy"): 394813816,
@@ -76,7 +76,7 @@ def test_a_patient_without_details_is_drawn_as_before(anatomy, pathology):
 def test_a_detail_changes_the_patient_and_leaves_its_draws(detail, anatomy):
     plain = pt.PatientSpec(anatomy, "healthy", 4)
     more = pt.PatientSpec(anatomy, "healthy", 4, details=(detail,))
-    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0), "heart": (24, 6.0), "fetus": (24, 6.0)}[
+    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0), "heart": (48, 3.0), "fetus": (24, 6.0)}[
         anatomy
     ]
     a, b = (volume(s, *heights, matrix=128) for s in (plain, more))

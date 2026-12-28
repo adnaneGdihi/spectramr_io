@@ -36,14 +36,16 @@ the lowest fields) no spread is refused for it.
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
 abdomen, 3 mm for the knee, the prostate and the shoulder, 4 mm for the breast, the lumbar spine, the neck and
-the fetus, 8 mm for the heart. All shape and folding ranges are
+the fetus, 8 mm for the heart. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
+these slices `slice_index` reaches as far as a volume does. All shape and folding ranges are
 assumptions.
 
 * **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
-  Length and width differ between patients, the height does not: the pial surface reaches 79 mm above the
-  reference slice in all of them. `PatientSpec(head_height_cv=HEAD_HEIGHT_CV)` draws it, normal and clipped at
+  Length and width differ between patients, the height does not: the pial surface reaches 59 mm above the
+  reference slice in all of them, so that a skull holds 1414 ml on average, the mean of men and women in 10.1002/brb3.3619 (the spread of
+  the study is 125 and 86 ml). `PatientSpec(head_height_cv=HEAD_HEIGHT_CV)` draws it, normal and clipped at
   two deviations, by stretching the head with everything in it along z. 0.05 is the pooled spread of the height
   of the brain in Tang et al. 2010 (110.7 +- 4.5 mm and 106.3 +- 6.1 mm, 35 men each).
   Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
@@ -56,7 +58,8 @@ assumptions.
   unless `knee_adc` asks for the assumed values.
 
 * **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
-  spine, chest wall. No atria, valves or coronary vessels.
+  spine, chest wall. Atria, valves and coronary arteries are [details](patient-structure.md#more-of-an-anatomy-patientspecdetails).
+  `PatientSpec(lungs=LungBreath())` thins the lungs [as they fill](#lungs-that-fill-lungs).
 * **abdomen** (0.006 to 3 T): axial. Liver of two lobes with three vessels, spleen, kidneys with medulla
   and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No gallbladder, ribs or small bowel.
   `PatientSpec(details=("pancreas",))` draws the pancreas in the fat between liver, great vessels and spleen; every other
@@ -83,7 +86,7 @@ assumptions.
   amniotic fluid, placenta on the front or the back wall, fetal skull, cortex (nearly smooth at 24 weeks, folded
   at 36), white and deep grey matter, ventricles, an arm, and a trunk of one tissue in the slices above; the mother's
   spine, aorta, vena cava and bowel. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
-  move by itself. No cord, fetal organs, cerebellum or twins.
+  move by itself. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
 
 All sizes of the last five are assumptions, but for the carotid arteries (those of `carotid_net`). No atlas or
 measured shape was used.
@@ -119,12 +122,67 @@ ASSUMPTIONS: the patient drawn without the option stands for 30 years and the me
 as all of the CSF does, although large ones grow faster than the folds; the shape is that of an adult of 30 years. The spread
 between people of one age is that of the seed.
 
-T1 and T2 do not change with age. One study at 3 T found them nearly constant up to about 60 years and rising after
+T1 and T2 of an adult do not change with age unless `Demographics(..., ageing=0.03)` says by which share they rise in every ten years after 60;
+the number is yours, since none was found. One study at 3 T found them nearly constant up to about 60 years and rising after
 (10.1097/RLI.0000000000000720), another no difference between age groups from 56 to 98 years (10.1002/brb3.2449). No numbers were
 taken from either. White-matter lesions of old age are not added; `also=` can give a patient a disease.
 
-Children, adolescents and ages above 85 are refused, for want of a source used here, as are other anatomies: a heart takes
-its filling through `Heartbeat`, from 25 to 75 years. `record["demographics"]` holds the age, the sex and the factors.
+**Children.** From birth at term to 18 years the head and all in it is smaller, and T1 and T2 of the brain are longer:
+
+* The inside of the skull has the median head circumference of the WHO growth standards (0 to 5 years) less the scalp and skull, 4.5 mm
+  thick at birth and 11 mm in an adult: about 400 ml in a newborn boy, 1010 at one year and 1300 at five. The thickness, and the straight line from 5 to 18 years, are assumptions.
+* White matter that has no myelin yet has a longer T1 and T2 than grey matter, so their contrast is inverted at birth. The factors at term
+  are those between 40 weeks and an adult at 7 T (10.1002/mrm.30403), used at every field: T1 2.6 in white and 1.43 in cortical grey matter, T2 3.2 and 1.29.
+  The last is derived from the ratio of white to grey R2 in newborns (10.1148/radiol.2352031769).
+* 0.9 of the difference goes with a time constant of 0.35 years and 0.1 with 5 years. Two rates, and the fall in the first year, are published
+  (10.1097/rli.0000000000000435, 10.1007/s00330-020-07194-w); the numbers are assumptions, one curve for all tissues.
+* Assumptions: shares of brain and CSF as at 21 years, folds, thickness of the cortex and shape as in an adult, PD and ADC of an adult. No myelin front that moves from the
+  centre outwards, no fontanelle, no preterm child.
+
+**Heart** (20 to 70 years): `cavity` and `wall` of a `HeartFunction` (`Demographics.heart()`), so that the ventricle has on average the end-diastolic volume of its
+sex, 155 or 123 ml, scaled by decade, and a mean wall of 7.2 or 6.0 mm (10.1186/s12968-020-00683-3). Not with `heart=` or a cardiomyopathy, which set the same sizes.
+The filling is that of `Heartbeat(filling=...)`, from 25 to 75 years.
+
+**Prostate** (18 to 85 years, male): the lengths of the gland follow a volume of 18.7 ml at 18 years and 41.3 at 89, with a growth of 0.10 ml a year at 18
+(10.1111/bju.70169); the parabola between them is derived. The gland drawn without the option has about 50 ml.
+
+Other anatomies are refused for want of a source used here, and so are ages above 85. `record["demographics"]` holds the age, the sex and the factors.
+`PatientSpec(tissue_scale=(("white_matter", (1.1, 1.0, 1.0, 1.0)),))` puts factors of your own on T1, T2, PD and ADC of a tissue of `tissue_table`.
+
+## Lungs that fill (`lungs`)
+
+`PatientSpec("heart", "healthy", 3, lungs=LungBreath(rest_ml=2800, tidal_ml=500))` keeps the mass of the lungs while they fill: at the breath `b` their
+proton density is `rest_ml / (rest_ml + b tidal_ml)` of that at rest. Both volumes are assumptions. T2* is held, since it did not differ between the ends of a quiet
+breath at 1.5 and 3 T (10.1002/mrm.22829). `record["lungs"]` holds the volume and the factor. The outline of the lungs moves as without the option, so
+the drawn area does not follow `tidal_ml`; the density is the same in the whole lung, without a gradient from front to back, and there is no ventilation signal.
+
+## One body (`connected_body`)
+
+```python
+from spectramr_io.connected_body import Body, render_body
+
+body = Body(3, parts=(pt.PatientSpec("abdomen", "liver_lesion", seed=3),))
+(maps,) = render_body(body, matrix=(480, 240), fov_mm=(960, 480), field_t=3.0, plane="coronal", centre_mm=(0, 0, 165))
+```
+
+One person from the pelvis to the head, for a field of view that covers neighbouring anatomies in an axial, coronal or sagittal plane. The body has one frame in mm: x to the
+patient's left, y to the back, z to the head, with its origin on the midline in the reference slice of the abdomen (about the first lumbar vertebra).
+
+| Anatomy | Reference slice at z | Fills z |
+|---|---|---|
+| prostate (pelvis) | -220 | -300 to -110 |
+| abdomen | 0 | -110 to 90 |
+| heart (chest), with its atria | 190 | 90 to 330 |
+| neck | 380 | 330 to 460 |
+| brain, with skull base and face | 560 | 460 to 635 |
+
+Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age. All tissues share the deviations of the seed.
+Within 60 mm of a joint both sides are stretched in the plane until their skins agree; the chest narrows to the neck. The breath moves the trunk and the heartbeat the chest.
+A slice at the reference height of the abdomen, the heart or the prostate is that anatomy bit by bit.
+
+Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex. Organs, vessels, the spine and the lungs are not joined: they end or step at a joint,
+and what an anatomy does not draw is missing (stomach, uterus, arms, legs, shoulders). An anatomy that is drawn along z without an end goes on so. A fatty liver (two
+pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
 
 ## Pathologies
 
@@ -1554,6 +1612,7 @@ magnetisation transfer and CEST are refused by name unless you give `values=`.
 | ADC of spleen, liver, 1e-3 mm^2/s | 0.8, 1.2 | 0.83, 1.32 | doi:10.1148/radiol.13130819, doi:10.1002/jmri.23519 |
 | ADC of renal cortex, medulla | 1.9, 1.8 | 2.38, 2.28 (with flow) | doi:10.1002/mrm.30396 |
 | ADC of marrow | 0.5 | 0.60 | doi:10.1016/j.mri.2014.07.009 |
+| ADC of the placenta, of frontal white matter of a fetus | 1.7, 1.7 | 1.94, 1.64 | doi:10.1038/s41598-024-73902-x (full text) |
 | density of tumour, oedema, 4.5-day stroke over the other side | 1.1, 1.1, 1.05 | 1.15, 1.11, 1.08 | doi:10.3389/fneur.2019.01333 (full text; one patient each) |
 | liver metastasis T1 / T2 over liver | 1.4 to 1.9 / 1.7 to 2.4 | 1.99 / 1.54 | doi:10.1148/radiol.2016152037 |
 | infarct T1, day 2 / after a year; T2 at 48 h | 1.27 / 1.18; 1.39 (dogs) | 1.11 / 1.17; 1.31 (people, 1.5 T) | doi:10.1007/s10554-018-1467-1, doi:10.1161/circimaging.112.973222 |
@@ -1565,7 +1624,7 @@ magnetisation transfer and CEST are refused by name unless you give `values=`.
 
 The held K^trans of a tumour is 3.5 times the published one, and the held one of an enhancing MS lesion 5 times: scans with contrast agent show too much with the defaults. The liver metastases have a longer T1 and a shorter T2 than the held lesion.
 
-**Looked for and not found**, so still assumptions: T2 of the lung (only T2*), T1 and T2 of bowel and urine; density of every trunk tissue, of a tumour's core and of an infarct; T1 of a subacute and of a chronic stroke (1.42 is published for restricted diffusion in the first seven days, doi:10.1016/j.jstrokecerebrovasdis.2023.107383, whose stage is
+**Looked for and not found**, so still assumptions: T1 and T2 of the annulus of a disc and of a tendon, T1 of its nucleus, T2 of the thyroid, T1 and T2 of amniotic fluid, the ADC of all of these and of the pancreas at 3 T; T2 of the lung (only T2*), T1 and T2 of bowel and urine; density of every trunk tissue, of a tumour's core and of an infarct; T1 of a subacute and of a chronic stroke (1.42 is published for restricted diffusion in the first seven days, doi:10.1016/j.jstrokecerebrovasdis.2023.107383, whose stage is
 the acute one here); ADC of cartilage, meniscus and joint fluid in numbers that an abstract gives; ADC of infarcts, liver lesions and bowel; the perfusion fraction and D* of normal grey and white matter region by region; blood flow of a tumour's rim, core and oedema by arterial spin labelling; fractional anisotropy of brain tissue and lesions as means; v_e of every tissue but muscle.
 
 ### Field strength

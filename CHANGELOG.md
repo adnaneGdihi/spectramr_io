@@ -4,6 +4,16 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the simulated skulls held a third more than those of the study they cite, since they reached 92 mm above the reference slice; it is 72.1 mm now and a skull holds
+  1503 ml in men and 1326 ml in women. **Every brain changes but for its reference slice**, which keeps its bits.
+- Fixed: the hippocampi of `details=("hippocampus",)` and of `dementia` lay 24 to 39 mm below the reference slice, where no `slice_index` reached. They lie at 21 mm now, and `slice_index` goes as
+  far as a volume with details that lie outside -2 to 2. **Volumes with them change**; `brain_iron` follows the lower head.
+- `demographics.Demographics` takes children from birth on (a head by the WHO growth standards, T1 and T2 that mature), the rise of T1 and T2 after 60 as an option (`ageing=`), and gives hearts of 20 to 70
+  years and prostates their size. `PatientSpec(tissue_scale=...)` puts your own factors on tissue values.
+- Details `atria`, `valves` and `coronary_arteries` of a heart and `fetal_organs` of a fetus.
+- `PatientSpec(lungs=LungBreath(...))`: the density of the lungs falls as they fill.
+- `connected_body`: one body from pelvis to head in one frame, in axial, coronal and sagittal planes, built from the single anatomies.
+- `published_values`: ADC of the placenta and of fetal white matter.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
