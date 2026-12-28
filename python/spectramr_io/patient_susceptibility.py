@@ -1,4 +1,4 @@
-"""Off-resonance from the gas in and around a virtual patient: lungs, bowel, rectum, and the air outside.
+"""Off-resonance from the gas in and around a virtual patient: lungs, airway, bowel, rectum, and the air outside.
 
 The field of a susceptibility ``chi`` in a static field along ``b`` is the convolution with the
 dipole kernel ``1/3 - (k.b)^2 / k^2`` (Lorentz sphere included), which needs the third dimension:
@@ -41,9 +41,17 @@ B0 = {
     "heart": (0.0, 0.5, -0.87),
     "abdomen": (0.0, 0.0, 1.0),
     "prostate": (0.0, 0.0, 1.0),
+    "breast": (0.0, 0.0, 1.0),
+    "lumbar_spine": (0.0, 1.0, 0.0),
+    "neck": (0.0, 0.0, 1.0),
+    "shoulder": (0.0, 1.0, 0.0),
+    "fetus": (0.0, 0.0, 1.0),
 }
 #: How far the stack reaches on either side of the slice, mm.
-REACH_MM = {"brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0}
+REACH_MM = {
+    "brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0, "breast": 160.0,
+    "lumbar_spine": 160.0, "neck": 60.0, "shoulder": 60.0, "fetus": 160.0,
+}  # fmt: skip
 #: Hz per tesla.
 GAMMA = 42.577478518e6
 

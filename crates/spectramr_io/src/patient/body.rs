@@ -3,7 +3,7 @@
 //! posterior, z inferior (negative) to superior. Every shape and size is an assumption.
 
 use super::Phase;
-use super::shape::{Con, Prim, Scene, mask};
+use super::shape::{ANY, Con, Prim, Scene, mask};
 use super::states::State;
 use super::tissue::*;
 
@@ -157,7 +157,7 @@ pub(super) fn exponent(tissue: u8) -> (f64, Status, &'static str) {
         SPLEEN | RENAL_MEDULLA => (0.275, Status::Assumption, ""),
         BLOOD => (0.423, Status::Extrapolated, STANISZ),
         GAS | URINE => (0.0, Status::Assumption, ""),
-        _ => (0.4203, Status::Assumption, ""),
+        _ => super::organs::exponent(tissue),
     }
 }
 
@@ -195,10 +195,25 @@ pub fn mark(scene: &mut Scene, state: u8, over: &[u8], cons: Vec<Con>) {
 }
 
 /// Bone with marrow inside `rim` mm of cortex.
-pub fn bone(scene: &mut Scene, over: u32, at: [f64; 2], semi: [f64; 2], rim: f64) {
-    scene.paint(BONE, over, vec![column(at[0], at[1], semi[0], semi[1])]);
-    let inner = column(at[0], at[1], semi[0] - rim, semi[1] - rim);
-    scene.paint(MARROW, mask(&[BONE]), vec![inner]);
+pub fn bone(scene: &mut Scene, over: u64, at: [f64; 2], semi: [f64; 2], rim: f64) {
+    let c = [at[0], at[1], 0.0];
+    cased(scene, over, MARROW, c, [semi[0], semi[1], 1e6], rim, 0.0);
+}
+
+/// Bone turned by `rot` in plane, with `fill` inside `rim` mm of cortex.
+pub fn cased(
+    scene: &mut Scene,
+    over: u64,
+    fill: u8,
+    c: [f64; 3],
+    semi: [f64; 3],
+    rim: f64,
+    rot: f64,
+) {
+    scene.paint(BONE, over, vec![Con::In { c, a: semi, rot }]);
+    // A column has no ends to case.
+    let a = semi.map(|v| if v < 1e6 { v - rim } else { v });
+    scene.paint(fill, mask(&[BONE]), vec![Con::In { c, a, rot }]);
 }
 
 /// The trunk: subcutaneous fat, a muscle wall and the cavity, filled with fat. The belly moves
@@ -208,7 +223,7 @@ pub fn trunk(scene: &mut Scene, semi: [f64; 2], fat: f64, muscle: f64, lift: f64
         let ay = semi[1] - d;
         column(0.0, -lift / 2.0, semi[0] - d, ay + lift / 2.0)
     };
-    scene.paint(FAT, u32::MAX, vec![shell(0.0)]);
+    scene.paint(FAT, ANY, vec![shell(0.0)]);
     scene.paint(MUSCLE, mask(&[FAT]), vec![shell(fat)]);
     let cavity = shell(fat + muscle);
     scene.paint(FAT, mask(&[MUSCLE]), vec![cavity]);

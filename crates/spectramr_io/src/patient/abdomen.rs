@@ -7,7 +7,7 @@ use super::draw::{Draws, Rec, Record, floats, put};
 use super::heart::spine;
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx, Phase};
+use super::{Anat, Ctx, Phase, Spec, pancreas};
 use crate::core::error::{Error, Result};
 use std::f64::consts::TAU;
 
@@ -21,7 +21,13 @@ pub struct Abdomen {
 const KIDNEY: f64 = 0.75;
 const LEFT_ORGANS: f64 = 0.85;
 
-pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phase) -> Abdomen {
+pub fn build(
+    dr: &mut Draws,
+    scene: &mut Scene,
+    record: &mut Record,
+    phase: Phase,
+    spec: &Spec,
+) -> Abdomen {
     let size = dr.range(0.94, 1.06);
     let fat = dr.range(12.0, 26.0);
     let organ = dr.range(0.93, 1.05);
@@ -101,6 +107,9 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record, phase: Phas
     put(record, "subcutaneous_fat_mm", Rec::F(fat));
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "liver_centre_mm", floats(&liver));
+    if spec.pancreas {
+        pancreas::add(spec.seed, scene, record, &breath);
+    }
     Abdomen {
         liver,
         liver_axes: axes,

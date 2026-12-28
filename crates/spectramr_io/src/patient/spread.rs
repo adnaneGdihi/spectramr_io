@@ -29,12 +29,12 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
     let painted = rows
         .iter()
         .filter(|r| r[0] >= 0.0)
-        .fold(0u32, |m, r| m | 1 << r[0] as u32);
+        .fold(0u64, |m, r| m | 1 << r[0] as u64);
     let mut states = vec![(0usize, painted)];
     states.extend(
         rows.iter()
             .filter(|r| r[1] > 0.0)
-            .map(|r| (r[1] as usize, painted & r[2] as u32)),
+            .map(|r| (r[1] as usize, painted & r[2] as u64)),
     );
     let of = if c.brain { relaxation } else { from_3t };
     for (i, tissues) in states {

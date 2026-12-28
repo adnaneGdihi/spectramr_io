@@ -6,18 +6,25 @@
 pub mod abdomen;
 pub mod body;
 pub mod brain;
+pub mod breast;
 mod cartilage;
 mod diseases;
 pub mod draw;
+pub mod fetus;
 pub mod heart;
 mod height;
 pub mod knee;
+pub mod lumbar;
 mod ms;
+pub mod neck;
+pub mod organs;
+mod pancreas;
 pub mod prostate;
 mod relaxation;
 pub mod render;
 pub mod right;
 mod rows;
+pub mod shoulder;
 pub mod shape;
 mod spread;
 pub mod states;
@@ -50,6 +57,8 @@ pub struct Spec {
     pub contrast_agent: bool,
     /// Give a knee its (assumed) ADC map.
     pub knee_adc: bool,
+    /// Draw the pancreas of an abdomen.
+    pub pancreas: bool,
     /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
     /// [`states::CV`] for all four.
     pub tissue_cv: Option<[f64; 4]>,
@@ -169,6 +178,12 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
     if spec.knee_adc && a.name != "knee" {
         return refuse(format!(
             "knee_adc is a knee option; anatomy is '{}'",
+            a.name
+        ));
+    }
+    if spec.pancreas && a.name != "abdomen" {
+        return refuse(format!(
+            "pancreas is an abdomen option; anatomy is '{}'",
             a.name
         ));
     }

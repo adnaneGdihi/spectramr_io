@@ -1,7 +1,7 @@
 //! A patient's material table: one row per (lesion state, tissue) of `t1_ms, t2_ms, pd,
 //! adc mm^2/s, ppm, label, lesion`, and the flat listing of the values behind it.
 
-use super::body::FATTY_LIVER;
+use super::body::{FATTY_LIVER, N_BODY, N_BODY_STATE};
 use super::draw::{Block, Draws};
 use super::relaxation::{from_3t, relaxation};
 use super::tissue::*;
@@ -39,10 +39,12 @@ pub enum Pool {
 fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
     let mut dr = Draws::new(seed, Block::Values);
     let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
-    // Tissues and states added later draw later, so a brain or knee keeps its values.
+    let (body, body_state) = (N_FIRST + N_BODY, N_FIRST_STATE + N_BODY_STATE);
+    // Tissues and states added later draw later, so an earlier anatomy keeps its values.
     for (tissues, states) in [
         (0..N_FIRST, 0..N_FIRST_STATE),
-        (N_FIRST..N_TISSUE, N_FIRST_STATE..N_STATE),
+        (N_FIRST..body, N_FIRST_STATE..body_state),
+        (body..N_TISSUE, body_state..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
             std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))

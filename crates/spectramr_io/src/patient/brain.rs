@@ -3,7 +3,7 @@
 //! centre in the reference slice. Shape and folding ranges are assumptions.
 
 use super::draw::{Draws, Record, floats, put};
-use super::shape::{Con, Scene, mask};
+use super::shape::{ANY, Con, Scene, mask};
 use super::tissue::*;
 
 /// Every tissue inside the skull.
@@ -76,7 +76,7 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Brain {
         a,
         rot: 0.0,
     };
-    scene.paint(FAT, u32::MAX, vec![whole(scalp)]);
+    scene.paint(FAT, ANY, vec![whole(scalp)]);
     scene.paint(BONE, mask(&[FAT]), vec![whole(skull)]);
     scene.paint(CSF, mask(&[BONE]), vec![whole(inner)]);
 

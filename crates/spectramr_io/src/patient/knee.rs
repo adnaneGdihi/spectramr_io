@@ -4,7 +4,7 @@
 
 use super::body::column as oval;
 use super::draw::{Draws, Rec, Record, floats, put};
-use super::shape::{Con, Scene, mask};
+use super::shape::{ANY, Con, Scene, mask};
 use super::tissue::*;
 
 pub struct Knee {
@@ -72,7 +72,7 @@ pub fn build(d: &mut Draws, scene: &mut Scene, record: &mut Record, z: f64) -> K
     let joint = mask(&[FAT, MUSCLE, FLUID]);
 
     // Limb: subcutaneous and infrapatellar fat, muscle behind the bones, patella in front.
-    scene.paint(FAT, u32::MAX, vec![oval(0.0, 0.0, 39.0, 300.0)]);
+    scene.paint(FAT, ANY, vec![oval(0.0, 0.0, 39.0, 300.0)]);
     for (x, y, ax, ay) in [(20.0, -38.0, 15.0, 36.0), (21.0, 40.0, 13.0, 34.0)] {
         scene.paint(MUSCLE, mask(&[FAT]), vec![oval(x, y, ax, ay)]);
     }

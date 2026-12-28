@@ -4,7 +4,7 @@
 #define PT_MAXC 5
 #define PT_CON 11
 #define PT_ROW (4 + PT_MAXC * PT_CON)
-#define PT_TISSUES 27
+#define PT_TISSUES 42
 #define PT_COLS 7
 
 __device__ bool pt_holds(const double* k, double px, double py, double pz) {
@@ -73,7 +73,7 @@ extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const do
     unsigned tissue = 0, state = 0;
     for (unsigned k = 0; k < nrow; ++k) {
         const double* row = rows + (unsigned long long)k * PT_ROW;
-        if (((unsigned)row[2] & (1u << tissue)) == 0) continue;
+        if (((unsigned long long)row[2] & (1ull << tissue)) == 0) continue;
         const double* at = row[1] < 0.0 ? q : p;
         unsigned nc = (unsigned)row[3];
         bool in = true;

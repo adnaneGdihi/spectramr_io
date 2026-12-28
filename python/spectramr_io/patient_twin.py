@@ -44,6 +44,10 @@ LESION_LABELS = {
     "liver_lesion": ("liver_lesion",),
     "fatty_liver": ("fatty_liver",),
     "cancer": ("prostate_cancer",),
+    "breast_cancer": ("breast_cancer",),
+    "disc_degeneration": ("disc_degenerated",),
+    "disc_herniation": ("disc_herniation",),
+    "cuff_tear": ("cuff_tear",),
 }
 
 
@@ -84,6 +88,8 @@ class PatientSpec:
     #: Between-patient coefficient of variation of the height of a head, such as
     #: :data:`HEAD_HEIGHT_CV`; None gives every head the same height.
     head_height_cv: float | None = None
+    #: Draw the pancreas of an abdomen; without it there is fat in its place.
+    pancreas: bool = False
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -150,8 +156,8 @@ def render_patient(
 ) -> TissueMaps:
     """The maps of slice ``slice_index`` of the patient ``spec`` on ``device``.
 
-    Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate) or 8 mm (heart) from the reference
-    slice, in -2 to 2. ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
+    Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate, shoulder), 4 mm (breast, lumbar spine,
+    neck, fetus) or 8 mm (heart) from the reference slice, in -2 to 2. ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
     ``(breath, beat)``: 0 to 1 from end-expiration to end-inspiration, and from end-diastole to
     end-systole. A fatty liver is a ``Slab`` of its water and its fat, which ``scan`` adds.
     """
@@ -221,7 +227,7 @@ def render_slices(
             one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
-            head_height_cv=spec.head_height_cv,
+            head_height_cv=spec.head_height_cv, pancreas=spec.pancreas,
         ))  # fmt: skip
         if z_mm is not None and "fat_table" in built[-1]:
             raise ValueError(
