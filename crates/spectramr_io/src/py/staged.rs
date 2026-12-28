@@ -1,6 +1,7 @@
 //! Node-local copies from Python (`core::staged`): register a finished copy, read the counters, and
 //! list the files a pass opens in the order it opens them.
 
+use super::core::dicom_series;
 use super::core::error::Error;
 use super::core::read_cache::FileId;
 use super::core::staged;
@@ -9,7 +10,7 @@ use super::plane::err;
 use super::read::to_py;
 use pyo3::prelude::*;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The identity of the file at `path`, taken before it is copied and given to `staged_register`.
 /// Raises `ValueError` for a file changed in the last 2 s: a later change could go unseen.
@@ -56,9 +57,30 @@ fn staged_stats() -> Vec<(&'static str, u64)> {
     ]
 }
 
-/// The files the items `order` of `index` name, each once, by first use.
+/// `paths` with every folder replaced by its files.
+fn in_folders(paths: Vec<String>) -> Result<Vec<String>, Error> {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        if !Path::new(&p).is_dir() {
+            out.push(p);
+            continue;
+        }
+        for f in dicom_series::files(Path::new(&p))? {
+            let name = f.into_os_string().into_string();
+            out.push(name.map_err(|f| Error::Value(format!("{f:?} is not UTF-8")))?);
+        }
+    }
+    Ok(out)
+}
+
+/// The files the items `order` of `index` read, each once, by first use; a DICOM folder gives the
+/// files a read of it opens.
 #[pyfunction]
-fn staged_first_use(index: &DatasetIndex, order: Vec<usize>) -> PyResult<Vec<String>> {
+fn staged_first_use(
+    py: Python<'_>,
+    index: &DatasetIndex,
+    order: Vec<usize>,
+) -> PyResult<Vec<String>> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for i in order {
@@ -70,7 +92,7 @@ fn staged_first_use(index: &DatasetIndex, order: Vec<usize>) -> PyResult<Vec<Str
             }
         }
     }
-    Ok(out)
+    py.detach(|| in_folders(out)).map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

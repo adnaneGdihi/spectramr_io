@@ -10,31 +10,29 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io import _native, csm, gpu_status
-from spectramr_io.csm_calibrated import _SEED, _host, _Request
+from spectramr_io.csm_calibrated import _host, _Request
 from spectramr_io.csm_espirit import ESPIRiTSubspace, _Raw
 from spectramr_io.dispatch import resolved
 
 
-def power_iter_cpu(
-    k: Any, *, kernel_size: int, num_iter: int, seed: int, threads: int | None = None
-) -> Any:
+def power_iter_cpu(k: Any, *, kernel_size: int, num_iter: int, threads: int | None = None) -> Any:
     import torch
 
     def run(k4: Any) -> Any:
         return torch.from_numpy(
-            csm._host(resolved(k4.contiguous()).numpy(), kernel_size, num_iter, seed, threads)
+            csm._host(resolved(k4.contiguous()).numpy(), kernel_size, num_iter, threads)
         )
 
     return csm._fold(k, run)
 
 
 def power_iter_cuda(
-    k: Any, *, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, int],
+    k: Any, *, kernel_size: int, num_iter: int, frame: tuple[int, int],
     threads: int | None = None,
 ) -> Any:  # fmt: skip
     _complex64(k, "the CUDA power iteration")
     return csm._fold(
-        k, lambda k4: csm._cuda(resolved(k4.contiguous()), kernel_size, num_iter, seed, frame)
+        k, lambda k4: csm._cuda(resolved(k4.contiguous()), kernel_size, num_iter, frame)
     )
 
 
@@ -53,12 +51,13 @@ def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
     k = resolved(k.contiguous())
 
     def sizer(shape: Any, device: int, stream: int) -> int:
-        return _native.gpu_csm_calibrated_workspace(shape, req.method, device, stream)
+        return _native.gpu_csm_calibrated_workspace(
+            shape, req.method, device, stream, req.kernel_size
+        )
 
     shape, device, stream, work, out = csm._cuda_frame(k, frame, sizer)
-    start = csm._device_start(_SEED, shape, k, frame) if req.method == "power_iter" else None
     _native.gpu_csm_calibrated(
-        device, stream, k, start, out, shape, work, req.method, req.log_scaled,
+        device, stream, k, out, shape, work, req.method, req.log_scaled,
         (req.acs, req.acs), req.kernel_size, req.eps,
     )  # fmt: skip
     return out

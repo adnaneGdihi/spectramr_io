@@ -24,6 +24,8 @@ mod inputs;
 mod methods;
 #[path = "tests_nonlin.rs"]
 mod nonlin;
+#[path = "tests_norm.rs"]
+mod norm_estimate;
 #[path = "tests_ops.rs"]
 mod ops;
 #[path = "tests_refusals.rs"]

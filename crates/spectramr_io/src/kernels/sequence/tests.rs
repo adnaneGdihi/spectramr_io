@@ -49,6 +49,7 @@ impl Maps {
             b0_hz: &m[5],
             b1: &m[6],
             spread: None,
+            tensor: None,
         }
     }
 }
@@ -60,6 +61,7 @@ pub(super) fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<us
         flip_deg: flip,
         phase_rad: phase,
         dt_s: dt,
+        spoiled: false,
         q: [0.0, 0.0, qz],
         m1: [0.0, 0.0, 0.5 * qz * dt],
         b: 4e-6 * std::f64::consts::PI.powi(2) * qz * qz * dt / 3.0,
@@ -255,24 +257,14 @@ fn spin_echo(n: usize) -> crate::pulseq::Sequence {
     read(write_spin_echo(&q).unwrap().as_bytes()).unwrap()
 }
 
-#[test]
-fn a_played_spin_echo_file_matches_the_closed_form() {
-    let n = 16;
-    let s = spin_echo(n);
-    let g = grid(n);
-    let mut rng = Lcg(3);
-    let mut maps = Maps::uniform(n, [900.0, 80.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
-    for i in 0..n * n {
-        maps.0[0][i] = (500.0 + 800.0 * rng.next()) as f32;
-        maps.0[1][i] = (50.0 + 60.0 * rng.next()) as f32;
-        maps.0[2][i] = if rng.next() < 0.2 {
-            0.0
-        } else {
-            rng.next() as f32
-        };
-        maps.0[4][i] = (-3.5 * rng.next()) as f32;
-        maps.0[5][i] = (40.0 * rng.next()) as f32;
-    }
+/// The largest difference of a play of `s` from the closed form, over the largest sample.
+fn off_closed_form(
+    s: &crate::pulseq::Sequence,
+    p: &Program,
+    graph: &Graph,
+    g: &Grid,
+    maps: &Maps,
+) -> f32 {
     let geometry = twin::Geometry {
         cells: g.cells,
         fov_mm: g.fov_mm,
@@ -283,22 +275,12 @@ fn a_played_spin_echo_file_matches_the_closed_form() {
         noise_crossover_t: 0.0,
         defined_fov_m: None,
     };
-    let plan = twin::plan(&timeline(&s).unwrap(), geometry).unwrap();
+    let plan = twin::plan(&timeline(s).unwrap(), geometry).unwrap();
     let coils = twin::coil_maps(&plan, 3, Some(1), true, 1).unwrap();
     let want = twin::simulate(&plan, &maps.object(), &coils, Method::Direct, 1)
         .unwrap()
         .kspace;
-    let p = program(&s, 3.0).unwrap();
-    let got = play(
-        &p,
-        &graph(&p, &g, 1e-4).unwrap(),
-        &g,
-        &maps.object(),
-        None,
-        &coils,
-        2,
-    )
-    .unwrap();
+    let got = play(p, graph, g, &maps.object(), None, &coils, 2).unwrap();
     assert_eq!(got.len(), want.len());
     // The file states no RF phases, so the echo is the closed form up to one constant phase.
     let dot: C64 = got
@@ -317,7 +299,51 @@ fn a_played_spin_echo_file_matches_the_closed_form() {
         .zip(&want)
         .map(|(a, b)| (a * turn - b).norm())
         .fold(0.0, f32::max);
-    assert!(worst < 2e-3 * peak, "{worst} of {peak}");
+    worst / peak
+}
+
+/// A TR far below the T2 of fluid, whose echoes of earlier excitations need more states than fit.
+#[test]
+fn a_perfectly_spoiled_short_tr_needs_few_states_and_plays_the_closed_form() {
+    let n = 16;
+    let mut q = crate::pulseq::tests::protocol(n, 0.0);
+    (q.tr_ms, q.te_ms, q.dummies) = (200.0, 20.0, 24);
+    let mut s = read(write_spin_echo(&q).unwrap().as_bytes()).unwrap();
+    let g = grid(n);
+    let refused = graph(&program(&s, 3.0).unwrap(), &g, 1e-4).unwrap_err();
+    assert!(refused.to_string().contains("ideal_spoiling"), "{refused}");
+    s.ideal_spoiling = true;
+    let p = program(&s, 3.0).unwrap();
+    let spoiled = |i: &usize| p.periods[*i].spoiled;
+    assert!((0..p.periods.len() - 1).all(|i| spoiled(&i) == (i % 2 == 1)));
+    let graph = graph(&p, &g, 1e-6).unwrap();
+    assert!(graph.states < 400, "{}", graph.states);
+    let maps = Maps::uniform(n, [4500.0, 2200.0, 1.0, 0.0, 0.0, 20.0, 1.0]);
+    let worst = off_closed_form(&s, &p, &graph, &g, &maps);
+    assert!(worst < 1e-3, "{worst}");
+}
+
+#[test]
+fn a_played_spin_echo_file_matches_the_closed_form() {
+    let n = 16;
+    let s = spin_echo(n);
+    let g = grid(n);
+    let mut rng = Lcg(3);
+    let mut maps = Maps::uniform(n, [900.0, 80.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    for i in 0..n * n {
+        maps.0[0][i] = (500.0 + 800.0 * rng.next()) as f32;
+        maps.0[1][i] = (50.0 + 60.0 * rng.next()) as f32;
+        maps.0[2][i] = if rng.next() < 0.2 {
+            0.0
+        } else {
+            rng.next() as f32
+        };
+        maps.0[4][i] = (-3.5 * rng.next()) as f32;
+        maps.0[5][i] = (40.0 * rng.next()) as f32;
+    }
+    let p = program(&s, 3.0).unwrap();
+    let worst = off_closed_form(&s, &p, &graph(&p, &g, 1e-4).unwrap(), &g, &maps);
+    assert!(worst < 2e-3, "{worst}");
 }
 
 #[test]

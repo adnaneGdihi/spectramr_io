@@ -1,6 +1,7 @@
 r"""Blood that moves within a voxel (IVIM) and blood labelled upstream of it (ASL).
 
-Both are SIMULATED, and every value here is an assumption: none was read in a source for this module.
+Both are SIMULATED, and every value here is an assumption: none was read in a source for this module
+(``published_values`` holds measured ones).
 
 IVIM (Le Bihan et al. 1988, doi:10.1148/radiology.168.2.3393671) is two pools in a voxel,
 :math:`S(b)/S(0) = (1-f)\,e^{-bD} + f\,e^{-bD^*}`; the blood takes the tissue's T1 and T2.
@@ -13,11 +14,12 @@ Through-slice inflow and the velocity phase of flowing blood are ``blood_flow``.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
 from spectramr_io.tissue_maps import Slab, TissueMaps, slab
-from spectramr_io.tissue_ops import stack, tissue_mask
+from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
 __all__ = ["CBF", "D_STAR", "PERFUSION", "asl_difference", "asl_pair", "ivim", "ivim_adc"]
 
@@ -56,11 +58,11 @@ T1_BLOOD = {1.5: 1.35, 3.0: 1.65}
 ALPHA, PARTITION = 0.85, 0.9
 
 
-def _per_tissue(maps: TissueMaps, table: dict[str, float]) -> Any:
+def _per_tissue(maps: TissueMaps, table: Mapping[str, float]) -> Any:
     import torch
 
     out = torch.zeros_like(maps.pd)
-    for name, value in table.items():
+    for name, value in with_nuclei(table).items():
         out = torch.where(tissue_mask(maps, name), value, out)
     return out
 
@@ -68,8 +70,8 @@ def _per_tissue(maps: TissueMaps, table: dict[str, float]) -> Any:
 def _fraction(maps: TissueMaps, fraction: Any) -> Any:
     import torch
 
-    if fraction is None:
-        return _per_tissue(maps, PERFUSION)
+    if fraction is None or isinstance(fraction, Mapping):
+        fraction = _per_tissue(maps, PERFUSION if fraction is None else fraction)
     out = torch.as_tensor(fraction, dtype=maps.pd.dtype).to(maps.pd.device).expand(maps.pd.shape)
     if not bool(((out >= 0) & (out <= 1)).all()):
         raise ValueError("ivim: the perfusion fraction must lie in [0, 1]")
@@ -85,8 +87,8 @@ def _d_star(d_star: float) -> float:
 def ivim(maps: TissueMaps, *, fraction: Any = None, d_star: float = D_STAR) -> TissueMaps:
     """The two pools of one slice as a :class:`Slab`, whose layers ``scan`` adds: exact for every
     b-value of a sequence. Apply it last: the other patient operations refuse the result, and
-    ``play`` takes no Slab (see :func:`ivim_adc`). ``fraction`` is a number or a map, else
-    :data:`PERFUSION` by tissue; where it is 0 everywhere ``maps`` is returned as it is."""
+    ``play`` takes no Slab (see :func:`ivim_adc`). ``fraction`` is a number, a map or
+    ``{tissue: fraction}``, else :data:`PERFUSION`; where it is 0 everywhere ``maps`` is returned as it is."""
     if not isinstance(maps, TissueMaps) or isinstance(maps, Slab):
         raise ValueError("ivim: needs the TissueMaps of one slice; map it over the slices")
     if not maps.adc_known:
@@ -133,14 +135,17 @@ def asl_difference(cbf: Any, field_t: float, label_s: float, delay_s: float) -> 
     return 2 * ALPHA * t1b * decay / PARTITION * per_second
 
 
-def asl_pair(maps: Any, *, label_s: float = 1.8, delay_s: float = 1.8) -> tuple[Any, Any]:
+def asl_pair(
+    maps: Any, *, label_s: float = 1.8, delay_s: float = 1.8, cbf: Mapping[str, float] | None = None
+) -> tuple[Any, Any]:
     """``(control, label)`` maps: the label lacks ``delta M`` in its proton density, so that the
     difference of the two scans is ``delta M`` times the readout's own factor at the tissue's T1
     and T2. That factor is exact for a long TR; labelled blood's own relaxation in the readout is
-    not modelled."""
+    not modelled. ``cbf`` ``{tissue: ml / 100 g / min}`` goes in the place of :data:`CBF`."""
     volume, restore = stack(maps, "asl_pair")
-    delta = asl_difference(_per_tissue(volume, CBF), volume.field_t, label_s, delay_s) * volume.pd
-    note = {"label_s": float(label_s), "delay_s": float(delay_s), "values": "assumption",
+    flow = _per_tissue(volume, CBF if cbf is None else cbf)
+    delta = asl_difference(flow, volume.field_t, label_s, delay_s) * volume.pd
+    note = {"label_s": float(label_s), "delay_s": float(delay_s), "values": "assumption" if cbf is None else "given",
             "simulated": "SIMULATED"}  # fmt: skip
     label = restore(
         replace(volume, pd=volume.pd - delta), lambda r: {**r, "asl": {**note, "image": "label"}}

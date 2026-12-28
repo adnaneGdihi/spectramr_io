@@ -3,6 +3,8 @@ onto a grid (``patient/render.rs`` and ``patient.cu``) and the growth steps (``g
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from itertools import groupby
 from typing import Any
 
 from spectramr_io import _native
@@ -11,28 +13,38 @@ from spectramr_io.growth_step import Step, advance_torch
 __all__ = ["grow_cpu", "grow_cuda", "render_cpu", "render_cuda"]
 
 
-def _grid(built: dict) -> tuple[Any, ...]:
-    return built["cells"], built["step"], built["origin"], built["z"]
+def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
+    """Writes ``maps`` ``(P, 6, h, w)`` and ``labels`` ``(P, h, w)`` of the ``P`` scenes ``built``,
+    as large as each other; each has a grid and a material table of its own."""
+    for one, m, marks in zip(built, maps, labels, strict=True):
+        _native.patient_render_cpu(
+            one["rows"], one["warp"].tolist(), one["table"], one["cells"], one["step"],
+            one["origin"], one["z"], m.reshape(-1).numpy(), marks.reshape(-1).numpy(),
+        )  # fmt: skip
 
 
-def render_cpu(maps: Any, labels: Any, *, built: dict) -> None:
-    """Writes ``maps`` ``(6, h, w)`` and ``labels`` ``(h, w)`` of the patient ``built``."""
-    _native.patient_render_cpu(
-        built["rows"], built["warp"].tolist(), built["table"], *_grid(built),
-        maps.reshape(-1).numpy(), labels.reshape(-1).numpy(),
-    )  # fmt: skip
-
-
-def render_cuda(maps: Any, labels: Any, *, built: dict, frame: tuple[int, int]) -> None:
+def render_cuda(maps: Any, labels: Any, *, built: Sequence[dict], frame: tuple[int, int]) -> None:
+    """``render_cpu`` with one launch for each run of scenes of as many rows on one grid and one material table."""
+    import numpy as np
     import torch
 
     from spectramr_io import gpu
 
     gpu.init()
-    rows, table = (torch.from_numpy(built[k]).to(maps.device) for k in ("rows", "table"))
-    _native.gpu_patient_render(
-        *frame, rows, built["warp"].tolist(), table, *_grid(built), maps, labels
-    )
+    at = 0
+    alike = ("cells", "step", "origin")
+    for _, run in groupby(
+        built, key=lambda b: (len(b["rows"]), *(b[k] for k in alike), b["table"].tobytes())
+    ):
+        some = list(run)
+        grid = [some[0][k] for k in alike]
+        table = torch.from_numpy(some[0]["table"]).to(maps.device)
+        rows = np.concatenate([b["rows"] for b in some])
+        heads = np.concatenate([[*b["warp"], b["z"]] for b in some])
+        rows, heads = (torch.from_numpy(a).to(maps.device) for a in (rows, heads))
+        to = slice(at, at + len(some))
+        _native.gpu_patient_render(*frame, rows, heads, table, *grid, maps[to], labels[to])
+        at += len(some)
 
 
 def grow_cpu(u: Any, *, faces: tuple[Any, Any, Any], step: Step) -> Any:

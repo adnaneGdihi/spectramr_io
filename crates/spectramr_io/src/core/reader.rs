@@ -4,7 +4,7 @@
 
 use super::dtype::DType;
 use super::error::Result;
-use super::select::Selector;
+use super::select::{Dim, Selector};
 use super::uninit;
 use std::mem::MaybeUninit;
 use std::path::Path;
@@ -72,6 +72,16 @@ impl From<f64> for Attr {
         Attr::Float(v)
     }
 }
+impl From<i64> for Attr {
+    fn from(v: i64) -> Self {
+        Attr::Int(v)
+    }
+}
+impl From<String> for Attr {
+    fn from(v: String) -> Self {
+        Attr::Str(v)
+    }
+}
 impl From<&str> for Attr {
     fn from(v: &str) -> Self {
         Attr::Str(v.to_owned())
@@ -108,6 +118,25 @@ pub fn shape_attr<T: Copy + TryInto<i64>>(dims: &[T]) -> Attr {
 pub fn f64_array(shape: &[usize], values: impl IntoIterator<Item = f64>) -> Attr {
     let bytes = values.into_iter().flat_map(f64::to_ne_bytes).collect();
     Attr::Array(DType::F64, shape.to_vec(), bytes)
+}
+
+/// A 1-D array with one value per line; `bytes` is the type's `to_ne_bytes`.
+pub fn line_array<T, const N: usize>(
+    dtype: DType,
+    values: impl IntoIterator<Item = T>,
+    bytes: fn(T) -> [u8; N],
+) -> Attr {
+    let b: Vec<u8> = values.into_iter().flat_map(bytes).collect();
+    Attr::Array(dtype, vec![b.len() / N], b)
+}
+
+/// The indices `dim` keeps, as int64.
+pub fn index_attr(dim: &Dim) -> Attr {
+    line_array(
+        DType::I64,
+        dim.indices().map(|i| i as i64),
+        i64::to_ne_bytes,
+    )
 }
 
 pub trait Reader: Sized + Send {

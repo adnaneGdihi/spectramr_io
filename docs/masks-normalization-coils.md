@@ -238,6 +238,45 @@ slice (owner on one torch thread; plane threads as stated): D64 69.1 owner, 36.1
 | 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
 | 17 | the k-space RSS chain (`ifft2c`, coil RSS, `fft2c` of the real RSS) of `CoilCombineTransform` `rss` and the fastMRI coil modes | `kspace::{coil_rss, rss_to_kspace, kspace_rss}` on `kernels::fft::fft2c`, the one owner the stage (`transforms/project/combine.rs`) and the dataset (`datasets/coil.rs`, `coil_plan.rs`) call | as row 6; the even-slice rule of row 6 is one `Pairing` argument (`slice_interleave`, the owner's, or `zero_imag`) |
 
+### Coil maps by power iteration
+
+`coils::power_iter` (and `power_iter/` on CUDA) gives each pixel the eigenvector with the largest
+eigenvalue of the coil covariance `R = x x^H` averaged over the `k x k` pixels around it: the
+adaptive combination of Walsh et al. (2000) for white noise, so whiten the data first if the coils
+differ in noise. For an even `k` the window starts `k / 2` pixels before the pixel; at the border
+it is filled with zeros.
+
+- **Start and phase.** The covariance of the whole slice gives one reference vector, a virtual
+  coil. Each pixel starts there, takes `num_iter` steps `v = R v / ||R v||`, and gets the phase that makes
+  its product with the reference real and positive. Nothing is random. Where the reference sees
+  less than a thousandth of a pixel's signal, the pixel starts from its strongest coil instead.
+- **Convergence.** A step shrinks the rest of the start by the ratio of the second eigenvalue to
+  the first. That ratio is near 1 only where noise dominates the window; `espirit` solves for the
+  eigenvector directly.
+- **Limits.** The phase of the map turns quickly where the sensitivities are nearly orthogonal to
+  the reference. A map cannot be smoother than its input: from a few central k-space lines the
+  coil images have dark lobes, and there the direction is noise.
+- **No signal.** A pixel whose window is exactly zero in all coils has zero maps. A slice with a
+  sample that is not finite is NaN; the other slices of the batch are not affected.
+- **Memory.** The covariance exists for a band of rows at a time: 32 rows per thread (8 above 32
+  coils) on the CPU, and as many as fit 256 MiB on CUDA, for at most 128 coils.
+
+### Coil maps by root sum of squares
+
+`coils::csm_rss` (and `power_iter/rss.rs` on CUDA) divides the coil images of the centre of k-space
+by the root of their summed squares. The centre is the `acs_size` square (24 by default, at most the
+matrix), centred on DC, under a separable Hann window `0.5 + 0.5 cos(2 pi d / n)`, with `d` the
+distance from DC in lines and `n` the width; the rest of k-space is zero, so undersampled lines do not
+enter and the maps lie on the grid of the image. Without the window the edge of the square rings
+into the maps.
+
+- **Phase.** The maps hold the phase of the low-resolution image, which `espirit` and `power_iter`
+  remove. The combined image loses that phase.
+- **Accuracy.** On a simulated head of 128 x 128 pixels with eight known sensitivities and noise, the coil vectors are off by
+  1.3 degrees (RMS) with 24 lines, 4.6 with 8 (the object blurs into the maps) and 1.6 with 32 (more
+  noise).
+- **Limits.** Where the object has no signal the maps are noise of unit norm.
+
 Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
 component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
 have a real first component of unspecified sign, so the eigh basis matches the owner's up to one

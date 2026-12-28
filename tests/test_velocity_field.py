@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pytest
+from _flow_reference import readouts
 
 torch = pytest.importorskip("torch")
 
-from spectramr_io import gpu
+from spectramr_io import gpu, velocity_field
 from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
-from spectramr_io.blood_flow import BloodFlow, echo_moments
+from spectramr_io.blood_flow import BloodFlow
+from spectramr_io.flow_moments import echo_moments, readout_gains
 from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.sequence_library import write_sequence
-from spectramr_io.velocity_field import VelocityField, moment_nodes
+from spectramr_io.velocity_field import VelocityField, moment_nodes, sample_weights
+from spectramr_io.volume_flow import instants
 
 N, FOV = 32, 320.0
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
@@ -50,6 +54,18 @@ def test_the_interpolation_of_the_moments_is_the_phase_factor():
     assert np.abs(got - exact).max() < 1e-5
 
 
+def test_blood_that_does_not_move_along_the_readout_is_played_as_before():
+    """The nodes and weights are those of the middle samples, one row for each readout."""
+    seq, vmax = sequence(), np.array([0.0, 0.7, 1.2])
+    moments, gains = echo_moments(seq, 3.0)[0], readout_gains(seq, 3.0)
+    chosen = np.arange(3, N)
+    taken, nodes, weights = sample_weights(moments, gains, chosen, vmax)
+    want = moment_nodes(moments[chosen], vmax)
+    assert taken is chosen and np.array_equal(nodes, want[0]) and np.array_equal(weights, want[1])
+    taken, _, weights = sample_weights(moments, gains, chosen, vmax + 0.1)
+    assert taken.dtype == bool and taken.sum() == len(weights) == N * len(chosen)
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_moving_cells_are_the_direct_sum(device):
     """Identical tissue everywhere: the signal is one constant times the sum over the cells, with
@@ -69,17 +85,21 @@ def test_the_moving_cells_are_the_direct_sum(device):
     v = torch.where(keep, v.to(base.pd.device), torch.zeros(3, h, w, device=base.pd.device))
     still = played(seq, maps)
     got = played(seq, replace(maps, flow=VelocityField(v, inflow=False)))
-    moments, _ = echo_moments(seq, 3.0)
+    # Gradients integrated from the text of the file, with the moment of every sample.
+    text = write_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=8.0, tr_ms=20.0, te_ms=6.0,
+        flip_deg=20.0, dummies=0,
+    )  # fmt: skip
+    moments = readouts(text)[1].reshape(-1, 3)
     cell = FOV / N / maps.oversample
     at = lambda i: -(N // 2 + 0.5) * FOV / N + (i + 0.5) * cell  # noqa: E731
     cy, cx = np.nonzero(keep.cpu().numpy())
     r = np.stack([at(cx), at(cy), np.zeros(len(cx))], 1) * 1e-3
     vel = v.cpu().numpy()[:, cy, cx].T.astype(np.float64) * 1e-2
     k = np.asarray(still.k)
-    line = np.repeat(np.arange(len(still.samples)), still.samples)
     # T2 decays during the readout; all cells alike, so it is one factor per sample.
     rest = np.exp(-2j * np.pi * k @ r.T - np.asarray(still.t_s)[:, None] / 0.004)
-    moving = rest * np.exp(-2j * np.pi * (moments[line] @ vel.T))
+    moving = rest * np.exp(-2j * np.pi * (moments @ vel.T))
     static = still.signal.cpu().numpy()[0]
     scale = np.vdot(rest.sum(1), static) / np.vdot(rest.sum(1), rest.sum(1))
     top = np.abs(static).max()
@@ -108,6 +128,38 @@ def test_a_field_of_rest_and_flow_off_are_bit_identical():
     still = played(seq, maps)
     zero = VelocityField(torch.zeros((3, *maps.pd.shape)))
     assert torch.equal(played(seq, replace(maps, flow=zero)).signal, still.signal)
+
+
+def test_many_factors_go_through_more_than_one_play_with_the_same_result(monkeypatch):
+    seq, maps = sequence(dummies=10), patient()
+    v = torch.zeros((2, 3, *maps.pd.shape))
+    v[0, 1, 20:30, 22:36], v[1, 0, 20:30, 22:36] = 60.0, -80.0
+    maps = replace(maps, flow=VelocityField(v, heartbeat=Heartbeat(900.0)))
+    want = played(seq, maps).signal
+    for sets in (1, 3):
+        monkeypatch.setattr(velocity_field, "_SETS", sets)
+        assert torch.equal(played(seq, maps).signal, want), sets
+    with pytest.raises(ValueError, match="share one"):
+        flows = [maps.flow, VelocityField(v.clone(), frame=1)]
+        velocity_field.flowing_frames(
+            partial(play, matrix=(N, N)), seq, maps, SCANNER, flows, [None, None]
+        )
+
+
+def test_every_beat_of_an_irregular_rhythm_has_its_own_stroke():
+    seq, maps = sequence(dummies=10), patient()
+    v = torch.zeros((2, 3, *maps.pd.shape))
+    v[0, 1, 20:30, 22:36], v[1, 0, 20:30, 22:36] = 60.0, -80.0
+    beat = Heartbeat(600.0, beats_ms=(600.0, 300.0) * 40, strengths=(1.0, 0.5) * 40)
+    got = played(seq, replace(maps, flow=VelocityField(v, heartbeat=beat))).signal
+    times = np.asarray([e.t_excitation_s for e in seq.timeline()])
+    states, which = instants(times, beat, 2, seq.timeline()[0].tr_s)
+    assert len({s.pace for s in states}) > 1
+    of = np.repeat(which, got.shape[1] // len(which))
+    for i, s in enumerate(states):
+        one = VelocityField(v[s.frame] * s.pace)
+        want = played(seq, replace(maps, flow=one)).signal[:, of == i]
+        assert float((got[:, of == i] - want).abs().max()) < 1e-5 * float(got.abs().max())
 
 
 @pytest.mark.parametrize("anatomy", ["abdomen", "heart"])

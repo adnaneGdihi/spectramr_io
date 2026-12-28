@@ -21,12 +21,15 @@ from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import fill, refuse_several, tissue_mask
 
 __all__ = [
+    "COMPARTMENTS",
     "DENSITY_KNOTS",
     "GrowthFields",
     "GrowthLaw",
     "GrowthParams",
+    "diffusivity",
     "face_coefficients",
     "grow_tumour",
+    "longest_step",
     "with_tumour",
 ]
 
@@ -34,7 +37,8 @@ __all__ = [
 #: the T2 and contrast-enhanced T1 edges hypothesised by Swanson et al. 2008 (Br J Cancer,
 #: doi:10.1038/sj.bjc.6604125); 0.95 for the core is an assumption.
 DENSITY_KNOTS = (0.0, 0.16, 0.8, 0.95)
-_COMPARTMENTS = ("oedema", "tumour_rim", "tumour_core")
+#: The labels of those tissues, the host aside.
+COMPARTMENTS = ("oedema", "tumour_rim", "tumour_core")
 
 
 @dataclass(frozen=True)
@@ -104,7 +108,7 @@ class GrowthLaw:
 
 def label_compartments(maps: TissueMaps, density: Any) -> TissueMaps:
     """``maps`` labelled oedema, rim and core where ``density`` reaches :data:`DENSITY_KNOTS`."""
-    for name, low in zip(_COMPARTMENTS, DENSITY_KNOTS[1:], strict=True):
+    for name, low in zip(COMPARTMENTS, DENSITY_KNOTS[1:], strict=True):
         maps = fill(maps, density >= low, {}, name)
     return maps
 
@@ -121,6 +125,20 @@ def face_coefficients(d: Any, hy: float, hx: float, hz: float | None = None) -> 
         dz = face(d[..., 1:, :, :], d[..., :-1, :, :], hz)
     dy = face(d[..., 1:, :], d[..., :-1, :], hy)
     return dy, face(d[..., 1:], d[..., :-1], hx), dz
+
+
+def diffusivity(maps: TissueMaps, params: GrowthParams) -> Any:
+    """``D`` of each cell of ``maps``, mm^2/day: 0 outside white and grey matter."""
+    white = tissue_mask(maps, "white_matter", "cerebellar_white")
+    grey = tissue_mask(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
+    return (white * params.d_white + grey * params.d_grey).float()
+
+
+def longest_step(d_max: float, r_max: float, steps_mm: Sequence[float]) -> float:
+    """Days of the longest explicit step that keeps ``u`` in [0, 1], for cells of ``(..., hy, hx)`` mm:
+    ``dt (2 D (1/hx^2 + 1/hy^2) + rho) <= 1``."""
+    hy, hx = steps_mm[-2:]
+    return 0.9 / max(2 * d_max * (1 / hx**2 + 1 / hy**2) + r_max, 1e-12)
 
 
 def grow_tumour(
@@ -150,15 +168,13 @@ def grow_tumour(
     days = [float(d) for d in days]
     if not days or days != sorted(days) or days[0] < 0:
         raise ValueError(f"grow_tumour: days must be ascending and not negative, got {days}")
-    white = tissue_mask(maps, "white_matter", "cerebellar_white")
-    grey = tissue_mask(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
-    if initial is None and not bool((white | grey)[site]):
+    d = diffusivity(maps, p)
+    if initial is None and not bool(d[site] > 0):
         raise ValueError(f"grow_tumour: site {site} is not in white or grey matter")
     ny, nx = maps.pd.shape[-2:]
     hy, hx = maps.fov_mm[0] / ny, maps.fov_mm[1] / nx
     deep = maps.pd.ndim == 3
     hz = maps.slice_mm
-    d = (white * p.d_white + grey * p.d_grey).float()
     d_max, r_max = max(p.d_white, p.d_grey), p.rho
     if fields is not None:
         if rates and bool(fields.rate_u.any()):
@@ -191,8 +207,7 @@ def grow_tumour(
         {*days, *(e[0] for e in pending), *(t for r in rates for t in r[:2])},
     )
     stops = [t for t in stops if 0 <= t <= days[-1]]
-    # The explicit step keeps u in [0, 1] when dt (2 D (1/hx^2 + 1/hy^2) + rho) <= 1.
-    limit = 0.9 / max(2 * d_max * (1 / hx**2 + 1 / hy**2) + r_max, 1e-12)
+    limit = longest_step(d_max, r_max, (hy, hx))
     out, now = [], 0.0
     # Each step is far smaller than a thread hand-over: on a shared node a thread pool made it
     # over 400 times slower.
@@ -259,7 +274,7 @@ def with_tumour(maps: TissueMaps, density: Any, *, visible: float) -> TissueMaps
         level = host[white].median().log()
         ratios = [
             sum(table_value(c, quantity + s, 3.0) for s in suffix) / len(suffix)
-            for c in _COMPARTMENTS
+            for c in COMPARTMENTS
         ]
         levels = torch.stack([level + math.log(r) for r in ratios])
         base = torch.where(u > 0, host, 1.0).clamp_min(1e-9).log()

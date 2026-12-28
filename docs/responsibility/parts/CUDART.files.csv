@@ -35,7 +35,7 @@ crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-
 crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,451,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.cu,36,cuda,impl,R-MASKCOIL-012,"Timestep cascade nesting: sampled bins per rung, the running AND over timesteps and the shortfall check"
 crates/spectramr_io/src/backend/cuda/masks/timestep.rs,41,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
-crates/spectramr_io/src/backend/cuda/mod.rs,96,cuda,glue,R-CUDART-001,CUDA backend module tree
+crates/spectramr_io/src/backend/cuda/mod.rs,101,cuda,glue,R-CUDART-001,CUDA backend module tree
 crates/spectramr_io/src/backend/cuda/nex/estimate.rs,94,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
 crates/spectramr_io/src/backend/cuda/nex/mod.rs,234,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/nex/nex.cu,261,cuda,impl,R-KERN-044,"Registered NEX average: cross-power, coarse and sub-pixel peak search, phase-ramp translation and the phase-aligned mean"
@@ -51,9 +51,11 @@ crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,209,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
-crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
-crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,262,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Power-iteration coil maps (load, start, box smoothing, step, final unit-RSS maps) and the RSS maps of the centred crop"
-crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,113,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,220,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,127,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Coil maps: loading the k-space, the box filter, unit RSS, and the RSS maps"
+crates/spectramr_io/src/backend/cuda/power_iter/power_steps.cu,226,cuda,impl,R-MASKCOIL-021,"Power-iteration coil maps: slice covariance and reference, coil products, power steps"
+crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,48,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/power_iter/steps.rs,189,cuda,impl,R-MASKCOIL-021,"The bands of the power steps, their memory and their launches"
 crates/spectramr_io/src/backend/cuda/reorient.cu,29,cuda,impl,R-CORE-022,Reorient-to-RAS as one strided gather per element width
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"Device acos: float64 as the host's libm port, float32 by CUDA's acosf"
@@ -62,7 +64,7 @@ crates/spectramr_io/src/backend/cuda/runtime/cplx.cuh,31,cuda,impl,R-KERN-023,"c
 crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,138,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
 crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,318,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/ernst.cuh,11,cuda,impl,R-DEG-034;R-TRPROJ-035,"The spoiled gradient-echo (Ernst) signal of rho, T1 and T2, shared by field_contrast and the ULF simulation"
-crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
+crates/spectramr_io/src/backend/cuda/runtime/extent.rs,70,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/fconst.cuh,24,cuda,impl,R-KERN-024,"IEEE infinity, NaN and pi constants, and the canonical-NaN store helpers every module includes"
 crates/spectramr_io/src/backend/cuda/runtime/grid_tap.cu,9,cuda,impl,R-KERN-014,"The rotation grid point with grid_sample's zero-padded 2-D taps, shared by rigid motion and the joint rotation"
 crates/spectramr_io/src/backend/cuda/runtime/half.cuh,27,cuda,impl,R-CORE-009,"float16 bits to and from float32, and float64 to float16 through float32 as torch casts"

@@ -22,6 +22,7 @@ from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_sequence import MAX_B_SPREAD, MAX_SURVIVAL, MAX_TRANSIENT, refuse
+from spectramr_io.tissue_maps import refuse_tensor
 
 __all__ = [
     "check_scanner",
@@ -244,6 +245,7 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
     import torch
 
     def amplitude(layer: int, maps: Any, b1: Any) -> Any:
+        refuse_tensor(maps, "the closed form of a fast spin echo")
         at = (maps.pd > 0).flatten().nonzero().flatten()
         t1, t2, pd, b1 = (v.flatten()[at] for v in (maps.t1_ms, maps.t2_ms, maps.pd, b1))
         if bool(((t1 <= 0) | (t2 <= 0)).any()):
@@ -262,8 +264,8 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
                 if survives > MAX_SURVIVAL:
                     raise refuse(
                         f"{survives:.2f} of the transverse magnetisation survives to the next "
-                        f"repetition (at most {MAX_SURVIVAL}); ideal_spoiling=True takes the "
-                        "signal as if none did"
+                        f"repetition (at most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True "
+                        "(read_pulseq) takes the signal as if none did"
                     )
         s = pd * unit
         if adc_known and a["b"] > 0:

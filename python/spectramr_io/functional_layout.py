@@ -10,14 +10,29 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.tissue_ops import tissue_mask
+from spectramr_io.tissue_ops import tissue_mask, with_nuclei
 
 __all__ = [
-    "PHYSIO_WEIGHT", "checked", "disturbed", "of_slice", "physio_weight", "sample_places",
+    "PHYSIO_WEIGHT", "R2_SHARE", "checked", "decay_times", "disturbed", "heights", "of_slice", "physio_weight",
+    "sample_places",
 ]  # fmt: skip
 
 #: Share of the breathing and cardiac change of R2* by tissue. Assumptions.
 PHYSIO_WEIGHT = {"cortical_grey": 1.0, "deep_grey": 1.0, "white_matter": 0.4, "csf": 1.5}
+
+
+#: The change of R2 with activity over that of R2*: that of 1.5 T, 1 / 3.52 (10.1002/nbm.1940070104, abstract read). At other
+#: fields an assumption.
+R2_SHARE = 1.0 / 3.52
+
+
+def decay_times(protocol: Any, since: Any) -> tuple[Any, Any]:
+    """``(decay, phase)`` in s for samples ``since`` s after their excitation: how long a fall of R2* acts as one of a signal
+    without refocusing, and how long an off-resonance has turned the phase."""
+    if not protocol.refocused:
+        return since, since
+    after = since - protocol.te_ms * 1e-3
+    return R2_SHARE * since + (1.0 - R2_SHARE) * abs(after), after
 
 
 def checked(maps: Sequence[Any], scanner: Any, protocol: Any, order: int) -> None:
@@ -68,11 +83,20 @@ def of_slice(scanner: Any, s: int, slices: int, maps: Any) -> Any:
     return replace(scanner, **changes) if changes else scanner
 
 
+def heights(maps: Sequence[Any]) -> list[float]:
+    """The height of each slice in the head, mm: that of its record, or of a stack about 0."""
+    out = []
+    for i, m in enumerate(maps):
+        about = (i - len(maps) // 2) * float(m.slice_mm)
+        out.append(float(m.record.get("volume", {}).get("z_mm", about)))
+    return out
+
+
 def physio_weight(maps: Any) -> Any:
     import torch
 
     out = torch.zeros_like(maps.pd)
-    for name, value in PHYSIO_WEIGHT.items():
+    for name, value in with_nuclei(PHYSIO_WEIGHT).items():
         out = torch.where(tissue_mask(maps, name), value, out)
     return out
 

@@ -1,10 +1,10 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/coils/alias.rs,90,cpu,impl,R-MASKCOIL-024,Aliased voxel sets along phase-encode (AliasPlan)
 crates/spectramr_io/src/coils/apply.rs,219,cpu,impl,R-MASKCOIL-017,Zeroing dropped coils with owner-specific ZeroRule
-crates/spectramr_io/src/coils/calibrated.rs,273,cpu,owner,R-MASKCOIL-023,ACS-calibrated unit-RSS sensitivity maps by method
+crates/spectramr_io/src/coils/calibrated.rs,293,cpu,owner,R-MASKCOIL-023,ACS-calibrated unit-RSS sensitivity maps by method
 crates/spectramr_io/src/coils/combine.rs,210,cpu,owner,R-MASKCOIL-019,Coil combines and unit-RSS map normalisation
 crates/spectramr_io/src/coils/compress.rs,145,cpu,owner,R-MASKCOIL-018,SVD coil compression fit and apply
-crates/spectramr_io/src/coils/csm_rss.rs,103,cpu,owner,R-MASKCOIL-022,RSS sensitivity maps from centred crop
+crates/spectramr_io/src/coils/csm_rss.rs,84,cpu,owner,R-MASKCOIL-022,RSS sensitivity maps from the centre of k-space
 crates/spectramr_io/src/coils/dropout.rs,211,cpu,owner,R-MASKCOIL-017,Coil subset/dropout keep selection
 crates/spectramr_io/src/coils/espirit.rs,358,cpu,owner,R-MASKCOIL-020,ESPIRiT sensitivity maps per item
 crates/spectramr_io/src/coils/espirit/subspace.rs,75,cpu,impl,R-MASKCOIL-020;R-MASKCOIL-026,Calibration correlation for callers forming per-pixel matrices
@@ -12,22 +12,23 @@ crates/spectramr_io/src/coils/espirit_dft.rs,95,cpu,impl,R-MASKCOIL-020,"Per-pix
 crates/spectramr_io/src/coils/espirit_pixel.rs,64,cpu,impl,R-MASKCOIL-020,Per-pixel leading eigenpair routed by coil count
 crates/spectramr_io/src/coils/kspace.rs,274,cpu,impl,R-MASKCOIL-019,Coil combines starting and ending in k-space
 crates/spectramr_io/src/coils/maps_seeded.rs,97,cpu,owner,R-MASKCOIL-025,Seeded Gaussian-lobe coil maps
-crates/spectramr_io/src/coils/mod.rs,44,cpu,glue,R-MASKCOIL-017,Coils module root and inventory
+crates/spectramr_io/src/coils/mod.rs,45,cpu,glue,R-MASKCOIL-017,Coils module root and inventory
 crates/spectramr_io/src/coils/noisefit/accum.rs,174,cpu,impl,R-MASKCOIL-026,Per-pixel null projectors and normal-equation sums
 crates/spectramr_io/src/coils/noisefit/mod.rs,255,cpu,owner,R-MASKCOIL-026,"Noise covariance fit driver, Calibration, Fit"
 crates/spectramr_io/src/coils/noisefit/solve.rs,69,cpu,impl,R-MASKCOIL-026,"C^2xC^2 normal-equation solve, conditioning refusal"
 crates/spectramr_io/src/coils/noisefit/support.rs,110,cpu,owner,R-MASKCOIL-027,PE-column fit support and band fraction
 crates/spectramr_io/src/coils/noisefit/tests.rs,242,cpu,test-support,R-MASKCOIL-026,"Noise fit recovery, thread independence, plants"
-crates/spectramr_io/src/coils/power_iter.rs,238,cpu,owner,R-MASKCOIL-021,Power-iteration sensitivity maps
+crates/spectramr_io/src/coils/power_iter.rs,183,cpu,owner,R-MASKCOIL-021,"Power-iteration sensitivity maps: settings, the reference of a slice, the drive over bands"
+crates/spectramr_io/src/coils/power_iter_band.rs,269,cpu,impl,R-MASKCOIL-021,"The power steps of one band of rows: box-filtered covariance, products, restart, phase"
 crates/spectramr_io/src/coils/sense.rs,286,cpu,owner,R-MASKCOIL-024,SENSE g-factor and unfold on alias sets
 crates/spectramr_io/src/coils/tests.rs,238,cpu,test-support,R-MASKCOIL-018;R-MASKCOIL-019,"Coil kernel tests (compress, combine, misc)"
-crates/spectramr_io/src/coils/tests_calibrated.rs,184,cpu,test-support,R-MASKCOIL-023,Calibrated maps vs owner steps and plants
-crates/spectramr_io/src/coils/tests_calibrated_methods.rs,182,cpu,test-support,R-MASKCOIL-023;R-MASKCOIL-022,Calibrated rss/espirit branches
+crates/spectramr_io/src/coils/tests_calibrated.rs,181,cpu,test-support,R-MASKCOIL-023,Calibrated maps vs owner steps and plants
+crates/spectramr_io/src/coils/tests_calibrated_methods.rs,193,cpu,test-support,R-MASKCOIL-023;R-MASKCOIL-022,Calibrated rss/espirit branches
 crates/spectramr_io/src/coils/tests_dropout.rs,226,cpu,test-support,R-MASKCOIL-017,Dropout/subset tests
 crates/spectramr_io/src/coils/tests_espirit.rs,138,cpu,test-support,R-MASKCOIL-020,ESPIRiT tests
 crates/spectramr_io/src/coils/tests_espirit_dft.rs,111,cpu,test-support,R-MASKCOIL-020,RowDft vs loop and zgemm
 crates/spectramr_io/src/coils/tests_kspace.rs,195,cpu,test-support,R-MASKCOIL-019,K-space combine tests
-crates/spectramr_io/src/coils/tests_power_iter.rs,281,cpu,test-support,R-MASKCOIL-021,Power iteration vs f64 transcription
+crates/spectramr_io/src/coils/tests_power_iter.rs,295,cpu,test-support,R-MASKCOIL-021,Power iteration vs the local covariance and its largest eigenvector in f64
 crates/spectramr_io/src/coils/tests_sense.rs,136,cpu,test-support,R-MASKCOIL-024,SENSE tests
 crates/spectramr_io/src/masks/band_lines.rs,36,cpu,impl,R-MASKCOIL-004,Centred ACS band plus capped outer-line budget for Cartesian degradations
 crates/spectramr_io/src/masks/bernoulli.rs,23,cpu,impl,R-MASKCOIL-006;R-MASKCOIL-001,D4 2-D Bernoulli point mask with whole centre block

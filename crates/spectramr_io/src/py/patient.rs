@@ -5,7 +5,7 @@ use super::super::degrade::timing::{Trace, breathing_state};
 use super::super::patient::draw::{Rec, Record};
 use super::super::patient::render::{Grid, render};
 use super::super::patient::shape::{Scene, Warp};
-use super::super::patient::{self, Phase, Request, Spec, tissue, values};
+use super::super::patient::{self, Phase, Request, Spec, tissue, values, ventricle};
 use super::plane::{err, no_overlap};
 use super::{c_slice, c_slice_mut};
 use numpy::{PyArray1, PyReadonlyArray1, PyReadwriteArray1, PyUntypedArrayMethods};
@@ -43,6 +43,10 @@ type Further = (
     bool,
 );
 
+/// `(ejection fraction, cavity, wall, wall motion, scar thickness, border)` of a heart.
+/// A wall motion of `None` follows the depth of the infarct.
+type Working = (Option<(f64, f64)>, f64, f64, Option<f64>, f64, f64);
+
 fn disease(
     (pathology, stage, severity, hours, territory, contrast_agent): Further,
 ) -> patient::Disease {
@@ -60,7 +64,8 @@ fn disease(
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
                     matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
                     phase = (0.0, 0.0), tissue_cv = None,
-                    also = Vec::new()))]
+                     also = Vec::new(), heart = None, head_height_cv = None, sizes = None,
+                     details = Vec::new(), tissue_scale = Vec::new(), gland = None))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -82,6 +87,12 @@ fn patient_build<'py>(
     phase: (f64, f64),
     tissue_cv: Option<[f64; 4]>,
     also: Vec<Further>,
+    heart: Option<Working>,
+    head_height_cv: Option<f64>,
+    sizes: Option<(f64, f64, f64, f64)>,
+    details: Vec<String>,
+    tissue_scale: Vec<(String, [f64; 4])>,
+    gland: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -94,7 +105,27 @@ fn patient_build<'py>(
         contrast_agent,
         knee_adc,
         tissue_cv,
+        head_height_cv,
+        sizes: sizes.map(|(head, brain, ventricles, inner)| patient::sizes::Sizes {
+            head,
+            brain,
+            ventricles,
+            inner,
+        }),
+        tissue_scale,
+        gland,
+        details,
         also: also.into_iter().map(disease).collect(),
+        heart: heart.map(|(ejection, cavity, wall, region, scar, border_deg)| {
+            ventricle::Function {
+                ejection,
+                cavity,
+                wall,
+                region: region.map_or(ventricle::Motion::Graded, ventricle::Motion::Share),
+                scar,
+                border_deg,
+            }
+        }),
     };
     let req = Request {
         matrix,
@@ -182,6 +213,12 @@ fn patient_list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     patient::list()
 }
 
+/// Every `(detail, anatomy)` a spec may ask for.
+#[pyfunction]
+fn patient_details() -> Vec<(&'static str, &'static str)> {
+    patient::detail::list()
+}
+
 #[pyfunction]
 fn patient_labels() -> Vec<&'static str> {
     tissue::LABELS.to_vec()
@@ -193,11 +230,28 @@ fn patient_tissue_table(field_t: Option<f64>) -> Vec<values::Listed> {
     field_t.map_or_else(values::listing, values::listing_at)
 }
 
+/// `patient::right::sections`: what `spectramr_io.chamber_flow` makes a table of.
+#[pyfunction]
+fn patient_right_sections<'py>(
+    py: Python<'py>,
+    long: f64,
+    want: f64,
+    heights: usize,
+    z: PyReadonlyArray1<'_, f64>,
+    walls: PyReadonlyArray1<'_, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let (z, walls) = (c_slice("z", &z)?, c_slice("walls", &walls)?);
+    let out = patient::right::sections(long, want, heights, z, walls).map_err(err)?;
+    Ok(PyArray1::from_vec(py, out))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(patient_build, m)?)?;
     m.add_function(wrap_pyfunction!(patient_render_cpu, m)?)?;
     m.add_function(wrap_pyfunction!(patient_breathing, m)?)?;
     m.add_function(wrap_pyfunction!(patient_list, m)?)?;
+    m.add_function(wrap_pyfunction!(patient_right_sections, m)?)?;
+    m.add_function(wrap_pyfunction!(patient_details, m)?)?;
     m.add_function(wrap_pyfunction!(patient_labels, m)?)?;
     m.add_function(wrap_pyfunction!(patient_tissue_table, m)?)
 }

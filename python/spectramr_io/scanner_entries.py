@@ -66,7 +66,10 @@ def scan_cpu(*maps: Any, **kw: Any) -> dict:
     spread = kw.get("spread")
     if spread is not None:
         spread = resolved(spread.detach().contiguous()).numpy()
-    method = plan.scan_cpu(arrays, coils, out, kw["method"], seed, threads, spread)
+    tensor = kw.get("tensor")
+    if tensor is not None:
+        tensor = resolved(tensor.detach()).numpy()
+    method = plan.scan_cpu(arrays, coils, out, kw["method"], seed, threads, spread, tensor)
     return _result(
         info,
         torch.from_numpy(out),
@@ -112,7 +115,10 @@ def scan_cuda(*maps: Any, frame: tuple[int, int], **kw: Any) -> dict:
     reps, table = up(info["repetitions"]), up(info["lines"])
     signal = torch.empty((cells, lines), dtype=torch.float32, device=device)
     status = torch.zeros(2, dtype=torch.int32, device=device)
-    _native.gpu_scanner_signal(plan, *frame, reps, table, maps, signal, status)
+    tensor = kw.get("tensor")
+    if tensor is not None:
+        tensor = (up(info["b_lines"]), resolved(tensor.detach()))
+    _native.gpu_scanner_signal(plan, *frame, reps, table, maps, signal, status, tensor)
     bits, flags = status.tolist()
     if flags:
         what = (

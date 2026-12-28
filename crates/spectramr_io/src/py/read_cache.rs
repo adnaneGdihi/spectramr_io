@@ -13,6 +13,14 @@ fn reader_cache_configure(budget_bytes: u64) -> PyResult<()> {
     read_cache::configure(budget_bytes).map_err(|e| to_py("reader cache", e))
 }
 
+/// Set this process's memo budget in bytes (0 = off, 64 MiB when never set): what the readers keep of
+/// file metadata, such as the headers of DICOM folders. The first call wins; a different value later
+/// raises `ValueError`.
+#[pyfunction]
+fn reader_cache_configure_memo(budget_bytes: u64) -> PyResult<()> {
+    read_cache::configure_memo(budget_bytes).map_err(|e| to_py("reader cache", e))
+}
+
 /// Set this process's item-tier budget in bytes (0 = off) and the item tier's eviction policy
 /// (`'belady'` or `'lru'`; anything else raises). Decoded blocks are always least recently used.
 /// The first call wins; a different value later raises `ValueError`.
@@ -121,6 +129,7 @@ fn reader_cache_invalidate(py: Python<'_>, path: PathBuf) {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reader_cache_configure, m)?)?;
+    m.add_function(wrap_pyfunction!(reader_cache_configure_memo, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_configure_items, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_stats, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_provenance, m)?)?;

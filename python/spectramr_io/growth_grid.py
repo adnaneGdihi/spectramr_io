@@ -88,6 +88,7 @@ def sample_maps(maps: Any, shape: tuple[int, int], *, oversample: int = 2) -> An
         t2_ms=weighted("t2_ms"),
         adc=weighted("adc"),
         ppm=weighted("ppm"),
+        b0_hz=None if maps.b0_hz is None else weighted("b0_hz"),
         pd=pd.float(),
         lesion=cell_average(maps.lesion, shape).clamp(0, 1).float(),
         labels=present[share.argmax(0)],

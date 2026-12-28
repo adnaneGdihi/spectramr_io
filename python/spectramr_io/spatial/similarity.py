@@ -10,9 +10,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["BINS", "METRICS", "mean_squares", "mutual_information"]
 
 BINS = 32
+
+
+def cubic_weights(f: Any) -> Any:
+    """The weights ``(..., 4)`` of the uniform cubic B-spline on its four nearest knots, at the
+    fraction ``f`` ``(..., 1)`` past the second."""
+    import torch
+
+    g = 1 - f
+    middle = (4 - 6 * f * f + 3 * f**3, 4 - 6 * g * g + 3 * g**3)
+    return torch.cat((g**3, *middle, f**3), -1) / 6
 
 
 def _spline(x: Any, *, slope: bool = False) -> tuple[Any, ...]:
@@ -24,11 +36,10 @@ def _spline(x: Any, *, slope: bool = False) -> tuple[Any, ...]:
     low = at.floor().clamp(max=BINS - 3)
     f = (at - low)[..., None]
     bins = low.long()[..., None] + torch.arange(-1, 3, device=x.device)
-    g = 1 - f
-    middle = (4 - 6 * f * f + 3 * f**3, 4 - 6 * g * g + 3 * g**3)
-    weights = torch.cat((g**3, *middle, f**3), -1) / 6
+    weights = cubic_weights(f)
     if not slope:
         return bins, weights
+    g = 1 - f
     turn = (3 * f * f / 2 - 2 * f, 2 * g - 3 * g * g / 2)
     return bins, weights, torch.cat((-g * g / 2, *turn, f * f / 2), -1) * (BINS - 3)
 
@@ -44,13 +55,15 @@ def mutual_information(fixed: Any) -> Callable[[Any, Any], tuple[Any, Any]]:
 
     def measure(moving: Any, inside: Any) -> tuple[Any, Any]:
         bins, weights, rate = _spline(moving, slope=True)
-        joint = _dense(bins, weights * inside[..., None]).transpose(1, 2) @ known
+        with exact_products(moving):
+            joint = _dense(bins, weights * inside[..., None]).transpose(1, 2) @ known
         total = joint.sum((1, 2), keepdim=True).clamp(min=1e-12)
         joint = joint / total
         apart = joint.sum(1, keepdim=True) * joint.sum(2, keepdim=True)
         ratio = ((joint + 1e-12) / (apart + 1e-12)).log()
         value = (joint * ratio).sum((1, 2))
-        pull = known @ ((ratio - value[:, None, None]) / total).transpose(1, 2)  # (B, N, BINS)
+        with exact_products(moving):  # (B, N, BINS)
+            pull = known @ ((ratio - value[:, None, None]) / total).transpose(1, 2)
         return value, (pull.gather(-1, bins) * rate).sum(-1) * inside
 
     return measure

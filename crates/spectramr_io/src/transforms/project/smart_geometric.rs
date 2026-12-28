@@ -17,7 +17,7 @@
 //! same bits on every target); the permutes, pair splits and crop/pad are copies (no SIMD
 //! variant).
 
-use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{DType, Sample};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::interp::bilinear::{Lerp, bilinear, check_sizes, nearest_taps};
 use super::super::super::kernels::math::gather::identity_maps;
@@ -46,7 +46,7 @@ pub struct SmartGeometric {
 }
 
 /// `(C, H, W, D)` -> `(C, D, H, W)` (or back with `back`), one permute.
-fn moved<T: Copy + Default + Send + Sync>(
+fn moved<T: Sample + Default + Send + Sync>(
     v: &[T],
     [c, h, w, d]: [usize; 4],
     back: bool,

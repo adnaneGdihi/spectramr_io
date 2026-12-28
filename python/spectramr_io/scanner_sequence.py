@@ -7,9 +7,10 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
-from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.sequence_read import read_periods
+from spectramr_io.tissue_maps import decay_exponent
 
 __all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady", "steady_mz"]
 
@@ -44,13 +45,12 @@ def read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict
 def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
     import numpy as np
 
-    pulses = _native.sequence_pulses(seq.native)
-    periods, readouts = _native.sequence_periods(seq.native, float(field_t))
+    roles, periods, readouts = read_periods(seq, field_t)
     reps: list[dict] = []
-    for i, p in enumerate(pulses):
-        if p["excitation"]:
+    for i, (excitation, refocusing) in enumerate(roles):
+        if excitation:
             reps.append({"exc": i, "ref": None, "read": []})
-        elif p["refocusing"] and reps:
+        elif refocusing and reps:
             if reps[-1]["ref"] is not None:
                 raise refuse("an echo train (several refocusing pulses) is not served")
             reps[-1]["ref"] = i
@@ -73,14 +73,13 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
 
     q = np.array([p["q"] for p in periods])
     least = MIN_TURNS / (voxel_mm * 1e-3)
-    for rep in reps[:-1]:
-        total = q[rep["exc"]]
-        if spin_echo:
-            if np.linalg.norm(total) < least:
-                raise refuse("the crusher moment is too small")
-            total = q[rep["ref"]] - total
-        if np.linalg.norm(total) < least:
-            raise refuse("the transverse magnetisation is not spoiled (balanced sequence)")
+    total = q[[rep["exc"] for rep in reps[:-1]]].reshape(-1, 3)
+    if spin_echo:
+        if (np.linalg.norm(total, axis=1) < least).any():
+            raise refuse("the crusher moment is too small")
+        total = q[[rep["ref"] for rep in reps[:-1]]].reshape(-1, 3) - total
+    if (np.linalg.norm(total, axis=1) < least).any():
+        raise refuse("the transverse magnetisation is not spoiled (balanced sequence)")
 
     flip = [periods[rep["exc"]]["flip_deg"] for rep in reps]
     half = [periods[rep["exc"]]["dt_s"] for rep in reps]
@@ -94,24 +93,22 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
     order = [rep["read"][0] for rep in taken]
     first = readouts[order[0]]
     t_s = np.asarray(first["t_s"])
-    lines, phases, excited = [], [], []
+    times = [readouts[r]["t_s"] for r in order]
+    if any(len(t) != len(t_s) for t in times) or not np.allclose(times, t_s, rtol=0.0, atol=1e-10):
+        raise refuse("the readouts differ in sample count or timing")
+    played = np.stack([readouts[r]["q"] for r in order])
+    k = played - (q[[rep["exc"] for rep in taken]][:, None] if spin_echo else 0.0)
+    if np.ptp(k[..., 1:], axis=1).max() > 1e-3:
+        raise refuse("ky or kz changes during a readout (not Cartesian)")
+    phases = []
     for rep, r in zip(taken, order, strict=True):
-        readout = readouts[r]
-        k = np.asarray(readout["q"]) - (q[rep["exc"]] if spin_echo else 0.0)
-        if len(k) != len(t_s) or not np.allclose(readout["t_s"], t_s, rtol=0.0, atol=1e-10):
-            raise refuse("the readouts differ in sample count or timing")
-        if np.ptp(k[:, 1:], axis=0).max() > 1e-3:
-            raise refuse("ky or kz changes during a readout (not Cartesian)")
         exc = periods[rep["exc"]]["phase_rad"]
-        rx = readout["phase_rad"]
+        rx = readouts[r]["phase_rad"]
         if spin_echo:
             turn = 2.0 * periods[rep["ref"]]["phase_rad"] - exc - rx + math.pi
         else:
             turn = exc - rx
-        lines.append(k)
         phases.append(turn)
-        excited.append(rep["exc"])
-    k = np.stack(lines)
     if np.ptp(k[..., 0], axis=0).max() > 1e-3:
         raise refuse("the readouts differ in kx (a reversed or non-Cartesian readout)")
     b = np.array([events[r].b for r in order])
@@ -132,8 +129,8 @@ def _read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dic
         "kx": k[0, :, 0],
         "ky": k[:, 0, 1],
         "kz": k[:, 0, 2],
-        "k": np.concatenate([np.asarray(readouts[r]["q"]) for r in order]),
-        "t_s": np.concatenate([np.asarray(readouts[r]["t_s"]) for r in order]),
+        "k": played.reshape(-1, 3),
+        "t_s": np.concatenate(times),
         "dwell": float(first["dwell_s"]),
         "phase": np.asarray(phases),
         "first": next(i for i, rep in enumerate(reps) if rep["read"]),
@@ -192,7 +189,7 @@ def echo_amplitude(
     if a["spin_echo"]:
         s = s * 0.5 * (1.0 - turn)
     if adc_known and a["b"] > 0:
-        s = s * torch.exp(-a["b"] * maps.adc.double())
+        s = s * torch.exp(-decay_exponent(maps, a["b"], a["b_tensor"]))
     return torch.where(occupied, s, torch.zeros_like(s)).float()
 
 
@@ -211,5 +208,6 @@ def refuse_unsteady(checks: list) -> None:
     if left > MAX_SURVIVAL:
         raise refuse(
             f"{left:.2f} of the transverse magnetisation survives to the next excitation (at "
-            f"most {MAX_SURVIVAL}); ideal_spoiling=True takes the signal as if none did"
+            f"most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True (read_pulseq) takes the signal as "
+            "if none did"
         )

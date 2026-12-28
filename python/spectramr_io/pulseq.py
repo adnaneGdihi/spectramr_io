@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.sequence_blocks import GAMMA_HZ_PER_T
 
 __all__ = ["AdcEvent", "PulseqSequence", "SpinEchoProtocol", "read_pulseq", "write_spin_echo"]
 
@@ -71,21 +72,46 @@ class PulseqSequence:
     n_blocks: int
     duration_s: float
     native: Any = field(repr=False, compare=False)
+    #: What is transverse when an excitation starts is taken as gone.
+    ideal_spoiling: bool = False
 
     def timeline(self) -> list[AdcEvent]:
         """One :class:`AdcEvent` per ADC in play order."""
         return [AdcEvent(**e) for e in self.native.events()]
 
+    def gradients(
+        self, dt_s: float = 1e-5, *, start_s: float = 0.0, duration_s: float | None = None
+    ) -> np.ndarray:
+        """``(n, 3)`` gradients in T/m as designed, at ``start_s + i dt_s`` up to and including
+        ``start_s + duration_s`` (by default the end of the sequence). A sample between two corners
+        of the waveform is on the line between them, one between two samples may miss a corner:
+        ``dt_s`` should divide the file's gradient raster."""
+        if duration_s is None:
+            duration_s = self.duration_s - start_s
+        if not (dt_s > 0 and duration_s >= 0 and duration_s < float("inf")):
+            raise ValueError(f"dt_s must be positive and duration_s >= 0, got {dt_s}, {duration_s}")
+        n = int(duration_s / dt_s + 1e-6) + 1
+        return self.native.gradients(start_s, dt_s, n) / GAMMA_HZ_PER_T
 
-def read_pulseq(source: str | os.PathLike[str] | bytes) -> PulseqSequence:
-    """Read a text ``.seq`` from a path or from its bytes."""
+
+def read_pulseq(
+    source: str | os.PathLike[str] | bytes, *, ideal_spoiling: bool = False
+) -> PulseqSequence:
+    """Read a text ``.seq`` from a path or from its bytes.
+
+    With ``ideal_spoiling`` a play of it takes the transverse magnetisation left at each excitation as
+    gone, as the closed forms do: no scanner does, but a short TR then needs few states. The closed forms, which
+    refuse a sequence that leaves much of it, then serve it.
+    """
+    if not isinstance(ideal_spoiling, bool):
+        raise TypeError(f"ideal_spoiling must be a bool, got {ideal_spoiling!r}")
     if isinstance(source, bytes):
         data = source
     elif isinstance(source, (str, os.PathLike)):
         data = Path(source).read_bytes()
     else:
         raise TypeError(f"source must be a path or bytes, got {type(source).__name__}")
-    seq = _native.pulseq_read(data)
+    seq = _native.pulseq_read(data, ideal_spoiling)
     return PulseqSequence(
         version=seq.version,
         definitions=seq.definitions,
@@ -94,6 +120,7 @@ def read_pulseq(source: str | os.PathLike[str] | bytes) -> PulseqSequence:
         n_blocks=seq.n_blocks,
         duration_s=seq.duration_s,
         native=seq,
+        ideal_spoiling=ideal_spoiling,
     )
 
 

@@ -5,12 +5,13 @@
 use super::{C32, Method, Object, Plan, dephased};
 use crate::core::error::Result;
 use crate::core::scoped_par;
+use crate::kernels::GAMMA_MHZ_T;
 use num_complex::Complex;
 use std::f64::consts::TAU;
 
-/// Off-resonance of cell `i` in Hz: the B0 map plus the chemical shift (42.577 MHz/T).
+/// Off-resonance of cell `i` in Hz: the B0 map plus the chemical shift.
 fn offset_hz(p: &Plan, o: &Object<'_>, i: usize) -> f64 {
-    f64::from(o.b0_hz[i]) + f64::from(o.ppm[i]) * 42.577 * p.g.field_t
+    f64::from(o.b0_hz[i]) + f64::from(o.ppm[i]) * GAMMA_MHZ_T * p.g.field_t
 }
 
 /// Adds the readout sum of object row `y` into `out` `(coil, nx)` (split re/im).

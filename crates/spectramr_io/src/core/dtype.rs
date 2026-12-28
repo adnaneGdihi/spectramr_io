@@ -135,7 +135,7 @@ impl DType {
 // Without the bindings only the tests expand it.
 #[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 macro_rules! for_dtype {
-    (@ty Bool) => { __root::core::dtype::BoolByte };
+    (@ty Bool) => { $crate::core::dtype::BoolByte };
     (@ty I8) => { i8 };
     (@ty U8) => { u8 };
     (@ty I16) => { i16 };
@@ -144,18 +144,17 @@ macro_rules! for_dtype {
     (@ty U32) => { u32 };
     (@ty I64) => { i64 };
     (@ty U64) => { u64 };
-    (@ty F16) => { __root::core::half::F16 };
-    (@ty BF16) => { __root::core::half::BF16 };
+    (@ty F16) => { $crate::core::half::F16 };
+    (@ty BF16) => { $crate::core::half::BF16 };
     (@ty F32) => { f32 };
     (@ty F64) => { f64 };
     (@ty C64) => { ::num_complex::Complex<f32> };
     (@ty C128) => { ::num_complex::Complex<f64> };
     (@ty $v:ident $ty:ty) => { $ty };
     ($dt:expr, $T:ident => $body:expr, [$($v:ident $(as $ty:ty)?),+ $(,)?] $(, else $other:expr)?) => {{
-        use $crate as __root; // codespell:ignore
         match $dt {
-            $(__root::core::dtype::DType::$v => {
-                type $T = __root::core::dtype::for_dtype!(@ty $v $($ty)?);
+            $($crate::core::dtype::DType::$v => {
+                type $T = $crate::core::dtype::for_dtype!(@ty $v $($ty)?);
                 $body
             })+
             $(#[allow(unreachable_patterns)] _ => $other,)?
@@ -177,12 +176,16 @@ mod sealed {
     sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [f64; 2]);
     // The data plane's element types: every bit pattern is a valid value of each.
     sample!(
-        num_complex::Complex<f32>,
-        num_complex::Complex<f64>,
         super::super::half::F16,
         super::super::half::BF16,
         super::BoolByte
     );
+    // Two of `T`, without padding.
+    impl<T: super::Sample> Sealed for num_complex::Complex<T> {}
+    impl<T: super::Sample> super::Sample for num_complex::Complex<T> {}
+    // An element of `N` bytes whatever its dtype, as the byte movers copy it.
+    impl<const N: usize> Sealed for [u8; N] {}
+    impl<const N: usize> super::Sample for [u8; N] {}
 }
 
 /// `bytes` as `n` values of `T`, read-only (the twin of [`cast_mut`]).

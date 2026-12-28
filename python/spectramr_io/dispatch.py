@@ -10,7 +10,8 @@ with no backend (ROCm, XPU, TPU, ...) raises the same way. The chosen backend is
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
@@ -96,6 +97,32 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
             f"({sorted(_BACKENDS)}), and never copies a {dev.type} tensor to the host"
         )
     return dev
+
+
+def by_backend(t: Any, values: Mapping[str, Any]) -> Any:
+    """The entry of ``values`` for the backend of ``t``, such as a measured cost: ``{"cuda": 1000,
+    "cpu": 250}``. A backend without one raises."""
+    kind = device_of(t, op="by_backend").type
+    if kind not in values:
+        raise NotImplementedError(f"no value for the {kind} backend, only for {sorted(values)}")
+    return values[kind]
+
+
+@contextmanager
+def exact_products(t: Any) -> Iterator[None]:
+    """Products of float32 on ``t``'s device as they are, also where a training allows TF32 or
+    autocasts to float16. Both settings are restored."""
+    import torch
+
+    flags, kind = torch.backends.cuda.matmul, t.device.type
+    if not (flags.allow_tf32 or torch._C._is_any_autocast_enabled()):  # one device only from torch 2.4
+        return (yield)  # nothing to switch off: a guard inside another costs next to nothing
+    before, flags.allow_tf32 = flags.allow_tf32, False
+    try:
+        with torch.autocast(kind, enabled=False):
+            yield
+    finally:
+        flags.allow_tf32 = before
 
 
 def normalise(dev: Any) -> Any:

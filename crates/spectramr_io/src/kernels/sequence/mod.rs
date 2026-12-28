@@ -14,8 +14,8 @@
 //!
 //! States whose largest amplitude over the [`graph::REFERENCES`] falls below `min_amplitude` are
 //! dropped. Gradient delay and eddy currents are in the program (`pulseq::Gradients`), rigid motion
-//! in [`Poses`] and a slice profile in the caller's stack of layers. Not modelled: RF pulse
-//! duration, magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow.
+//! in [`Poses`] and a slice profile in the caller's stack of layers. A pulse is one rotation by its
+//! flip angle, or that of [`Spins`] in every cell. Not modelled: relaxation during a pulse, exchange (`kernels/saturation`), perfusion, anisotropic diffusion, flow.
 
 mod amps;
 mod field;
@@ -28,6 +28,7 @@ mod pose;
 mod propagate;
 mod reach;
 mod readout;
+mod spins;
 #[cfg(test)]
 mod tests;
 mod tissue;
@@ -37,6 +38,7 @@ pub use graph::{Graph, Route, SAME_K, Seen, graph, graph_layers, graph_merging};
 pub use layers::{Layer, combinable, play_layers};
 pub use pose::{Pose, Poses, Turns};
 pub use reach::Reach;
+pub use spins::Spins;
 pub use tissue::{Coherence, Table, Tissues, tabulate};
 pub use turned::turned;
 
@@ -173,7 +175,38 @@ pub fn play_posed(
     coils: &[C32],
     threads: usize,
 ) -> Result<Vec<C32>> {
+    play_spins(
+        p,
+        graph,
+        grid,
+        poses,
+        object,
+        t2_prime_ms,
+        warp,
+        coils,
+        None,
+        threads,
+    )
+}
+
+/// [`play_posed`] with the pulses' own rotations, when `spins` gives them.
+#[allow(clippy::too_many_arguments)]
+pub fn play_spins(
+    p: &Program,
+    graph: &Graph,
+    grid: &Grid,
+    poses: &Poses,
+    object: &Object<'_>,
+    t2_prime_ms: Option<&[f32]>,
+    warp: Option<&[f32]>,
+    coils: &[C32],
+    spins: Option<&Spins<'_>>,
+    threads: usize,
+) -> Result<Vec<C32>> {
     poses.check(p)?;
+    if let Some(s) = spins {
+        s.check(p, grid.cells.0 * grid.cells.1)?;
+    }
     let count = poses.count();
     let (h, w) = grid.cells;
     let cells = h * w;
@@ -225,7 +258,7 @@ pub fn play_posed(
                 let rows = y0..(y0 + rows).min(h);
                 let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, warp, rows)?;
                 if !b.is_empty() {
-                    b.run(p, graph, grid, |block, i, phase| {
+                    b.run(p, graph, grid, spins, |block, i, phase| {
                         readout::add(p, graph, grid, block, i, phase, coils, out);
                     });
                 }

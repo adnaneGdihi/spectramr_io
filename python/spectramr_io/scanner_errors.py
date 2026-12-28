@@ -16,23 +16,24 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._kept import Kept
+from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.scanner_gradients import GradientNonlinearity
+from spectramr_io.scanner_line_terms import FieldDrift, active_terms, checked_terms
+from spectramr_io.tissue_maps import fat_cells, total_ppm
 
 __all__ = [
-    "FAT_PPM",
     "SLICE_PROFILES",
     "Motion",
     "ScannerErrors",
+    "as_played",
     "excitations",
     "field_at",
+    "held_at",
     "moved_fields",
     "profile_scales",
 ]
 
 _EXCITATIONS = Kept(8)
-
-#: Cells whose chemical shift is below this are fat to the suppression.
-FAT_PPM = -1.0
 
 
 @dataclass(frozen=True)
@@ -51,20 +52,24 @@ class ScannerErrors:
     ``sum a int dG/dt exp(-(t - t')/tau) dt'``. ``motion`` moves the object between excitations,
     the fields and coils stay with the scanner. ``slice_profile`` is one of ``SLICE_PROFILES``; a
     profile other than uniform is integrated in ``slice_bins`` bins over ``slice_extent`` slice
-    thicknesses. ``fat_suppression`` is the share of the fat signal removed. With eddy currents
+    thicknesses. ``fat_suppression`` is the share of the fat signal removed, or a ``FatPulse``. With eddy currents
     each repetition leaves a slightly different gradient moment; coherences closer than
     ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
-    encoding of each gradient axis (``scanner_gradients``)."""
+    encoding of each gradient axis (``scanner_gradients``). ``eddy_cross``, ``eddy_b0`` and ``field_drift``
+    are those of ``scanner_line_terms``, which ``scan_volume`` serves."""
 
     gradient_delay_us: tuple[float, float, float] = (0.0, 0.0, 0.0)
     eddy: tuple[tuple[float, float], ...] = ()
     motion: Motion | None = None
     slice_profile: str = "uniform"
-    fat_suppression: float = 0.0
+    fat_suppression: float | FatPulse = 0.0
     slice_bins: int = 15
     slice_extent: float = 3.0
     eddy_merge_per_m: float = 0.05
     gradient_nonlinearity: GradientNonlinearity | None = None
+    eddy_cross: tuple[tuple[str, str, float, float], ...] = ()
+    eddy_b0: tuple[tuple[str, float, float], ...] = ()
+    field_drift: FieldDrift | None = None
 
     def __post_init__(self) -> None:
         delay = tuple(float(v) for v in self.gradient_delay_us)
@@ -82,7 +87,8 @@ class ScannerErrors:
         g = self.gradient_nonlinearity
         if g is not None and not isinstance(g, GradientNonlinearity):
             raise TypeError(f"gradient_nonlinearity: expected a GradientNonlinearity, got {g!r}")
-        if not 0.0 <= self.fat_suppression <= 1.0:
+        fat = self.fat_suppression
+        if not isinstance(fat, FatPulse) and not 0.0 <= fat <= 1.0:
             raise ValueError(f"fat_suppression must be in [0, 1], got {self.fat_suppression}")
         if not isinstance(self.slice_bins, int) or self.slice_bins < 1:
             raise ValueError(f"slice_bins must be a positive int, got {self.slice_bins!r}")
@@ -92,6 +98,8 @@ class ScannerErrors:
             raise ValueError(f"eddy_merge_per_m must be in [0.001, 1], got {self.eddy_merge_per_m}")
         object.__setattr__(self, "gradient_delay_us", delay)
         object.__setattr__(self, "eddy", eddy)
+        for name, terms in checked_terms(self).items():
+            object.__setattr__(self, name, terms)
 
     def beyond_scan(self) -> list[str]:
         """The errors a closed-form scan cannot show, by name."""
@@ -107,11 +115,16 @@ class ScannerErrors:
         g = self.gradient_nonlinearity
         if g is not None and not g.linear():
             out.append("gradient_nonlinearity")
-        return out
+        return out + active_terms(self)
+
+    def refuse_line_terms(self) -> None:
+        """Raises on terms that the scan at hand would leave out."""
+        if names := active_terms(self):
+            raise ValueError(f"{', '.join(names)}: served by scan_volume, not by this scan")
 
     def active(self) -> bool:
         """False for an error object that changes nothing."""
-        return bool(self.beyond_scan()) or self.fat_suppression > 0.0
+        return bool(self.beyond_scan()) or self.fat_suppression != 0.0
 
 
 def _pose_table(motion: Motion) -> Any:
@@ -168,20 +181,41 @@ def poses(motion: Motion | None, seq: Any) -> tuple[list[tuple[Any, Any]], list[
     return out, [int(i) for i in index.reshape(-1)]
 
 
+def held_at(scanner: Any, seq: Any, pose: Sequence[float]) -> Any:
+    """``scanner`` for a play of ``seq`` with the object at ``pose``, ``(tx mm, ty mm, rz deg)``,
+    throughout. At rest it is ``scanner`` itself."""
+    import numpy as np
+
+    if not any(pose):
+        return scanner
+    n = excitations(seq)
+    motion = Motion(np.tile([pose[0], pose[1], 0.0], (n, 1)), np.tile([0.0, 0.0, pose[2]], (n, 1)))
+    errors = ScannerErrors() if scanner.errors is None else scanner.errors
+    return replace(scanner, errors=replace(errors, motion=motion))
+
+
 def turns(motion: Motion | None) -> str | None:
     """How ``motion`` turns the object: ``in_plane``, ``any`` or, not at all, None."""
     x, y, z = _pose_table(motion)[:, 3:].any(0) if _moving(motion) else (0, 0, 0)
     return "any" if x or y else "in_plane" if z else None
 
 
-def fat_suppressed(maps: Any, share: float) -> Any:
-    """``maps`` with the proton density of fat cells reduced by ``share``. An ideal spectral
-    saturation: its pulse, its recovery and water it may also touch are not modelled."""
+def as_played(maps: Any, share: float | FatPulse) -> Any:
+    """``maps`` as a scan takes them: the proton density of fat reduced by ``share``, then the field of
+    the tissue added to the chemical shift. The suppression is an ideal spectral one: its pulse, its recovery and
+    water it may also touch are not modelled."""
     import torch
 
-    if share == 0.0:
-        return maps
-    return replace(maps, pd=maps.pd * torch.where(maps.ppm < FAT_PPM, 1.0 - share, 1.0))
+    if isinstance(share, FatPulse):
+        raise ValueError(
+            "a FatPulse is served by scan, play, play_volume and scan_volume, not by this scan; give a "
+            "share as fat_suppression"
+        )
+    if share != 0.0:
+        maps = replace(maps, pd=maps.pd * torch.where(fat_cells(maps), 1.0 - share, 1.0))
+    if getattr(maps, "b0_hz", None) is not None:
+        maps = replace(maps, ppm=total_ppm(maps), b0_hz=None)
+    return maps
 
 
 def _signed(x: Any, on: Any) -> Any:

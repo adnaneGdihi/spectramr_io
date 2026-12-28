@@ -1,60 +1,71 @@
-//! Power-iteration coil sensitivity maps: `coil_sensitivity.estimate_csm_power_iter(kspace, C,
-//! kernel_size, num_iter, seed)` for `(B, C, H, W)` k-space (DC at the centre), batched over the
-//! slices `B`. The device path (`backend::cuda::power_iter`) runs the same steps in the same order.
+//! Coil sensitivity maps by power iteration on the local coil covariance (Walsh, Gmitro and
+//! Marcellin, Magn Reson Med 2000;43:682-690, with white noise) for `(B, C, H, W)` k-space (DC at
+//! the centre), batched over the slices `B`. The device path (`backend::cuda::power_iter`) runs
+//! the same steps in the same order.
 //!
-//! The owner's algorithm, step for step:
-//! 1. `x = ifft2c(kspace)` (`kernels::fft`, the library's one centred FFT).
-//! 2. A start `v0` of shape `(B, 1, H, W, C)` from `torch.randn(..., generator=manual_seed(seed))`
-//!    on the CPU ([`start`], `rng::torch_normal`, bitwise to torch), divided per pixel by its coil
-//!    norm plus `1e-8`.
-//! 3. `num_iter` times: `inner = sum_c conj(x_c) v_c` per pixel; `s` = `inner` box-filtered with
-//!    zero padding, a `k x k` window covering rows and columns `i - k/2 .. i - k/2 + k - 1` (the
-//!    owner's `conv2d(padding=k//2)` trimmed to `H x W`, for even and odd `k`); then
-//!    `v_c = x_c s / (||x s|| + 1e-8)`.
-//! 4. The maps are the last `v`, as `(B, C, H, W)`; `num_iter = 0` returns the start.
+//! With `x = ifft2c(kspace)` the coil images of one slice:
+//! 1. `R(p) = box(x x^H)(p)`: the `C x C` products of each pixel averaged over a `k x k` window
+//!    that covers rows and columns `i - k/2 .. i - k/2 + k - 1`, for even and odd `k`. Outside the
+//!    image the coil images count as zero, so the window shrinks at the border; the divisor stays
+//!    `k^2`, which does not move an eigenvector.
+//! 2. The reference `r`: `REF_STEPS` power steps on the covariance of the whole slice, from the
+//!    first coil that holds at least half the energy of the strongest ([`Slice::of`]). It is the
+//!    slice's dominant virtual coil; equal eigenvalues give a mixture of theirs, not a jump.
+//! 3. `v <- R v / ||R v||`, `num_iter` times from `v = r`. Where `r` is all but orthogonal to the
+//!    window's signal (`||R r|| <= 1e-3 tr R`) the start is the window's strongest coil instead.
+//! 4. The phase of `r^H v` is taken off each pixel, so the maps are as smooth as the sensitivities
+//!    wherever these are not orthogonal to `r`.
 //!
-//! The box is `kernels::conv::correlate1d` (scipy's `correlate1d`, constant 0, weights `1/k`) along
-//! the columns and then the rows of the real and imaginary planes: scipy's centre `k/2` is the
-//! owner's window for both parities. It sums in float64 with float32 intermediates, where the
-//! owner's `conv2d` sums `k^2` float32 products, so the two differ by rounding. The per-pixel steps
-//! sum the coils in order with no fused multiply-add, which the device kernels mirror exactly.
+//! The limit is the eigenvector of `R(p)` with the largest eigenvalue; the remaining error falls by
+//! `lambda_2 / lambda_1` per step. The maps have unit norm over the coils. A pixel whose window
+//! holds no signal at all (`R v = 0`) is zero in every coil. A slice with a non-finite sample is
+//! NaN throughout. The scale of the k-space does not matter: each slice is brought to unit mean
+//! energy by a power of two ([`Slice::of`]).
 //!
-//! The owner fixes no phase: each map carries the per-pixel phase that `num_iter` smoothing steps
-//! leave from the seeded start, so only the same start reproduces it (the draw is bitwise; the
-//! owner on CUDA draws from torch's CUDA generator instead, a different start). Parity: allclose
-//! to the owner on CPU; the gauge-invariant part (`x / |x|` up to `eps`) to rounding.
-//!
-//! Peak memory: `x` (the input's size), the two-plane field `2 B H W` reals, and per thread three
-//! `H W` scratch rows.
+//! `R` takes `C^2` real planes, so it is formed for [`band_rows`] rows of one slice at a time
+//! (`power_iter_band`): the box is `kernels::conv::correlate1d` over the band and its window's
+//! overlap, the same sums whatever the band. No fused multiply-add, which the device kernels
+//! mirror. Peak memory: `x` (the input's size) and per thread `C^2 (rows + k) W` reals.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
-use super::super::kernels::conv::{ExtendMode, correlate1d_threads};
 use super::super::kernels::fft::{Dir, FftReal, fft2c_into};
-use super::super::kernels::math::Real;
-use super::super::rng::torch_normal::TorchRandn;
+use super::super::kernels::linalg::gram::gram_threads;
+use super::super::kernels::linalg::{C64, Planes};
+use super::power_iter_band::{Band, band};
 use num_complex::Complex;
 
-/// The owner's floor in both normalisations (`+ 1e-8`).
-pub const EPS: f64 = 1e-8;
-
-/// The owner's keywords of the same names.
+/// The window's side and the number of power steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerIter {
     pub kernel_size: usize,
     pub num_iter: usize,
 }
 
-/// Checks `(B, C, H, W)` and the settings: every extent at least 1, `kernel_size >= 1`; returns
-/// the element count. The device path takes its checks from here.
+/// Power steps of the reference on the slice's covariance.
+pub const REF_STEPS: usize = 64;
+/// `||R r||^2 / tr(R)^2` at or below which a pixel starts from its strongest coil.
+pub const BLIND: f64 = 1e-6;
+
+/// Checks `(B, C, H, W)` and the settings: every extent, `kernel_size` and `num_iter` at least 1;
+/// returns the element count. The device path takes its checks from here.
 pub fn check(shape: [usize; 4], p: &PowerIter) -> Result<usize> {
-    if shape.contains(&0) {
+    let n = check_shape(shape)?;
+    if p.kernel_size == 0 || p.num_iter == 0 {
         return Err(Error::Value(format!(
-            "power-iteration maps need a non-empty (B, C, H, W) k-space, got {shape:?}"
+            "kernel_size and num_iter must be at least 1, got {} and {}",
+            p.kernel_size, p.num_iter
         )));
     }
-    if p.kernel_size == 0 {
-        return Err(Error::Value("kernel_size must be at least 1".into()));
+    Ok(n)
+}
+
+/// The number of elements of a `(B, C, H, W)` k-space; an empty or overflowing shape is refused.
+pub fn check_shape(shape: [usize; 4]) -> Result<usize> {
+    if shape.contains(&0) {
+        return Err(Error::Value(format!(
+            "coil maps need a non-empty (B, C, H, W) k-space, got {shape:?}"
+        )));
     }
     shape
         .iter()
@@ -62,177 +73,111 @@ pub fn check(shape: [usize; 4], p: &PowerIter) -> Result<usize> {
         .ok_or_else(|| Error::Overflow(format!("k-space {shape:?} overflows")))
 }
 
-/// The owner's normalised start `v0` for `(B, C, H, W)`, laid out `(B, H, W, C)` as it is drawn.
-pub fn start<T: Real + TorchRandn>(seed: u64, [b, c, h, w]: [usize; 4]) -> Result<Vec<Complex<T>>> {
-    check(
-        [b, c, h, w],
-        &PowerIter {
-            kernel_size: 1,
-            num_iter: 0,
-        },
-    )?;
-    let d = T::randn_complex(seed, b * c * h * w)?;
-    let eps = T::from_f64(EPS);
-    let mut v: Vec<Complex<T>> = d
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|z| Complex::new(z[0], z[1]))
-        .collect();
-    for px in v.chunks_exact_mut(c) {
-        let n2 = px
-            .iter()
-            .fold(T::ZERO, |a, z| a + (z.re * z.re + z.im * z.im));
-        let den = n2.sqrt() + eps;
-        px.iter_mut()
-            .for_each(|z| *z = Complex::new(z.re / den, z.im / den));
-    }
-    Ok(v)
+/// The image rows whose windows reach into `rows`: `rows` widened by the window, within `0..h`.
+pub fn reach(rows: &std::ops::Range<usize>, h: usize, k: usize) -> std::ops::Range<usize> {
+    rows.start.saturating_sub(k / 2)..h.min(rows.end + (k - k / 2 - 1))
 }
 
-/// `x_c s` of one pixel and coil, as the device computes it.
-#[inline(always)]
-fn times<T: Real>(x: Complex<T>, sr: T, si: T) -> (T, T) {
-    (x.re * sr - x.im * si, x.re * si + x.im * sr)
+/// Rows per band on the host.
+fn band_rows(c: usize) -> usize {
+    if c <= 32 { 32 } else { 8 }
 }
 
-/// One slice's per-pixel denominators `||x s|| + eps` into `den`.
-fn denominators<T: Real>(x: &[Complex<T>], sr: &[T], si: &[T], den: &mut [T]) {
-    den.fill(T::ZERO);
-    for xc in x.chunks_exact(den.len()) {
-        for p in 0..den.len() {
-            let (vr, vi) = times(xc[p], sr[p], si[p]);
-            den[p] = den[p] + (vr * vr + vi * vi);
+/// What a slice's covariance gives all its pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slice {
+    /// The unit reference `r`; its coil `j` of the start is real and not negative.
+    pub reference: Vec<C64>,
+    /// The power of two that brings the mean energy per pixel to `[1, 4)`; 1 without signal.
+    pub scale: f64,
+}
+
+impl Slice {
+    /// From the row-major `C x C` covariance `g`, `sum_p x x^H / (H W)`.
+    pub fn of(g: &[C64], c: usize) -> Slice {
+        let diag = |i: usize| g[i * c + i].re;
+        let trace = (0..c).fold(0.0, |a, i| a + diag(i));
+        if !trace.is_finite() {
+            let nan = C64::new(f64::NAN, f64::NAN);
+            return Slice {
+                reference: vec![nan; c],
+                scale: f64::NAN,
+            };
         }
-    }
-    let eps = T::from_f64(EPS);
-    den.iter_mut().for_each(|d| *d = d.sqrt() + eps);
-}
-
-/// One slice: `inner = sum_c conj(x_c) v_c` with `v_c = x_c s / den`, written over `s` in place.
-fn step<T: Real>(x: &[Complex<T>], sr: &mut [T], si: &mut [T], scratch: &mut [T]) {
-    let hw = sr.len();
-    let (den, rest) = scratch.split_at_mut(hw);
-    let (ar, ai) = rest.split_at_mut(hw);
-    denominators(x, sr, si, den);
-    ar.fill(T::ZERO);
-    ai.fill(T::ZERO);
-    for xc in x.chunks_exact(hw) {
-        for p in 0..hw {
-            let z = xc[p];
-            let (vr, vi) = times(z, sr[p], si[p]);
-            let (ur, ui) = (vr / den[p], vi / den[p]);
-            ar[p] = ar[p] + (z.re * ur + z.im * ui);
-            ai[p] = ai[p] + (z.re * ui - z.im * ur);
+        let most = (0..c).fold(0.0, |a: f64, i| if diag(i) > a { diag(i) } else { a });
+        let first = (0..c).find(|&i| diag(i) >= 0.5 * most).unwrap_or(0);
+        let mut r = vec![C64::default(); c];
+        r[first] = C64::new(1.0, 0.0);
+        if trace <= 0.0 {
+            return Slice {
+                reference: r,
+                scale: 1.0,
+            };
         }
-    }
-    sr.copy_from_slice(ar);
-    si.copy_from_slice(ai);
-}
-
-/// One slice's maps `v_c = x_c s / den` into `out` `(C, H, W)`.
-fn finish<T: Real>(x: &[Complex<T>], sr: &[T], si: &[T], out: &mut [Complex<T>], den: &mut [T]) {
-    denominators(x, sr, si, den);
-    for (xc, oc) in x.chunks_exact(sr.len()).zip(out.chunks_exact_mut(sr.len())) {
-        for p in 0..sr.len() {
-            let (vr, vi) = times(xc[p], sr[p], si[p]);
-            oc[p] = Complex::new(vr / den[p], vi / den[p]);
+        for _ in 0..REF_STEPS {
+            let w: Vec<C64> = g
+                .chunks_exact(c)
+                .map(|row| {
+                    row.iter()
+                        .zip(&r)
+                        .fold(C64::default(), |a, (m, v)| a + m * v)
+                })
+                .collect();
+            let n = w.iter().fold(0.0, |a, z| a + (z.re * z.re + z.im * z.im));
+            let inv = 1.0 / n.sqrt();
+            r.iter_mut()
+                .zip(&w)
+                .for_each(|(o, z)| *o = C64::new(z.re * inv, z.im * inv));
+        }
+        let half = (trace.log2().floor() as i32).div_euclid(2);
+        Slice {
+            reference: r,
+            scale: 2f64.powi(-half.clamp(-126, 126)),
         }
     }
 }
 
-/// One slice's first `inner = sum_c conj(x_c) v0_c`, `v0` laid out `(H, W, C)`.
-fn first<T: Real>(x: &[Complex<T>], v0: &[Complex<T>], sr: &mut [T], si: &mut [T]) {
-    let (hw, c) = (sr.len(), v0.len() / sr.len());
-    sr.fill(T::ZERO);
-    si.fill(T::ZERO);
-    for (ci, xc) in x.chunks_exact(hw).enumerate() {
-        for p in 0..hw {
-            let (z, v) = (xc[p], v0[p * c + ci]);
-            sr[p] = sr[p] + (z.re * v.re + z.im * v.im);
-            si[p] = si[p] + (z.re * v.im - z.im * v.re);
-        }
-    }
-}
-
-type Slice<'a, T> = (usize, &'a mut [T], &'a mut [T]);
-
-/// `f(b, re_b, im_b)` over the slices of the two-plane field on `t` threads.
-fn per_slice<T: Real>(
-    field: &mut [T],
-    hw: usize,
-    t: usize,
-    f: impl Fn(Slice<'_, T>) -> Result<()> + Sync,
-) -> Result<()> {
-    let (re, im) = field.split_at_mut(field.len() / 2);
-    let items: Vec<Slice<'_, T>> = re
-        .chunks_exact_mut(hw)
-        .zip(im.chunks_exact_mut(hw))
-        .enumerate()
-        .map(|(b, (r, i))| (b, r, i))
-        .collect();
-    scoped_par::try_for_each_owned(items, t, f)
-}
-
-/// The maps of `kspace` `(B, C, H, W)` into `out` (same shape) from the start `v0` `(B, H, W, C)`
-/// ([`start`]) on `threads`. Bitwise independent of the thread count.
+/// The maps of `kspace` `(B, C, H, W)` into `out` (same shape) on `threads`. Bitwise independent
+/// of the thread count.
 pub fn power_iter_threads<T: FftReal>(
     kspace: &[Complex<T>],
     shape: [usize; 4],
-    v0: &[Complex<T>],
     p: &PowerIter,
     out: &mut [Complex<T>],
     threads: usize,
 ) -> Result<()> {
     let n = check(shape, p)?;
     let [b, c, h, w] = shape;
-    let hw = h * w;
-    if kspace.len() != n || v0.len() != n || out.len() != n {
+    let (hw, slab) = (h * w, c * h * w);
+    if kspace.len() != n || out.len() != n {
         return Err(Error::Value(format!(
-            "kspace, start and maps must hold {n} elements for {shape:?}, got {}, {} and {}",
+            "kspace and maps must hold {n} elements for {shape:?}, got {} and {}",
             kspace.len(),
-            v0.len(),
             out.len()
         )));
-    }
-    if p.num_iter == 0 {
-        for (vb, ob) in v0.chunks_exact(c * hw).zip(out.chunks_exact_mut(c * hw)) {
-            for (px, z) in vb.chunks_exact(c).enumerate() {
-                (0..c).for_each(|ci| ob[ci * hw + px] = z[ci]);
-            }
-        }
-        return Ok(());
     }
     let t = scoped_par::threads_for(n * std::mem::size_of::<Complex<T>>(), threads);
     let mut x = vec![Complex::new(T::ZERO, T::ZERO); n];
     fft2c_into(kspace, &mut x, (h, w, 1), Dir::Inverse, t)?;
-    let mut field = vec![T::ZERO; 2 * b * hw];
-    let slab = c * hw;
-    per_slice(&mut field, hw, t, |(bi, sr, si)| {
-        first(&x[bi * slab..][..slab], &v0[bi * slab..][..slab], sr, si);
-        Ok(())
-    })?;
-    let weights = vec![1.0 / p.kernel_size as f64; p.kernel_size];
-    let planes = [2 * b, h, w];
-    for it in 0..p.num_iter {
-        for axis in [2, 1] {
-            let zero = ExtendMode::Constant(0.0);
-            correlate1d_threads(None, &mut field, &planes, axis, &weights, zero, t)?;
-        }
-        if it + 1 < p.num_iter {
-            per_slice(&mut field, hw, t, |(bi, sr, si)| {
-                let mut scratch = vec![T::ZERO; 3 * hw];
-                step(&x[bi * slab..][..slab], sr, si, &mut scratch);
-                Ok(())
-            })?;
+    let mut g = vec![C64::default(); b * c * c];
+    let planes = Planes::Complex(&x);
+    gram_threads(planes, (b, c, hw), 0..hw, None, false, &mut g, t)?;
+    let slices: Vec<Slice> = g.chunks_exact(c * c).map(|m| Slice::of(m, c)).collect();
+    let rows = band_rows(c);
+    let mut bands = Vec::with_capacity(b * h.div_ceil(rows));
+    for (bi, maps) in out.chunks_exact_mut(slab).enumerate() {
+        let mut coils: Vec<_> = maps
+            .chunks_exact_mut(hw)
+            .map(|m| m.chunks_mut(rows * w))
+            .collect();
+        for lo in (0..h).step_by(rows) {
+            bands.push(Band {
+                x: &x[bi * slab..][..slab],
+                slice: &slices[bi],
+                rows: lo..h.min(lo + rows),
+                maps: coils.iter_mut().filter_map(Iterator::next).collect(),
+            });
         }
     }
-    let (re, im) = field.split_at(b * hw);
-    let items: Vec<(usize, &mut [Complex<T>])> = out.chunks_exact_mut(slab).enumerate().collect();
-    scoped_par::try_for_each_owned(items, t, |(bi, ob)| {
-        let mut den = vec![T::ZERO; hw];
-        let (sr, si) = (&re[bi * hw..][..hw], &im[bi * hw..][..hw]);
-        finish(&x[bi * slab..][..slab], sr, si, ob, &mut den);
-        Ok::<(), Error>(())
-    })
+    scoped_par::try_for_each_owned(bands, t, |b| band(b, [c, h, w], p))
 }

@@ -5,162 +5,68 @@
 use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
-use crate::kernels::sequence::{Graph, Grid, Layer, Poses, Route, combinable};
+use crate::kernels::sequence::{Graph, Grid, Layer, Poses, combinable};
 use crate::pulseq::Program;
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::TAU;
+
+mod direct;
+mod lines;
+mod steps;
+mod tables;
+mod waves;
+pub use steps::Steps;
+pub use tables::{Tables, tables};
 
 pub(crate) static MODULE: Module = Module {
     name: "sequence.cu",
-    source: concat!(include_str!("runtime/rng.cu"), include_str!("sequence.cu")),
+    source: concat!(
+        include_str!("runtime/rng.cu"),
+        include_str!("sequence.cu"),
+        include_str!("sequence/step.cu"),
+        include_str!("sequence/lines.cu")
+    ),
     kernels: &[
         "sq_check",
+        "sq_start",
         "sq_pose",
         "sq_coef",
+        "sq_spin",
+        "sq_relax",
         "sq_see",
+        "sq_see_spun",
         "sq_cycles",
         "sq_step",
+        "sq_step_spun",
         "sq_readout",
         "sq_sum",
+        "sq_line",
+        "sq_basis",
+        "sq_put",
         "sq_noise",
     ],
 };
 
 const BLOCK: u32 = 256;
-/// `COIL_GROUP` of `sequence.cu`.
-const COIL_GROUP: usize = 8;
-/// Bound on the row sums held at once, in complex128 values (64 MB).
-const MAX_ROWS: usize = 1 << 22;
 
-/// Samples one readout launch takes. `rows` holds this times the coils and the object rows.
-fn samples_per_launch(p: &Program, grid: &Grid, n_coils: usize) -> usize {
-    let longest = p.readouts.iter().flat_map(|r| &r.segments);
-    let longest = longest.map(|s| s.end - s.first).max().unwrap_or(1);
-    longest.min(MAX_ROWS / (n_coils * grid.cells.0)).max(1)
-}
-
-/// The length of [`Buffers::rows`], in complex128 values.
-pub fn rows_len(p: &Program, grid: &Grid, n_coils: usize) -> usize {
-    samples_per_launch(p, grid, n_coils) * n_coils * grid.cells.0
-}
-
-/// The routes of one period as `sq_step` reads them, with their diffusion weightings: first the
-/// slots of the `states` next states that no route writes (`src` -1), then the routes, `from`
-/// flagged with 4 where an earlier route has written the slot.
-fn steps(routes: &[Route]) -> (Vec<[i32; 4]>, Vec<f32>, Vec<[f32; 6]>) {
-    let mut written = vec![false; 3 * next_states(routes)];
-    let slot = |r: &Route| 3 * r.dst as usize + r.to as usize;
-    let routed: Vec<[i32; 4]> = routes
-        .iter()
-        .map(|r| {
-            let add = std::mem::replace(&mut written[slot(r)], true);
-            [
-                r.src as i32,
-                i32::from(r.from) | (i32::from(add) << 2),
-                r.dst as i32,
-                r.to.into(),
-            ]
-        })
-        .collect();
-    let empty = written.iter().enumerate().filter(|(_, w)| !**w);
-    let mut out: Vec<[i32; 4]> = empty
-        .map(|(i, _)| [-1, 0, (i / 3) as i32, (i % 3) as i32])
-        .collect();
-    let mut weight = vec![0.0; out.len()];
-    let mut tensor = vec![[0.0; 6]; out.len()];
-    out.extend(routed);
-    weight.extend(routes.iter().map(|r| r.b));
-    tensor.extend(routes.iter().map(|r| r.bt));
-    (out, weight, tensor)
-}
-
-fn next_states(routes: &[Route]) -> usize {
-    routes.iter().map(|r| r.dst as usize + 1).max().unwrap_or(1)
-}
-
-/// The rows of the route table of [`tables`].
-pub fn route_rows(g: &Graph) -> usize {
-    g.routes.iter().map(|r| steps(r).0.len()).sum()
-}
-
-/// The host tables the kernels read.
-pub struct Tables {
-    /// `[seconds, gx, gy, gz]` of every period, in play order.
-    pub nodes: Vec<f64>,
-    /// `[src, from, dst, to]` of every period, and its diffusion weighting.
-    pub routes: Vec<i32>,
-    pub route_b: Vec<f32>,
-    /// The tensor of every route's weighting, `[xx, yy, zz, xy, xz, yz]`.
-    pub route_bt: Vec<f32>,
-    /// `[kx, ky, kz, weight, t]` per sample of every coherence a readout sees.
-    pub samples: Vec<f64>,
-    pub place: Vec<f64>,
-    /// `[kx, ky, kz, tau]` of the states of every period.
-    pub keys: Vec<f64>,
-    /// `[R row by row, d]` of every pose; one zero pose stands for a still object.
-    pub poses: Vec<f64>,
-}
-
-pub fn tables(p: &Program, g: &Graph, grid: &Grid, poses: &Poses) -> Tables {
-    let (mut routes, mut route_b, mut route_bt) = (Vec::new(), Vec::new(), Vec::new());
-    for period in &g.routes {
-        let (r, b, t) = steps(period);
-        routes.extend(r.into_iter().flatten());
-        route_b.extend(b);
-        route_bt.extend(t.into_iter().flatten());
-    }
-    let mut samples = Vec::new();
-    for (r, seen) in p.readouts.iter().zip(&g.seen) {
-        let pose = poses
-            .of(&p.periods[r.period])
-            .and_then(|i| poses.current(i));
-        for s in seen {
-            for (q, t) in r.q.iter().zip(&r.t_s) {
-                let k: [f64; 3] = std::array::from_fn(|a| s.k[a] + q[a]);
-                let q = pose.map_or(*q, |p| p.turned(*q));
-                let own = std::array::from_fn(|a| s.own[a] + q[a]);
-                samples.extend([k[0], k[1], k[2], grid.response(own), *t]);
-            }
-        }
-    }
-    let (ny, nx) = grid.matrix;
-    Tables {
-        nodes: p
-            .periods
-            .iter()
-            .flat_map(|p| p.nodes.iter().flatten().copied())
-            .collect(),
-        routes,
-        route_b,
-        route_bt,
-        samples,
-        keys: g.keys.iter().flatten().flatten().copied().collect(),
-        poses: if poses.poses.is_empty() {
-            vec![0.0; 12]
-        } else {
-            poses
-                .poses
-                .iter()
-                .flat_map(|p| p.rot.iter().flatten().chain(&p.d).copied())
-                .collect()
-        },
-        place: vec![
-            grid.cells.1 as f64,
-            ny as f64,
-            nx as f64,
-            (grid.cells.0 / ny) as f64,
-            grid.fov_mm.0 * 1e-3,
-            grid.fov_mm.1 * 1e-3,
-            grid.offset_mm * 1e-3,
-            grid.field_t,
-            grid.concomitant.map_or(3.0, |a| a as usize as f64),
-        ],
+/// Bytes of the workspace a play needs, for the matrix products or the `direct` sum.
+pub fn work_bytes(
+    p: &Program,
+    g: &Graph,
+    grid: &Grid,
+    n_coils: usize,
+    occupied: usize,
+    direct: bool,
+) -> usize {
+    match direct {
+        true => direct::work_bytes(p, grid, n_coils),
+        false => lines::work_bytes(p, g, n_coils, occupied),
     }
 }
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
-/// scratch and output buffers `amp`, `next` `(held, 3, cell)`, `cycles` `(cell,)`, `coef` float4
-/// `(cell,)`, `seen` complex64 `(cell,)`, `rows`
-/// ([`rows_len`]).
+/// scratch and output buffers: `at` int32 `(occupied,)`, the cells that hold something, in order;
+/// `amp`, `next` `(held, 3, evolved)`, `cycles` `(cell,)`, `coef` float4 `(layers + 1, evolved)`,
+/// the last row for the relaxation, `work` ([`work_bytes`]).
 #[derive(Clone, Copy)]
 pub struct Buffers {
     pub maps: [u64; 7],
@@ -168,40 +74,98 @@ pub struct Buffers {
     /// `(3, cell)` float32 intravoxel spread, Hz; 0 for none.
     pub spread: u64,
     pub coils: u64,
+    /// `(kind, 2, cell)` complex64, the table of `kernels::sequence::Spins`; 0 for flip angles.
+    pub spins: u64,
     pub nodes: u64,
     pub routes: u64,
     pub route_b: u64,
     pub route_bt: u64,
+    pub chunks: u64,
     /// `(pose, 9, cell)` float32 of a nonlinear gradient, 0 for none.
     pub warp: u64,
     pub samples: u64,
     pub place: u64,
     pub keys: u64,
     pub poses: u64,
+    pub at: u64,
+    pub occupied: usize,
+    /// The cells whose amplitudes are followed, int32 `(evolved,)`: `at` itself, or one for each set of
+    /// equal T1, T2, ADC and B1. `of` int32 `(occupied,)` then names the one a cell evolves as, else 0.
+    pub rep: u64,
+    pub evolved: usize,
+    pub of: u64,
     pub amp: u64,
     pub next: u64,
     pub cycles: u64,
     pub coef: u64,
-    pub seen: u64,
-    pub rows: u64,
+    pub work: u64,
     pub status: u64,
     pub out: u64,
 }
 
+/// What every launch of a pass shares.
+struct Frame<'a> {
+    l: &'a Launch,
+    device: i32,
+    p: &'a Program,
+    grid: &'a Grid,
+    motion: &'a Poses,
+    n_coils: usize,
+    /// Half the distance (m) of two mirrored layers that are summed with the readouts, or 0.
+    mirror: f64,
+    b: Buffers,
+}
+
+impl Frame<'_> {
+    fn cells(&self) -> usize {
+        self.grid.cells.0 * self.grid.cells.1
+    }
+
+    /// The table of pose `i`, 0 for a still object.
+    fn pose(&self, i: usize) -> Arg {
+        Arg::P(match self.motion.poses.is_empty() {
+            true => 0,
+            false => self.b.poses + (i * 96) as u64,
+        })
+    }
+
+    fn warp(&self, i: usize) -> Arg {
+        Arg::P(match self.b.warp {
+            0 => 0,
+            base => base + (i * 9 * self.cells() * 4) as u64,
+        })
+    }
+
+    /// Block `i` of a map of `size` bytes a cell: b0, b1 and the coils hold one per pose.
+    fn block(&self, base: u64, i: usize, size: usize) -> Arg {
+        Arg::P(base + (i * self.cells() * size) as u64)
+    }
+
+    fn samples(&self, row: usize) -> Arg {
+        Arg::P(self.b.samples + (row * 40) as u64)
+    }
+}
+
 /// The layers one pass carries through the program: `combine`d ahead of the readouts, or a single
 /// one whose mirrored pair is summed with the readouts.
+#[derive(Clone, Copy)]
 struct Pass<'a> {
     layers: &'a [Layer],
     combine: bool,
+    direct: bool,
+    /// The kind of pulse of every period in `Buffers::spins`, which it is read for alone.
+    spin_of: &'a [usize],
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
 /// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`. `taken`
-/// names the readouts to sample, all by default; the samples of the others stay 0.
+/// names the readouts to sample, all by default; the samples of the others stay 0. `direct` sums the
+/// cells for every sample.
 #[allow(clippy::too_many_arguments)]
 pub fn play(
     p: &Program,
     g: &Graph,
+    steps: &Steps,
     grid: &Grid,
     motion: &Poses,
     layers: &[Layer],
@@ -209,6 +173,8 @@ pub fn play(
     n_coils: usize,
     capacity: usize,
     taken: Option<&[bool]>,
+    direct: bool,
+    spin_of: &[usize],
     b: Buffers,
 ) -> Result<()> {
     if layers.is_empty() {
@@ -219,16 +185,20 @@ pub fn play(
         let pass = Pass {
             layers: &own,
             combine: false,
+            direct,
+            spin_of,
         };
-        return run(p, g, grid, motion, frame, n_coils, pass, taken, b);
+        return run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b);
     }
     let combine = combinable(p, grid);
     for chunk in layers.chunks(if combine { capacity.max(1) } else { 1 }) {
         let pass = Pass {
             layers: chunk,
             combine,
+            direct,
+            spin_of,
         };
-        run(p, g, grid, motion, frame, n_coils, pass, taken, b)?;
+        run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b)?;
     }
     Ok(())
 }
@@ -237,6 +207,7 @@ pub fn play(
 fn run(
     p: &Program,
     g: &Graph,
+    steps: &Steps,
     grid: &Grid,
     motion: &Poses,
     (device, stream): (i32, u64),
@@ -251,42 +222,45 @@ fn run(
     let [t1, t2, pd, adc, ppm, b0, b1] = b.maps.map(Arg::P);
     // Every layer has its amplitudes; a step writes into the spare set, which then changes
     // places with the layer's.
-    let size = 3 * cells * g.held * 8;
+    let n = b.evolved;
+    let (per_evolved, at) = (grid_checked(n)?, Arg::P(b.rep));
+    let size = 3 * n * g.held * 8;
     let mut amps: Vec<u64> = (0..pass.layers.len())
         .map(|k| b.amp + (k * size) as u64)
         .collect();
     let mut spare = b.next;
-    let coef = |k: usize| Arg::P(b.coef + (k * cells * 16) as u64);
+    let coef = |k: usize| Arg::P(b.coef + (k * n * 16) as u64);
+    let relax = coef(pass.layers.len());
     let mirror = match pass.combine {
         true => 0.0,
         false => pass.layers[0].mirror_mm * 1e-3,
     };
-    for &amp in &amps {
-        let mut a = [
-            t1,
-            t2,
-            pd,
-            adc,
-            ppm,
-            b0,
-            b1,
-            Arg::P(b.t2_prime),
-            Arg::P(amp),
-            Arg::P(b.status),
-            u(cells),
-        ];
-        l.run("sq_check", per_cell, BLOCK, &mut a)?;
+    let (t2_prime, status) = (Arg::P(b.t2_prime), Arg::P(b.status));
+    let mut a = [t1, t2, pd, adc, ppm, b0, b1, t2_prime, status, u(cells)];
+    l.run("sq_check", per_cell, BLOCK, &mut a)?;
+    if n == 0 {
+        return Ok(());
     }
-    // The pose table's address, 0 for a still object; b0, b1 and coils hold a block per pose.
-    let table = |i: usize| match motion.poses.is_empty() {
-        true => 0,
-        false => b.poses + (i * 96) as u64,
+    for &amp in &amps {
+        l.run("sq_start", per_evolved, BLOCK, &mut [Arg::P(amp), u(n)])?;
+    }
+    let f = Frame {
+        l: &l,
+        device,
+        p,
+        grid,
+        motion,
+        n_coils,
+        mirror,
+        b,
     };
-    let warp = |i: usize| match b.warp {
-        0 => Arg::P(0),
-        base => Arg::P(base + (i * 9 * cells * 4) as u64),
+    let mut sums = match pass.direct {
+        true => {
+            l.zero(b.work, cells * 8)?;
+            None
+        }
+        false => Some(lines::Sums::new(&f, g, taken)?),
     };
-    let block = |base: u64, i: usize, size: usize| Arg::P(base + (i * cells * size) as u64);
     let cycles = |first: usize, end: usize, reset: bool, pose: usize| -> Result<()> {
         if grid.concomitant.is_none() && !reset {
             return Ok(());
@@ -300,48 +274,73 @@ fn run(
             u(end),
             Arg::U(u32::from(reset)),
             Arg::P(b.place),
-            Arg::P(table(pose)),
+            f.pose(pose),
         ];
         l.run("sq_cycles", per_cell, BLOCK, &mut a)
     };
-    let (mut node, mut route, mut sample, mut first) = (0, 0, 0, 0);
-    let step = samples_per_launch(p, grid, n_coils);
+    // The flip angles and pose `coef` holds, and the time and pose of `relax`: a train of equal
+    // periods computes them once.
+    let mut turned: Vec<Option<(u64, usize)>> = vec![None; pass.layers.len()];
+    let (see, step) = match b.spins {
+        0 => ("sq_see", "sq_step"),
+        _ => ("sq_see_spun", "sq_step_spun"),
+    };
+    let mut relaxed = None;
+    let (mut node, mut sample, mut first) = (0, 0, 0);
     let mut pose = p.periods.first().and_then(|p| motion.of(p)).unwrap_or(0);
     let mut key = 0;
-    let periods = p.periods.iter().zip(&g.routes).zip(&g.keys);
-    for (index, ((period, routes), keys)) in periods.enumerate() {
+    let periods = p.periods.iter().zip(&g.keys);
+    for (index, (period, keys)) in periods.enumerate() {
         let next_pose = motion.of(period).unwrap_or(0);
         if next_pose != pose {
             for &amp in &amps {
                 let mut a = [
                     Arg::P(amp),
-                    pd,
-                    block(b.maps[5], pose, 4),
-                    block(b.maps[5], next_pose, 4),
+                    at,
+                    u(n),
+                    f.block(b.maps[5], pose, 4),
+                    f.block(b.maps[5], next_pose, 4),
                     Arg::P(b.keys + (key * 32) as u64),
                     u(cells),
                     u(keys.len()),
-                    Arg::P(table(pose)),
-                    Arg::P(table(next_pose)),
+                    f.pose(pose),
+                    f.pose(next_pose),
                     Arg::P(b.place),
-                    warp(pose),
-                    warp(next_pose),
+                    f.warp(pose),
+                    f.warp(next_pose),
                 ];
-                l.run("sq_pose", per_cell, BLOCK, &mut a)?;
+                l.run("sq_pose", per_evolved, BLOCK, &mut a)?;
             }
             pose = next_pose;
         }
         key += keys.len();
-        for (k, layer) in pass.layers.iter().enumerate() {
-            let mut a = [
-                coef(k),
-                block(b.maps[6], pose, 4),
-                u(cells),
-                Arg::D(period.flip_deg * layer.flips[index]),
-            ];
-            l.run("sq_coef", per_cell, BLOCK, &mut a)?;
+        if b.spins != 0 {
+            let (kind, phase) = (pass.spin_of[index], period.phase_rad);
+            if turned[0].replace((phase.to_bits(), kind)) != Some((phase.to_bits(), kind)) {
+                let mut a = [
+                    coef(0),
+                    f.block(b.spins, 2 * kind, 8),
+                    at,
+                    u(n),
+                    u(cells),
+                    Arg::D(phase),
+                ];
+                l.run("sq_spin", per_evolved, BLOCK, &mut a)?;
+            }
         }
-        cycles(0, 0, true, pose)?;
+        let flipped = pass.layers.iter().filter(|_| b.spins == 0);
+        for (k, layer) in flipped.enumerate() {
+            let flip = period.flip_deg * layer.flips[index];
+            if turned[k].replace((flip.to_bits(), pose)) == Some((flip.to_bits(), pose)) {
+                continue;
+            }
+            let b1 = f.block(b.maps[6], pose, 4);
+            let mut a = [coef(k), b1, at, u(n), Arg::D(flip)];
+            l.run("sq_coef", per_evolved, BLOCK, &mut a)?;
+        }
+        if index == 0 || grid.concomitant.is_some() {
+            cycles(0, 0, true, pose)?;
+        }
         let mut done = 0;
         for i in period.readouts.clone() {
             let r = &p.readouts[i];
@@ -353,6 +352,11 @@ fn run(
                     continue;
                 }
                 for (j, seen) in g.seen[i].iter().enumerate() {
+                    // The lines hold the occupied cells, the direct sum reads all of them.
+                    let (seen_at, cell_of) = match &sums {
+                        Some(sums) => (sums.next(), Arg::P(0)),
+                        None => (Arg::P(b.work), Arg::P(b.at)),
+                    };
                     let kz = seen.k[2] + r.q.first().map_or(0.0, |q| q[2]);
                     for (k, (layer, &amp)) in pass.layers.iter().zip(&amps).enumerate() {
                         let half = layer.mirror_mm * 1e-3;
@@ -362,70 +366,26 @@ fn run(
                         };
                         let mut a = [
                             Arg::P(amp),
-                            Arg::P(b.seen),
+                            seen_at,
                             coef(k),
-                            pd,
-                            u(cells),
+                            cell_of,
+                            Arg::P(b.of),
+                            u(b.occupied),
+                            u(n),
                             u(seen.state as usize),
                             u(seen.from as usize),
                             Arg::D(period.phase_rad),
                             Arg::F(share as f32),
                             Arg::U(u32::from(k > 0)),
                         ];
-                        l.run("sq_see", per_cell, BLOCK, &mut a)?;
+                        l.run(see, grid_checked(b.occupied)?, BLOCK, &mut a)?;
                     }
-                    let k = Arg::P(b.samples + ((sample + j * ns) * 40) as u64);
-                    for from in (s.first..s.end).step_by(step) {
-                        let count = step.min(s.end - from);
-                        let mut a = [
-                            Arg::P(b.seen),
-                            t2,
-                            pd,
-                            adc,
-                            ppm,
-                            block(b.maps[5], pose, 4),
-                            Arg::P(b.t2_prime),
-                            Arg::P(b.cycles),
-                            block(b.coils, pose * n_coils, 8),
-                            k,
-                            Arg::P(b.rows),
-                            u(cells),
-                            u(n_coils),
-                            u(from),
-                            u(count),
-                            Arg::D(seen.tau),
-                            Arg::D(seen.b),
-                            Arg::D(s.mid_s),
-                            Arg::D(s.grad[0]),
-                            Arg::D(s.grad[1]),
-                            Arg::D(s.grad[2]),
-                            Arg::D(FRAC_PI_2 - r.phase_rad),
-                            Arg::P(b.place),
-                            Arg::P(table(pose)),
-                            warp(pose),
-                            Arg::D(seen.bt[0]),
-                            Arg::D(seen.bt[1]),
-                            Arg::D(seen.bt[2]),
-                            Arg::D(seen.bt[3]),
-                            Arg::D(seen.bt[4]),
-                            Arg::D(seen.bt[5]),
-                            Arg::P(b.spread),
-                        ];
-                        let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
-                        l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;
-                        let mut a = [
-                            Arg::P(b.rows),
-                            k,
-                            Arg::P(b.out + (first * 8) as u64),
-                            u(grid.cells.0),
-                            u(n_coils),
-                            u(p.samples()),
-                            u(from),
-                            u(count),
-                            Arg::D(grid.scale()),
-                            Arg::D(mirror),
-                        ];
-                        l.run("sq_sum", grid_checked(n_coils * count)?, BLOCK, &mut a)?;
+                    match &mut sums {
+                        Some(sums) => sums.written()?,
+                        None => {
+                            let row = sample + j * ns;
+                            direct::add(&f, (r, s, seen), pose, (row, first))?;
+                        }
                     }
                 }
             }
@@ -434,31 +394,34 @@ fn run(
         }
         cycles(node + done, node + period.nodes.len(), false, pose)?;
         node += period.nodes.len();
-        let rows = steps(routes).0.len();
+        let dt = period.dt_s;
+        if grid.concomitant.is_some() || relaxed.replace(dt.to_bits()) != Some(dt.to_bits()) {
+            let mut a = [relax, t1, t2, Arg::P(b.cycles), at, u(n), Arg::D(dt)];
+            l.run("sq_relax", per_evolved, BLOCK, &mut a)?;
+        }
+        let chunks = &steps.periods[index];
+        let threads = chunks.len() * n;
         for (k, amp) in amps.iter_mut().enumerate() {
             let mut a = [
                 Arg::P(*amp),
                 Arg::P(spare),
                 coef(k),
-                t1,
-                t2,
+                relax,
                 adc,
-                pd,
-                Arg::P(b.cycles),
+                at,
                 Arg::P(b.routes),
                 Arg::P(b.route_b),
+                Arg::P(b.chunks + (chunks.start * 4) as u64),
+                u(n),
                 u(cells),
-                u(route),
-                u(route + rows),
-                Arg::D(period.dt_s),
+                u(threads),
                 Arg::D(period.phase_rad),
                 Arg::P(b.route_bt),
-                warp(pose),
+                f.warp(pose),
             ];
-            l.run("sq_step", per_cell, BLOCK, &mut a)?;
+            l.run(step, grid_checked(threads)?, BLOCK, &mut a)?;
             std::mem::swap(amp, &mut spare);
         }
-        route += rows;
     }
     Ok(())
 }

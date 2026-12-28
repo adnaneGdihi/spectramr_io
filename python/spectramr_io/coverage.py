@@ -13,6 +13,7 @@ from typing import Any
 
 from spectramr_io import (
     area_entries,
+    balanced_history,
     coil_entries,
     coil_ops,
     coil_reduce_ops,
@@ -23,6 +24,7 @@ from spectramr_io import (
     patient_entries,
     quantiles,
     resample_ops,
+    saturation_entries,
     scanner_entries,
     selection,
     sequence_entries,
@@ -30,6 +32,20 @@ from spectramr_io import (
     transform_entries,
     window_entries,
 )
+from spectramr_io.cleanup.deface import DEFACE, deface_run
+from spectramr_io.cleanup.gibbs import UNRING, unring_run
+from spectramr_io.cleanup.n4 import N4, n4_run
+from spectramr_io.cleanup.susceptibility import (
+    SUSCEPTIBILITY,
+    UNWARP,
+    susceptibility_run,
+    unwarp_run,
+)
+from spectramr_io.diffusion.csd import CSD, RESPONSE, csd_run, response_run
+from spectramr_io.diffusion.kurtosis import KURTOSIS, kurtosis_run
+from spectramr_io.diffusion.noddi import NODDI, noddi_run
+from spectramr_io.diffusion.peaks import PEAKS, peaks_run
+from spectramr_io.diffusion.tracking import TRACK, TRACK_FOD, track_fod_run, track_run
 from spectramr_io.solvers import SOLVE, STEPS
 from spectramr_io.solvers import entries as solver_entries
 from spectramr_io.solvers import stepped as step_entries
@@ -138,12 +154,36 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": sequence_entries.play_cpu,
         "cuda": sequence_entries.play_cuda,
     },
+    # Blood that moves through the slice of a cine (``spectramr_io.cine_inflow``): kernels/parcels.
+    balanced_history.FOLLOW: {
+        "cpu": balanced_history.follow_cpu,
+        "cuda": balanced_history.follow_cuda,
+    },
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
+    # Magnetisation transfer and CEST (``spectramr_io.saturation_scan``): kernels/saturation.
+    "saturation:prepare": {
+        "cpu": saturation_entries.prepare_cpu,
+        "cuda": saturation_entries.prepare_cuda,
+    },
     # Spatial preparation (``spectramr_io.spatial``): one torch implementation on either device.
     REGISTER: {"cpu": register_run, "cuda": register_run},
     DEFORM: {"cpu": deform_run, "cuda": deform_run},
     MASK: {"cpu": mask_run, "cuda": mask_run},
     BRAIN: {"cpu": brain_run, "cuda": brain_run},
+    # Image clean-up (``spectramr_io.cleanup``): likewise.
+    DEFACE: {"cpu": deface_run, "cuda": deface_run},
+    N4: {"cpu": n4_run, "cuda": n4_run},
+    UNRING: {"cpu": unring_run, "cuda": unring_run},
+    SUSCEPTIBILITY: {"cpu": susceptibility_run, "cuda": susceptibility_run},
+    UNWARP: {"cpu": unwarp_run, "cuda": unwarp_run},
+    # Diffusion beyond the tensor (``spectramr_io.diffusion``), likewise.
+    KURTOSIS: {"cpu": kurtosis_run, "cuda": kurtosis_run},
+    RESPONSE: {"cpu": response_run, "cuda": response_run},
+    CSD: {"cpu": csd_run, "cuda": csd_run},
+    PEAKS: {"cpu": peaks_run, "cuda": peaks_run},
+    NODDI: {"cpu": noddi_run, "cuda": noddi_run},
+    TRACK: {"cpu": track_run, "cuda": track_run},
+    TRACK_FOD: {"cpu": track_fod_run, "cuda": track_fod_run},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

@@ -42,7 +42,13 @@ pub fn attrs(p: &Plan) -> Attrs {
         ("series_instance_uid".into(), r.series_uid.as_str().into()),
         ("photometric".into(), r.photometric.as_deref().into()),
     ];
-    out.push(("acquisition".into(), Attr::Dict(r.acq.attrs())));
+    out.push((
+        "acquisition".into(),
+        Attr::Dict(r.acq(p.reference.frame).attrs()),
+    ));
+    if !p.volume.is_empty() {
+        out.push(("volume".into(), Attr::Dict(p.volume.clone())));
+    }
     if !p.rescale {
         out.extend(declared(p));
     }

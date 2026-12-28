@@ -4,7 +4,10 @@
 use super::super::core::error::Error;
 use super::super::kernels::scanner_twin::{Object, seeded};
 use super::super::kernels::sequence::{self as engine, B0Axis, Graph, Grid, Pose, Poses};
-use super::super::pulseq::{Gradients, Program, Readout, program, program_with, pulses, roles};
+use super::super::pulseq::{
+    Gradients, Program, Readout, adc_frequencies, moments, program, program_full, program_with,
+    pulses, roles,
+};
 use super::plane::{err, threads_of};
 use super::pulseq::PySeq;
 use super::{c_slice, c_slice_mut};
@@ -27,11 +30,30 @@ pub(super) struct PySequencePlan {
     pub grid: Grid,
     pub poses: Poses,
     pub layers: Vec<engine::Layer>,
+    /// The kind of every RF pulse in the rotations a play is given; empty for hard pulses.
+    pub spin_of: Vec<usize>,
     /// The trajectory of the sequence as written, when the played one differs.
     nominal_k: Option<Vec<f64>>,
+    /// The routes as the device reads them, cut once for all plays.
+    #[cfg(feature = "cuda")]
+    pub steps: std::sync::OnceLock<crate::backend::cuda::sequence::Steps>,
 }
 
 impl PySequencePlan {
+    #[cfg(feature = "cuda")]
+    pub(super) fn spin_kinds(&self) -> usize {
+        self.spin_of.iter().map(|k| k + 1).max().unwrap_or(0)
+    }
+
+    pub(super) fn spins_given(&self, given: bool) -> PyResult<()> {
+        if given == self.spin_of.is_empty() {
+            return Err(PyValueError::new_err(
+                "play: the rotations of the pulses go with a plan made for them",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn one_per_readout(&self, taken: Option<&[bool]>) -> PyResult<()> {
         match taken {
             Some(t) if t.len() != self.program.readouts.len() => {
@@ -108,7 +130,7 @@ impl PySequencePlan {
     }
 
     /// Plays into `out` `(coil, sample)`; `noise_std` holds one level per readout.
-    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None, readouts=None, spread=None))]
+    #[pyo3(signature = (maps, t2_prime, coils, out, noise_std, noise_seed=None, threads=None, warp=None, readouts=None, spread=None, spins=None))]
     #[allow(clippy::too_many_arguments)]
     fn play_cpu(
         &self,
@@ -123,7 +145,10 @@ impl PySequencePlan {
         warp: Option<PyReadonlyArray2<'_, f32>>,
         readouts: Option<Vec<bool>>,
         spread: Option<PyReadonlyArray3<'_, f32>>,
+        spins: Option<PyReadonlyArray3<'_, C32>>,
     ) -> PyResult<()> {
+        self.spins_given(spins.is_some())?;
+        let spins = spins.as_ref().map(|m| c_slice("spins", m)).transpose()?;
         self.one_per_readout(readouts.as_deref())?;
         // A readout that sees no coherence adds nothing.
         let some = readouts.map(|taken| {
@@ -152,6 +177,7 @@ impl PySequencePlan {
                 .as_ref()
                 .map(|m| c_slice("b0_spread_hz", m))
                 .transpose()?,
+            tensor: None,
         };
         let t2_prime = t2_prime
             .as_ref()
@@ -184,7 +210,14 @@ impl PySequencePlan {
             let (p, g) = (&self.program, some.as_ref().unwrap_or(&self.graph));
             let (grid, poses) = (&self.grid, &self.poses);
             let got = match self.layers.as_slice() {
-                [] => engine::play_posed(p, g, grid, poses, &object, t2_prime, warp, coils, t)?,
+                [] => {
+                    let spins = spins.map(|table| engine::Spins {
+                        of_period: &self.spin_of,
+                        table,
+                    });
+                    let spins = spins.as_ref();
+                    engine::play_spins(p, g, grid, poses, &object, t2_prime, warp, coils, spins, t)?
+                }
                 l => engine::play_layers(p, g, grid, poses, &object, t2_prime, warp, coils, l, t)?,
             };
             out.copy_from_slice(&got);
@@ -241,15 +274,30 @@ fn sequence_sample_noise(
 /// The played `seq` without a state graph: `(periods, readouts)`, one period per RF pulse with its
 /// flip angle, phase and length, and per readout its period, receiver phase, dwell, the sample
 /// times from that pulse's centre and the gradient moment from it (cycles/m). `m1` is `int q dt`
-/// (cycles s / m) over the period, and for a readout up to its middle sample.
+/// (cycles s / m) over the period, and for a readout up to its middle sample. `spoiled` periods leave
+/// nothing transverse. The gradients come `gradient_delay_s` late and with the `eddy` currents
+/// `(amplitude, tau in seconds)`.
 #[pyfunction]
+#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3], eddy=vec![]))]
 fn sequence_periods<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
     field_t: f64,
+    gradient_delay_s: [f64; 3],
+    eddy: Vec<(f64, f64)>,
 ) -> PyResult<(Dicts<'py>, Dicts<'py>)> {
     let seq = &seq.get().seq;
-    let p = py.detach(|| program(seq, field_t)).map_err(err)?;
+    let errors = Gradients {
+        delay_s: gradient_delay_s,
+        eddy,
+    };
+    // Eddy currents would cut the waveform into very many pieces.
+    let p = py
+        .detach(|| match errors.eddy.is_empty() {
+            true => program_with(seq, field_t, &errors),
+            false => moments(seq, field_t, &errors),
+        })
+        .map_err(err)?;
     let periods = p
         .periods
         .iter()
@@ -258,6 +306,7 @@ fn sequence_periods<'py>(
             d.set_item("flip_deg", v.flip_deg)?;
             d.set_item("phase_rad", v.phase_rad)?;
             d.set_item("dt_s", v.dt_s)?;
+            d.set_item("spoiled", v.spoiled)?;
             d.set_item("q", v.q)?;
             d.set_item("m1", v.m1)?;
             Ok(d)
@@ -288,14 +337,23 @@ fn sequence_pulse_roles(py: Python<'_>, seq: &Bound<'_, PySeq>) -> PyResult<Vec<
     py.detach(|| roles(seq)).map_err(err)
 }
 
-/// Every RF pulse of `seq` with its samples and the z gradient under it.
+/// The frequency offset in Hz of every ADC event of `seq` in play order.
 #[pyfunction]
+fn sequence_adc_offsets(seq: &Bound<'_, PySeq>, field_t: f64) -> Vec<f64> {
+    adc_frequencies(&seq.get().seq, field_t)
+}
+
+/// Every RF pulse of `seq` with its samples and the gradients under it; `field_t` scales the ppm
+/// part of its frequency offset.
+#[pyfunction]
+#[pyo3(signature = (seq, field_t=0.0))]
 fn sequence_pulses<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
+    field_t: f64,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let seq = &seq.get().seq;
-    let shapes = py.detach(|| pulses(seq)).map_err(err)?;
+    let shapes = py.detach(|| pulses(seq, field_t)).map_err(err)?;
     shapes
         .into_iter()
         .map(|s| {
@@ -309,6 +367,9 @@ fn sequence_pulses<'py>(
             d.set_item("im", PyArray1::from_vec(py, s.im))?;
             d.set_item("gz", s.gz)?;
             d.set_item("gz_spread", s.gz_spread)?;
+            d.set_item("offset_hz", s.offset_hz)?;
+            let grad = Array2::from_shape_fn((s.grad.len(), 3), |(i, j)| s.grad[i][j]);
+            d.set_item("grad", grad.into_pyarray(py))?;
             Ok(d)
         })
         .collect()
@@ -317,11 +378,13 @@ fn sequence_pulses<'py>(
 /// The plan of `seq` on an object grid of `cells` `(ny os, nx os)` for an image of `matrix`.
 /// `concomitant` is the axis of B0, or None to leave the concomitant fields out. `turns` (`in_plane`
 /// or `any`) says how the poses `sequence_tissues` will be given turn: the plan stays that of an
-/// object at rest, and keeps every state they may need.
+/// object at rest, and keeps every state they may need. `spin_of` makes it a plan for the pulses' own
+/// rotations and names the kind of each; `spin_flips` are then rows of one flip angle per pulse whose
+/// states are kept.
 #[pyfunction]
 #[pyo3(signature = (seq, cells, matrix, fov_mm, slice_mm, field_t, offset_mm, concomitant, min_amplitude,
     gradient_delay_s=None, eddy=None, flip_scale=None, poses=None, pose_of_excitation=None,
-    merge_per_m=None, layers=None, turns=None))]
+    merge_per_m=None, layers=None, turns=None, spin_of=None, spin_flips=None))]
 #[allow(clippy::too_many_arguments)]
 fn sequence_plan(
     py: Python<'_>,
@@ -342,6 +405,8 @@ fn sequence_plan(
     merge_per_m: Option<f64>,
     layers: Option<Vec<(Vec<f64>, f64)>>,
     turns: Option<&str>,
+    spin_of: Option<Vec<usize>>,
+    spin_flips: Option<Vec<Vec<f64>>>,
 ) -> PyResult<PySequencePlan> {
     let concomitant = concomitant
         .map(B0Axis::from_name)
@@ -375,7 +440,26 @@ fn sequence_plan(
         .collect();
     py.detach(|| {
         grid.check()?;
-        let mut played = program_with(seq, field_t, &errors)?;
+        let spin_of = spin_of.unwrap_or_default();
+        let full = !spin_of.is_empty();
+        if full && !(errors.is_zero() && layers.is_empty() && scale.is_none()) {
+            return Err(Error::Value(
+                "play: full pulses take no gradient delay, eddy currents or flip factors".into(),
+            ));
+        }
+        let mut played = match full {
+            true => program_full(seq, field_t)?,
+            false => program_with(seq, field_t, &errors)?,
+        };
+        let spin_flips = spin_flips.unwrap_or_default();
+        let count = played.periods.len();
+        if full && (spin_of.len() != count || spin_flips.is_empty())
+            || spin_flips.iter().any(|f| f.len() != count || f.iter().any(|v| !v.is_finite()))
+        {
+            return Err(Error::Value(format!(
+                "play: full pulses need a kind and finite flip angles for each of {count}"
+            )));
+        }
         let nominal_k = if errors.is_zero() {
             None
         } else {
@@ -417,7 +501,10 @@ fn sequence_plan(
             }
         }
         let unit = merge_per_m.unwrap_or(engine::SAME_K);
-        let flips: Vec<Vec<f64>> = layers.iter().map(|l| l.flips.clone()).collect();
+        let flips: Vec<Vec<f64>> = match full {
+            true => spin_flips,
+            false => layers.iter().map(|l| l.flips.clone()).collect(),
+        };
         let own = poses.turns();
         let any = turns.unwrap_or(own);
         let mut graph = engine::graph_layers(&played, &grid, min_amplitude, unit, &flips, any)?;
@@ -430,7 +517,10 @@ fn sequence_plan(
             grid,
             poses,
             layers,
+            spin_of,
             nominal_k,
+            #[cfg(feature = "cuda")]
+            steps: std::sync::OnceLock::new(),
         })
     })
     .map_err(err)
@@ -465,6 +555,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sequence_sample_noise, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_periods, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulses, m)?)?;
+    m.add_function(wrap_pyfunction!(sequence_adc_offsets, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulse_roles, m)?)?;
     m.add_function(wrap_pyfunction!(scanner_coil_maps, m)?)
 }

@@ -144,17 +144,90 @@ pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
 /// The plane classes that run their owner's Python by design (a sidecar read, the logger, a
 /// user callable, a torch step with a device form of its own), each with the options a config may
 /// give it (none where the config gives none).
-pub const PYTHON_STEPS: [(&str, &[&str]); 7] = [
+pub const PYTHON_STEPS: [(&str, &[&str]); 17] = [
     (
         "BrainExtraction",
-        &["image", "threshold", "smoothness", "iterations"],
+        &[
+            "image",
+            "apply_to",
+            "threshold",
+            "smoothness",
+            "iterations",
+            "height_mm",
+        ],
     ),
+    ("CanonicalOrientation", &[]),
+    (
+        "Deface",
+        &[
+            "image",
+            "apply_to",
+            "mask",
+            "margin_mm",
+            "angle_deg",
+            "fill",
+        ],
+    ),
+    (
+        "DiffusionMotionCorrection",
+        &["image", "target", "kind", "reference", "interpolation"],
+    ),
+    ("GibbsUnringing", &["images", "axes", "shifts", "window"]),
     ("Lambda", &[]),
     ("LoadAcquisitionMetadata", &[]),
     ("LoadDWIMetadata", &[]),
     (
+        "N4BiasFieldCorrection",
+        &[
+            "images",
+            "field_from",
+            "mask",
+            "shrink",
+            "mesh",
+            "iterations",
+            "tolerance",
+            "fwhm",
+            "noise",
+            "bins",
+        ],
+    ),
+    (
+        "NormaliseToTemplate",
+        &[
+            "template",
+            "image",
+            "apply_to",
+            "template_mask",
+            "mask",
+            "interpolation",
+            "iterations",
+            "smoothing_mm",
+            "radius",
+        ],
+    ),
+    (
         "RegisterToReference",
         &["reference", "moving", "kind", "metric", "interpolation"],
+    ),
+    (
+        "SeriesMotionCorrection",
+        &["image", "target", "reference", "metric", "interpolation"],
+    ),
+    (
+        "SliceTimingCorrection",
+        &[
+            "times",
+            "image",
+            "target",
+            "slice_axis",
+            "tr_s",
+            "reference_s",
+        ],
+    ),
+    ("SpatialSmoothing", &["fwhm_mm", "images", "mask"]),
+    (
+        "SusceptibilityUnwarp",
+        &["up", "down", "axis", "like_up", "like_down", "smooth"],
     ),
     (
         "TargetScanner",

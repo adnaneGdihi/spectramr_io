@@ -14,6 +14,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
+
 __all__ = ["Cells", "Factor", "skeleton"]
 
 #: Gradient nodes whose concomitant fields are summed at once.
@@ -63,9 +65,12 @@ class Factor:
         self.k, self.t_s, self.dephasing_s = k, t_s, dephasing_s
         self.poses, self.bend, self.maxwell = poses, bend, maxwell
 
-    def at(self, lines: Any, samples: Any, cells: Cells) -> Any:
-        """``(line, sample, coil, n)`` complex64, without the coils (one of them) of a patient whose
-        coils do not move: they are the same in every row."""
+    def at(
+        self, lines: Any, samples: Any, cells: Cells, *, exact: bool = False, apart: bool = False
+    ) -> Any:
+        """``(line, sample, coil, n)`` complex64, or complex128 if ``exact``, without the coils (one of
+        them) of a patient whose coils do not move: they are the same in every row. ``apart``, of one that
+        moves, gives ``(line, sample, n)`` and the coils ``(line, coil, n)``."""
         import torch
 
         where, b0, amplitude, coils = cells.where, cells.b0_hz, cells.amplitude, None
@@ -88,9 +93,13 @@ class Factor:
         if self.maxwell is not None:
             turns = turns + self._maxwell(lines, samples, where)
         turns = turns.expand(len(lines), -1, -1)
-        size = torch.exp(-rate).float() * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
-        angle = (-2.0 * math.pi * (turns - turns.round())).float()
+        size, angle = torch.exp(-rate), -2.0 * math.pi * (turns - turns.round())
+        if not exact:
+            size, angle = size.float(), angle.float()
+        size = size * (amplitude if amplitude.ndim == 1 else amplitude[:, None])
         out = torch.polar(size.expand_as(angle).contiguous(), angle)
+        if apart:
+            return out, coils
         return out[:, :, None] if coils is None else out[:, :, None] * coils[:, None]
 
     def _maxwell(self, lines: Any, samples: Any, where: Any) -> Any:
@@ -131,7 +140,8 @@ def skeleton(rows: Any, tol: float, most: int) -> tuple[Any, float]:
         q = left[best]
         for _ in range(2):  # the second pass takes out what rounding left of the earlier rows
             q = q / q.norm().clamp_min(1e-30)
-            left = left - torch.outer(left @ q.conj(), q)
+            with exact_products(left):
+                left = left - torch.outer(left @ q.conj(), q)
         picked.append(best)
         size = left.abs().square().sum(1)
         errors.append((size.sum() / total).sqrt())

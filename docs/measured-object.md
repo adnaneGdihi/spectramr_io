@@ -39,7 +39,10 @@ no slice profile, and one echo stands for the whole image: the blur of a train i
 
 `object_from_labels` divides the image by the signal of each voxel's tissues at the original protocol
 and field. T1 and T2 come from `patient_twin.tissue_table` at both fields; PD and ADC are those of
-its 3 T rows at every field (assumption). `tissue_values={tissue: {"t1_ms", "t2_ms"}}` replaces T1 and T2
+its 3 T rows at every field (assumption). A tumour's rim and core, oedema and an MS lesion have the values of white matter times
+their 3 T ratios, as in the patient twin, and `cerebellum_brainstem` the mean of cerebellar grey and white matter (assumption); a
+`stroke`, whose values depend on its age, and other labels without a row of the table are refused; call `bone`, which gives no
+signal, background. `tissue_values={tissue: {"t1_ms", "t2_ms"}}` replaces T1 and T2
 of every tissue with effective values, at one field only. A voxel is ill-conditioned when its signal is below
 `min_signal` of the strongest class's (a nulled tissue) or it is half background or more.
 `MeasuredObject.ill_conditioned` marks it. Its density is 0 (`unresolved="zero"`) or the table's

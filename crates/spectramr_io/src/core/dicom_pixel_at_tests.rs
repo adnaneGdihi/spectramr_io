@@ -17,6 +17,7 @@ fn bytes(s: Samples, h: &Header) -> Vec<u8> {
                 }
             })
             .collect(),
+        Samples::Coded(_) => unreachable!("a native file"),
     }
 }
 
@@ -89,7 +90,7 @@ fn eight_bit_samples_in_big_endian_words_come_back_in_order() {
         ..h.clone()
     };
     for h in [&h, &parsed] {
-        let s = pixel_samples(h).unwrap().for_header(h);
+        let s = pixel_samples(h).unwrap();
         assert_eq!(bytes(s, h), want);
     }
     let src = h.src.open().unwrap();

@@ -29,6 +29,8 @@ pub struct Maps {
     pub ppm: u64,
     pub b0: u64,
     pub b1: u64,
+    /// `b_lines` float64 `(line, 6)` and the diffusion tensors `(6, cell)`; zeros for none.
+    pub tensor: (u64, u64),
 }
 
 /// `S` `(cell, line)` and `status` `[spread bits, flags]` (zeroed by the caller).
@@ -58,6 +60,8 @@ pub fn signal(
         u(p.lines.len()),
         Arg::U(u32::from(p.g.adc_known)),
         Arg::D(p.te_s),
+        Arg::P(m.tensor.0),
+        Arg::P(m.tensor.1),
     ];
     l.run("st_signal", grid_checked(p.g.cells())?, BLOCK, &mut a)
 }

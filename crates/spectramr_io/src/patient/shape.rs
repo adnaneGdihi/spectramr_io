@@ -2,6 +2,9 @@
 //! It is held as the flat float64 table both backends evaluate (`backend/cuda/patient/patient.cu`
 //! repeats [`Scene::eval`]); positions are mm, x the readout axis, y the phase axis, z the slice.
 
+use super::tissue::N_TISSUE;
+use std::f64::consts::{PI, TAU};
+
 /// Constraints a primitive can AND together.
 pub const MAXC: usize = 5;
 /// float64 per constraint: its kind and ten parameters.
@@ -38,6 +41,25 @@ pub enum Con {
         count: f64,
         phase: f64,
         sharp: f64,
+    },
+    /// [`Con::Folded`] whose folds wander along z, part and join, and differ in depth, with shallower ones
+    /// between them. `count` must be whole, or the folds do not close.
+    Gyri {
+        c: [f64; 3],
+        a: [f64; 3],
+        depth: f64,
+        count: f64,
+        phase: f64,
+        sharp: f64,
+    },
+    /// Inside a solid round `c` of half-length `az`, whose squared radius in the plane of `c` is
+    /// `square[0] + square[1] w + square[2] w^2`. `window` is `(mid, half, border)` in rad: `w` is 1
+    /// within `half` of the angle `mid` and falls to 0 by a cosine over `border`.
+    Wall {
+        c: [f64; 3],
+        az: f64,
+        square: [f64; 3],
+        window: [f64; 3],
     },
 }
 
@@ -81,6 +103,22 @@ impl Con {
             } => [
                 3., c[0], c[1], c[2], a[0], a[1], a[2], depth, count, phase, sharp,
             ],
+            Con::Gyri {
+                c,
+                a,
+                depth,
+                count,
+                phase,
+                sharp,
+            } => [
+                5., c[0], c[1], c[2], a[0], a[1], a[2], depth, count, phase, sharp,
+            ],
+            Con::Wall {
+                c,
+                az,
+                square: [q0, q1, q2],
+                window: [mid, half, border],
+            } => [4., c[0], c[1], c[2], q0, q1, az, q2, mid, half, border],
         }
     }
 }
@@ -99,6 +137,34 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
         let edge = 1.0 - k[7] * fold;
         return u * u + v * v + z * z <= edge * edge;
     }
+    if k[0] == 5.0 {
+        let (u, v) = (d[0] / k[4], d[1] / k[5]);
+        let th = v.atan2(u);
+        let bend =
+            1.6 * (2.0 * th + k[9] + 4.0 * z).sin() + 1.1 * (5.0 * th - k[9] + 7.0 * z).sin();
+        let along = k[8] * th + k[9] + bend;
+        let fold = (0.5 * (1.0 + along.cos())).powf(k[10]);
+        let small = (0.5 * (1.0 + (2.0 * along + 2.0 * z).cos())).powf(k[10]);
+        let deep = 0.7 + 0.3 * (3.0 * th + 5.0 * z - k[9]).sin();
+        let edge = 1.0 - k[7] * (deep * fold).max(0.45 * small);
+        return u * u + v * v + z * z <= edge * edge;
+    }
+    if k[0] == 4.0 {
+        let mut square = k[4];
+        if k[5] != 0.0 || k[7] != 0.0 {
+            let mut off = d[1].atan2(d[0]) - k[8];
+            off = (off - TAU * (off / TAU).round()).abs();
+            let w = if off <= k[9] {
+                1.0
+            } else if off >= k[9] + k[10] {
+                0.0
+            } else {
+                0.5 * (1.0 + (PI * (off - k[9]) / k[10]).cos())
+            };
+            square += w * (k[5] + w * k[7]);
+        }
+        return d[0] * d[0] + d[1] * d[1] <= square * (1.0 - z * z);
+    }
     let u = (d[0] * k[7] + d[1] * k[8]) / k[4];
     let v = (d[1] * k[7] - d[0] * k[8]) / k[5];
     (u * u + v * v + z * z <= 1.0) == (k[0] == 0.0)
@@ -110,12 +176,16 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
 pub struct Prim {
     pub tissue: Option<u8>,
     pub state: Option<u8>,
-    pub over: u32,
+    pub over: u64,
     pub cons: Vec<Con>,
 }
 
+/// Every tissue. A mask is stored as a float64, which holds 53 bits.
+pub const ANY: u64 = (1 << 53) - 1;
+const _: () = assert!(N_TISSUE <= 53);
+
 /// The bit set of `tissues`.
-pub fn mask(tissues: &[u8]) -> u32 {
+pub fn mask(tissues: &[u8]) -> u64 {
     tissues.iter().fold(0, |m, &t| m | 1 << t)
 }
 
@@ -174,7 +244,7 @@ impl Scene {
         row[..4].copy_from_slice(&[
             id(p.tissue),
             id(p.state),
-            f64::from(p.over),
+            p.over as f64,
             p.cons.len() as f64,
         ]);
         for (i, c) in p.cons.iter().enumerate() {
@@ -184,7 +254,7 @@ impl Scene {
     }
 
     /// Paint `tissue` over the tissues of `over`.
-    pub fn paint(&mut self, tissue: u8, over: u32, cons: Vec<Con>) {
+    pub fn paint(&mut self, tissue: u8, over: u64, cons: Vec<Con>) {
         self.push(Prim {
             tissue: Some(tissue),
             state: None,
@@ -198,7 +268,7 @@ impl Scene {
         let q = self.warp.source(p);
         let (mut tissue, mut state) = (0u8, 0u8);
         for row in self.rows.as_chunks::<ROW>().0 {
-            if row[2] as u32 & (1 << tissue) == 0 {
+            if row[2] as u64 & (1 << tissue) == 0 {
                 continue;
             }
             let at = if row[1] < 0.0 { q } else { p };

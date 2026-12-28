@@ -155,3 +155,47 @@ def test_place_on_keeps_a_same_device_argument_and_refuses_any_other_pairing():
         dispatch.place_on(torch.ones(2, device="meta"), x, op="op_x", name="w")
     with pytest.raises(ValueError, match="w on cpu for x on meta"):
         dispatch.place_on(t, torch.zeros(2, device="meta"), op="op_x", name="w")
+
+
+# ---- helpers that read the device for a caller -----------------------------------------------
+
+DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_by_backend_takes_the_value_of_the_device_and_refuses_one_without(device):
+    x = torch.zeros(1, device=device)
+    assert dispatch.by_backend(x, {"cpu": 250, "cuda": 1000}) == {"cpu": 250, "cuda": 1000}[device]
+    with pytest.raises(NotImplementedError, match=rf"no value for the {device} backend"):
+        dispatch.by_backend(x, {"tpu": 1})
+    with pytest.raises(NotImplementedError, match="no meta backend"):
+        dispatch.by_backend(torch.zeros(1, device="meta"), {"meta": 1})
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_exact_products_leaves_float32_alone_and_restores_what_was_set(device):
+    a = torch.rand(8, 8, device=device, generator=torch.Generator(device).manual_seed(1))
+    want, flags = a @ a, torch.backends.cuda.matmul
+    before = flags.allow_tf32
+    try:
+        flags.allow_tf32 = True
+        with torch.autocast(device, dtype=torch.bfloat16):
+            assert (a @ a).dtype == torch.bfloat16  # what the guard keeps out
+            with dispatch.exact_products(a):
+                assert not flags.allow_tf32
+                got = a @ a
+            assert flags.allow_tf32 and (a @ a).dtype == torch.bfloat16
+        assert got.dtype == torch.float32 and torch.equal(got, want)
+        with pytest.raises(RuntimeError, match="planted"), dispatch.exact_products(a):
+            raise RuntimeError("planted")
+        assert flags.allow_tf32
+    finally:
+        flags.allow_tf32 = before
+
+
+def test_exact_products_does_not_need_the_autocast_query_of_one_device(monkeypatch):
+    """Before torch 2.4 ``is_autocast_enabled`` takes no argument."""
+    assert not torch.backends.cuda.matmul.allow_tf32
+    monkeypatch.setattr(torch, "is_autocast_enabled", lambda: False)
+    with dispatch.exact_products(torch.ones(1)):
+        pass

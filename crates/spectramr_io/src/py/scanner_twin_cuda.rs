@@ -33,8 +33,10 @@ pub(super) fn ptr(
     Ok(b.ptr)
 }
 
-/// `S` `(cells, lines)` and `status` int32 `[spread as float32 bits, error flags]`, zeroed.
+/// `S` `(cells, lines)` and `status` int32 `[spread as float32 bits, error flags]`, zeroed. `tensor` is
+/// the plan's `b_lines` and the `(6, cells)` diffusion tensors that stand for the ADC.
 #[pyfunction]
+#[pyo3(signature = (plan, device, stream, reps, lines, maps, s, status, tensor=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_scanner_signal(
     py: Python<'_>,
@@ -46,6 +48,7 @@ fn gpu_scanner_signal(
     maps: Vec<Bound<'_, PyAny>>,
     s: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
+    tensor: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
 ) -> PyResult<()> {
     let p = &plan.get().p;
     let n = p.g.cells();
@@ -60,6 +63,13 @@ fn gpu_scanner_signal(
         ppm: m(&ppm, "ppm")?,
         b0: m(&b0, "b0_hz")?,
         b1: m(&b1, "b1_scale")?,
+        tensor: match &tensor {
+            None => (0, 0),
+            Some((b, d)) => (
+                ptr(b, "b_lines", device, "float64", 6 * p.b_lines.len())?,
+                ptr(d, "the diffusion tensor", device, "float32", 6 * n)?,
+            ),
+        },
     };
     let reps = ptr(reps, "repetitions", device, "float64", 4 * p.reps.len())?;
     let lines = ptr(lines, "lines", device, "float64", 2 * p.lines.len())?;

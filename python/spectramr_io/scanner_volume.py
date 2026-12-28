@@ -14,14 +14,18 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors, scanner_fields
 from spectramr_io.contrast_signal import require_contrast
+from spectramr_io.fat_pulse import with_fat_pulse
+from spectramr_io.full_pulses import FullPulses, PulseStack, demodulated, refuse_beside, selective
 from spectramr_io.pulseq import PulseqSequence
-from spectramr_io.tissue_maps import Slab
+from spectramr_io.reception import with_reception
+from spectramr_io.tissue_maps import Slab, t2_prime_of
 
-__all__ = ["play_slice", "play_volume", "slab_layout"]
+__all__ = ["play_flows", "play_slice", "play_volume", "slab_layout"]
 
 
 def _layered(name: str, v: Any, shape: tuple[int, int, int], device: Any) -> Any:
@@ -94,6 +98,7 @@ def _play_stack(
     coils: Any,
     pairs: Any = None,
     readouts: list[bool] | None = None,
+    pulses: FullPulses | None = None,
 ) -> Any:
     """``voxel_z`` is ``(layers per voxel, nz, voxel_mm, centre_mm)`` of the stack's grid.
     ``pairs`` are ``(flip scales, mm)`` bins that the engine carries itself: they differ from the
@@ -104,7 +109,7 @@ def _play_stack(
     from spectramr_io.scanner_twin import PLAY, Played, _convert, _object, _seed, _spread
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
-    layers = [scanner_errors.fat_suppressed(m, errors.fat_suppression) for m in layers]
+    layers = [scanner_errors.as_played(m, errors.fat_suppression) for m in layers]
     pd = layers[0].pd
     shape = (len(z_mm), *pd.shape)
     b0 = _layered("b0_hz", scanner.b0_hz, shape, pd.device)
@@ -121,12 +126,15 @@ def _play_stack(
     bend = errors.gradient_nonlinearity
     bend = None if bend is None or bend.linear() else bend
     spread = _spread(scanner, pd, len(z_mm))
+    stack = None
+    if pulses is not None:
+        stack = PulseStack(pulses, seq, layers, float(layers[0].field_t), of_excitation, z_mm)
     total, out = None, None
     worst: dict[str, Any] = {}
     for i, (maps, z) in enumerate(zip(layers, z_mm, strict=True)):
         tensors = _object(maps, replace(scanner, b0_hz=b0[i], b1_scale=b1[i], errors=None))
         layer_coils = coils[:, i]
-        if moves or bend:
+        if moves or bend or stack:
             where = scanner_fields.positions(
                 tuple(pd.shape), matrix, maps.fov_mm, offset_mm=z, device=pd.device
             )
@@ -147,6 +155,25 @@ def _play_stack(
             tensors[5] = seen_b0.flatten(0, 1).contiguous()
             tensors[6] = seen_b1.flatten(0, 1).contiguous()
             layer_coils = layer_coils.flatten(0, 1)
+        if (factors := getattr(scanner, "factors", None)) is not None:
+            own = factors if factors.ndim == 3 else factors[:, i]
+            seen = layer_coils.unflatten(0, (len(moves) or 1, 1, -1))
+            layer_coils = (seen * own[:, None]).flatten(0, 2)
+        turned: dict[str, Any] = {}
+        if stack:
+            seen = [torch.as_tensor(r).to(where) for r, _ in moves]
+            with dispatch.exact_products(where):
+                seen = [
+                    torch.einsum("ab,bhw->ahw", r, where) + torch.as_tensor(d).to(where)[:, None, None]
+                    for r, (_, d) in zip(seen, moves, strict=True)
+                ]
+            at = torch.stack(seen) if moves else where[None]
+            each = (t.unflatten(0, (len(at), -1)) for t in tensors[5:7])
+            turned = {
+                "spins": stack.of_layer(i, tensors[4], *each, at),
+                "spin_of": stack.spin_of,
+                "spin_flips": stack.flips(),
+            }
         last = i == len(z_mm) - 1
         res = dispatch.op(
             PLAY,
@@ -176,12 +203,16 @@ def _play_stack(
             layers=pairs,
             readouts=readouts,
             spread=spread if spread is None or spread.ndim == 3 else spread[:, i].contiguous(),
-            **gradients,
+            **{**gradients, **turned},
         )
         total, out = res["signal"], res
         for name in {"states", "dropped", "merged"} & res.keys():
             worst[name] = max(worst.get(name, 0), res[name])
     out = {**out, **worst}
+    if stack:
+        out["signal"] = demodulated(
+            seq, out["signal"], out["t_s"], out["samples"], float(layers[0].field_t)
+        )
     return _convert(Played(**out), scanner)
 
 
@@ -198,8 +229,12 @@ def play_slice(
     readouts: list[bool] | None,
     threads: int | None,
     method: str = "cells",
+    densities: Any = None,
+    states: Sequence[Any] = (),
+    pulses: FullPulses | None = None,
 ) -> Any:
-    """``play`` of one slice under ``scanner.errors``."""
+    """``play`` of one slice under ``scanner.errors``. ``densities`` as in ``scanner_tissue``. ``states`` are
+    played together in place of ``maps``, the first of them (``scanner_states``)."""
     import numpy as np
 
     errors = scanner.errors or scanner_errors.ScannerErrors()
@@ -210,9 +245,15 @@ def play_slice(
                 "play: a 2-D slice cannot move out of its plane (translation z, rotation x, y); "
                 "use play_volume"
             )
+    if densities is not None and method != "tissues":
+        raise ValueError("play: densities are served by method 'tissues' alone")
+    given = {} if densities is None else {"densities": densities}
     coils = _coils(scanner, maps, (1, *maps.pd.shape), matrix, threads)
     bins = 1 if errors.slice_profile == "uniform" else errors.slice_bins
     width = float(maps.slice_mm) * (1.0 if bins == 1 else errors.slice_extent)
+    through = pulses is not None and selective(seq)
+    if through:
+        bins, width = pulses.slice_bins, float(maps.slice_mm) * pulses.slice_extent
     dz = width / bins
     rel = (np.arange(bins) + 0.5) * dz - 0.5 * width
     scales = None
@@ -239,14 +280,19 @@ def play_slice(
     b = [_layered(n, getattr(scanner, n), (1, *maps.pd.shape), maps.pd.device)[0]
          for n in ("b0_hz", "b1_scale")]  # fmt: skip
     flat = replace(scanner, b0_hz=b[0], b1_scale=b[1])
+    if states and one > 1:
+        raise ValueError("play: states of a slice whose profile is not symmetric are not in it")
+    more: dict[str, Any] = {"states": True} if states else {}
+    if pulses is not None:
+        more["pulses"] = pulses
     return _stack_player(method)(
         seq,
-        [maps] * one,
+        list(states) or [maps] * one,
         flat,
         matrix=matrix,
         z_mm=z,
         layer_mm=dz,
-        weight=1.0 if errors.slice_profile == "uniform" else dz / float(maps.slice_mm),
+        weight=dz / float(maps.slice_mm) if through or errors.slice_profile != "uniform" else 1.0,
         scales=scales,
         # One layer of the field grid: a 2-D field is uniform through the slice.
         voxel_z=(1, 1, 1.0, float(offset_mm)),
@@ -258,6 +304,8 @@ def play_slice(
         coils=coils.expand(-1, one, -1, -1),
         pairs=bins_of,
         readouts=readouts,
+        **given,
+        **more,
     )
 
 
@@ -282,6 +330,11 @@ def slab_layout(
     of ``matrix[0]`` voxels, checked. The arguments are those of ``play_volume``."""
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    if isinstance(layers, Slab) and "pools" in layers.record:
+        raise ValueError(
+            "volume: this Slab holds pools of one slice, not slices; scan the volume of each pool and "
+            "average the k-space"
+        )
     layers, nz = list(layers.layers if isinstance(layers, Slab) else layers), matrix[0]
     if not layers or len(layers) % nz:
         raise ValueError(f"volume: {len(layers)} layers are not a whole number per {nz} voxels")
@@ -292,7 +345,7 @@ def slab_layout(
         if len({getattr(m, name) for m in layers}) > 1:
             raise ValueError(f"volume: the layers differ in {name}")
     if any(getattr(m, "flow", None) is not None for m in layers):
-        raise ValueError("volume: flowing blood (maps.flow) is modelled for one slice only")
+        raise ValueError("volume: maps.flow is of one slice; give the flow of a slab as flow=")
     if len({(m.pd.shape, m.pd.device) for m in layers}) > 1:
         raise ValueError("volume: the layers differ in shape or device")
     dz = float(first.slice_mm)
@@ -309,6 +362,8 @@ def slab_layout(
     return layers, per, voxel, z, scales
 
 
+@with_reception("signal")
+@with_fat_pulse("signal")
 def play_volume(
     seq: PulseqSequence,
     layers: Sequence[Any],
@@ -323,6 +378,8 @@ def play_volume(
     lines: Sequence[int] | None = None,
     method: str = "cells",
     threads: int | None = None,
+    flow: Any = None,
+    pulses: FullPulses | None = None,
 ) -> Any:
     """Play ``seq``, whose z gradients encode, through a stack of ``layers`` of tissue maps for an
     image of ``matrix`` ``(nz, ny, nx)`` over a slab of ``slab_mm``.
@@ -333,10 +390,22 @@ def play_volume(
     ``(coil, L, h, w)``. The signal is scaled for an orthonormal 3-D transform, and the noise is
     that of the whole acquisition with the voxel ``slab_mm / nz`` thick. ``lines`` picks readouts in
     play order: only they are sampled and returned, without noise. ``method`` is that of ``play``.
+    ``flow`` (``volume_flow.VolumeFlow``) makes blood of the layers move (``scanner_flow``).
+    ``pulses`` is that of ``play``: the slices that a sequence without partitions excites in the stack are
+    then those of its pulses, for a ``matrix`` of ``nz = 1``.
     Returns a ``Played``.
     """
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
+    if pulses is not None:
+        refuse_beside(scanner, method, flow)
+    if flow is not None:
+        return play_flows(
+            seq, layers, scanner, [flow], [noise_seed], matrix=matrix, slab_mm=slab_mm,
+            t2_prime_ms=t2_prime_ms, offset_mm=offset_mm, min_amplitude=min_amplitude, lines=lines,
+            method=method, threads=threads,
+        )[0]  # fmt: skip
     layers, per, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
+    t2_prime_ms = t2_prime_of(layers, t2_prime_ms)
     first = layers[0]
     dz = float(first.slice_mm)
     shape = (len(layers), *first.pd.shape)
@@ -357,8 +426,33 @@ def play_volume(
         threads=threads,
         coils=_coils(scanner, first, shape, (ny, nx), threads),
         readouts=_taken(seq, lines, noise_seed),
+        **({} if pulses is None else {"pulses": pulses}),
     )
     return out if lines is None else _only(out, lines, scanner)
+
+
+def play_flows(
+    seq: PulseqSequence, layers: Sequence[Any], scanner: Any, flows: Sequence[Any],
+    noise_seeds: Sequence[int | None], *, matrix: tuple[int, int, int], slab_mm: float,
+    offset_mm: float = 0.0, lines: Sequence[int] | None = None, threads: int | None = None,
+    **play: Any,
+) -> list[Any]:  # fmt: skip
+    """``play_volume`` for each of ``flows``, which share their cells, such as the heart phases of a
+    gated scan, with one play of the object at rest."""
+    from spectramr_io.scanner_flow import check_flow, played_frames
+
+    if lines is not None and any(s is not None for s in noise_seeds):
+        raise ValueError("volume: the noise is that of a whole scan; add it after the lines")
+    stack, _, voxel, _, _ = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
+    check_flow(seq, stack, scanner, flows, voxel)
+    run = partial(
+        play_volume, matrix=matrix, slab_mm=slab_mm, offset_mm=offset_mm, lines=lines,
+        threads=threads, **play,
+    )  # fmt: skip
+    coils = _coils(scanner, stack[0], (len(stack), *stack[0].pd.shape), matrix[1:], threads)
+    return played_frames(
+        run, seq, stack, scanner, flows, noise_seeds, coils=coils, lines=lines, threads=threads
+    )
 
 
 def _taken(seq: PulseqSequence, lines: Sequence[int] | None, noise_seed: int | None) -> Any:

@@ -1,34 +1,35 @@
-"""Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
+"""Coil sensitivity maps by power iteration on the local coil covariance (Walsh et al.,
+Magn Reson Med 2000;43:682-690).
 
-``estimate_csm_power_iter(kspace, num_coils, kernel_size=7, num_iter=10, seed=0)`` has the owner's
-signature and returns what it returns: complex maps of ``kspace``'s shape, ``(B, C, H, W)`` or
-``(B, C, H, W, D)`` (the depth folded into the batch and back, as the owner does).
-``power_iter_maps`` returns the same maps with the backend that ran and the settings, for
+``estimate_csm_power_iter(kspace, num_coils, kernel_size=7, num_iter=10)`` returns complex maps of
+``kspace``'s shape, ``(B, C, H, W)`` or ``(B, C, H, W, D)`` (the depth folded into the batch and
+back). ``power_iter_maps`` returns the same maps with the backend that ran and the settings, for
 provenance.
 
+* The map of a pixel is the eigenvector with the largest eigenvalue of ``R = box(x x^H)``: the
+  ``C x C`` products of the coil images ``x`` averaged over a ``kernel_size x kernel_size`` window
+  (rows and columns ``i - k // 2 .. i - k // 2 + k - 1``, even and odd). Outside the image the coil
+  images count as zero, so the window shrinks at the border. A larger window averages more noise
+  away and follows the sensitivities less closely.
+* ``num_iter`` steps ``v <- R v / ||R v||`` start from one reference vector per slice, its dominant
+  virtual coil, and the error falls by the ratio of the second to the first eigenvalue per step.
+  Nothing is random, so there is no seed.
+* The maps have unit norm over the coils, and their phase is the one relative to the reference: as
+  smooth as the sensitivities wherever these are not orthogonal to it. A pixel whose window holds
+  no signal is zero in every coil. A slice with a NaN or an infinity is NaN throughout.
+* The scale of ``kspace`` does not matter.
 * The tensor's device picks the backend through ``dispatch.op("coils:power_iter")``: numpy arrays
   and CPU tensors run the host code (complex64 or complex128), CUDA tensors the device code
-  (complex64). Neither falls back to the other; ``PowerIterMaps.backend`` stamps which ran. A
-  complex128 CUDA tensor raises.
-* The start vector is the owner's: ``torch.randn`` from a CPU generator seeded with ``seed``,
-  reproduced bitwise by the core without torch (``csm_power_start``), on every device. The owner
-  draws on the tensor's device, so on CUDA its start comes from torch's CUDA generator and its
-  maps differ from these as much as from its own CPU maps: by the per-pixel phase, and where the
-  smoothed inner product is small, by its start-dependent modulus too.
-* The start depends only on the seed and the shape, so it is cached per (seed, shape, dtype) on
-  the host and per (device, stream): a training loop with a fixed slice shape draws it once.
-* Differences from the owner, all refusals: a ``num_coils`` other than the coil axis (the owner
-  ignores it), a negative ``num_iter`` (the owner returns the random start),
-  ``kernel_size < 1``, a real or integer dtype (the owner converts), a tensor that requires grad
-  (nothing is differentiated through these maps; detach first), and fewer than 8 complex values in
-  total (torch draws those serially).
+  (complex64, at most 128 coils). Neither falls back to the other; ``PowerIterMaps.backend``
+  stamps which ran. A complex128 CUDA tensor raises.
+* Refused: a ``num_coils`` other than the coil axis, ``num_iter`` or ``kernel_size`` below 1, a real
+  or integer dtype, a tensor that requires grad (nothing is differentiated through these maps;
+  detach first).
 """
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -38,8 +39,6 @@ from spectramr_io import _native, dispatch
 __all__ = ["PowerIterMaps", "estimate_csm_power_iter", "power_iter_maps"]
 
 _DTYPES = ("complex64", "complex128")
-_DEVICE_STARTS: OrderedDict[tuple, Any] = OrderedDict()
-_DEVICE_CACHE = 4
 
 
 @dataclass(frozen=True)
@@ -50,7 +49,6 @@ class PowerIterMaps:
     backend: str
     kernel_size: int
     num_iter: int
-    seed: int
 
 
 def estimate_csm_power_iter(
@@ -58,37 +56,11 @@ def estimate_csm_power_iter(
     num_coils: int,
     kernel_size: int = 7,
     num_iter: int = 10,
-    seed: int = 0,
     *,
     threads: int | None = None,
 ) -> Any:
-    """The owner's power-iteration maps of ``kspace`` on its device."""
-    return power_iter_maps(kspace, num_coils, kernel_size, num_iter, seed, threads=threads).maps
-
-
-@lru_cache(maxsize=8)
-def _host_start(seed: int, shape: tuple[int, int, int, int], dtype: str) -> np.ndarray:
-    start = _native.csm_power_start(seed, shape, dtype)
-    start.flags.writeable = False
-    return start
-
-
-def _device_start(
-    seed: int, shape: tuple[int, int, int, int], kspace: Any, frame: tuple[int, int]
-) -> Any:
-    # One copy per stream: the copy is issued on the stream that reads it, so no cross-stream fence.
-    import torch
-
-    key = (seed, shape, str(kspace.dtype), str(kspace.device), frame[1])
-    hit = _DEVICE_STARTS.get(key)
-    if hit is None:
-        host = _host_start(seed, shape, str(kspace.dtype).removeprefix("torch."))
-        hit = torch.from_numpy(host.copy()).to(kspace.device)
-        _DEVICE_STARTS[key] = hit
-        while len(_DEVICE_STARTS) > _DEVICE_CACHE:
-            _DEVICE_STARTS.popitem(last=False)
-    _DEVICE_STARTS.move_to_end(key)
-    return hit
+    """The power-iteration maps of ``kspace`` on its device."""
+    return power_iter_maps(kspace, num_coils, kernel_size, num_iter, threads=threads).maps
 
 
 def _check(shape: tuple[int, ...], num_coils: int, kernel_size: int, num_iter: int) -> None:
@@ -98,10 +70,8 @@ def _check(shape: tuple[int, ...], num_coils: int, kernel_size: int, num_iter: i
         raise ValueError(f"kspace has {shape[1]} coils but num_coils={num_coils}")
     if kernel_size < 1:
         raise ValueError(f"kernel_size must be at least 1, got {kernel_size}")
-    if num_iter < 0:
-        raise ValueError(
-            f"num_iter must be >= 0, got {num_iter}; the owner would return its random start"
-        )
+    if num_iter < 1:
+        raise ValueError(f"num_iter must be at least 1, got {num_iter}")
 
 
 def power_iter_maps(
@@ -109,7 +79,6 @@ def power_iter_maps(
     num_coils: int,
     kernel_size: int = 7,
     num_iter: int = 10,
-    seed: int = 0,
     *,
     threads: int | None = None,
 ) -> PowerIterMaps:
@@ -121,8 +90,8 @@ def power_iter_maps(
     shape = tuple(kspace.shape)
     _check(shape, num_coils, kernel_size, num_iter)
     if isinstance(kspace, np.ndarray):
-        maps = _fold(kspace, lambda k: _host(k, kernel_size, num_iter, seed, threads))
-        return PowerIterMaps(maps, "cpu", kernel_size, num_iter, seed)
+        maps = _fold(kspace, lambda k: _host(k, kernel_size, num_iter, threads))
+        return PowerIterMaps(maps, "cpu", kernel_size, num_iter)
     import torch
 
     if not isinstance(kspace, torch.Tensor):
@@ -133,10 +102,10 @@ def power_iter_maps(
         raise ValueError("power-iteration maps are not differentiable here; pass kspace.detach()")
     prov: dict[str, Any] = {}
     maps = dispatch.op(
-        "coils:power_iter", kspace, kernel_size=kernel_size, num_iter=num_iter, seed=seed,
-        threads=threads, provenance=prov,
+        "coils:power_iter", kspace, kernel_size=kernel_size, num_iter=num_iter, threads=threads,
+        provenance=prov,
     )  # fmt: skip
-    return PowerIterMaps(maps, prov["backends"]["coils:power_iter"], kernel_size, num_iter, seed)
+    return PowerIterMaps(maps, prov["backends"]["coils:power_iter"], kernel_size, num_iter)
 
 
 def _fold(kspace: Any, run: Any) -> Any:
@@ -151,36 +120,32 @@ def _fold(kspace: Any, run: Any) -> Any:
     return run(flat).view(b, d, c, h, w).permute(0, 2, 3, 4, 1)
 
 
-def _host(
-    k: np.ndarray, kernel_size: int, num_iter: int, seed: int, threads: int | None
-) -> np.ndarray:
+def _host(k: np.ndarray, kernel_size: int, num_iter: int, threads: int | None) -> np.ndarray:
     if k.dtype.name not in _DTYPES:
         raise TypeError(f"power-iteration maps take complex64 or complex128 k-space, got {k.dtype}")
     k = np.ascontiguousarray(k)
     out = np.empty_like(k)
-    start = _host_start(seed, tuple(k.shape), k.dtype.name)
-    _native.csm_power_iter_into(k, start, out, kernel_size, num_iter, threads=threads)
+    _native.csm_power_iter_into(k, out, kernel_size, num_iter, threads=threads)
     return out
 
 
-def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, int]) -> Any:
-    shape, device, stream, work, out = _cuda_frame(k, frame)
-    start = _device_start(seed, shape, k, frame)
-    _native.gpu_csm_power_iter(
-        device, stream, k, start, out, shape, work, kernel_size, num_iter,
-    )  # fmt: skip
+def _cuda(k: Any, kernel_size: int, num_iter: int, frame: tuple[int, int]) -> Any:
+    def sizer(shape: Any, device: int, stream: int) -> int:
+        return _native.gpu_csm_power_workspace(shape, device, stream, kernel_size)
+
+    shape, device, stream, work, out = _cuda_frame(k, frame, sizer)
+    _native.gpu_csm_power_iter(device, stream, k, out, shape, work, kernel_size, num_iter)
     return out
 
 
 def _cuda_frame(
-    k: Any, frame: tuple[int, int], workspace: Any = None
+    k: Any, frame: tuple[int, int], workspace: Any
 ) -> tuple[tuple[int, ...], int, int, Any, Any]:
     """The shape, ordinal, stream, a 256-aligned workspace tensor and the output;
-    ``workspace(shape, device, stream)`` sizes it (the power iteration's by default).
+    ``workspace(shape, device, stream)`` sizes it.
 
     The caller holds the workspace tensor until its launch is enqueued: freed earlier, the caching
-    allocator hands the block to the next allocation on the stream (the start upload) and the
-    kernels overwrite it."""
+    allocator hands the block to the next allocation on the stream and the kernels overwrite it."""
     import torch
 
     from spectramr_io import gpu
@@ -188,7 +153,7 @@ def _cuda_frame(
     gpu.init()
     shape = tuple(k.shape)
     device, stream = frame
-    need = (workspace or _native.gpu_csm_power_workspace)(shape, device, stream)
+    need = workspace(shape, device, stream)
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
     out = torch.empty_like(k)
     off = -work.data_ptr() % 256

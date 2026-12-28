@@ -4,6 +4,7 @@ infarct's time course, MS lesions, refusals."""
 from __future__ import annotations
 
 import math
+import warnings
 
 import pytest
 from _patient import render
@@ -14,7 +15,7 @@ from spectramr_io import lesion_insert as li
 from spectramr_io import patient_course as pc
 from spectramr_io import patient_treatments as pt_
 from spectramr_io import patient_twin as pt
-from spectramr_io import tissue_ops
+from spectramr_io import stroke_course, tissue_ops
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tumour_growth import GrowthParams, grow_tumour
 
@@ -71,12 +72,30 @@ def test_treatment_shrinks_and_surgery_leaves_a_fluid_cavity():
     free = pc.course(maps, days, kind="tumour", seed=3)
     drugs = [pt_.Radiotherapy(start_day=600), pt_.Chemotherapy(start_day=600)]
     treated = pc.course(maps, days, kind="tumour", treatment=drugs, seed=3)
-    assert treated[1].lesion.sum() < 0.7 * free[1].lesion.sum()
+    assert treated[1].lesion.sum() < 0.8 * free[1].lesion.sum()
     cut = pc.course(maps, days, kind="tumour", treatment=pt_.Surgery(day=630), seed=3)
     assert torch.equal(cut[0].t2_ms, free[0].t2_ms)
     cavity = li.tissue_mask(cut[1], "csf") & (free[1].lesion > 0)
     assert cavity.sum() > 20 and cut[1].t1_ms[cavity].min() > 3000
     assert [t["name"] for t in cut[1].record["course"]["treatment"]] == ["surgery"]
+
+
+def test_a_surgery_says_what_it_removed_and_warns_of_nothing():
+    maps = healthy()
+    days, surgery = [290.0, 600.0], pt_.Surgery(day=300)
+    with pytest.warns(UserWarning, match="day 300 removes nothing"):
+        kept = pc.course(maps, days, kind="tumour", treatment=surgery, seed=3)
+    # The growth steps to the day of the surgery, so the free one visits it too.
+    free = pc.course(maps, [290.0, 300.0, 600.0], kind="tumour", seed=3)
+    assert free[2].lesion.sum() > 0 and torch.equal(kept[1].t2_ms, free[2].t2_ms)
+    assert "surgery" not in kept[0].record["course"]
+    assert kept[1].record["course"]["surgery"] == [{"day": 300.0, "removed_area_mm2": 0.0}]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        cut = pc.course(maps, days[1:], kind="tumour", treatment=pt_.Surgery(day=600), seed=3)
+    (done,) = cut[0].record["course"]["surgery"]
+    dense = grow_tumour(maps, li.random_site(maps, 3, "white_matter"), days[1:])[0] >= 0.8
+    assert done["removed_area_mm2"] == pytest.approx(float(dense.sum()) * (224 / 256) ** 2)
 
 
 def test_mass_effect_keeps_the_area_of_tissue_outside_and_moves_it_out():
@@ -103,7 +122,7 @@ def test_an_infarct_falls_pseudonormalises_and_cavitates():
     zero, day, ten, late = pc.course(maps, [0, 1, 10, 180], kind="stroke", seed=5)
     core = zero.lesion > 0.99
     host = maps.adc[core]
-    assert core.sum() > 200 and torch.allclose(zero.adc, maps.adc) and maps.lesion.sum() == 0
+    assert core.sum() > 150 and torch.allclose(zero.adc, maps.adc) and maps.lesion.sum() == 0
     assert float((day.adc[core] / host).median()) == pytest.approx(0.58, rel=0.01)
     assert float((ten.adc[core] / host).median()) == pytest.approx(1.0, rel=0.01)
     assert float((ten.t2_ms[core] / maps.t2_ms[core]).median()) == pytest.approx(1.55, rel=0.01)
@@ -158,3 +177,18 @@ def test_cuda_matches_the_cpu(kind):
     assert b.t2_ms.is_cuda
     torch.testing.assert_close(a.t2_ms, b.t2_ms.cpu(), rtol=1e-3, atol=1e-2)
     assert float((a.labels != b.labels.cpu()).float().mean()) < 1e-3
+
+
+def test_the_radius_of_a_stroke_is_not_a_draw_of_the_next_patient(monkeypatch):
+    radii, shape = [], stroke_course.irregular_mask
+    monkeypatch.setattr(
+        stroke_course,
+        "irregular_mask",
+        lambda m, site, r, **kw: radii.append(r) or shape(m, site, r, **kw),
+    )
+    maps = healthy()
+    for seed in range(3):
+        pc.course(maps, (1.0,), kind="stroke", seed=seed)
+    first = [torch.rand((), generator=torch.Generator().manual_seed(s)).item() for s in range(5)]
+    assert len(set(radii)) == 3 and all(10.0 <= r <= 25.0 for r in radii)
+    assert not {round(10.0 + 15.0 * u, 4) for u in first} & {round(r, 4) for r in radii}

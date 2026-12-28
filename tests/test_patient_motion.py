@@ -46,7 +46,8 @@ def test_the_traces_are_the_stated_functions_of_time():
     assert breath.min() == pytest.approx(0, abs=2e-3) and breath.max() == pytest.approx(1, abs=2e-3)
     assert breath[:200] == pytest.approx(breath[200:400], abs=2e-3), "one period is 4 s"
     assert pm.contraction([0.0, 0.175, 0.35]) == pytest.approx([0, 0.5, 1])
-    assert np.all(pm.contraction([0.6, 0.8, 1.0]) == 0)
+    # Early filling ends at 0.56 of the beat, the ventricle waits, and the atrium fills the rest.
+    assert pm.contraction([0.56, 0.7, 0.86, 1.0]) == pytest.approx([0.259] * 3 + [0], abs=1e-3)
     assert beat == pytest.approx(pm.contraction(t), abs=6e-4)
 
 
@@ -71,6 +72,23 @@ def test_a_patient_at_rest_is_the_plain_play_with_its_noise(seq, device):
     ).signal
     want = play(seq, patient(device=device), SCANNER, matrix=(N, N), noise_seed=9).signal
     assert torch.allclose(got, want, rtol=0, atol=2e-6 * float(want.abs().max()))
+
+
+def test_the_ranges_of_the_drawn_body_can_be_set():
+    # What the seed 3 drew before the ranges could be set.
+    u = torch.rand(4, generator=torch.Generator().manual_seed(3), dtype=torch.float64).tolist()
+    body = pm.draw_physiology(3, gated=True)
+    rr = 750.0 + 350.0 * u[2]
+    assert body.breathing == pm.Breathing(3.5 + 2.0 * u[0], u[1])
+    assert body.heartbeat == pm.Heartbeat(rr, u[3], 0.7 * rr)
+    for seed in range(20):
+        body = pm.draw_physiology(seed, period_s=(6.0, 7.0), rr_ms=(500.0, 600.0), start=(0.2, 0.3))
+        assert 6 <= body.breathing.period_s <= 7 and 500 <= body.heartbeat.rr_ms <= 600
+        assert 0.2 <= body.heartbeat.start <= 0.3
+    assert pm.draw_physiology(1, rr_ms=(800.0, 800.0)).heartbeat.rr_ms == 800.0
+    for wrong in ({"rr_ms": (0.0, 900.0)}, {"period_s": (5.0, 4.0)}, {"start": (0.5, 1.5)}):
+        with pytest.raises(ValueError, match=next(iter(wrong))):
+            pm.draw_physiology(0, **wrong)
 
 
 def test_a_rest_phase_that_is_given_is_not_played_again(seq, monkeypatch):

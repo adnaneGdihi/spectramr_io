@@ -3,10 +3,10 @@ phase: the inverse of the displacement that moves the organ the lesion lies in.
 
 The patient twin paints a moving organ from scratch at each phase, so it has no displacement field.
 Each anatomy states here where a point of a phase was at rest, from the geometry its record holds at
-rest (end-expiration, end-diastole) and at the phase: the liver and its contents move rigidly, the
+rest (end-expiration, end-diastole) and at the phase: the liver and a womb move rigidly with their contents, the
 wall of the left ventricle moves with its centre and keeps each point's share between the two walls
 and its angle (the change of the walls' section towards the ventricle's ends is left out), and the
-prostate and the brain do not move. SIMULATED. Runs on the device of its tensors.
+other anatomies do not move. SIMULATED. Runs on the device of its tensors.
 """
 
 from __future__ import annotations
@@ -45,8 +45,16 @@ def _ventricle(rest: Mapping, phase: Mapping, x: Any, y: Any, z: Any) -> tuple[A
     import torch
 
     (ax, ay, az), (bx, by, bz) = rest["lv_centre_mm"], phase["lv_centre_mm"]
-    (in0, out0), (in1, out1) = rest["lv_radii_mm"], phase["lv_radii_mm"]
     u, v = x - bx, y - by
+    if "heart" in phase:
+        from spectramr_io.heart_function import wall_radii
+
+        u, v, dz = torch.broadcast_tensors(u, v, torch.as_tensor(z - bz, device=u.device))
+        angle = torch.atan2(v, u)
+        in0, out0 = wall_radii(phase["heart"], "rest", angle, dz)
+        in1, out1 = wall_radii(phase["heart"], "now", angle, dz)
+    else:
+        (in0, out0), (in1, out1) = rest["lv_radii_mm"], phase["lv_radii_mm"]
     r = torch.sqrt(u * u + v * v)
     wall = in0 + (r - in1) * ((out0 - in0) / (out1 - in1))
     was = torch.where(r < in1, r * (in0 / in1), torch.where(r > out1, r + (out0 - out1), wall))
@@ -58,8 +66,13 @@ def _ventricle(rest: Mapping, phase: Mapping, x: Any, y: Any, z: Any) -> tuple[A
 REST_POINTS: dict[str, Callable] = {
     "abdomen": _rigid("liver_centre_mm"),
     "brain": _still,
+    "breast": _still,
+    "fetus": _rigid("uterus_centre_mm"),
     "heart": _ventricle,
+    "lumbar_spine": _still,
+    "neck": _still,
     "prostate": _still,
+    "shoulder": _still,
 }
 
 

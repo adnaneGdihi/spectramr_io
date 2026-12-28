@@ -63,11 +63,11 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | **ported** (`datasets/darcy.rs`; band Cholesky in `kernels/linalg/chol.rs` where the owner calls SuperLU): as row 29; the solve <= 2x the owner's one-ulp sensitivity |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
 | 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | **ported** (`datasets/preprocessed.rs`, family `preprocessed`), below: the index, filters and split are the owner's (the shell builds the owner); every task, artifact and output domain; `graph` through the owner's `image_to_graph` (a Python step, no Rust graph kernel); derived by `preprocessed_options` (shell and spec) |
-| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | **ported** (`datasets/quantitative.rs`, family `quantitative`): DICOM directories through the crate's DICOM reader (the owner's native route; slice order along the normal, as there), NIfTI as `get_fdata` then `float_dtype(stored)` (through float64), `.npy`/`.pt` `as_float`; `torch.cat` with float promotion; `units: normalized` on `kernels::norm::minmax`; derived by `quantitative_options` (shell and spec); refused by name: a scaled NIfTI held other than float32, `normalized` on a float16 map |
+| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | **ported** (`datasets/quantitative.rs`, family `quantitative`): DICOM directories as `dicom_series` reads them, (1, x, y, z), where the owner gave (1, slice, row, column), NIfTI as `get_fdata` then `float_dtype(stored)` (through float64), `.npy`/`.pt` `as_float`; `torch.cat` with float promotion; `units: normalized` on `kernels::norm::minmax`; derived by `quantitative_options` (shell and spec); refused by name: a scaled NIfTI held other than float32, `normalized` on a float16 map |
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; `image_domain_crop_or_pad` served (`datasets/fov_crop.rs`); raises kept: `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over whole DICOM series directories, `datasets/universal_dicom.rs` on the crate's DICOM reader; a single or legacy multi-frame file and a sliced series raise, as in the owner, below) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; `image_domain_crop_or_pad` served (`datasets/fov_crop.rs`); raises kept: `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over DICOM files and folders, whole or by slice, in the NIfTI route's axes and frame, `datasets/universal_dicom.rs`; not the owner's layout, below) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | **ported** (`datasets/unpaired.rs`, family `unpaired_domain`, row 5's read): the B draw keyed on (scope root, pass, item), op `unpaired.domain_b`, distribution-only (the owner draws from `random.Random(worker seed)`); derived by `unpaired_options` (the spec's kind of the unpaired training split); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | **ported** (I): the family option `vendor_ids` (bool) of `m4raw_repetition` (`datasets/m4raw_group/vendor.rs`), derived in `m4raw_options` from `data.multi_contrast.vendor_map` being non-empty, so shell and spec agree and the plan digest carries it; per entry a `vendor_id` stamp the instantiator computes once with the owner's `vendor_ids_by_path` (its build-time refusals kept), served last as an int64 0-d tensor; an entry without one raises the owner's `KeyError` text at index build (the owner raises at the item), and a stamp without the option raises; the plane `VendorTaggedDataset(dataset, vendor_by_path)` (`plane/datasets/vendor_tagged.py`) re-indexes a plane M4Raw dataset with the stamps and the option instead of wrapping its items. The stamp is looked up by the entry's path, so a drawn repetition carries its group's vendor where the owner looks up the drawn file. The option stays on the M4Raw `Decl` list; the table migration (A3) moves it |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
@@ -433,8 +433,8 @@ on-disk axis, and a paired entry's `target` link with the same selection; it hol
 slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`, one `permute_bytes` from
 the reader's Fortran order). Keys in the owner's order: `kspace_scale` float32 0-d 1.0, `image`
 (the header affine), `kspace` (a new image over the same tensor), `input` (the same object),
-`target` (its own file, keeping its own affine when `np.allclose` to the primary's, else the
-primary's, as `_enforce_consistent_affines`; or a new image over the primary), then the row-37
+`target` (its own file with its own affine, also when that is not the primary's; or a new image
+over the primary), then the row-37
 stamps (`physics`, `source_path`, `has_target`, `path`, `file_id`, ...). No `voxel_spacing_mm`
 (the strategy returns no header). Refused by name: a 5-D or wider read (the owner serves
 `tensor[0]` of it; rows 2 and 8 raise `ValueError` there, as their owners' image constructor does), and at construction what the routes never pass (above) and a file that is not
@@ -509,24 +509,50 @@ warm-ups, 3 subjects of 16x4x256x256 complex64 k-space, a 256x256x16 int16 NIfTI
 views made contiguous), `kspace_2ch` 55.9 ms against 73.3 ms; peak RSS 1012 and 1044 MiB against
 1041 to 1046 MiB (no import floor was measured; the harness is not committed).
 
-**Row 37 on `dicom`** (`datasets/universal_dicom.rs`). The `dicom` route builds the same
-`UniversalMRIDataset(io_strategy="nifti")` as `nifti` (`dataset_instantiator.py:109`), so
-`NiftiStrategy.load` reads a DICOM file or series through the reader facade; `DicomStrategy` is not
-reached. The shell admits a path the facade resolves to its `dicom` reader (`resolve_reader`, no
-second sniffer) and still refuses any other non-NIfTI format by name. The item reads it with the
-crate's DICOM reader (`core::dicom_plan`, raw samples or float64 where a slice is rescaled, slices
-along the normal), held as `.to(float_dtype(read))`, laid out by rank as the strategy does without
-the NIfTI axis reversal, with the reader's LPS affine; the rest is `universal_nifti`'s item.
-Bitwise against the owner on the native reader backend for whole series (raw and rescaled, paired
-and unpaired, all four precision modes; `test_universal_dicom.py`). The owner serves nothing else
-on that backend: a sliced series raises the reader's `no Ellipsis` selector error (the plane raises
-the same text), and a single file or legacy multi-frame file, which the reader gives no affine,
-raises `ValueError: Affine shape must be (4, 4), not ()` (the plane refuses it by name). On the
-python backend the owner reads through pydicom (slices by `InstanceNumber`, a spacing affine),
-which the plane does not reproduce. A read of 5 or more axes is refused by name.
-Measured as row 32 (three 64-slice 256x256 int16 series): 8.14 ms per item against the owner's
-8.36 ms, peak RSS 951 against 949 MiB; both read through the same Rust reader, so the item
-assembly is the only difference.
+**Row 37 on `dicom`** (`datasets/universal_dicom.rs`, family `dicom_series`). A DICOM file or folder is
+served with the axes (x, y, z) and the RAS frame of a NIfTI item, so training needs no conversion:
+
+- **Array** `(1, X, Y, Z)`: column, row, slice, slices ascending along the slice normal. With a slice
+  index the item is `(1, X, Y, 1)`, and only that slice's file is read. Raw samples, or float64 where a
+  slice is rescaled, held as `.to(float_dtype(read))`.
+- **Affine** RAS, of the whole volume on a slice too, as the NIfTI route gives the header's. The axes
+  are always right-handed: a volume stored left-handed comes back with its slices reversed and an
+  affine that says so.
+- **Direction of an axis** is that of the file, in both routes. A DICOM scan and the NIfTI file a
+  converter made of it can therefore hold mirrored arrays with equally correct affines. Before mixing
+  the two, or comparing them voxel by voxel, pass both through
+  `spectramr_io.reorient.canonical_tensor(x, affine)`, which makes them equal
+  (`test_a_scan_and_its_conversions_are_equal_once_canonical`).
+- **Volumes.** A folder of several (echoes, b-values, magnitude and phase, time points, series) needs a
+  name. An entry is `(path, slice, group, links, meta, derived)`, where `derived` may hold
+  `("volume", name)` and, with a `target` link, `("target_volume", name)`; the names are those of
+  `read.list_dicom`. Without a name such a folder raises with the names it holds. Input and target may
+  be volumes of one folder.
+- **Refused by name**: a volume without position, orientation, pixel spacing or (one slice) slice
+  thickness; colour images; a NIfTI file, as input or as target; a volume name on a NIfTI entry.
+
+The first read of a volume in a process parses the headers of its folder; they stay in the reader cache,
+and a later read, whole or one slice, costs a `stat` of the folder and of the files it picks, and their
+pixels. Other files of the folder are not looked at. When the folder or a picked file has changed, the
+folder is read again. Headers are kept under a budget of 64 MiB per process, about 180 folders of 176
+slices. Slices drawn at random from more folders than that parse a folder's headers again at almost
+every item: raise it with `reader_cache_configure_memo(budget_bytes)` in the main process and in each
+worker's `worker_init_fn`, and read `memo_evictions` in `reader_cache_stats()`. Nothing is written beside the data, so any number of processes may read a folder.
+`staged_first_use` lists the files of a folder, not the folder, so a node-local copy can be made and
+registered file by file. [manifests.md](manifests.md#dicom-folders) builds the records.
+
+This replaces a layout of (1, slice, row, column) beside the reader's LPS affine, which described other
+axes than the array had. The `quantitative` family reads its DICOM map folders the same way, (1, x, y, z)
+as its NIfTI files, and serves no affine; before, they were (1, slice, row, column). A map folder of
+several volumes raises with their names. Tests:
+`test_dicom_dataset.py`.
+
+Measured 2026-12-26 on a 256x256x176 int16 series, one thread, warm page cache, medians of 11 to 15 items,
+three processes each: a whole volume takes 100 to 109 ms, where the old layout, which permuted nothing,
+took 36 to 41 ms; the same volume as an uncompressed NIfTI file takes 86 to 93 ms, since both routes
+turn the stored order into (x, y, z). Peak memory is 71 to 72 MiB over the import floor, 68 to 70 before
+(the item is 44 MiB of float32). One slice takes 20 to 23 ms the first time in a process and 0.6 ms after
+that, at 8 MiB; it was refused before.
 
 **Row 25, `MetaLearningDataset`**. The director wraps the training dataset in it
 (`data_pipeline_director.py:957`, train only), whose items are Subjects; the owner takes

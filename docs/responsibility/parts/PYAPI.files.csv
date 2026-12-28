@@ -61,10 +61,10 @@ crates/spectramr_io/src/py/collate.rs,246,py,owner,R-PYAPI-054,Bindings of `coll
 crates/spectramr_io/src/py/collate_image.rs,292,py,impl,R-PYAPI-054,`collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of `ImageCollateStrategy.collate` and `SlabColl...
 crates/spectramr_io/src/py/collate_leaf.rs,174,py,impl,R-PYAPI-054,"The leaves the Python strategies call: the physics tensor rule, the graph collate's flat arrays, and the batch-exit precision check."
 crates/spectramr_io/src/py/collate_sequence.rs,108,py,impl,R-PYAPI-054,`collate_sequence`: the walk of `SequenceCollateStrategy.collate` over `collate::sequence`.
-crates/spectramr_io/src/py/csm_calibrated.rs,180,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
+crates/spectramr_io/src/py/csm_calibrated.rs,151,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
 crates/spectramr_io/src/py/csm_espirit_cuda.rs,104,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`,..."
-crates/spectramr_io/src/py/csm_power.rs,122,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`): the owner's seeded start and the host maps into a caller-owned out...
-crates/spectramr_io/src/py/csm_power_cuda.rs,117,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
+crates/spectramr_io/src/py/csm_power.rs,77,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`) into a caller-owned output
+crates/spectramr_io/src/py/csm_power_cuda.rs,119,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
 crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor argument read through `__cuda_array_interface__`: its address and the bytes it holds, after checking it is on the call..."
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,364,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
@@ -79,12 +79,13 @@ crates/spectramr_io/src/py/degrade_twin.rs,179,py,shim,R-DEG-039,"Python binding
 crates/spectramr_io/src/py/degrade_twin_cuda.rs,91,py,shim,R-DEG-039,CUDA binding of one planned twin call with its side outputs
 crates/spectramr_io/src/py/degrade_volume.rs,158,py,shim,R-DEG-041,Python binding of the volume degradation
 crates/spectramr_io/src/py/degrade_volume_cuda.rs,121,py,shim,R-DEG-041,CUDA bindings of the volume degradations
+crates/spectramr_io/src/py/dicom.rs,267,py,owner,R-PYAPI-095,Python surface of the DICOM reader and writer
 crates/spectramr_io/src/py/eigh_cuda.rs,49,py,shim,R-PYAPI-036;R-KERN-003,"CUDA binding of the batched Jacobi eigh: data_ptr() integers, torch's ordinal and raw stream."
 crates/spectramr_io/src/py/fft.rs,278,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
 crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: SimpleITK's 18 floats (size, origin, spacing, direction), checked into the kernels' `Grid`."
 crates/spectramr_io/src/py/header.rs,123,py,shim,R-CORE-021,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
-crates/spectramr_io/src/py/ismrmrd.rs,94,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
+crates/spectramr_io/src/py/ismrmrd.rs,104,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 crates/spectramr_io/src/py/kernels_conv.rs,127,py,owner,R-PYAPI-029,"Python bindings of `kernels/conv` (scipy.ndimage semantics): C-contiguous float32/float64 arrays borrowed in, the caller's array out..."
 crates/spectramr_io/src/py/kernels_resample.rs,381,py,owner,R-PYAPI-028,"Python bindings of `kernels/interp`: SimpleITK-semantics resampling of `(C, X, Y, Z)` C-contiguous arrays (borrowed) into caller-own..."
 crates/spectramr_io/src/py/kernels_select.rs,227,py,owner,R-PYAPI-030,Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and borrowed; top-k and argsort write caller-own...
@@ -106,7 +107,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,309,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,327,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -127,9 +128,9 @@ crates/spectramr_io/src/py/probe.rs,240,py,owner,R-PYAPI-014,"Python shims of th
 crates/spectramr_io/src/py/pt.rs,149,py,owner,R-PYAPI-015,"Python shims of the `.pt` reader: a tensor (or one entry of a dict, list or tuple) read into a fresh array or a caller's buffer, the..."
 crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
-crates/spectramr_io/src/py/read_cache.rs,131,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
+crates/spectramr_io/src/py/read_cache.rs,140,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
-crates/spectramr_io/src/py/readers.rs,235,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
+crates/spectramr_io/src/py/readers.rs,167,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."
 crates/spectramr_io/src/py/reorient.rs,74,py,shim,R-CORE-022,Python shims of `core/reorient.rs`: `as_closest_canonical` as data movement on a tensor.
 crates/spectramr_io/src/py/reorient_cuda.rs,33,py,shim,R-CORE-022,CUDA binding of the reorient gather (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io...
@@ -166,7 +167,7 @@ profile/_census_kernels.py,250,py,test-support,R-PYAPI-090,"Kernel-family cases 
 profile/_harness.py,205,py,owner,R-PYAPI-090,"Shared timing, environment stamping and result recording for the profile scenarios."
 profile/_scalene_top.py,55,py,test-support,R-PYAPI-090,"Rank the functions of a raw Scalene profile by CPU time, split Python / native / system."
 profile/backend_pair.py,278,py,test-support,R-PYAPI-090,"Every torchio-provided operation the data layer uses, under torchio and under data/volumes."
-profile/bench_csm_power_iter.py,115,py,test-support,R-PYAPI-090,Time the power-iteration coil maps against their owner on real M4Raw k-space.
+profile/bench_csm_power_iter.py,69,py,test-support,R-PYAPI-090,Time and peak memory of the power-iteration coil maps on the CPU and on a CUDA device.
 profile/bench_masks_t.py,105,py,test-support,R-PYAPI-090,"Time the timestep masks against the owner's per-sample loops, median of warm reps."
 profile/bench_nex.py,95,py,test-support,R-PYAPI-090,Time the registered NEX average of one real M4Raw subject against its owner.
 profile/bench_nex_knobs.py,112,py,test-support,R-PYAPI-090,Time the loader knobs of average_reps and the threaded file layer against their owners.
@@ -228,15 +229,16 @@ profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writ
 pyproject.toml,38,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,76,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/area_entries.py,62,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/coil_entries.py,142,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
-python/spectramr_io/coverage.py,148,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csm.py,195,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
-python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
+python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
+python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
+python/spectramr_io/csm_calibrated.py,217,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,150,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
 python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
-python/spectramr_io/dispatch.py,324,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/dispatch.py,348,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
+python/spectramr_io/exact_gradient.py,47,py,impl,R-PYAPI-081,Matrix products whose gradient runs under dispatch.exact_products too
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
 python/spectramr_io/gpu_chain.py,330,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
@@ -250,12 +252,18 @@ python/spectramr_io/masks/_budget.py,182,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,T
 python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
 python/spectramr_io/masks/_family.py,246,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
 python/spectramr_io/masks/_traj.py,38,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
+python/spectramr_io/mrd_stream/__init__.py,45,py,glue,R-PYAPI-098,Re-exports of the MRD streaming package.
+python/spectramr_io/mrd_stream/decode.py,125,py,impl,R-PYAPI-098,Decoding of untrusted bytes under Limits.
+python/spectramr_io/mrd_stream/grid.py,133,py,owner,R-PYAPI-099,Acquisitions to Cartesian grids.
+python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifiers and the fixed header dtypes.
+python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
+python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
-python/spectramr_io/read.py,25,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
+python/spectramr_io/read.py,32,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,347,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
 python/spectramr_io/selection.py,189,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
@@ -263,4 +271,4 @@ python/spectramr_io/toeplitz_entries.py,164,py,shim,R-KERN-041;R-PYAPI-082,The n
 python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/write.py,96,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
+python/spectramr_io/write.py,122,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"

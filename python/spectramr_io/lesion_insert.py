@@ -10,6 +10,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.blood_products import MAGNETIC
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import blur, spacing, stack, tissue_mask
@@ -45,11 +46,15 @@ KINDS = {
     "oedema": _Kind("white_matter", "oedema"),
     "cartilage_degenerated": _Kind("cartilage", "cartilage_damage"),
     "cartilage_lost": _Kind("fluid", "cartilage_damage"),
+    # Blood and calcium; the nuclei that iron marks keep their own tissue and are no lesions.
+    **{name: _Kind("white_matter", name) for name, row in MAGNETIC.items() if row.t1 is not None},
 }
 
 
 def lesion_ratios(kind: str) -> dict[str, float]:
     """``t1``, ``t2``, ``pd``, ``adc`` of the lesion over its host."""
+    if kind in MAGNETIC:
+        return MAGNETIC[kind].ratios()
     if kind == "stroke_acute":
         slope = table_value("white_matter", "t2_acute_slope", 3.0)
         t2 = 1 + slope * ACUTE_HOURS / table_value("white_matter", "t2", 3.0)

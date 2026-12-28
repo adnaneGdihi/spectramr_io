@@ -43,16 +43,34 @@ def test_each_territory_places_its_own_lesion():
     assert all(not torch.equal(a, b) for i, a in enumerate(masks) for b in masks[i + 1 :])
 
 
+#: The pathologies with a stage, and some of their stages.
+STAGED = {
+    "stroke": ("acute", "chronic"),
+    "infarct": ("acute", "chronic"),
+    "ligament_tear": ("partial", "complete"),
+    "meniscus_tear": ("horizontal", "vertical"),
+    "dementia": ("temporal", "frontal", "posterior"),
+    "haemorrhage": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
+}
+
+
 @pytest.mark.parametrize("anatomy,pathology", SICK)
 def test_an_option_the_pathology_does_not_read_is_refused(anatomy, pathology):
     refused = {"contrast_agent": True} if pathology != "tumour" else {}
     if pathology != "stroke":
         refused |= {"hours": 2.0, "territory": "MCA"}
-    if pathology not in ("stroke", "infarct"):
+    if pathology not in STAGED:
         refused |= {"stage": "acute"}
     for name, value in refused.items():
         with pytest.raises(ValueError, match=name if name != "stage" else "no stage"):
             render(pt.PatientSpec(anatomy, pathology, 6, **{name: value}))
+
+
+@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] in STAGED])
+def test_an_unknown_stage_is_refused_with_the_known_ones(anatomy, pathology):
+    with pytest.raises(ValueError, match="unknown stage 'late'; known") as refusal:
+        render(pt.PatientSpec(anatomy, pathology, 6, stage="late"))
+    assert all(name in str(refusal.value) for name in STAGED[pathology])
 
 
 def test_a_healthy_patient_takes_no_severity():
@@ -61,7 +79,10 @@ def test_a_healthy_patient_takes_no_severity():
 
 
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
-FAR = {"brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0}
+FAR = {
+    "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0,
+}  # fmt: skip
 
 
 @pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] != "fatty_liver"])

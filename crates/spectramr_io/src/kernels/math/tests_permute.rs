@@ -6,25 +6,27 @@ use super::permute::permute_threads;
 
 const THREADS: [usize; 5] = [1, 2, 3, 4, 7];
 
-fn ramp(n: usize) -> Vec<u64> {
+pub(super) fn ramp(n: usize) -> Vec<u64> {
     (0..n as u64)
         .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15))
         .collect()
 }
 
-/// `src.permute(p)` by index arithmetic: the definition the tiled walk must equal.
-fn naive_permute(src: &[u64], shape: &[usize], p: &[usize]) -> Vec<u64> {
-    let (st, out) = (
-        c_strides(shape),
-        p.iter().map(|&a| shape[a]).collect::<Vec<_>>(),
-    );
+/// `f(src).permute(p)`, one index at a time and without the kernel's own walk: the reference of the three permute test files.
+pub(super) fn plain<S: Copy, D>(
+    src: &[S],
+    shape: &[usize],
+    p: &[usize],
+    f: impl Fn(S) -> D,
+) -> Vec<D> {
+    let st = c_strides(shape);
+    let out: Vec<usize> = p.iter().map(|&a| shape[a]).collect();
     let ost = c_strides(&out);
-    let at = |f: usize| {
-        (0..p.len())
-            .map(|a| ((f / ost[a]) % out[a]) * st[p[a]])
-            .sum::<usize>()
+    let at = |n: usize| -> usize {
+        let axes = out.iter().zip(&ost).zip(p);
+        axes.map(|((&len, &o), &a)| n / o % len * st[a]).sum()
     };
-    (0..src.len()).map(|f| src[at(f)]).collect()
+    (0..src.len()).map(|n| f(src[at(n)])).collect()
 }
 
 #[test]
@@ -45,7 +47,7 @@ fn full_reversals_and_short_last_axes_match_naive() {
     ];
     for (shape, p) in cases {
         let src = ramp(shape.iter().product());
-        let want = naive_permute(&src, shape, p);
+        let want = plain(&src, shape, p, |v| v);
         for t in THREADS {
             let mut got = vec![0; src.len()];
             permute_threads(&src, shape, p, &mut got, t).unwrap();
@@ -58,6 +60,6 @@ fn full_reversals_and_short_last_axes_match_naive() {
     let src = ramp(105);
     let mut got = vec![0; 105];
     permute_threads(&src, &shape, &[2, 1, 0], &mut got, 1).unwrap();
-    assert_ne!(got, naive_permute(&src, &shape, &[2, 0, 1]));
-    assert_eq!(got, naive_permute(&src, &shape, &[2, 1, 0]));
+    assert_ne!(got, plain(&src, &shape, &[2, 0, 1], |v| v));
+    assert_eq!(got, plain(&src, &shape, &[2, 1, 0], |v| v));
 }

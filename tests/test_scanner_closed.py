@@ -9,12 +9,14 @@ import torch
 from _error_problems import FOV, HEAD, PULSE, RAMP, blob_maps, relative
 from _sequence_helpers import CRUSH, Builder
 from _twin_helpers import sequence
+from spectramr_io.patient_twin import PatientSpec, render_patient
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_closed import scan_volume
 from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import play, scan
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_library import write_sequence
+from spectramr_io.tissue_dephasing import with_r2_prime
 
 N, NZ = 16, 4
 SLICE = 4.0
@@ -119,6 +121,20 @@ def test_a_transverse_magnetisation_that_survives_is_refused_unless_assumed_spoi
     assert relative(assumed, play_volume(seq, stack, HEAD, **kw).signal) > 0.02
     with pytest.raises(TypeError, match="ideal_spoiling"):
         scan_volume(seq, stack, HEAD, ideal_spoiling=1, **kw)
+    ideal = dataclasses.replace(seq, ideal_spoiling=True)
+    assert torch.equal(scan_volume(ideal, stack, HEAD, **kw).signal, assumed)
+
+
+def test_the_way_out_that_the_refusal_names_works_for_a_slice():
+    seq = family("gradient_echo", tr_ms=20.0, te_ms=8.0, flip_deg=40.0, dummies=200)
+    spec, kw = PatientSpec("brain", "healthy", 0), {"matrix": N, "fov_mm": 224.0, "field_t": 3.0}
+    maps = with_r2_prime(render_patient(spec, **kw))
+    with pytest.raises(
+        ValueError, match=r"survives.*read with ideal_spoiling=True \(read_pulseq\)"
+    ):
+        scan(seq, maps, HEAD, noise_seed=None)
+    ideal = dataclasses.replace(seq, ideal_spoiling=True)
+    assert scan(ideal, maps, HEAD, noise_seed=None).kspace.abs().max() > 0
 
 
 def family(name, **kw):

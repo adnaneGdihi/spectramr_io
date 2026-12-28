@@ -26,6 +26,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.nuclei import GAMMA_HZ_PER_T
+
 __all__ = [
     "HARMONICS",
     "MAX_FIELD_T",
@@ -217,7 +219,7 @@ def wavenumber(
     part is not positive. The defaults interpolate ``BRAIN_DIELECTRIC`` in log frequency."""
     import numpy as np
 
-    f = 42.576e6 * field_t
+    f = GAMMA_HZ_PER_T * field_t
     table = np.asarray(BRAIN_DIELECTRIC)
     if eps_r is None:
         eps_r = float(np.interp(math.log(f), np.log(table[:, 0]), table[:, 1]))
