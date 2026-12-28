@@ -140,7 +140,7 @@ python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cin
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
-python/spectramr_io/course_together.py,130,py,impl,R-TWIN-015,Several diseases of one brain over time
+python/spectramr_io/course_together.py,149,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
 python/spectramr_io/csf_slab.py,125,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
 python/spectramr_io/dementia_course.py,88,py,impl,R-TWIN-015,A dementia over the years

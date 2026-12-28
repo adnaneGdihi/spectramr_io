@@ -36,7 +36,9 @@ def _vessel_cells(maps: Sequence[Any], names: Sequence[str]) -> Any:
         )
     y, x = _positions(maps[0])
     z = np.asarray(heights(maps), dtype=np.float64)
-    out = torch.zeros((len(maps), *maps[0].pd.shape), dtype=torch.bool, device=maps[0].pd.device)
+    out = torch.zeros(
+        (len(maps), *maps[0].pd.shape), dtype=torch.bool, device=maps[0].pd.device
+    )
     for name in names:
         own = (
             net_cells(nets[name], maps)
@@ -47,7 +49,9 @@ def _vessel_cells(maps: Sequence[Any], names: Sequence[str]) -> Any:
     return out & torch.stack([tissue_mask(m, "blood") for m in maps])
 
 
-def drained(maps: Sequence[Any], masks: Any, names: Sequence[str], reach_mm: float) -> Any:
+def drained(
+    maps: Sequence[Any], masks: Any, names: Sequence[str], reach_mm: float
+) -> Any:
     """Bool ``(region, slice, h, w)``: the cells of the vessels ``names`` within ``reach_mm`` of a region of ``masks``, each with its
     nearest one."""
     import torch
@@ -56,10 +60,19 @@ def drained(maps: Sequence[Any], masks: Any, names: Sequence[str], reach_mm: flo
 
     y, x = _positions(maps[0])
     z = torch.as_tensor(heights(maps), dtype=torch.float32, device=x.device)
-    place = torch.stack([v.float().expand(masks.shape[1:]) for v in (x, y, z[:, None, None])], -1)
+    place = torch.stack(
+        [v.float().expand(masks.shape[1:]) for v in (x, y, z[:, None, None])], -1
+    )
     blood = _vessel_cells(maps, names) & ~masks.any(0)
     vein = place[blood]
     least = vein.new_full((len(masks), len(vein)), math.inf)
+    if len(
+        vein
+    ):  # a cell outside of this box is out of reach of every vein; 0.01 mm for rounding
+        inside = (place >= vein.amin(0) - reach_mm - 0.01) & (
+            place <= vein.amax(0) + reach_mm + 0.01
+        )
+        masks = masks & inside.all(-1)
     for r, mask in enumerate(masks):
         region = place[mask]
         for i in range(0, len(vein) if len(region) else 0, 4096):
