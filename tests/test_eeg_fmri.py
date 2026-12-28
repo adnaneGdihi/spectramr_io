@@ -101,7 +101,7 @@ def test_refusals():
         "heartbeat": Heartbeat(870.0),
         "seed": 1,
     }
-    gated: Any = lambda **how: {**kw, "heartbeat": Heartbeat(870.0, **how)}
+    gated: Any = lambda **how: {**kw, "heartbeat": Heartbeat(870.0, **how)}  # noqa: E731
     lines = FunctionalProtocol(
         2, matrix=(N, N), family="gradient_echo", te_ms=30.0, line_tr_ms=60.0
     )
