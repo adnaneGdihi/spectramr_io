@@ -506,7 +506,7 @@ the base. The rendered ventricle shortens about its centre instead; its shape is
 
 **It overshoots.** Balanced, 3 T, TR 2.9 ms, 8 mm, mean over the off-resonances of a period: end systole is 1.60 times as bright as end diastole at 60 degrees and 1.42
 at 23 degrees, from 1.2 to 1.7 by off-resonance; a small set of real breath-hold cines showed 1.30 +- 0.05 at a nominal 60 degrees. What sets it is how far the muscle
-goes through the slice. The recursion below, with muscle of 1169 and 44 ms in a slice 56 mm above the apex, where 12 % of shortening is a way of 6.7 mm, has 1.48 as the mean over 16
+goes through the slice. A recursion like the one below, in layers of 0.05 mm, with muscle of 1169 and 44 ms in a slice 56 mm above the apex, where 12 % of shortening is a way of 6.7 mm, has 1.48 as the mean over 16
 off-resonances of a period; 9, 6 and 3 % of shortening give 1.40, 1.30 and 1.18, and slices 45, 30 and 15 mm above the apex 1.44, 1.35 and 1.24. So 1.30 is what a way of about 3.4 mm gives.
 The rest does less: 0.7 of the flip angle gives 1.43, slice edges 0.4 and 0.8 mm soft 1.60 and 1.49, both 1.42, a T1 of 800 ms 1.42. The way follows from the form of the model, an apex at rest and
 shortening that is even along the ventricle. Whether that is too far for the slices of those cines is not known: their height and motion were not measured, and no
