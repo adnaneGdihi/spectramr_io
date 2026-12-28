@@ -412,6 +412,7 @@ def play(
     method: str = "cells",
     threads: int | None = None,
     pulses: FullPulses | None = None,
+    physics: Any = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
 
@@ -428,6 +429,9 @@ def play(
 
     ``pulses`` plays the RF pulses from their samples (``full_pulses``) and serves frequency offsets, which the hard
     pulses of the default refuse. ``maps`` then lie at ``offset_mm``, which is where an off-centre slice is.
+
+    ``physics``, a ``spin_physics.SpinPhysics``, adds pools that exchange, diffusion tensors, labelled blood, motion
+    while the sequence plays and blood with its history of pulses (``spin_play``).
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -435,6 +439,19 @@ def play(
         raise ValueError("play: a Slab is served by scan() or play_volume()")
     require_contrast(maps, seq)
     t2_prime_ms = t2_prime_of(maps, t2_prime_ms)
+    if physics is None and getattr(maps, "diffusion", None) is not None:
+        from spectramr_io.spin_compartments import tensor_physics
+
+        physics = tensor_physics([maps])
+    if physics is not None:
+        from spectramr_io.spin_play import refuse, spin_slice
+
+        if refuse(physics, scanner, method, pulses, [maps]).active():
+            return spin_slice(
+                seq, maps, scanner, physics, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
+                t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm), min_amplitude=float(min_amplitude),
+                readouts=readouts, threads=threads, pulses=pulses,
+            )  # fmt: skip
     if pulses is not None:
         refuse_beside(scanner, method, getattr(maps, "flow", None))
     if getattr(maps, "flow", None) is not None:
