@@ -1,0 +1,124 @@
+"""Several diseases of one brain that act on each other, in place of the later one hiding the earlier.
+
+A rule of :data:`INTERACTIONS` is chosen by ``PatientSpec.interaction``. ``"combined"``: the mass effect of a
+tumour moves the lesions of the other diseases with the tissue they lie in; its core and rim replace what is
+under them; anywhere else the changes of T1, T2, PD and ADC multiply, so oedema adds to the T2 of a lesion.
+ASSUMPTIONS throughout. SIMULATED. The scenes are sampled by the sampler of the twin, on the CPU or in its
+CUDA kernel.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+__all__ = ["INTERACTIONS", "check_interaction", "combined"]
+
+#: The material table (``patient/values.rs``): its width and the columns of T1, T2, PD and ADC, ppm, the label and
+#: the lesion.
+_COLS, _SCALED, _PPM, _LABEL, _LESION = 7, slice(0, 4), 4, 5, 6
+#: A row of a scene (``patient/shape.rs``): its width and the columns of the tissue and the lesion state it paints
+#: and of the bits of the tissues it paints over.
+_ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
+#: The first of the tissues that no brain has (``patient/tissue.rs``). They stand for lesions that move.
+_FREE = 10
+#: Added to a lesion state that is written as a label.
+_MARK = 100
+#: The labels of a lesion that replaces the tissue and any other lesion.
+_SOLID = ("tumour_rim", "tumour_core")
+#: Which lesion names a cell that has several: the later one.
+_NAMED = ("oedema", "ms_lesion", "ms_enhancing", "stroke", *_SOLID)
+
+
+def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
+    """The scene ``one`` without a lesion, and with the lesion states of each group alone, its labels the number
+    of the tissue or :data:`_MARK` and that of the state. ``groups[0]``, of the tumour, stays where it is; the
+    states of the others are painted as tissues, which the mass effect moves."""
+    import numpy as np
+
+    rows, table = one["rows"].reshape(-1, _ROW), one["table"].reshape(-1, _COLS).copy()
+    tissues = int((table[:, _LESION] == 0).sum())
+    codes = np.arange(len(table)) // tissues + _MARK
+    table[:, _LABEL] = np.where(codes == _MARK, np.arange(len(table)), codes)
+    healthy = rows[rows[:, _STATE] < 0]
+    moving = [state for states in groups[1:] for state in states]
+    table[_FREE : _FREE + len(moving), _LABEL] = [_MARK + state for state in moving]
+    out = [healthy]
+    for k, states in enumerate(groups):
+        own = rows[np.isin(rows[:, _STATE], states)].copy()
+        if k and len(own):
+            free = {state: _FREE + moving.index(state) for state in states}
+            # A later lesion of a disease still paints over an earlier one.
+            own[:, _OVER] += sum(1 << t for t in free.values())
+            own[:, _TISSUE] = [free[int(s)] for s in own[:, _STATE]]
+            own[:, _STATE] = -1.0
+        out.append(np.concatenate([healthy, own]))
+    flat = table.reshape(-1)
+    return [{**one, "rows": r.reshape(-1), "table": flat} for r in out]
+
+
+def combined(
+    built: list[dict], sample: Callable[[list[dict]], tuple], names: tuple[str, ...], diseases: dict
+) -> tuple[Any, Any]:
+    """``(maps (P, 6, h, w), labels (P, h, w))`` of the scenes ``built`` of one patient. ``sample`` samples scenes
+    and returns the same two; ``diseases`` has the labels of the lesions of each disease."""
+    import torch
+
+    material = built[0]["table"].reshape(-1, _COLS)
+    tissues = int((material[:, _LESION] == 0).sum())
+    label_of = [names[int(v)] for v in material[::tissues, _LABEL]]
+    numbers = {
+        name: [s for s, n in enumerate(label_of) if s and n in own]
+        for name, own in diseases.items()
+    }
+    groups = [numbers.pop("tumour", []), *numbers.values()]
+    each = [scene for one in built for scene in _scenes(one, groups)]
+    # A volume has hundreds of scenes, whose maps are not needed.
+    marks = torch.cat([sample(each[i : i + 32])[1] for i in range(0, len(each), 32)]).long()
+    marks = marks.reshape(len(built), 1 + len(groups), *marks.shape[-2:])
+    host, states = marks[:, 0], (marks[:, 1:] - _MARK).clamp_min(0)
+
+    table = torch.from_numpy(material.copy()).to(marks.device)
+    table = table.reshape(-1, tissues, _COLS)
+    values = table[0][host][..., _SCALED]
+    rank = torch.tensor(
+        [_NAMED.index(n) + 1 if n in _NAMED else 0 for n in label_of], device=marks.device
+    )
+    solid = torch.tensor([n in _SOLID for n in label_of], device=marks.device)
+    top = torch.gather(states, 1, rank[states].argmax(1, keepdim=True))[:, 0]
+    alone = table[top, host]
+    several = ((states > 0).sum(1) > 1) & ~solid[top]
+    ratio = table[states, host[:, None]][..., _SCALED] / values[:, None].clamp_min(1e-9)
+    # No lesion has more free water than CSF, unless the table itself gives it one.
+    csf = [names[int(v)] for v in material[:tissues, _LABEL]].index("csf")
+    fluid = table[0, csf, _SCALED]
+    most = torch.maximum(fluid, table[states, host[:, None]][..., _SCALED].amax(1))
+    mixed = torch.minimum(values * ratio.prod(1), most)
+    scaled = torch.where(several[..., None], mixed, alone[..., _SCALED])
+    maps = torch.cat([scaled, alone[..., _PPM : _PPM + 1], alone[..., _LESION:]], -1)
+    return maps.movedim(-1, 1).contiguous(), alone[..., _LABEL].to(torch.uint8)
+
+
+#: rule to ``(function, what the record says of it)``.
+INTERACTIONS: dict[str, tuple[Callable, str]] = {
+    "combined": (
+        combined,
+        "the tumour displaces the other lesions, its core and rim replace them, and elsewhere the changes of "
+        "several lesions multiply, up to the values of CSF (assumption)",
+    )
+}
+
+
+def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable, str]:
+    """The row of ``rule``; refuses by name what it does not serve."""
+    if rule not in INTERACTIONS:
+        raise ValueError(
+            f"patient_twin: unknown interaction '{rule}'; known {sorted(INTERACTIONS)}, or None"
+        )
+    if anatomy != "brain":
+        raise ValueError(
+            f"patient_twin: interaction serves diseases of a brain, not of '{anatomy}'"
+        )
+    if not several:
+        raise ValueError("patient_twin: interaction needs a further disease; give it in also")
+    return INTERACTIONS[rule]

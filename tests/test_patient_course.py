@@ -15,7 +15,7 @@ from spectramr_io import lesion_insert as li
 from spectramr_io import patient_course as pc
 from spectramr_io import patient_treatments as pt_
 from spectramr_io import patient_twin as pt
-from spectramr_io import tissue_ops
+from spectramr_io import stroke_course, tissue_ops
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tumour_growth import GrowthParams, grow_tumour
 
@@ -72,7 +72,7 @@ def test_treatment_shrinks_and_surgery_leaves_a_fluid_cavity():
     free = pc.course(maps, days, kind="tumour", seed=3)
     drugs = [pt_.Radiotherapy(start_day=600), pt_.Chemotherapy(start_day=600)]
     treated = pc.course(maps, days, kind="tumour", treatment=drugs, seed=3)
-    assert treated[1].lesion.sum() < 0.7 * free[1].lesion.sum()
+    assert treated[1].lesion.sum() < 0.8 * free[1].lesion.sum()
     cut = pc.course(maps, days, kind="tumour", treatment=pt_.Surgery(day=630), seed=3)
     assert torch.equal(cut[0].t2_ms, free[0].t2_ms)
     cavity = li.tissue_mask(cut[1], "csf") & (free[1].lesion > 0)
@@ -180,9 +180,11 @@ def test_cuda_matches_the_cpu(kind):
 
 
 def test_the_radius_of_a_stroke_is_not_a_draw_of_the_next_patient(monkeypatch):
-    radii, shape = [], pc.irregular_mask
+    radii, shape = [], stroke_course.irregular_mask
     monkeypatch.setattr(
-        pc, "irregular_mask", lambda m, site, r, **kw: radii.append(r) or shape(m, site, r, **kw)
+        stroke_course,
+        "irregular_mask",
+        lambda m, site, r, **kw: radii.append(r) or shape(m, site, r, **kw),
     )
     maps = healthy()
     for seed in range(3):

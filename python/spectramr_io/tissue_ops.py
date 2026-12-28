@@ -14,6 +14,8 @@ from spectramr_io.tissue_maps import Slab, TissueMaps, slab, whole_thickness
 __all__ = [
     "MAP_NAMES",
     "blur",
+    "by_depth",
+    "deepest_first",
     "displace",
     "fill",
     "spacing",
@@ -111,6 +113,24 @@ def blur(mask: Any, sigma: Sequence[float]) -> Any:
     return out
 
 
+def by_depth(maps: TissueMaps, region: Any, around: Any) -> Any:
+    """The order in which a lesion takes cells: 2 to 3 inside the bool ``region``, rising to its depth, 0 to 1 in
+    the cells ``around`` it, nearest first, and -1 elsewhere."""
+    import torch
+
+    steps = spacing(maps)
+    size = int(region.sum()) * math.prod(steps)
+    # The radius of the disc or ball as large as the region.
+    radius_mm = math.sqrt(size / math.pi) if len(steps) == 2 else (0.75 * size / math.pi) ** (1 / 3)
+    deep = blur(region, [0.35 * radius_mm / h for h in steps])
+    return torch.where(region, 2 + deep, torch.where(around & (deep > 0), deep, -1.0))
+
+
+def deepest_first(order: Any) -> Any:
+    """The flat indices of the cells that a lesion of :func:`by_depth` ``order`` can take, in that order."""
+    return order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
+
+
 def fill(maps: TissueMaps, mask: Any, values: dict, label: str) -> TissueMaps:
     """``maps`` with the cells of ``mask`` replaced by ``values`` and named ``label``."""
     import torch
@@ -146,10 +166,11 @@ def without_lesion(maps: TissueMaps) -> TissueMaps:
 
 def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueMaps:
     """The radial incompressible displacement that adds ``added`` at ``centre`` (cells): an area in
-    mm^2 on a slice, a volume in mm^3 on a stack.
+    mm^2 on a slice, a volume in mm^3 on a stack. Below 0 it is tissue lost there: what lies around closes in.
 
     Outside the added disc or ball its Jacobian is 1, so tissue keeps its area or volume. Skull and
-    scalp stay; what is pushed into them is lost, the outer CSF first.
+    scalp stay; what is pushed into them is lost, the outer CSF first, and what is pulled away from them
+    leaves CSF behind.
     """
     import torch
 
@@ -179,4 +200,8 @@ def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueM
     for name in MAP_NAMES:
         value = getattr(maps, name)
         changes[name] = torch.where(moves, value[index], value)
-    return replace(maps, **changes)
+    out = replace(maps, **changes)
+    if added > 0:
+        return out
+    fluid = values_of(maps, ("csf", "ventricle"), "csf")
+    return fill(out, movable & ~movable[index], fluid, "csf")
