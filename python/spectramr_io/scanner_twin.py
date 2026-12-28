@@ -29,6 +29,7 @@ from spectramr_io import _native, dispatch
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.fat_pulse import with_fat_pulse
+from spectramr_io.full_pulses import FullPulses, refuse_beside
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.tissue_maps import Slab, refuse_tensor, t2_prime_of, total_ppm, whole_thickness
@@ -361,6 +362,7 @@ def play(
     readouts: list[bool] | None = None,
     method: str = "cells",
     threads: int | None = None,
+    pulses: FullPulses | None = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
 
@@ -374,6 +376,9 @@ def play(
     ``method="cells"`` follows the states in every cell. ``"tissues"`` follows them once per distinct
     tissue and sums the cells by a non-uniform transform (``scanner_tissue``): far cheaper for a
     patient of a few tissues, equal up to the errors stated there, and refused where it does not serve.
+
+    ``pulses`` plays the RF pulses from their samples (``full_pulses``) and serves frequency offsets, which the hard
+    pulses of the default refuse. ``maps`` then lie at ``offset_mm``, which is where an off-centre slice is.
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -381,6 +386,8 @@ def play(
         raise ValueError("play: a Slab is served by scan() or play_volume()")
     require_contrast(maps, seq)
     t2_prime_ms = t2_prime_of(maps, t2_prime_ms)
+    if pulses is not None:
+        refuse_beside(scanner, method, getattr(maps, "flow", None))
     if getattr(maps, "flow", None) is not None:
         from spectramr_io.blood_flow import flowing
 
@@ -389,13 +396,14 @@ def play(
             min_amplitude=min_amplitude, readouts=readouts, method=method, threads=threads,
         )  # fmt: skip
         return flowing(run, seq, maps, scanner, noise_seed, "signal")
-    if method != "cells" or (scanner.errors is not None and scanner.errors.active()):
+    if pulses is not None or method != "cells" or (scanner.errors is not None and scanner.errors.active()):
         from spectramr_io.scanner_volume import play_slice
 
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
             min_amplitude=float(min_amplitude), readouts=readouts, threads=threads, method=method,
+            pulses=pulses,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]

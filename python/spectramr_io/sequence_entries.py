@@ -30,6 +30,8 @@ _EXTRA = (
     "pose_of_excitation",
     "merge_per_m",
     "layers",
+    "spin_of",
+    "spin_flips",
 )
 #: Everything a plan and its noise level depend on besides the sequence and the offset.
 _PLANNED = (
@@ -144,8 +146,9 @@ def play_cpu(*maps: Any, coils: Any, t2_prime: Any, spread: Any = None, **kw: An
         warp = warp.numpy()
     if spread is not None:
         spread = resolved(spread.detach().contiguous()).numpy()
+    spins = kw.get("spins")
     plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp,
-                  kw.get("readouts"), spread)  # fmt: skip
+                  kw.get("readouts"), spread, None if spins is None else spins.numpy())  # fmt: skip
     total = _stacked(torch.from_numpy(out), kw)
     if kw["noise_seed"] is not None:
         _native.sequence_noise(plan, total.numpy(), std.tolist(), kw["noise_seed"], kw["threads"])
@@ -185,6 +188,7 @@ def play_cuda(
     at = torch.nonzero(maps[2].flatten() > 0).flatten().to(torch.int32)
     # Cells of one tissue have the same amplitudes unless their place enters: they are followed once.
     placed = kw.get("poses") or kw.get("warp") is not None or kw["concomitant"]
+    placed = placed or kw.get("spins") is not None
     same = None if placed else _alike(maps, at)
     evolved = len(at if same is None else same[0])
     shape = (info["held"], 3, evolved)
@@ -224,6 +228,7 @@ def play_cuda(
         kw.get("readouts"),
         None if spread is None else resolved(spread.detach().contiguous()),
         _DIRECT,
+        kw.get("spins"),
     )
     if flags := int(status.item()):
         what = (

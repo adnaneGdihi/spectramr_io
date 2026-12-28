@@ -247,9 +247,10 @@ def _fast_spin_echo(
     if partitions is None and view_order != "radial":
         raise ValueError(f"view_order {view_order!r} needs partitions; a slice is read radially")
     half, crush = (w.half if selective else 0.0), w.crush
+    half_refocus = w.half_refocus if selective else 0.0
     if partitions is not None:
         turn = nz * 1e3 / w.g.slice_mm
-        crush = math.ceil(half / turn + 3) * turn - half
+        crush = math.ceil(half_refocus / turn + 3) * turn - half_refocus
     views = _VIEW_ORDERS[view_order](ny, nz, echo_train, te // esp - 1)
     before = int(esp // 2 - w.after_pulse - w.to_echo) // 10 * 10
     after = esp - 2 * w.after_pulse - before - w.read_us
@@ -312,3 +313,4 @@ def _echo_planar(
 
 from spectramr_io import sequence_echo_planar as _sequence_echo_planar  # noqa: E402,F401
 from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)
+from spectramr_io import sequence_multislice as _sequence_multislice  # noqa: E402,F401  (multislice_*)

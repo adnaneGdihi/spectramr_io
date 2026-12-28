@@ -62,7 +62,7 @@ fn gpu_sequence_work(
 /// cell i of `at` evolves as cell `of[i]` of them; its T1, T2, ADC and B1 must be equal. `direct` sums
 /// the cells for every sample: the definition the matrix products are tested against.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, same=None, capacity=1, warp=None, readouts=None, spread=None, direct=false))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, at, amp, next, cycles, coef, work, status, out, same=None, capacity=1, warp=None, readouts=None, spread=None, direct=false, spins=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -87,6 +87,7 @@ fn gpu_sequence_play(
     readouts: Option<Vec<bool>>,
     spread: Option<Bound<'_, PyAny>>,
     direct: bool,
+    spins: Option<Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let p = plan.get();
     p.one_per_readout(readouts.as_deref())?;
@@ -139,9 +140,10 @@ fn gpu_sequence_play(
     };
     // These act on a cell by its place, not by its tissue.
     let placed = warp.is_some() || !p.poses.poses.is_empty() || p.grid.concomitant.is_some();
-    if same.is_some() && (placed || occupied == 0 || evolved == 0) {
+    p.spins_given(spins.is_some())?;
+    if same.is_some() && (placed || spins.is_some() || occupied == 0 || evolved == 0) {
         return Err(PyValueError::new_err(
-            "cells of one tissue differ under motion, a nonlinear gradient or concomitant fields",
+            "cells of one tissue differ under motion, a nonlinear gradient, concomitant fields or full pulses",
         ));
     }
     let amps = 3 * evolved * p.graph.held;
@@ -169,6 +171,11 @@ fn gpu_sequence_play(
             .transpose()?
             .unwrap_or(0),
         coils: ptr(coils, "coil maps", device, "complex64", blocks * n)?,
+        spins: spins
+            .as_ref()
+            .map(|t| ptr(t, "spins", device, "complex64", 2 * p.spin_kinds() * n))
+            .transpose()?
+            .unwrap_or(0),
         nodes: table("nodes", "float64", 4 * nodes)?,
         routes: table("routes", "int32", 4 * routes)?,
         route_b: table("route_b", "float32", routes)?,
@@ -226,6 +233,7 @@ fn gpu_sequence_play(
             capacity,
             readouts.as_deref(),
             direct,
+            &p.spin_of,
             b,
         )
     })
