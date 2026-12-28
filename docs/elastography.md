@@ -30,3 +30,27 @@ Stiffer tissue (longer waves) needs more smoothing. Without noise the error is b
 on plane waves only, not on a finite-element or real elastography data set. No multifrequency
 combination and no nonlinear inversion. For temperature maps see `thermometry` and
 `prf_temperature` in `docs/solvers.md`.
+
+## A scan of a wave in a patient (`elastic_wave`)
+
+```python
+from spectramr_io.elastic_wave import MotionEncoding, acquire_elastography, shear_wave, stiffness_map
+wave = shear_wave(maps, frequency=60, amplitude_um=20, driver="all")          # wave.storage, wave.loss: the truth in Pa
+scan = acquire_elastography(seq, maps, scanner, wave, matrix=(96, 96), noise_seed=1, encoding=MotionEncoding(30, 1))
+stiffness_map(scan)["storage"]
+```
+
+SIMULATED. `shear_wave` solves `-rho omega^2 u = div(G grad u)` in one slice for a displacement along the slice axis, directly and in complex128; the rim of the object is shaken (`driver`: `all`, `back`, `front`,
+`right`) and is free elsewhere. `acquire_elastography` lays the phase of a sinusoidal gradient, `2 pi gamma int g u dt` in closed form, on the signal of a gradient echo, with both signs at each offset. The offsets are played as
+one array of coils (`many_fields.play_factors`), so a scan costs one play. `stiffness_map` is the chain above.
+
+| Check | Result |
+|---|---|
+| wave between a driven and a free edge, closed form | within 0.2 % of the drive |
+| a head of one modulus, 3.5 mm voxels, noise, five voxels from its edge | storage within 3 %, loss within 5 % |
+| a head of measured moduli, 2.3 mm voxels | white matter 6 % low, tumour 4 % low; cortex up to 14 % low, for fluid lies beside it |
+
+Moduli (`tissue_stiffness`): grey and white matter at 40 to 90 Hz and glioblastoma at 50 Hz (doi:10.1063/5.0277950), spleen (doi:10.1007/s00247-024-06107-z), breast (doi:10.12659/msm.952112). **Liver, muscle,
+kidney, pancreas, stroke, breast cancer, fluid and bone are assumptions**, as is the growth with the square root of the frequency outside the brain. `stiffness={"liver": (2100, 500)}` replaces one.
+A tissue without a modulus, a brain outside 40 to 90 Hz, a grid too coarse for the wave and an echo time too short for the gradients are refused.
+Not modelled: motion in the slice, compression waves, waves across the slice, slip between tissues, fibres, loss of signal within a cell.

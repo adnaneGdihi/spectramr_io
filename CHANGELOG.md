@@ -9,6 +9,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `nuclei`: carbon-13, xenon-129, fluorine-19 and deuterium.
 - `Press(macromolecules=True)` (`macromolecules`), GABA by MEGA-PRESS with its fit (`edited_spectra`), metabolites of breast, shoulder, spine, neck and fetus (`body_metabolites`; muscle was
   refused before), and phosphorus of muscle, liver and heart at 7 T (`phosphorus.BODY`). The default spectra of a brain keep their bits.
+- Elastography forward: `elastic_wave` (a shear wave through the moduli of `tissue_stiffness`, its scan and its stiffness map) and `many_fields.play_factors`, which plays scans that differ by a
+  factor per cell at once.
+- Heating: `tissue_heating` (Pennes' equation, thermal dose, damage, and the maps of heated tissue) and `ablation` (a needle, its thermometry and its temperature map).
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
