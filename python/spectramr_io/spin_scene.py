@@ -161,10 +161,7 @@ def tissue(layer: Layer, at: Any, scene: Scene) -> tuple[Materials, Any, Any, An
             cells(bound.t2_us)[:, None],
             cells(bound.ppm)[:, None] * GAMMA_MHZ_T * scene.field_t,
         ]
-    if not len(at):
-        rows, of = torch.cat(parts, 1), at
-    else:
-        rows, of = torch.unique(torch.cat(parts, 1), dim=0, return_inverse=True)
+    rows, of = torch.unique(torch.cat(parts, 1), dim=0, return_inverse=True)
     count = families.shape[1]
     found = iter(rows.split([p.shape[1] for p in parts], 1))
     each = lambda v: v.repeat_interleave(count, 0)  # noqa: E731
@@ -206,8 +203,13 @@ def pulses_of(
     return HardPulses(scene.periods, scene.profile, bound, powers)
 
 
+def _room(spins: int, pools: int, held: int) -> int:
+    """How many sets of ``spins`` are played together: their states before, after and in the making."""
+    return max(1, _BYTES // (8 * 3 * 3 * pools * spins * held))
+
+
 def _chunks(columns: int, spins: int, pools: int, held: int) -> Iterator[slice]:
-    size = max(1, _BYTES // (8 * 3 * 3 * pools * spins * held))
+    size = _room(spins, pools, held)
     for begin in range(0, columns, size):
         yield slice(begin, min(columns, begin + size))
 

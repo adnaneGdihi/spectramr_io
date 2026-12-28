@@ -22,7 +22,8 @@ from spectramr_io.dispatch import exact_products
 
 __all__ = ["Materials", "Pieces", "applied", "exponent", "pieces_of"]
 
-#: Turns of the tensor ``xx, yy, zz, xy, xz, yz`` that a weighting counts.
+#: The entries of a tensor ``xx, yy, zz, xy, xz, yz``, and how often a weighting counts each.
+_SIX = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
 _TWICE = (1.0, 1.0, 1.0, 2.0, 2.0, 2.0)
 #: Exchange times seconds that one piece may hold, and the fewest and most pieces of a period.
 _PIECE, _LEAST, _MOST = 0.02, 16, 512
@@ -36,6 +37,10 @@ def exponent(bt: Any, d: Any) -> Any:
     twice = bt.new_tensor(_TWICE)
     with exact_products(bt):
         return ((bt * twice) @ d.flatten(0, 1).mT).unflatten(1, d.shape[:2])
+
+
+def _most(bt: np.ndarray) -> float:
+    return float(bt[:, :3].sum(1).max(initial=0.0))
 
 
 def applied(e: Any, x: Any, of: Any, pairs: list[tuple[int, int]]) -> Any:
@@ -61,12 +66,11 @@ class Pieces:
     def weighting(self, k: Any) -> Any:
         """``(piece, route, 6)`` s/mm^2 of the coherences ``k`` ``(route, 3)`` cycles/m at the pulse."""
         first, second = (k.new_tensor(v) for v in (self.first, self.second))
-        pairs = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
         import torch
 
-        own = torch.stack([k[:, a] * k[:, c] for a, c in pairs], 1) * self.dt
+        own = torch.stack([k[:, a] * k[:, c] for a, c in _SIX], 1) * self.dt
         cross = torch.stack(
-            [k[:, a] * first[:, None, c] + k[:, c] * first[:, None, a] for a, c in pairs], 2
+            [k[:, a] * first[:, None, c] + k[:, c] * first[:, None, a] for a, c in _SIX], 2
         )
         return 4e-6 * math.pi**2 * (own + cross + second[:, None])
 
@@ -82,7 +86,7 @@ def pieces_of(seq: Any, start_s: float, dt_s: float, fastest: float) -> Pieces:
     first = 0.5 * h * (a + b)
     second = [
         h / 3 * (a[:, i] * a[:, j] + b[:, i] * b[:, j] + 0.5 * (a[:, i] * b[:, j] + b[:, i] * a[:, j]))
-        for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+        for i, j in _SIX
     ]  # fmt: skip
     grouped = lambda v: v.reshape(count, per, -1).sum(1)  # noqa: E731
     return Pieces(dt_s / count, grouped(first), grouped(np.stack(second, 1)))
@@ -131,7 +135,7 @@ class Materials:
         self._kept: dict[float, tuple[Any, Any, Any]] = {}
         wide = d.amax(1) - d.amin(1)
         self.unlike = float(wide.abs().amax()) if n > 1 else 0.0
-        self.diffuses, self.largest = bool(d.any()), float(d.abs().amax())
+        self.largest = float(d.abs().amax())
 
     def _exp(self, a: Any, dt: float) -> Any:
         import torch
@@ -153,30 +157,27 @@ class Materials:
             self._kept[dt] = kept
         return kept
 
-    def _most(self, bt: Any) -> float:
-        return float(bt[:, :3].sum(1).amax()) if self.diffuses and len(bt) else 0.0
-
-    def together(self, bt: Any) -> bool:
+    def together(self, bt: np.ndarray) -> bool:
         """Whether exchange and a weighting ``bt`` must be stepped together."""
-        return self.across.ndim == 3 and self._most(bt) * self.unlike >= _ALIKE
+        return self.across.ndim == 3 and _most(bt) * self.unlike >= _ALIKE
 
     def carried(
-        self, x: Any, of: Any, dt: float, stored: bool, bt: Any, k: Any, pieces: Any
+        self, x: Any, of: Any, dt: float, stored: bool, bt: np.ndarray, k: Any, pieces: Any
     ) -> Any:
-        """``x`` ``(route, pool, spin)`` after a period, those along z if ``stored``. ``bt`` ``(route, 6)`` is the
+        """``x`` ``(route, pool, spin)`` after a period, those along z if ``stored``. ``bt`` ``(route, 6)``, on the host, is the
         weighting of every route and ``k`` ``(route, 3)`` its moment at the pulse; ``pieces()`` cuts the period."""
         import torch
 
         e = self.between(dt)[int(stored)]
-        if self._most(bt) * self.largest < 1e-7:
+        if _most(bt) * self.largest < 1e-7:
             return applied(e.to(x.dtype)[None], x, of, self.pairs)
         if not self.together(bt):
-            weigh = torch.exp(-exponent(bt, self.d)).to(torch.float32)
+            weigh = torch.exp(-exponent(self.d.new_tensor(bt), self.d)).to(torch.float32)
             return applied(e.to(x.dtype)[None], x, of, self.pairs) * weigh[:, of].mT
         cut = pieces()
         half = self._exp(self.along if stored else self.across, 0.5 * dt / len(cut.first))
         if stored:
-            own = [k[:, a] * k[:, c] for a, c in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
+            own = [k[:, a] * k[:, c] for a, c in _SIX]
             steps = (4e-6 * math.pi**2 * cut.dt * torch.stack(own, 1)).expand(
                 len(cut.first), -1, -1
             )

@@ -20,11 +20,11 @@ import numpy as np
 
 from spectramr_io.spin_engine import Part
 from spectramr_io.spin_scene import (
-    _BYTES,
     Layer,
     Scene,
     _frequency,
     _read,
+    _room,
     pulses_of,
     resting_parts,
     tissue,
@@ -131,7 +131,7 @@ def blood_parts(scene: Scene, layer: Layer, at: Any) -> Iterator[Part]:
     dz, extent, reach = scene.bin_mm * 1e-3, scene.bin_mm * len(scene.z_mm) * 1e-3, _reach(scene)
     lengths = extent + 2.0 * reach * kinds[:, 0]
     need = torch.ceil(lengths / dz - 1e-9).long().tolist()
-    room = _BYTES // (8 * 3 * 3 * made.m0.shape[1] * count * scene.held)
+    room = _room(count, made.m0.shape[1], scene.held)
     begin = 0
     while begin < len(kinds):
         # Alike windows go together: a bin of the slowest is at most half as thick as asked.

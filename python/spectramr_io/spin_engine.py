@@ -89,6 +89,7 @@ class _Player:
         self.inside: list[list[int]] = [[] for _ in self.periods]
         for i, r in enumerate(self.readouts):
             self.inside[r["period"]].append(i)
+        self.begins = np.cumsum([0, *(len(r["t_s"]) for r in self.readouts)]).tolist()
         self.single = part.materials.alike()
 
     def on(self, v: Any) -> Any:
@@ -135,7 +136,7 @@ class _Player:
 
         p, part, m = self.periods[i], self.part, self.part.materials
         routes = p["routes"]
-        bt, keys = self.on(p["bt"]), self.on(p["keys"])
+        bt, keys = np.asarray(p["bt"]), self.on(p["keys"])
         dt, held = p["dt_s"], int(routes[:, 2].max(initial=0)) + 1
         next_ = amp.new_zeros((held, *amp.shape[1:]))
         moved, hz, cut = part.travel.moved(i), part.travel.hz(i), None
@@ -151,9 +152,7 @@ class _Player:
                 continue
             src, slot, dst, to = self.on(routes[some]).unbind(1)
             k = _signed(keys, src, slot)
-            x = m.carried(
-                amp[src, slot], part.of, self._free(i)[1], stored, bt[self.on(some)], k, pieces
-            )
+            x = m.carried(amp[src, slot], part.of, self._free(i)[1], stored, bt[some], k, pieces)
             turns = None
             if moved is not None:
                 end = k if stored else k + self.on(p["q"])
@@ -188,15 +187,14 @@ class _Player:
         state, slot = self.on(r["sees"]).unbind(1)
         k, own, tau = self.on(r["k"]), self.on(r["own"]), self.on(r["tau_s"])
         a, since = amp[state, slot], part.pulses.around[i][1]
-        if m.together(
-            self.on(r["bt"])
-        ):  # up to the middle of the readout, where the weighting is taken
+        bt = np.asarray(r["bt"])
+        if m.together(bt):  # up to the middle of the readout, where the weighting is taken
             half = float(r["t_s"][len(r["t_s"]) // 2])
-            a = m.carried(a, part.of, half - since, False, self.on(r["bt"]), k,
+            a = m.carried(a, part.of, half - since, False, bt, k,
                           lambda: pieces_of(self.seq, self.starts[i], half, m.fastest))  # fmt: skip
             since = half
-        elif m.diffuses:
-            a = a * torch.exp(-exponent(self.on(r["bt"]), m.d)).float()[:, part.of].mT
+        elif m.largest:
+            a = a * torch.exp(-exponent(self.on(bt), m.d)).float()[:, part.of].mT
         if self.single:
             a = a.sum(1, keepdim=True)
         read = len(part.of) if part.travel.upstream is None else len(part.weight)
@@ -210,13 +208,13 @@ class _Player:
             a = a.unflatten(2, (-1, part.bins)).sum(3)
         weight = sheet.response(own[:, None] + q).float() * sheet.scale
         demodulate = complex(np.exp(1j * (0.5 * math.pi - r["phase_rad"])))
-        first = int(sum(len(v["t_s"]) for v in self.readouts[:index]))
+        first = self.begins[index]
         to = self.out[:, first : first + len(t)]
         size, count = max(1, _AT_ONCE // len(t)), len(cells.pd)
         same = (
             [None]
             if cells.t2_prime is None and cells.spread is None
-            else torch.unique(tau).tolist()
+            else np.unique(r["tau_s"]).tolist()
         )
         for begin in range(0, count, size):
             some = slice(begin, min(count, begin + size))
