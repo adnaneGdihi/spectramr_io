@@ -668,8 +668,12 @@ mean, fix the speed of every branch by its share of the flow and its calibre (me
 Carotids and basilar bring 92 % of the flow to the brain, and the arteries behind them take 82 % (the rest leaves by branches
 that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The side
 arteries of the aorta have flatter waveforms than the aorta, from their resistive indices: 0.71 in the kidneys (ten people,
-doi:10.1186/s12968-014-0105-x), and 0.74 and 0.825, the middles of the published ranges, in the coeliac and the mesenteric artery. The
-renal speed lies in the measured range but high in it, because the 5.5 mm are narrow; `seed` spreads it from about 105 to 155 cm/s. What is left
+doi:10.1186/s12968-014-0105-x), and 0.74 and 0.825, the middles of the published ranges, in the coeliac and the mesenteric artery. 
+
+The renal speed, 141 cm/s, is **still above the measured mean of 85 cm/s**, though inside the measured range of 49 to 150. The flow is not the reason: 450 ml/min
+is 9 % above the 413 measured. Two assumptions are: the assumed calibre of 5.5 mm, as the speed goes with one over the square of the diameter, and
+Poiseuille's parabola, whose axis runs at twice the mean, where a short artery near the aorta has a flatter profile. A `plug` profile would halve
+the speed on the axis for the same flow. `seed` spreads the renal speed further, from 106 to 153 cm/s in two draws. What is left
 for the legs is too little: the measured flows of the organs add to more than the measured loss of the aorta.
 
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it

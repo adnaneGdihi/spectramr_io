@@ -7,7 +7,6 @@ lies in the patient. :func:`place_flow` paints its lumen as blood and gives an :
 * ``at(frame)`` is a ``volume_flow.VolumeFlow`` for the volume scans, one for each phase of an ideally gated
   scan; :func:`acquire_imported` runs them all as one 4-D flow scan;
 * ``slice(maps, index)`` is a ``velocity_field.VelocityField`` for ``play`` on one of the layers.
-
 **Resampling.** Trilinear in space and linear in time, periodic over the beat. Only voxels of the lumen count, over the
 sum of their weights, so the wall does not slow the blood beside it. A cell is blood where that sum is at least a half.
 
@@ -287,7 +286,7 @@ def acquire_imported(
     parts = []
     for f in range(flow.frames):
         seed = None if noise_seed is None else _native.derive_seed(noise_seed, "flow_import", [f])
-        now = {"flow": flow.at(f, inflow=inflow), "noise_seed": seed}
+        now: dict[str, Any] = {"flow": flow.at(f, inflow=inflow), "noise_seed": seed}
         parts.append(acquire_volume_phase_contrast(layers, scanner, **now, **scan))
     joined = {
         n: torch.cat([getattr(p, n) for p in parts])
