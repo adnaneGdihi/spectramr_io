@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from spectramr_io.blood_products import MAGNETIC, R2_PER_PPM, r2_prime_per_s
 from spectramr_io.functional_values import FIELDS_T, Value, value
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
@@ -80,8 +81,8 @@ class Lesion:
 _MS = Lesion("white_matter", 0.85, "10.1136/jnnp-2012-302541")
 #: Lesions without a measured T2* of their own. Multiple sclerosis: R2' of 8.5 and 7.7 1/s in lesions
 #: that are isointense and dark at T1, 9.5 1/s in the white matter around. The infarct keeps the R2' of
-#: the myocardium: without bleeding its T2* did not differ from it (PMC3559768). The twin has no blood
-#: products: no lesion here has the short T2* of a haemorrhage.
+#: the myocardium: without bleeding its T2* did not differ from it (PMC3559768). Blood, calcium and iron are
+#: rows of ``blood_products.MAGNETIC``, whose R2' follows from their susceptibility.
 LESIONS = {
     "ms_lesion": _MS,
     "ms_enhancing": _MS,
@@ -146,6 +147,8 @@ def tissue_rates(maps: list[Any], source: str) -> tuple[dict[str, float], dict[s
     import torch
 
     first = maps[0]
+    if len({str(m.record.get("susceptibility_ppm")) for m in maps}) > 1:
+        raise ValueError("with_r2_prime: the slices differ in record['susceptibility_ppm']")
     if len({(float(m.field_t), m.label_names) for m in maps}) > 1:
         raise ValueError("with_r2_prime: the slices differ in field_t or label_names")
     field = float(first.field_t)
@@ -171,6 +174,12 @@ def tissue_rates(maps: list[Any], source: str) -> tuple[dict[str, float], dict[s
         rule = LESIONS.get(name)
         if name in _DARK:
             rates[name], note[name] = assumed(name), {"status": "unseen"}
+        elif name in MAGNETIC:
+            # The slope was measured in deep grey matter; for blood and calcium it is assumed.
+            own_slope = MAGNETIC[name].t1 is None and "susceptibility_ppm" not in first.record
+            rates[name] = r2_prime_per_s(name, first.record, field)
+            note[name] = {"per_ppm_3t": R2_PER_PPM, "doi": "10.1002/mrm.70034",
+                          "status": "derived" if own_slope else "assumption"}  # fmt: skip
         elif (own := measured(name)) is not None:
             rates[name], note[name] = own
         elif rule is not None:
