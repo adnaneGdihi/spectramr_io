@@ -102,6 +102,20 @@ def fuse_labels(
     return out
 
 
+def label_runs(labels: Any, image: Any) -> tuple[list[tuple[Any, int]], Any]:
+    """``(value, count)`` of every label, rising, and the values of ``image`` with each label in one run in that
+    order, ascending within it."""
+    values, counts = labels.flatten().unique(return_counts=True)
+    x, order = image.flatten().double().sort()
+    x = x[labels.flatten()[order].sort(stable=True).indices]
+    return list(zip(values.tolist(), counts.tolist(), strict=True)), x
+
+
+def run_median(x: Any, start: int, n: int) -> Any:
+    """The median of the ascending run of ``n`` values of ``x`` from ``start``."""
+    return (x[start + (n - 1) // 2] + x[start + n // 2]) / 2
+
+
 def region_statistics(labels: Any, grid: Grid, image: Any = None) -> dict[int, dict[str, float]]:
     """For each label other than 0: ``volume_mm3``, and the ``mean`` and ``median`` of ``image``
     ``(X, Y, Z)`` in it when one is given."""
@@ -114,18 +128,17 @@ def region_statistics(labels: Any, grid: Grid, image: Any = None) -> dict[int, d
         if image.device != labels.device:
             raise ValueError(f"image on {image.device} for labels on {labels.device}")
     _check_labels(labels, "labels")
-    values, counts = labels.flatten().unique(return_counts=True)
     voxel = float(abs(np.linalg.det(grid.matrix[:3, :3])))
     parts: list[Any] = []
-    if image is not None:  # the voxels of each label in one run, ascending within it
-        x, order = image.flatten().double().sort()
-        x = x[labels.flatten()[order].sort(stable=True).indices]
-    rows = list(zip(values.tolist(), counts.tolist(), strict=True))
+    if image is None:
+        values, counts = labels.flatten().unique(return_counts=True)
+        rows = list(zip(values.tolist(), counts.tolist(), strict=True))
+    else:
+        rows, x = label_runs(labels, image)
     start = 0
     for _, n in rows:
         if image is not None:
-            run = x[start : start + n]
-            parts += [run.mean(), (run[(n - 1) // 2] + run[n // 2]) / 2]
+            parts += [x[start : start + n].mean(), run_median(x, start, n)]
         start += n
     numbers = torch.stack(parts).tolist() if parts else []
     out: dict[int, dict[str, float]] = {}
