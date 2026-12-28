@@ -1457,6 +1457,7 @@ crates/spectramr_io/src/py/scanner_twin_cuda.rs,161,cuda,glue,R-TWIN-001,CUDA bi
 crates/spectramr_io/src/py/sequence.rs,494,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
 crates/spectramr_io/src/py/sequence_cuda.rs,258,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,169,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
+crates/spectramr_io/src/py/sequence_states.rs,98,cpu,glue,R-TWIN-002,"The states, transitions, periods and readouts of a plan for spin_engine"
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
 crates/spectramr_io/src/py/solver_probe.rs,180,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/py/solver_steps.rs,114,cpu,shim,R-SOLVERS-005,Bindings: a stepped solve on the host
@@ -2430,6 +2431,7 @@ python/spectramr_io/scanner_at_rest.py,190,py,impl,R-TWIN-001,Closed-form k-spac
 python/spectramr_io/scanner_closed.py,251,py,impl,R-TWIN-001,The closed form of a spoiled Cartesian acquisition
 python/spectramr_io/scanner_closed_echo.py,278,py,impl,R-TWIN-001,The closed form of a CPMG fast spin echo by extended phase graph
 python/spectramr_io/scanner_closed_slice.py,95,py,impl,R-TWIN-001,The closed form of a 2-D slice with a slice profile
+python/spectramr_io/scanner_echo_lines.py,151,py,impl,R-TWIN-001,A fast spin echo in closed form with motion between trains and gradient errors
 python/spectramr_io/scanner_entries.py,142,py,glue,R-TWIN-001,The entries of the scanner_twin:scan op of coverage.TENSOR_OPS
 python/spectramr_io/scanner_errors.py,321,py,owner,R-TWIN-010,Imperfections of a scanner that the reconstruction does not know about
 python/spectramr_io/scanner_factor.py,181,py,impl,R-TWIN-001,What a line of k-space sees of a cell beside a linear phase and its low-rank skeleton
@@ -2454,6 +2456,16 @@ python/spectramr_io/sequence_noncartesian.py,124,py,impl,R-TWIN-040,The radial a
 python/spectramr_io/sequence_read.py,44,py,impl,R-TWIN-002,Pulse roles with repetitions and readouts of a parsed sequence read once
 python/spectramr_io/sequence_safety.py,179,py,owner,R-TWIN-042,Nerve stimulation and RF energy research estimates
 python/spectramr_io/sequence_trajectories.py,65,py,impl,R-TWIN-040,Spoke angles and the time-optimal spiral gradient
+python/spectramr_io/spin_blood.py,178,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
+python/spectramr_io/spin_compartments.py,274,py,impl,R-TWIN-075,"Pools of a cell from bound pools, fibres, capillary blood and tensors"
+python/spectramr_io/spin_engine.py,281,py,owner,R-TWIN-075,"States of a sequence carried through spins with pools that may move, on the device of the maps"
+python/spectramr_io/spin_exchange.py,247,py,impl,R-TWIN-075,"Relaxation, exchange, diffusion and labelled blood between two pulses"
+python/spectramr_io/spin_path.py,128,py,impl,R-TWIN-075,The cells of an object that moves while a sequence plays
+python/spectramr_io/spin_physics.py,265,py,impl,R-TWIN-075,The options of physics= and what they refuse
+python/spectramr_io/spin_play.py,246,py,impl,R-TWIN-075;R-TWIN-002,"play and play_volume with physics=: refusals, layers, coils and noise"
+python/spectramr_io/spin_pulses.py,184,py,impl,R-TWIN-075,What a hard or full RF pulse does to the pools of a cell
+python/spectramr_io/spin_scene.py,260,py,impl,R-TWIN-075,The cells of an object as spins: which are alike and where they lie
+python/spectramr_io/spin_travel.py,210,py,impl,R-TWIN-075,Where the spins are while a sequence plays and the phase of their way
 python/spectramr_io/solvers/__init__.py,43,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,204,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,297,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log

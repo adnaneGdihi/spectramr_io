@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `play` and `play_volume` take `physics=SpinPhysics(...)` for any sequence ([docs](docs/spin-physics.md)): magnetisation transfer and CEST, compartments with diffusion
+  tensors, exchange, dispersion and relaxation times of their own, IVIM, labelled blood, blood followed through every pulse, and motion within a
+  readout and out of the slice. Without it every play keeps its bits. Maps with a `diffusion` tensor, which `play` refused, are played with it.
 - `scan_volume` of a fast spin echo takes rigid motion between its trains, gradient delays and eddy currents (`scanner_echo_lines`), which it refused.
 - Fixed: the closed form of a fast spin echo gave the wrong sign to magnetisation that a refocusing pulse makes transverse and a later one stores again, so the
   signal before the next excitation was off. **`scan_volume` of a train changes where a refocusing pulse is not 180

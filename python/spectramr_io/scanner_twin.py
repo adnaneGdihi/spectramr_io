@@ -10,8 +10,8 @@ component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an 
 the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
 Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
 fields; ``play`` has them. ``maps.diffusion`` replaces ``b ADC`` by
-``B : D`` with the b-tensor of each line. Not modelled: perfusion, flow;
-magnetisation transfer and exchange are ``saturation_scan``'s. Flowing blood (``maps.flow``, ``blood_flow``) is added to
+``B : D`` with the b-tensor of each line. Perfusion, magnetisation transfer, exchange and motion within a readout are
+``play(physics=)``'s (``spin_physics``). Flowing blood (``maps.flow``, ``blood_flow``) is added to
 both ``scan`` and ``play`` by running the blood alone a second time.
 
 ``play`` takes any sequence instead of that spin echo, from an extended phase graph: every pulse,

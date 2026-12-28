@@ -20,7 +20,6 @@ import numpy as np
 
 from spectramr_io import _native
 from spectramr_io.dispatch import exact_products
-from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.pulse_rotation import distinct_pulses
 
 __all__ = ["FullOperators", "HardPulses", "absorption"]
@@ -183,8 +182,3 @@ def powers_of(seq: Any, field_t: float) -> list[float]:
     """``int |b|^2 dt`` in Hz^2 s of every pulse in play order."""
     rows = _native.sequence_pulses(seq.native, field_t)
     return [float(((p["re"] ** 2 + p["im"] ** 2) * p["dt_s"]).sum()) for p in rows]
-
-
-def bound_line(pools: Any, field_t: float) -> tuple[Any, Any]:
-    """``(T2 us, centre Hz)`` of the bound pool of a ``CellPools``."""
-    return pools.t2_us, pools.ppm * GAMMA_MHZ_T * field_t

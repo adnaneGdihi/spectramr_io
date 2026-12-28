@@ -191,7 +191,8 @@ def scan_volume(
     error; otherwise both are 0.
     A sequence whose transverse magnetisation survives its TR is refused (a short-TR gradient echo);
     ``ideal_spoiling=True``, here or in ``read_pulseq``, gives it the signal of a perfectly spoiled one, which is not what a
-    played or measured sequence does. ``flow`` is that of ``play_volume``, of a gradient echo.
+    played or measured sequence does. A fast spin echo drops the longitudinal orders between its repetitions: up to 9 %
+    of k-space at 90 degree refocusing and TR = T1 / 3, below 0.1 % from TR = 3 T1; use ``play_volume`` there. ``flow`` is that of ``play_volume``, of a gradient echo.
     """
     return _volumes(
         seq, layers, scanner, [flow], [noise_seed], matrix=matrix, slab_mm=slab_mm,

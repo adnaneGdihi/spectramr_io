@@ -11,7 +11,7 @@ from spectramr_io.blood_flow import BloodFlow
 from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.full_pulses import FullPulses
 from spectramr_io.perfusion_kinetics import Labelling
-from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations, rotation, rotations
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.spin_physics import (
@@ -138,6 +138,12 @@ def test_values_that_mean_nothing_are_refused():
         SpinPhysics(pools=cast(Any, 3))
     with pytest.raises(TypeError, match="SpinPhysics"):
         run(STEP)
+
+
+def test_rotations_are_the_rotation_of_every_row():
+    turns = np.random.default_rng(3).uniform(-170.0, 170.0, (20, 3))
+    want = np.stack([rotation(row) for row in turns])
+    assert np.abs(rotations(turns) - want).max() < 1e-14
 
 
 def test_the_record_holds_the_options_as_plain_values():

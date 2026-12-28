@@ -171,14 +171,14 @@ class MotionPath:
 
     def at(self, times_s: Any) -> tuple[Any, Any]:
         """``(R (n, 3, 3), d (n, 3) mm)`` at ``times_s``."""
-        from spectramr_io.scanner_errors import rotation
+        from spectramr_io.scanner_errors import rotations
 
         now = np.asarray(times_s, dtype=np.float64)
         shift, turn = (
             np.stack([np.interp(now, self.times_s, column) for column in np.asarray(v).T], 1)
             for v in (self.translation_mm, self.rotation_deg)
         )
-        return np.stack([rotation(v) for v in turn]), shift
+        return rotations(turn), shift
 
     def through(self) -> bool:
         """Whether the object leaves the plane of a slice."""

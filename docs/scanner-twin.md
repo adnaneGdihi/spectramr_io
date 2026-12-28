@@ -39,10 +39,9 @@ abstract read). `snr_exponent=1.65` takes that power above 3 T; it is off by def
 
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
-refuses them by name. Not modelled by either:
-perfusion, flow. `scan` takes [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
-in `maps.diffusion`, `play` refuses them. Magnetisation transfer and exchange are in the
-saturation scans alone ([saturation-twin.md](saturation-twin.md)).
+refuses them by name. Both take [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
+in `maps.diffusion`. Magnetisation transfer, exchange, perfusion, moving blood and motion while a line is read are
+[`play(physics=)`](spin-physics.md); `scan` has none of them.
 
 ## Thick slices
 
@@ -132,8 +131,8 @@ Limits:
   electromagnetic solver there ([`solver_maps`](#maps-of-an-electromagnetic-solver-solver_maps) reads them), or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor). Magnetisation transfer and exchange
-  are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
+* Without `physics=` there is no perfusion, magnetisation transfer, exchange or motion within a readout; [spin-physics.md](spin-physics.md) has them.
+  Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
@@ -613,6 +612,9 @@ echoes 10 ms apart, T2 100 ms, uniform B1), the relative error of the k-space is
 | 150 degrees | 3e-3 | 7e-4 | 1e-5 | 6e-7 |
 | 120 degrees | 6e-2 | 1.5e-2 | 3e-4 | 7e-6 |
 | 90 degrees | 9e-2 | 2e-2 | 4e-4 | 2e-5 |
+
+Use `play_volume` instead of `scan_volume` below about 150 degrees, by the angle or by `b1_scale`, when TR is shorter than
+three times the longest T1 that matters.
 
 `b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
 breathing or beating patient (`scan_moving_volume`) apply. So do rigid motion from train to train, gradient delays and
