@@ -110,6 +110,8 @@ def test_refusals():
         (lambda: ef.record_eeg(PROTOCOL, FunctionalSpec(Rest(), 1), **kw), "needs a task"),
         (lambda: ef.record_eeg(PROTOCOL, SPEC, condition=3, **kw), "no condition 3"),
         (lambda: ef.record_eeg(lines, SPEC, **kw), "use echo_planar"),
+        (lambda: ef.record_eeg(PROTOCOL, SPEC, **{**kw, "heartbeat": Heartbeat(870.0, gate_ms=100.0)}), "without gate_ms"),
+        (lambda: ef.record_eeg(PROTOCOL, SPEC, **{**kw, "heartbeat": Heartbeat(870.0, triggers_s=(0.1,))}), "without gate_ms"),
         (lambda: ef.remove_gradient(torch.zeros(1, 100), [0.0], 100.0), "three slices"),
         (lambda: ef.alpha_course(torch.zeros(1, 100), 100.0, [9.0]), "outside the recording"),
     ):  # fmt: skip

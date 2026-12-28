@@ -81,6 +81,7 @@ and T2 are assumptions. The sequence must keep to `FLUORINE.limits()`.
 [functional series](functional-twin.md), so both see one activity: the alpha rhythm falls while the task raises the BOLD signal. The gradient artefact is
 the slope of the gradients of the sequence that is played, through the loop of the wires of each electrode.
 
+* The series is not gated: a `Heartbeat` with `gate_ms` or `triggers_s` is refused. An irregular one (`beats_ms`) is served.
 * `EegSetup(clock_ppm=)` lets the clocks drift apart, which leaves a rest of the gradient artefact.
 * The mean of 50 epochs carries some of the rhythm, so the cleaned rhythm is about 10 % off even without artefacts.
 * A rhythm that stays on a harmonic of the slices goes with their artefact. `alpha_width_hz` is how far its frequency wanders.

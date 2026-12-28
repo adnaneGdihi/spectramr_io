@@ -137,6 +137,10 @@ def record_eeg(
         raise ValueError(f"eeg_fmri: no condition {condition}; the task has {len(spec.paradigm)}")
     if protocol.tr_s is None:
         raise ValueError("eeg_fmri: a gradient_echo series has no slice that repeats; use echo_planar")  # fmt: skip
+    if heartbeat.gate_ms is not None or heartbeat.triggers_s is not None:
+        raise ValueError(
+            "eeg_fmri: the slices follow the clock, not the heart; give a Heartbeat without gate_ms and triggers_s"
+        )
     total = protocol.volumes * protocol.volume_s(slices)
     n = int(total * setup.rate_hz)
     t = torch.arange(n, device=device, dtype=torch.float64) / (setup.rate_hz * (1 + setup.clock_ppm * 1e-6))  # fmt: skip

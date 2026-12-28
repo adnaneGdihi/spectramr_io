@@ -158,7 +158,7 @@ python/spectramr_io/digitiser.py,141,py,owner,R-TWIN-012,"The receiver's analogu
 python/spectramr_io/disease_interaction.py,170,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
 python/spectramr_io/eddy_order.py,129,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/edited_spectra.py,111,py,owner,R-TWIN-043,MEGA-PRESS scan and fit
-python/spectramr_io/eeg_fmri.py,269,py,owner,R-TWIN-049,"EEG with artefacts, their removal and the alpha rhythm"
+python/spectramr_io/eeg_fmri.py,273,py,owner,R-TWIN-049,"EEG with artefacts, their removal and the alpha rhythm"
 python/spectramr_io/elastic_wave.py,248,py,owner,R-TWIN-044,"Shear wave, its scan and its stiffness map"
 python/spectramr_io/fat_pulse.py,210,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/fat_spectrum.py,136,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
