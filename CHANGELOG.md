@@ -12,6 +12,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Elastography forward: `elastic_wave` (a shear wave through the moduli of `tissue_stiffness`, its scan and its stiffness map) and `many_fields.play_factors`, which plays scans that differ by a
   factor per cell at once.
 - Heating: `tissue_heating` (Pennes' equation, thermal dose, damage, and the maps of heated tissue) and `ablation` (a needle, its thermometry and its temperature map).
+- `hyperpolarised_carbon`: pyruvate that is used up and turns into lactate, and `fit_kpl`.
+- Lungs: gas exchange by xenon-129 (`lung_xenon`), ventilation from protons (`lung_ventilation`), regions that work less well (`lung_regions`).
+- `deuterium` (spectra after labelled glucose, 7 T) and `fluorine` (labelled cells counted against a tube).
+- `eeg_fmri`: EEG of the task of a functional series, with gradient and pulse artefacts, their removal and the rhythm that is left.
+- `rodent`: brain and trunk of a mouse or a rat at 7 to 11.75 T, with T1 and T2 from spin echoes.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
