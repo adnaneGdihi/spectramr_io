@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io.measured_maps import table_value
-from spectramr_io.tissue_maps import Slab, TissueMaps, slab, whole_thickness
+from spectramr_io.tissue_maps import Slab, TissueMaps, refuse_tensor, slab, whole_thickness
 
 __all__ = [
     "MAP_NAMES",
@@ -45,6 +45,8 @@ def stack(maps: Any, op: str) -> tuple[TissueMaps, Callable]:
     """
     import torch
 
+    for m in maps if isinstance(maps, (tuple, list)) else (maps,):
+        refuse_tensor(m, op)
     if isinstance(maps, TissueMaps) and not isinstance(maps, Slab):
         return maps, lambda out, record_of: replace(out, record=record_of(maps.record))
     thick = isinstance(maps, Slab)

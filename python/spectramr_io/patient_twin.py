@@ -22,6 +22,7 @@ __all__ = [
     "PatientSpec",
     "TissueMaps",
     "disease_masks",
+    "list_details",
     "list_patients",
     "render_patient",
     "render_phases",
@@ -44,6 +45,12 @@ LESION_LABELS = {
     "liver_lesion": ("liver_lesion",),
     "fatty_liver": ("fatty_liver",),
     "cancer": ("prostate_cancer",),
+    # A change of the whole organ marks no cells.
+    "dementia": (),
+    "hypertrophic_cardiomyopathy": (),
+    "dilated_cardiomyopathy": (),
+    "ligament_tear": ("ligament_tear",),
+    "meniscus_tear": ("meniscus_tear",),
     "breast_cancer": ("breast_cancer",),
     "disc_degeneration": ("disc_degenerated",),
     "disc_herniation": ("disc_herniation",),
@@ -88,13 +95,19 @@ class PatientSpec:
     #: Between-patient coefficient of variation of the height of a head, such as
     #: :data:`HEAD_HEIGHT_CV`; None gives every head the same height.
     head_height_cv: float | None = None
-    #: Draw the pancreas of an abdomen; without it there is fat in its place.
-    pancreas: bool = False
+    #: Structures to draw beyond the plain anatomy, of :func:`list_details`; a disease that lies in one
+    #: brings it along.
+    details: tuple[str, ...] = ()
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
     """Every valid ``(anatomy, pathology, stage)``."""
     return _native.patient_list()
+
+
+def list_details() -> list[tuple[str, str]]:
+    """Every ``(detail, anatomy)`` that ``PatientSpec.details`` may name."""
+    return _native.patient_details()
 
 
 def tissue_table(field_t: float | None = None) -> list[dict]:
@@ -135,6 +148,12 @@ def disease_masks(maps: TissueMaps) -> dict[str, Any]:
                     mask = mask | (maps.labels == maps.label_names.index(label))
             out[name] = mask
     return out
+
+
+def _details(names: Any) -> list[str]:
+    if isinstance(names, str):
+        raise TypeError(f"patient_twin: details is a tuple of names, got {names!r}")
+    return list(names)
 
 
 def _further(also: Any) -> list[tuple]:
@@ -227,7 +246,7 @@ def render_slices(
             one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
-            head_height_cv=spec.head_height_cv, pancreas=spec.pancreas,
+            head_height_cv=spec.head_height_cv, details=_details(spec.details),
         ))  # fmt: skip
         if z_mm is not None and "fat_table" in built[-1]:
             raise ValueError(

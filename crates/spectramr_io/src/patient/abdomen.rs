@@ -7,7 +7,7 @@ use super::draw::{Draws, Rec, Record, floats, put};
 use super::heart::spine;
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx, Phase, Spec, pancreas};
+use super::{Anat, Ctx, Phase, Spec, detail, pancreas};
 use crate::core::error::{Error, Result};
 use std::f64::consts::TAU;
 
@@ -107,7 +107,7 @@ pub fn build(
     put(record, "subcutaneous_fat_mm", Rec::F(fat));
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "liver_centre_mm", floats(&liver));
-    if spec.pancreas {
+    if detail::has(spec, detail::PANCREAS) {
         pancreas::add(spec.seed, scene, record, &breath);
     }
     Abdomen {

@@ -4,16 +4,22 @@
 //! [`render`] or the CUDA kernel samples it on a slice grid.
 
 pub mod abdomen;
+mod atrophy;
+mod before;
 pub mod body;
 pub mod brain;
 pub mod breast;
+mod cardiomyopathy;
 mod cartilage;
+pub mod detail;
 mod diseases;
 pub mod draw;
 pub mod fetus;
+mod head;
 pub mod heart;
 mod height;
 pub mod knee;
+mod ligament;
 pub mod lumbar;
 mod ms;
 pub mod neck;
@@ -29,6 +35,7 @@ pub mod shoulder;
 mod spread;
 pub mod states;
 mod stroke;
+mod structure;
 pub mod tissue;
 mod tumour;
 pub mod values;
@@ -36,6 +43,7 @@ pub mod ventricle;
 mod wall;
 
 use crate::core::error::{Error, Result};
+pub use before::Before;
 pub use diseases::Disease;
 use draw::{Block, Draws, Rec, Record, put};
 use render::Grid;
@@ -57,8 +65,6 @@ pub struct Spec {
     pub contrast_agent: bool,
     /// Give a knee its (assumed) ADC map.
     pub knee_adc: bool,
-    /// Draw the pancreas of an abdomen.
-    pub pancreas: bool,
     /// Between-patient coefficient of variation of `t1, t2, pd, adc`; `None` is
     /// [`states::CV`] for all four.
     pub tissue_cv: Option<[f64; 4]>,
@@ -68,6 +74,8 @@ pub struct Spec {
     pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
     pub also: Vec<Disease>,
+    /// Structures to draw beyond the plain anatomy, of [`detail`].
+    pub details: Vec<String>,
 }
 
 /// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
@@ -181,12 +189,6 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
             a.name
         ));
     }
-    if spec.pancreas && a.name != "abdomen" {
-        return refuse(format!(
-            "pancreas is an abdomen option; anatomy is '{}'",
-            a.name
-        ));
-    }
     if let Some(s) = spec.severity {
         if p.name == "healthy" {
             return refuse("severity has no meaning for a healthy patient".into());
@@ -202,6 +204,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, parts) = diseases::parts(spec)?;
     let cv = spread::check(spec.tissue_cv)?;
     let taller = height::drawn(spec)?;
+    let (spec, before) = &before::prepare(spec, a.name, &parts)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
             "{} has no cited values at {} T; it has {} to {} T",
@@ -235,7 +238,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             p.name, p.max_pixel_mm
         ));
     }
-    let z = render::slice_z(req, a.slice_mm, a.z_limit)?;
+    let z = render::slice_z(req, a.slice_mm, head::reach(spec, a.z_limit))?;
     let mut record = Record::new();
     put(&mut record, "simulated", Rec::S("SIMULATED".into()));
     put(&mut record, "anatomy", Rec::S(a.name.into()));
@@ -255,16 +258,14 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         put(&mut record, "tissue_cv_status", Rec::S(status.into()));
     }
     let mut scene = Scene::default();
-    let hit = parts.iter().find(|p| p.row.name == "infarct");
-    ventricle::belongs(spec, a.name, hit.is_some())?;
-    let hit = hit.map(|p| heart::region(&p.spec, &mut p.draws()));
+    detail::note(spec, &mut record);
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
         &mut scene,
         &mut record,
         z,
         req.phase,
-        (spec, hit),
+        (spec, *before),
     )?;
     let mut ctx = Ctx {
         spec,
@@ -329,5 +330,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     })
 }
 
+#[cfg(test)]
+mod detail_tests;
 #[cfg(test)]
 mod tests;

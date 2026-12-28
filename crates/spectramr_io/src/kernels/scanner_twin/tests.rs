@@ -53,6 +53,7 @@ fn the_signal_matches_the_closed_form_bloch_kernel() {
             b0_hz: &zero,
             b1: &one,
             spread: None,
+            tensor: None,
         };
         let (s, spread) = signal(&p, &o, 1).unwrap();
         assert!(spread < 1e-5, "{spread}");
@@ -94,6 +95,7 @@ fn one_and_four_threads_give_the_same_bits() {
         b0_hz: &zero,
         b1: &one,
         spread: None,
+        tensor: None,
     };
     let coils = coil_maps(&p, 3, Some(9), true, 1).unwrap();
     for method in [Method::Separable, Method::Direct] {

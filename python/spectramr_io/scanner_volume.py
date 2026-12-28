@@ -299,6 +299,11 @@ def slab_layout(
     of ``matrix[0]`` voxels, checked. The arguments are those of ``play_volume``."""
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    if isinstance(layers, Slab) and "pools" in layers.record:
+        raise ValueError(
+            "volume: this Slab holds pools of one slice, not slices; scan the volume of each pool and "
+            "average the k-space"
+        )
     layers, nz = list(layers.layers if isinstance(layers, Slab) else layers), matrix[0]
     if not layers or len(layers) % nz:
         raise ValueError(f"volume: {len(layers)} layers are not a whole number per {nz} voxels")

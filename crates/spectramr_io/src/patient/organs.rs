@@ -1,11 +1,12 @@
 //! The tissues and lesion states of the breast, the spine, the neck, the shoulder, the pancreas and
-//! a pregnancy. They follow those of `super::body`, so an earlier patient keeps its draws.
+//! a pregnancy. They follow those of `super::structure`, so an earlier patient keeps its draws.
 
 use super::body::{N_BODY, N_BODY_STATE};
 use super::states::{N_FIRST_STATE, State};
+use super::structure::{N_STRUCTURE, N_STRUCTURE_STATE};
 use super::tissue::*;
 
-const AT: u8 = (N_FIRST + N_BODY) as u8;
+const AT: u8 = (N_FIRST + N_BODY + N_STRUCTURE) as u8;
 pub const FIBROGLANDULAR: u8 = AT;
 pub const VERTEBRAL: u8 = AT + 1;
 pub const NUCLEUS: u8 = AT + 2;
@@ -23,7 +24,7 @@ pub const FETAL_GREY: u8 = AT + 13;
 pub const FETAL_BODY: u8 = AT + 14;
 pub(super) const N_ORGAN: usize = 15;
 
-const STATE: u8 = (N_FIRST_STATE + N_BODY_STATE) as u8;
+const STATE: u8 = (N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE) as u8;
 pub const BREAST_CANCER: u8 = STATE;
 pub const DISC_EARLY: u8 = STATE + 1;
 pub const DISC_ADVANCED: u8 = STATE + 2;
@@ -32,7 +33,7 @@ pub const CUFF_TEAR: u8 = STATE + 4;
 pub(super) const N_ORGAN_STATE: usize = 5;
 
 /// The label of the first of these tissues; `LABELS` lists their names from here on.
-const LABEL: u8 = 37;
+const LABEL: u8 = 40;
 
 const BAZ: &str = "de Bazelaire 2004";
 const CHEN: &str = "Chen 2019, fingerprinting";

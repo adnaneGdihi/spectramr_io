@@ -49,6 +49,7 @@ impl Maps {
             b0_hz: &m[5],
             b1: &m[6],
             spread: None,
+            tensor: None,
         }
     }
 }

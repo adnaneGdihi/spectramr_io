@@ -157,6 +157,7 @@ impl PySequencePlan {
                 .as_ref()
                 .map(|m| c_slice("b0_spread_hz", m))
                 .transpose()?,
+            tensor: None,
         };
         let t2_prime = t2_prime
             .as_ref()

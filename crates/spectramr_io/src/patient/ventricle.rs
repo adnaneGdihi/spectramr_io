@@ -13,7 +13,7 @@ use crate::core::error::Result;
 /// The strongest contraction, over that of the healthy ventricle: the cavity radius falls to 0.46.
 const MOST: f64 = 1.5;
 /// Thickness of a chronic scar over that of the wall, unless given (an assumption).
-const SCAR: f64 = 0.6;
+pub const SCAR: f64 = 0.6;
 
 /// Contraction of an infarcted wall over that of the rest: 1 moves normally, 0 rests, below 0 bulges.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +46,8 @@ pub struct Region {
     /// Share of the wall that is dead, from the cavity outwards.
     pub depth: f64,
     pub chronic: bool,
+    /// Thickness over that of the wall at rest; `None` is 1, or the scar's where chronic.
+    pub thick: Option<f64>,
 }
 
 impl Region {
@@ -178,7 +180,8 @@ impl Beating {
     pub fn at(&self, beat: f64) -> Ventricle {
         let g = self.gain * beat;
         let region = self.region.map(|(at, f)| {
-            let thick = if at.chronic { f.scar } else { 1.0 };
+            let usual = if at.chronic { f.scar } else { 1.0 };
+            let thick = at.thick.unwrap_or(usual);
             // The scar thins from the inside: the outer surface keeps its place at rest.
             let own = self.rest + self.wall * (1.0 - thick);
             let (outer, border) = (self.rest + self.wall, f.border_deg.to_radians());

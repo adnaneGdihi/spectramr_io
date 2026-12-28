@@ -45,7 +45,7 @@ measures/organ.py::_one.widths 2 no single precision seen in the tests
 measures/organ.py::_weights 2 NumPy
 measures/wall.py::wall_thickness 3 no single precision seen in the tests
 measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
-patient_susceptibility.py::volume_b0 3 no single precision seen in the tests
+patient_susceptibility.py::shim_fit 3 no single precision seen in the tests
 repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
 running_order.py::_eddies 1 NumPy
 running_slice.py::nodes 1 double precision

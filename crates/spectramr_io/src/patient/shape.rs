@@ -42,6 +42,16 @@ pub enum Con {
         phase: f64,
         sharp: f64,
     },
+    /// [`Con::Folded`] whose folds wander along z, part and join, and differ in depth, with shallower ones
+    /// between them. `count` must be whole, or the folds do not close.
+    Gyri {
+        c: [f64; 3],
+        a: [f64; 3],
+        depth: f64,
+        count: f64,
+        phase: f64,
+        sharp: f64,
+    },
     /// Inside a solid round `c` of half-length `az`, whose squared radius in the plane of `c` is
     /// `square[0] + square[1] w + square[2] w^2`. `window` is `(mid, half, border)` in rad: `w` is 1
     /// within `half` of the angle `mid` and falls to 0 by a cosine over `border`.
@@ -93,6 +103,16 @@ impl Con {
             } => [
                 3., c[0], c[1], c[2], a[0], a[1], a[2], depth, count, phase, sharp,
             ],
+            Con::Gyri {
+                c,
+                a,
+                depth,
+                count,
+                phase,
+                sharp,
+            } => [
+                5., c[0], c[1], c[2], a[0], a[1], a[2], depth, count, phase, sharp,
+            ],
             Con::Wall {
                 c,
                 az,
@@ -115,6 +135,18 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
         let w = (k[8] * th + k[9] + 0.8 * (3.0 * th + k[9]).sin()).cos();
         let fold = (0.5 * (1.0 + w)).powf(k[10]);
         let edge = 1.0 - k[7] * fold;
+        return u * u + v * v + z * z <= edge * edge;
+    }
+    if k[0] == 5.0 {
+        let (u, v) = (d[0] / k[4], d[1] / k[5]);
+        let th = v.atan2(u);
+        let bend =
+            1.6 * (2.0 * th + k[9] + 4.0 * z).sin() + 1.1 * (5.0 * th - k[9] + 7.0 * z).sin();
+        let along = k[8] * th + k[9] + bend;
+        let fold = (0.5 * (1.0 + along.cos())).powf(k[10]);
+        let small = (0.5 * (1.0 + (2.0 * along + 2.0 * z).cos())).powf(k[10]);
+        let deep = 0.7 + 0.3 * (3.0 * th + 5.0 * z - k[9]).sin();
+        let edge = 1.0 - k[7] * (deep * fold).max(0.45 * small);
         return u * u + v * v + z * z <= edge * edge;
     }
     if k[0] == 4.0 {

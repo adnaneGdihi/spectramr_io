@@ -6,12 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - The patient twin has five more anatomies: `breast` (with `breast_cancer`), `lumbar_spine` (with `disc_degeneration` and
   `disc_herniation`), `neck`, `shoulder` (with `cuff_tear`) and `fetus`, a pregnancy at 24 to 36 weeks; and
-  `PatientSpec(pancreas=True)` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and
+  `PatientSpec(details=("pancreas",))` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and
   T2*. Patients of the earlier anatomies keep their bits.
 - `vessel_anatomy.add_carotid_bifurcations` puts forking carotid arteries into a neck; `carotid_net` takes `turn_deg`.
 - `check_saturation(patient=)` refuses a disease whose lesion has no exchange values, as the scan does.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
+- Added: crossing fibres, kurtosis and restricted diffusion as pools of a voxel (`tissue_fibres`, `fibre_layout`,
+  `restricted_diffusion`). `TissueMaps.diffusion` holds a diffusion tensor to a cell; `scan` weighs every line with its b-tensor, on the CPU
+  and on CUDA, and `play` refuses it.
+- Added: `PatientSpec.details`: sinuses, ears and a face, finer gyri, hippocampi, the ligaments of the knee, patellar cartilage and the pancreas.
+- Added: the pathologies `dementia`, `hypertrophic_cardiomyopathy`, `dilated_cardiomyopathy`, `ligament_tear` and
+  `meniscus_tear`; aneurysms and plaques in nets of vessels (`vessel_disease`).
+- Added: metal implants (`implant_shapes`, `metal_implant`): the void, the dipole field, the loss within a voxel and an optional RF
+  shielding. Distortion across the slice is not modelled.
+- Added: `labelled_head.patient_from_labels` makes a patient of a labelled head volume that you supply, and `maps_b0` the field of its
+  air. No atlas is shipped.
 
 ## [0.1.1]
 

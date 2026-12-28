@@ -83,7 +83,7 @@ def test_a_seed_gives_one_patient_and_the_middle_of_its_volume(anatomy):
     ],
 )
 def test_values_are_the_tabled_ones_and_scale_with_the_field(anatomy, tissue, t1, t2, slope):
-    spec = of(anatomy, 4, tissue_cv=0.0, pancreas=anatomy == "abdomen")
+    spec = of(anatomy, 4, tissue_cv=0.0, details=("pancreas",) if anatomy == "abdomen" else ())
     high, low = render(spec), render(spec, field_t=1.5)
     cells = label(high, tissue)
     assert high.t1_ms.numpy()[cells] == pytest.approx(t1)
@@ -115,7 +115,7 @@ def test_a_sourced_value_names_its_paper_and_the_rest_is_an_assumption():
 
 def test_the_pancreas_takes_only_the_place_of_fat_and_moves_with_the_breath():
     for seed in range(8):
-        plain, own = (render(of("abdomen", seed, pancreas=on)) for on in (False, True))
+        plain, own = (render(of("abdomen", seed, details=d)) for d in ((), ("pancreas",)))
         there = label(own, "pancreas")
         area = there.sum() * (400 / 256) ** 2 / 100
         assert 6 < area < 30, "cm^2"
@@ -124,8 +124,12 @@ def test_the_pancreas_takes_only_the_place_of_fat_and_moves_with_the_breath():
             assert np.array_equal(
                 getattr(own, name).numpy()[~there], getattr(plain, name).numpy()[~there]
             )
-        assert {k: v for k, v in own.record.items() if not k.startswith("pancreas")} == plain.record
-    out, full = (render(of("abdomen", 1, pancreas=True), phase=(b, 0.0)).record for b in (0.0, 1.0))
+        assert {
+            k: v for k, v in own.record.items() if not k.startswith(("pancreas", "details"))
+        } == plain.record
+    out, full = (
+        render(of("abdomen", 1, details=("pancreas",)), phase=(b, 0.0)).record for b in (0.0, 1.0)
+    )
     moved = out["pancreas_centre_mm"][2] - full["pancreas_centre_mm"][2]
     assert moved == pytest.approx(0.6 * out["breathing_mm"])
 
@@ -198,8 +202,8 @@ def test_exchange_values_are_refused_by_name():
 
 
 def test_refusals_name_the_reason():
-    with pytest.raises(ValueError, match="pancreas is an abdomen option"):
-        render(of("heart", 0, pancreas=True))
+    with pytest.raises(ValueError, match="'pancreas' belongs to anatomy 'abdomen'"):
+        render(of("heart", 0, details=("pancreas",)))
     with pytest.raises(ValueError, match="breast_cancer' belongs to anatomy 'breast'"):
         render(of("prostate", 0, "breast_cancer"))
     for anatomy in ("breast", "lumbar_spine", "neck", "shoulder"):
@@ -227,7 +231,7 @@ def test_a_pancreas_and_a_volume_are_the_same_on_cuda():
         "field_t": 1.5,
     }
     for spec in (
-        of("abdomen", 2, pancreas=True),
+        of("abdomen", 2, details=("pancreas",)),
         of("fetus", 2),
         of("lumbar_spine", 2, "disc_herniation"),
     ):

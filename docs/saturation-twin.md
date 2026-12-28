@@ -213,7 +213,7 @@ tissue_pools(maps, measured=("bound_rate",), values={"spleen": {"bound_rate": 40
 
 Joint fluid where cartilage is lost and the fat of a fatty liver carry the label of the lesion but get no
 pools: the first is told by a T2 above 200 ms, the second by its place on the frequency axis. The pancreas of an
-abdomen (`PatientSpec(pancreas=True)`) has no values and is refused by name.
+abdomen (`PatientSpec(details=("pancreas",))`) has no values and is refused by name.
 
 ## Spread between patients and within a tissue
 
