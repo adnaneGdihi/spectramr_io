@@ -1,6 +1,6 @@
 """NUFFT trajectories, ``RadialDCF`` and the prefix Pipe-Menon density compensation against the
 owners (``trajectories.TrajectoryFactory``, ``gridding.RadialDCF``,
-``noncartesian_spiral_process.pipe_menon_prefix_dcf``), plus the refusals each rule plants.
+the retired ``IterativeDCF``, kept here as ``_pipe_menon``), plus the refusals each rule plants.
 
 The prefix DCF is the NUFFT-grid Pipe-Menon, not the owner's sample-distance iteration (owner
 ruling 2026-12-09), so it is tested for structure and rank agreement rather than for bits."""
@@ -123,15 +123,22 @@ def _ranks(x):
     return r
 
 
-def test_prefix_dcf_ranks_agree_with_the_owner() -> None:
-    from spectramr.infrastructure.physics.gridding import IterativeDCF
-    from spectramr.models.diffusion.noncartesian_spiral_process import pipe_menon_prefix_dcf
+def _pipe_menon(points):
+    """The retired ``IterativeDCF``: 25 Pipe-Menon steps on a Kaiser-Bessel kernel of sample distance."""
+    d = np.linalg.norm(points[:, None] - points[None], axis=-1)
+    kernel = np.where(d <= 2.0, np.i0(13.9 * np.sqrt(np.clip(1 - (d / 2.0) ** 2, 0, None))), 0.0)
+    w = np.ones(len(points))
+    for _ in range(25):
+        w /= np.maximum(kernel @ w, 1e-6)
+    return w / w.mean()
 
+
+def test_prefix_dcf_ranks_agree_with_the_owner() -> None:
     k = _spiral()
     m = k.shape[1]
     lens = [m, 300, 200, 96]
-    grid = torch.from_numpy(k) * (24 / (2 * math.pi))
-    want = pipe_menon_prefix_dcf(grid, torch.tensor(lens), IterativeDCF()).numpy()
+    grid = k.T.astype(np.float64) * (24 / (2 * math.pi))
+    want = [np.pad(_pipe_menon(grid[:n]), (0, m - n)) for n in lens]
     got = native.nufft2d_prefix_dcf(k, lens, 24, 24, 10)
     for g, w, n in zip(got, want, lens, strict=True):
         assert not w[n:].any() and not g[n:].any()
