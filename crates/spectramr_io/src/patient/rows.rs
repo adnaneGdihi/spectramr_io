@@ -138,7 +138,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 18] = [
+pub(super) const PATHOLOGIES: [Pathology; 20] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -214,7 +214,7 @@ pub(super) const PATHOLOGIES: [Pathology; 18] = [
     Pathology {
         name: "dementia",
         anatomy: "brain",
-        stages: &[],
+        stages: &atrophy::PATTERNS,
         max_pixel_mm: f64::INFINITY,
         whole_organ: true,
         apply: before::apply,
@@ -282,6 +282,22 @@ pub(super) const PATHOLOGIES: [Pathology; 18] = [
         max_pixel_mm: 1.5,
         whole_organ: false,
         apply: shoulder::tear,
+    },
+    Pathology {
+        name: "white_matter_disease",
+        anatomy: "brain",
+        stages: &[],
+        max_pixel_mm: 2.0,
+        whole_organ: true,
+        apply: vascular::white_matter,
+    },
+    Pathology {
+        name: "haemorrhage",
+        anatomy: "brain",
+        stages: &vascular::STAGES,
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: vascular::haemorrhage,
     },
 ];
 
