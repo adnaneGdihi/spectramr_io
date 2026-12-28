@@ -91,7 +91,11 @@ pub fn roles(s: &Sequence) -> Result<Vec<(bool, bool)>> {
 /// [`PulseEvent::wave`] alone.
 pub fn pulses(s: &Sequence, field_t: f64, distinct: bool) -> Result<Vec<PulseShape>> {
     let e = events(s)?;
-    let waves = if distinct { pulse_events(s)? } else { Vec::new() };
+    let waves = if distinct {
+        pulse_events(s)?
+    } else {
+        Vec::new()
+    };
     let mut out = Vec::new();
     for (i, p) in e.pulses.iter().enumerate() {
         if waves.get(i).is_some_and(|w| w.wave != out.len()) {

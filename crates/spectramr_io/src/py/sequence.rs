@@ -349,7 +349,10 @@ fn sequence_pulse_events<'py>(
     let all = py.detach(|| pulse_events(seq)).map_err(err)?;
     let column = |of: fn(&PulseEvent) -> i64| PyArray1::from_iter(py, all.iter().map(of));
     let d = PyDict::new(py);
-    d.set_item("center_s", PyArray1::from_iter(py, all.iter().map(|p| p.center_s)))?;
+    d.set_item(
+        "center_s",
+        PyArray1::from_iter(py, all.iter().map(|p| p.center_s)),
+    )?;
     d.set_item("use", all.iter().map(|p| p.letter).collect::<Vec<char>>())?;
     d.set_item("event", column(|p| p.event as i64))?;
     d.set_item("block", column(|p| p.block as i64))?;
