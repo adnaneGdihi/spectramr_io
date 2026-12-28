@@ -72,15 +72,15 @@ class Balloon:
     def rest_volume(self, falls: np.ndarray, field_t: float) -> list[float]:
         """The venous blood volume at rest that sustained falls ``falls`` of R2*, 1/s, need."""
         rate = 4.3 * _THETA_15 * field_t / 1.5 * self.extraction
-        return [float(c / (rate * self._full(c))) for c in falls]
+        return (np.asarray(falls) / (rate * self._lost(falls))).tolist()
 
     def sustained(self, sizes: np.ndarray) -> np.ndarray:
         """The flow over rest at sustained activity of regions whose R2* falls by ``sizes``."""
         return 1.0 + np.where(np.asarray(sizes) < 0, -1.0, 1.0) * self.flow_change
 
-    def _full(self, fall: float) -> float:
+    def _lost(self, sizes: np.ndarray) -> np.ndarray:
         """``1 - q`` of sustained activity, below 0 where the flow falls."""
-        return 1.0 - float(steady_state(1.0 + math.copysign(self.flow_change, fall), self)[1])
+        return 1.0 - steady_state(self.sustained(sizes), self)[1]
 
     def respond(
         self, courses: Callable[[np.ndarray], np.ndarray], sizes: np.ndarray, times: np.ndarray
@@ -102,8 +102,7 @@ class Balloon:
                 out[..., i] = np.interp(times, grid, y[:, i])
             return out
 
-        full = np.array([self._full(c) for c in sizes])
-        return BalloonState(at(flow), at(volume), at(blood), np.asarray(sizes) / full)
+        return BalloonState(at(flow), at(volume), at(blood), np.asarray(sizes) / self._lost(sizes))
 
     def _integrated(self, flow: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """``(v, q)`` along ``flow`` ``(time, region)``, by the midpoint rule from the state at rest."""
