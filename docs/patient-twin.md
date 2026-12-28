@@ -603,7 +603,7 @@ beat to show and refuses such a rhythm; a volume over real beats takes it with `
 Refused: tubes that meet, a path of which some blood leaves the slab and comes
 back, and a painted vessel of fewer than 2 cells per diameter (the root of the cells of a section times
 4 / pi; render a finer matrix or several thin layers to a partition). Not modelled: the longer way
-round the outside of a bend, secondary flow.
+round the outside of a bend, secondary flow (`swirl=` below adds a helical part of a chosen size).
 
 | Checked on the grid (64 x 64 cells x 2, 16 layers) | |
 | --- | --- |
@@ -634,15 +634,20 @@ union of the tubes, so that the crotch of a fork is rounded (`fillet`), and a st
 truly. The velocity is that of a pressure with `k = R^2 - r^2` as mobility: Poiseuille's parabola in a straight tube, and
 in a loop the division by `L / R^4`. Not modelled there: inertia, so no separation or helical flow behind a fork. It is
 solved for the flux through each face of the grid, over the whole net, also outside the slab; blood is followed through these
-faces cell by cell. The speed of the table is that on the axis of the first part with a free start, and one
-waveform holds for the whole net: the shares do not change over the beat, and an aorta that turns round
-below the kidneys but not above them is not possible. `paint_nets` paints nets of your own; a slice through
+faces cell by cell. The speed of the table is that on the axis of the first part with a free start. `paint_nets` paints nets of your own; a slice through
 one shows the layer that the slab would.
+
+One waveform holds for the whole net, unless `VesselNet(waves={end: Vessel(...)})` gives free ends one of their own. Only
+its shape counts, `outflow` stays the share of the mean flow, and the ends without one take what the others leave, so that the flow
+adds up at every fork in every frame. The velocity is then `sum_g p_g(t) u_g(x)` over the groups of ends with one waveform. Each cell keeps the direction
+of its mean flow, and cells whose shares agree within 1 / 16 have one waveform; `record["nets"][name]["waves"]` has their number
+and `rms_left_out`, the root mean square velocity that this leaves out in the worst frame over that of the mean flow (0.06 for the
+aorta: at the forks). Blood may turn round in one branch and not in another.
 
 | Net | From | Assumed |
 | --- | --- | --- |
 | `circle_of_willis`: two internal carotids, basilar, middle, anterior and posterior cerebral, three communicating arteries | diameters (867 people; the middle cerebral from CT angiography), shares of the flow, carotid flow and its waveform | the course of each artery |
-| `aorta`: with renal and common iliac arteries, in place of the drawn aorta | iliac diameters, angle of the fork, length of the aorta, shares of the flow | the course of the renal arteries and their 5.5 mm |
+| `aorta`: with coeliac, mesenteric, renal and common iliac arteries, in place of the drawn aorta | diameters of coeliac, mesenteric and iliac arteries, angle of the fork, length of the aorta, resistive indices | the course of the side arteries, the 5.5 mm of the renal ones, the shares of the flow (those of a published model of the circulation) |
 | `common_carotid`: `carotid_net`, for layers of your own, as no anatomy has a neck | diameters, their ratios, both angles, shares | no bulb |
 
 The shares of the circle of Willis, too, are constant over the beat: carotids and basilar pulse alike, so that no
@@ -655,13 +660,17 @@ mean, fix the speed of every branch by its share of the flow and its calibre (me
 | --- | --- | --- |
 | middle cerebral | 169 ml/min, 124 cm/s | 21 % of 717 ml/min; 73 to 75 cm/s in 4-D flow at 3 T, 77 to 83 in Doppler (doi:10.3390/diagnostics12010023) |
 | aorta at the start of the net | 2.6 l/min, 100 cm/s | 2.3 +- 0.4 l/min (doi:10.1016/S0021-9150(03)00099-6), 102 cm/s |
-| aorta below the kidneys | 0.94 l/min, 36 cm/s | 0.9 +- 0.3 l/min |
-| renal | 830 ml/min, 340 cm/s | 365 to 717 ml/min per kidney (doi:10.1007/s10334-019-00772-0), 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+| aorta below the kidneys | 0.51 l/min | 0.9 +- 0.3 l/min |
+| renal | 450 ml/min, 141 cm/s | 413 +- 122 ml/min (doi:10.1186/s12968-014-0105-x), 365 to 717 (doi:10.1007/s10334-019-00772-0) per kidney; 85 cm/s (49 to 150; doi:10.1016/S0301-5629(98)00142-2) |
+| coeliac | 550 ml/min, 106 cm/s | 100 to 237 cm/s (doi:10.1016/j.jus.2010.09.002) |
+| superior mesenteric | 630 ml/min, 124 cm/s | 380 to 640 ml/min, 124 to 218 cm/s (the same) |
 
 Carotids and basilar bring 92 % of the flow to the brain, and the arteries behind them take 82 % (the rest leaves by branches
-that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The renal
-arteries are **about 4 times too fast**: the kidneys get the blood of the missing coeliac and mesenteric arteries too, and have
-the steep pulse of the aorta (peak 2.9 times the mean), where theirs is flatter. Their speeds are no reference for a renal scan; `seed` spreads them from 250 to 490 cm/s.
+that are not drawn). The net shares out all of it, so each of these arteries has 12 % more than was measured. The side
+arteries of the aorta have flatter waveforms than the aorta, from their resistive indices: 0.71 in the kidneys (ten people,
+doi:10.1186/s12968-014-0105-x), and 0.74 and 0.825, the middles of the published ranges, in the coeliac and the mesenteric artery. The
+renal speed lies in the measured range but high in it, because the 5.5 mm are narrow; `seed` spreads it from about 105 to 155 cm/s. What is left
+for the legs is too little: the measured flows of the organs add to more than the measured loss of the aorta.
 
 `seed` draws the calibres, angles and lengths with their published spread, cut at 1.5 standard deviations; without it
 they are the means. The papers are named in `vessel_anatomy`. A communicating artery too thin for the cells is left out and
@@ -681,7 +690,45 @@ follow the breath, the ends of the renal arteries do not.
 | the way of the blood through a fork against points walked in small steps | within 0.5 % |
 
 `vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
-its cells cost.
+its cells cost. The waveforms of the branches make it 2.0 s instead of 1.3 s for the aorta in 48 layers on 7 CPU cores.
+
+### Blood that turns about its vessel (`vessel_swirl`)
+
+`vessel_flow(layers, swirl=Swirl("aorta", 0.3))` adds the speed `c (r / R) v_s(r)` round the axis of one vessel without branches, `v_s` the speed
+along it; `share` is the largest of it over the speed on the axis, positive for a right-handed screw along the flow. It does not depend
+on the angle, so it has no divergence, and the volume flow stays. Its size and form are **assumptions**, no pressure drives it, and the inflow is
+that of the straight flow: blood turns in its own layer. In a vessel that the anatomy draws, the axis is the middle of its
+cells in each layer. Refused for a net. Without `swirl` nothing changes.
+
+### A flow field of your own (`flow_import`)
+
+```python
+from spectramr_io.flow_import import FlowField, acquire_imported, place_flow
+
+given = FlowField(velocity_cm_s, spacing_mm=(1.0, 1.0, 1.0), first_mm=(-20.0, -20.0, -40.0), shift_mm=(9.0, 18.0, 0.0))
+layers, flow = place_flow(layers, given, frames=16, heartbeat=Heartbeat(900.0))
+flow.record["divergence"]                       # {"given": {...}, "resampled": {...}}
+data = acquire_imported(layers, scanner, flow, noise_seed=1, matrix=(16, 64, 64), slab_mm=48.0, venc_cm_s=150.0, ...)
+maps = replace(layers[5], flow=flow.slice(layers[5], 5))   # one slice, for play
+```
+
+`velocity_cm_s` `(T, 3, nz, ny, nx)` is a velocity from a simulation or a 4-D flow scan at `T` even steps over a beat; `lumen` says where the
+vessel is (default: where anything moves), `rotation` and `shift_mm` where the grid lies in the patient. The lumen is painted as blood, the field
+resampled (trilinear among voxels of the lumen, linear in time, periodic). Nothing makes it free of divergence: the record
+reports `rms_per_s`, the root mean square of `div v`, and `relative`, that times the voxel over the root mean square speed, before and
+after resampling. A wrong unit or a mirrored axis shows there. For the inflow the blood of each cell is followed back through the
+changing field to the face of the slab, over 4 beats at most; blood that did not enter in that time is in the steady state (`steady_share`).
+
+`acquire_imported` runs the phases one by one as an ideally gated scan. Not served: beats that differ, `views`, walls that move,
+turbulence inside a voxel. `slice(...)` has the inflow of every `VelocityField`, by the speed through the slice at that moment. No fluid
+solver is part of the library.
+
+| Checked | |
+| --- | --- |
+| Poiseuille's flow through 8 mm at 1.5 mm voxels | volume flow within 4 %, time since the inflow within 2 % |
+| a speed that follows a cosine, against its closed form | within 0.25 mm of the way |
+| the enhancement of the blood against the same tube as a `Path` | within 5 % |
+| divergence of a known field | to 1e-9 |
 
 ### Turbulence behind a stenosis (`turbulence`)
 

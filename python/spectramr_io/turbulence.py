@@ -70,7 +70,8 @@ class Turbulence:
 class Wake:
     """The lumen of a vessel with a stenosis: ``cells`` int64 ``(m,)`` and how far ``behind_mm`` the throat each
     lies along the vessel, whose open ``diameter_mm`` is narrowed by ``narrowing``. ``axis`` and ``mean`` are
-    the speed on the axis and the mean speed of the open vessel over the speed that the waveform gives."""
+    the speed on the axis and the mean speed of the open vessel over the speed that the waveform gives, which is
+    ``wave_cm_s`` ``(frame,)`` or, without it, that of the vessel."""
 
     name: str
     cells: Any
@@ -79,6 +80,7 @@ class Wake:
     narrowing: float
     axis: float
     mean: float
+    wave_cm_s: Any = None
 
 
 def shape_behind(diameters: Any) -> Any:
@@ -159,7 +161,10 @@ def behind_stenoses(
     if turbulence is not None and not wakes:
         raise ValueError(f"{who}: turbulence begins behind a stenosis, and there is none")
     if wakes:
-        drops = {w.name: pressure_drop_mmhg(w, flow.waves_cm_s[i]) for i, w in wakes}
+        drops = {
+            w.name: pressure_drop_mmhg(w, flow.waves_cm_s[i] if w.wave_cm_s is None else w.wave_cm_s)
+            for i, w in wakes
+        }
         flow.record["pressure_drop_mmhg"] = drops
     if turbulence is None:
         return flow

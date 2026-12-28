@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Changed: `add_aortic_branches` has coeliac and superior mesenteric arteries, and its side branches have flatter waveforms of their own, from
+  measured resistive indices. The peak speed in the renal arteries is 141 cm/s instead of 340 (measured: 49 to 150) and their flow
+  450 ml/min each instead of 830. **Scans of `add_aortic_branches` change**; other nets keep their bits.
+- `VesselNet(waves=)` gives the free ends of a net waveforms of their own; the flow adds up at every fork in every frame.
+- `flow_import`: a velocity field of the user's, from a flow simulation or a 4-D flow scan, in the layers of a patient, with its divergence reported.
+- `vessel_flow(swirl=Swirl(vessel, share))`: helical flow without divergence, off by default.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 
