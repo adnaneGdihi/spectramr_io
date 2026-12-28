@@ -190,17 +190,19 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
     plus[0], z[0] = torch.sin(angle) * m, torch.cos(angle) * m
     regrown = 1.0 - e1
 
-    def half_spacing() -> None:
+    def half_spacing(to_pulse: bool) -> None:
         nonlocal plus, minus, z
         plus, minus, z = plus * e2, minus * e2, z * e1
         z[0] += regrown
-        # One dephasing order: F- down, F+ up, and F+(0) the F- that reaches order zero.
+        # One dephasing order: F- down, F+ up, and F+(0) the conjugate of the F- that reaches order zero.
+        # At an echo that comes from the excitation, along the axis of the pulses; at a pulse it comes
+        # from what was longitudinal, across it, and changes sign.
         minus = torch.cat([minus[1:], torch.zeros_like(minus[:1])])
-        plus = torch.cat([minus[:1], plus[:-1]])
+        plus = torch.cat([-minus[:1] if to_pulse else minus[:1], plus[:-1]])
 
     echoes = []
     for a in refocus:
-        half_spacing()
+        half_spacing(True)
         cos2, sin2 = torch.cos(0.5 * a) ** 2, torch.sin(0.5 * a) ** 2
         sin, cos = torch.sin(a), torch.cos(a)
         plus, minus, z = (
@@ -208,7 +210,7 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
             sin2 * plus + cos2 * minus - sin * z,
             0.5 * sin * (minus - plus) + cos * z,
         )
-        half_spacing()
+        half_spacing(False)
         echoes.append(plus[0])
     return torch.stack(echoes), z[0]
 

@@ -603,7 +603,17 @@ k-space gives finer steps than the full scan.
 of the excitation and every refocusing angle, scaled by `b1_scale`, with stimulated echoes, T1 and
 T2 decay over the train, an optional inversion, and the steady state of the repetition. Each
 `(ky, kz)` line takes the amplitude of the echo that read it, so the blurring of the T2 decay is in
-the image. Longitudinal dephasing orders above zero do not carry over to the next repetition.
+the image. Longitudinal dephasing orders above zero do not carry over to the next repetition, which
+matters below 180 degrees when T1 is not short against TR. Against `play_volume` with ideal spoiling (4
+echoes 10 ms apart, T2 100 ms, uniform B1), the relative error of the k-space is:
+
+| Refocusing angle | TR = T1 / 3 | TR = T1 | TR = 3 T1 | TR = 5 T1 |
+| --- | --- | --- | --- | --- |
+| 180 degrees | 2e-7 | 2e-7 | 2e-7 | 2e-7 |
+| 150 degrees | 3e-3 | 7e-4 | 1e-5 | 6e-7 |
+| 120 degrees | 6e-2 | 1.5e-2 | 3e-4 | 7e-6 |
+| 90 degrees | 9e-2 | 2e-2 | 4e-4 | 2e-5 |
+
 `b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
 breathing or beating patient (`scan_moving_volume`) apply. Refused by name: rigid motion, gradient
 delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fields, all of which

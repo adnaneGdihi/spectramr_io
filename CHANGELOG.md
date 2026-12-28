@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: the closed form of a fast spin echo gave the wrong sign to magnetisation that a refocusing pulse makes transverse and a later one stores again, so the
+  signal before the next excitation was off. **`scan_volume` of a train changes where a refocusing pulse is not 180
+  degrees, by its angle or by B1**: at a TR of a third of T1 by 2 % for 90 degrees, and by 4 to 14 % where B1 is 0.8. It is nearer to `play_volume` in each case; 180 degrees with an even B1 of 1
+  keep their bits.
 - Fixed: hard pulses, the default of `play` and `play_volume`, took the phases of RF pulses and of the receiver with the opposite sign to that of a precessing
   proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): on resonance
   the steady state takes the conjugate of its small phase (6 to 14 degrees in all for flip angles of 25) with the same size to 0.02 %, off resonance magnitudes move by up to
