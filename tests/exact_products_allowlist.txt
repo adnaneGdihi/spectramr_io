@@ -79,7 +79,7 @@ spatial/register.py::blurred 1 NumPy
 spatial/register.py::register_run 2 NumPy
 spatial/sampling.py::to_index 2 NumPy
 spectroscopy.py::basis 1 NumPy
-spectroscopy_engine.py::_pools_decay 1 double precision
+spectroscopy_engine.py::pools_decay 1 double precision
 velocity_field.py::_factors 1 double precision
 vessel_net.py::_field 1 double precision
 vessel_net.py::_pressure 4 double precision

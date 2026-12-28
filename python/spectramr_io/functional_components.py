@@ -13,6 +13,7 @@ from spectramr_io.functional_balloon import Balloon, BalloonState, flow_gain
 from spectramr_io.functional_drains import drained
 from spectramr_io.functional_networks import draw_veins
 from spectramr_io.functional_paradigm import Rest, hrf_shape, region_courses, region_responses
+from spectramr_io.image_grid import voxel_mean
 
 __all__ = ["Components", "activity", "response_record", "steady_contrast", "steady_signal", "voxel_truth"]
 
@@ -131,7 +132,7 @@ def voxel_truth(parts: Components, cell_signal: Any, te_ms: float, over: int, sp
     import torch
 
     def pooled(x: Any) -> Any:
-        return torch.nn.functional.avg_pool2d(x[:, None], over)[:, 0]
+        return voxel_mean(x, over)
 
     risen = np.expm1(parts.sizes * te_ms * 1e-3)
     if parts.steady_gains is not None:

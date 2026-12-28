@@ -47,6 +47,7 @@ from spectramr_io.functional_tissue import (
     chosen_t2_prime,
     published_record,
 )
+from spectramr_io.image_grid import centred_image
 from spectramr_io.patient_field import carry_b0
 
 __all__ = ["FIELDS", "FunctionalProtocol", "FunctionalSeries", "functional_series"]
@@ -92,12 +93,7 @@ class FunctionalSeries:
 
     def magnitude(self) -> Any:
         """Root-sum-of-squares images ``(volume, slice, ny, nx)`` of the fully sampled series."""
-        import torch
-
-        axes = (-2, -1)
-        image = torch.fft.ifftshift(self.kspace, dim=axes)
-        image = torch.fft.fftshift(torch.fft.ifft2(image, norm="ortho"), dim=axes)
-        return image.abs().square().sum(2).sqrt()
+        return centred_image(self.kspace, norm="ortho").abs().square().sum(2).sqrt()
 
 
 def functional_series(

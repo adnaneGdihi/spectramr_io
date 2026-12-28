@@ -15,14 +15,13 @@ magnetised by the main field alone, linearly. RF shielding is one falling number
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io.implant_shapes import METALS, TISSUE_PPM, Implant
 from spectramr_io.patient_field import carry_b0
 from spectramr_io.patient_susceptibility import B0, GAMMA, intravoxel_spread, susceptibility_field
-from spectramr_io.scanner_fields import positions
+from spectramr_io.slice_layout import layers_of, stack_positions
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_ops import fill
 
@@ -94,19 +93,6 @@ def implant_shift(implant: Implant, where: Any, b0: Any, *, cells: int = CELLS) 
     return out
 
 
-def _heights(layers: Sequence[Any], z_mm: Any) -> list[float]:
-    if z_mm is not None:
-        given = [float(z_mm)] if isinstance(z_mm, (int, float)) else [float(v) for v in z_mm]
-        if len(given) != len(layers):
-            raise ValueError(f"with_implant: {len(given)} heights for {len(layers)} slices")
-        return given
-    if any("slice_z_mm" not in m.record for m in layers):
-        raise ValueError(
-            "with_implant: the maps hold no slice_z_mm in their record; give z_mm, one height per slice"
-        )
-    return [float(m.record["slice_z_mm"]) for m in layers]
-
-
 def with_implant(
     maps: Any,
     implant: Implant,
@@ -127,9 +113,7 @@ def with_implant(
     if isinstance(maps, Slab):
         raise ValueError("with_implant: takes slices, not a Slab; give maps.layers")
     single = isinstance(maps, TissueMaps)
-    layers = [maps] if single else list(maps)
-    if not layers:
-        raise ValueError("with_implant: no slices")
+    layers = layers_of(maps, "with_implant")
     if b0 is None:
         anatomy = layers[0].record.get("anatomy")
         if anatomy not in B0:
@@ -137,14 +121,8 @@ def with_implant(
         b0 = B0[anatomy]
     if rf_shielding is not None and not (0 <= rf_shielding[0] <= 1 and rf_shielding[1] > 0):
         raise ValueError(f"rf_shielding is (share in [0, 1], reach_mm > 0), got {rf_shielding}")
-    where, thick = [], []
-    for m, z in zip(layers, _heights(layers, z_mm), strict=True):
-        h, w = m.pd.shape
-        matrix = (h // m.oversample, w // m.oversample)
-        where.append(positions((h, w), matrix, m.fov_mm, offset_mm=z, device=m.pd.device).float())
-        thick.append(0.5 * float(m.slice_mm))
-    at = torch.stack(where, 1)
-    half = at.new_tensor(thick)[:, None, None]
+    at = stack_positions(layers, z_mm, "with_implant").float()
+    half = at.new_tensor([0.5 * float(m.slice_mm) for m in layers])[:, None, None]
     up, down = at.clone(), at.clone()
     up[2] += half
     down[2] -= half

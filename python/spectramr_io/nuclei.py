@@ -20,7 +20,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 __all__ = [
-    "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "WATER_PROTONS_MM", "Nucleus",
+    "CARBON", "DEUTERIUM", "FLUORINE", "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "WATER_PROTONS_MM", "XENON",
+    "Nucleus",
 ]  # fmt: skip
 
 #: Protons, MHz/T, as the scan engines take it (``kernels::GAMMA_MHZ_T`` of the crate).
@@ -93,9 +94,32 @@ class Nucleus:
             b0_hz=None if b0 is None else b0 * self.ratio, record={**maps.record, "nucleus": self.name}, **values,
         )  # fmt: skip
 
+    def pool(self, maps: Any, share: Any, *, t1_ms: Any, t2_ms: Any, ppm: Any = 0.0) -> Any:
+        """:meth:`maps` of one pool that does not diffuse and has no ``r2_prime``; the times and the shift are numbers or tensors."""
+        import torch
+
+        values = {
+            k: v if isinstance(v, torch.Tensor) else torch.full_like(maps.pd, float(v))
+            for k, v in (("t1_ms", t1_ms), ("t2_ms", t2_ms), ("ppm", ppm))
+        }
+        clean = replace(maps, adc=torch.zeros_like(maps.pd), adc_known=False, r2_prime=None)
+        return self.maps(clean, share, **values)
+
+    def polarised_share(self, field_t: float, celsius: float = 37.0) -> float:
+        """What 1 mmol/l of it, fully polarised, counts as density in the scan engine at ``field_t``: over the protons of water, whose thermal
+        polarisation at the field that stands for this nucleus is ``h f / 2 k T``."""
+        thermal = 6.62607015e-34 * GAMMA_MHZ_T * 1e6 * self.field(field_t)
+        thermal /= 2 * 1.380649e-23 * (celsius + 273.15)
+        return self.ratio / WATER_PROTONS_MM / thermal
+
 
 PROTON = Nucleus("1H", GAMMA_MHZ_T, 0.5)
 #: 70.808493e6 rad/s/T.
 SODIUM = Nucleus("23Na", 11.269522, 1.5, "10.1002/jmri.24168")
 PHOSPHORUS = Nucleus("31P", 17.235, 0.5, "10.1002/mrm.26005")
-NUCLEI = {n.name: n for n in (PROTON, SODIUM, PHOSPHORUS)}
+CARBON = Nucleus("13C", 10.708, 0.5, "10.1007/s10334-023-01089-9")
+#: The sign of its ratio is negative: it turns the other way, which a receiver that follows it does not see.
+XENON = Nucleus("129Xe", 11.777, 0.5, "10.1007/s10334-023-01089-9")
+FLUORINE = Nucleus("19F", 40.05, 0.5, "10.1007/s10334-025-01254-2")
+DEUTERIUM = Nucleus("2H", 6.536, 1.0, "10.1186/s41747-024-00464-y")
+NUCLEI = {n.name: n for n in (PROTON, SODIUM, PHOSPHORUS, CARBON, XENON, FLUORINE, DEUTERIUM)}

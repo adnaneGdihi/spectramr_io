@@ -4,6 +4,21 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: `phosphorus.PulseAcquire` sampled at 2000 Hz by default, so ATP-beta, 1948 Hz from PCr at 7 T, folded to the other side of the spectrum. The default is 6000 Hz now:
+  **phosphorus decays without a `bandwidth_hz` change** (their samples lie closer). `spectroscopy` refuses any line outside its bandwidth by name, for protons too.
+- `nuclei`: carbon-13, xenon-129, fluorine-19 and deuterium.
+- `Press(macromolecules=True)` (`macromolecules`), GABA by MEGA-PRESS with its fit (`edited_spectra`), metabolites of breast, shoulder, spine, neck and fetus (`body_metabolites`; muscle was
+  refused before), and phosphorus of muscle, liver and heart at 7 T (`phosphorus.BODY`). The default spectra of a brain keep their bits.
+- Elastography forward: `elastic_wave` (a shear wave through the moduli of `tissue_stiffness`, its scan and its stiffness map) and `many_fields.play_factors`, which plays scans that differ by a
+  factor per cell at once.
+- Heating: `tissue_heating` (Pennes' equation, thermal dose, damage, and the maps of heated tissue) and `ablation` (a needle, its thermometry and its temperature map).
+- `hyperpolarised_carbon`: pyruvate that is used up and turns into lactate, and `fit_kpl`.
+- Lungs: gas exchange by xenon-129 (`lung_xenon`), ventilation from protons (`lung_ventilation`), regions that work less well (`lung_regions`).
+- `deuterium` (spectra after labelled glucose, 7 T) and `fluorine` (labelled cells counted against a tube).
+- `eeg_fmri`: EEG of the task of a functional series, with gradient and pulse artefacts, their removal and the rhythm that is left.
+- `rodent`: brain and trunk of a mouse or a rat at 7 to 11.75 T, with T1 and T2 from spin echoes.
+- `sequence_encoding.cartesian`: samples to a full Cartesian k-space by their place, whatever order the lines are played in; what does not fill the grid is refused by name. The new branches use it.
+- `slice_layout`: one check of the maps for `sodium` and the new nuclei, and one lookup of slices, heights and cell positions. `Nucleus.pool` and `Nucleus.polarised_share`.
 - Fixed: a gated `Heartbeat` counted every readout of a train as a shot of its own, so the heart, its blood and the breath moved on within one train.
   **Gated scans with several readouts per excitation change** (`heart_state`, `real_times` and what plays with them); others keep their bits.
 - `play` and `play_volume` take `physics=SpinPhysics(...)` for any sequence ([docs](docs/spin-physics.md)): magnetisation transfer and CEST, compartments with diffusion

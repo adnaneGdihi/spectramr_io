@@ -1,6 +1,6 @@
 """What a Pulseq file encodes: the k-space of every sample as an image reconstruction reads it, and the
 timing of the readout through the centre. ``played_kspace`` puts the samples of
-``scanner_twin.play`` on a Cartesian grid.
+``scanner_twin.play`` on a Cartesian grid, ``cartesian`` those of any sequence that fills it.
 
 The nominal trajectory is used, not the played one: field errors, gradient delays and concomitant fields
 then stay in the data as they do on a scanner.
@@ -18,7 +18,15 @@ from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
 from spectramr_io.sequence_pathway import pathway, pulse_times
 
-__all__ = ["Encoding", "encode", "is_cartesian", "played_images", "played_kspace", "volume_kspace"]
+__all__ = [
+    "Encoding",
+    "cartesian",
+    "encode",
+    "is_cartesian",
+    "played_images",
+    "played_kspace",
+    "volume_kspace",
+]
 
 #: Grid steps a sample of a Cartesian sequence may lie off its grid point.
 OFF_GRID = 0.02
@@ -101,15 +109,15 @@ def _inversion_ms(seq: PulseqSequence, excitation_ms: float) -> float:
     return 0.0
 
 
-def _nearest(encoding: Encoding, fov_mm: tuple[float, float]) -> tuple[np.ndarray, float]:
-    at = encoding.k[:, :2] * np.array([fov_mm[1], fov_mm[0]]) * 1e-3
+def _nearest(k: np.ndarray, fov_mm: tuple[float, float]) -> tuple[np.ndarray, float]:
+    at = k[:, :2] * np.array([fov_mm[1], fov_mm[0]]) * 1e-3
     grid = np.rint(at)
     return grid, float(np.abs(at - grid).max())
 
 
 def is_cartesian(encoding: Encoding, fov_mm: tuple[float, float]) -> bool:
     """Whether every sample lies on the grid of ``fov_mm``; else it needs a gridding NUFFT."""
-    worst = _AT.of(encoding, tuple(fov_mm), lambda: _nearest(encoding, fov_mm)[1])
+    worst = _AT.of(encoding, tuple(fov_mm), lambda: _nearest(encoding.k, fov_mm)[1])
     return worst <= OFF_GRID
 
 
@@ -124,14 +132,14 @@ def played_kspace(
     """
     ny, nx = matrix
     key = (ny, nx, *fov_mm, str(signal.device))
-    index, sampled = _AT.of(encoding, key, lambda: _placed(encoding, matrix, fov_mm, signal.device))
+    index, sampled = _AT.of(encoding, key, lambda: _placed(encoding.k, matrix, fov_mm, signal.device))
     return _put(signal, index, matrix), sampled.clone()
 
 
 def _put(signal: Any, index: Any, matrix: tuple[int, int]) -> Any:
-    out = signal.new_zeros((signal.shape[0], matrix[0] * matrix[1]))
-    out[:, index] = signal
-    return out.unflatten(1, tuple(matrix))
+    out = signal.new_zeros((*signal.shape[:-1], matrix[0] * matrix[1]))
+    out[..., index] = signal
+    return out.unflatten(-1, tuple(matrix))
 
 
 def played_images(
@@ -146,21 +154,20 @@ def played_images(
     of, out = encoding.labels[label][encoding.readout], {}
     for value in np.unique(of):
         at = np.flatnonzero(of == value)
-        part = replace(encoding, k=encoding.k[at], readout=encoding.readout[at])
         chosen = signal[:, torch.from_numpy(at).to(signal.device)]
-        index, sampled = _placed(part, matrix, fov_mm, signal.device)
+        index, sampled = _placed(encoding.k[at], matrix, fov_mm, signal.device)
         out[int(value)] = _put(chosen, index, matrix), sampled
     return out
 
 
 def _placed(
-    encoding: Encoding, matrix: tuple[int, int], fov_mm: tuple[float, float], device: Any
+    k: np.ndarray, matrix: tuple[int, int], fov_mm: tuple[float, float], device: Any
 ) -> tuple[Any, Any]:
     """``(index, sampled)`` of :func:`played_kspace`: the flat grid point of every sample."""
     import torch
 
     (ny, nx), (fy, fx) = matrix, fov_mm
-    grid, worst = _nearest(encoding, fov_mm)
+    grid, worst = _nearest(k, fov_mm)
     if worst > OFF_GRID:
         raise ValueError(
             f"the sequence is not Cartesian on {ny} x {nx} over {fy:g} x {fx:g} mm: a sample is "
@@ -176,6 +183,19 @@ def _placed(
     sampled = torch.zeros(ny * nx, dtype=torch.bool, device=device)
     sampled[index] = True
     return index, sampled.unflatten(0, (ny, nx))
+
+
+def cartesian(
+    signal: Any, k: np.ndarray, matrix: tuple[int, int], fov_mm: tuple[float, float]
+) -> Any:
+    """``(..., ny, nx)`` centred k-space of the ``(..., sample)`` signal of a play that fills it, whatever order its lines and
+    samples were played in; ``k`` as ``Played.k``. What leaves a gap, reads a point twice or lies off the grid is refused."""
+    if signal.shape[-1] != len(k):
+        raise ValueError(f"cartesian: {signal.shape[-1]} samples and {len(k)} places in k-space")
+    index, sampled = _placed(k, matrix, fov_mm, signal.device)
+    if len(k) != sampled.numel():
+        raise ValueError(f"cartesian: {len(k)} samples do not fill the matrix {tuple(matrix)}")
+    return _put(signal, index, matrix)
 
 
 def volume_kspace(signal: Any, k: np.ndarray, matrix: tuple[int, int, int]) -> Any:

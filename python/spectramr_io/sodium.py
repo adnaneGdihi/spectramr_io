@@ -22,8 +22,9 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from spectramr_io.nuclei import SODIUM, WATER_PROTONS_MM
-from spectramr_io.tissue_maps import Slab, TissueMaps
-from spectramr_io.tissue_ops import with_nuclei
+from spectramr_io.slice_layout import one_slice
+from spectramr_io.tissue_maps import TissueMaps
+from spectramr_io.tissue_ops import present, refuse_unknown, with_nuclei
 
 __all__ = [
     "EMPTY",
@@ -110,16 +111,11 @@ VALUES: dict[str, Sodium] = with_nuclei({
 
 def _held(maps: Any, concentrations: Mapping[str, float]) -> dict[str, Sodium]:
     """The sodium of every tissue in ``maps`` that has some."""
-    import torch
-
-    names = maps.label_names
-    if unknown := sorted(set(concentrations) - set(names)):
-        raise ValueError(f"sodium: no tissue {unknown}; the maps know {list(names)}")
+    refuse_unknown(maps, concentrations, "sodium")
     if bad := {k: v for k, v in concentrations.items() if not (math.isfinite(v) and v >= 0)}:
         raise ValueError(f"sodium: a concentration in mmol/l is not negative, got {bad}")
     out, lost = {}, []
-    for i in torch.unique(maps.labels[maps.pd > 0]).tolist():
-        name = names[i]
+    for name in present(maps):
         own = VALUES.get(name)
         if name in concentrations:
             base = own or replace(_WHITE, note="relaxation of white matter")
@@ -142,12 +138,7 @@ def sodium_pools(
     lists what each tissue holds."""
     import torch
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab):
-        raise ValueError("sodium: needs the TissueMaps of one slice; map it over the slices")
-    if "nucleus" in maps.record:
-        raise ValueError(f"sodium: these are the maps of {maps.record['nucleus']} already")
-    if maps.flow is not None:
-        raise ValueError("sodium: flowing blood is not served; replace(maps, flow=None)")
+    one_slice(maps, "sodium", protons=True)
     held = _held(maps, concentrations or {})
     rows = torch.zeros((4, len(maps.label_names)), dtype=torch.float64)
     rows[1:] = 1.0
@@ -157,13 +148,9 @@ def sodium_pools(
     mm, t1, fast, slow = rows.to(maps.pd)[:, maps.labels.long()]
     share = torch.where(maps.pd > 0, mm, 0.0) / WATER_PROTONS_MM
     note = {n: asdict(s) for n, s in held.items()}
-    zero = torch.zeros_like(maps.pd)
-    clean = replace(
-        maps, adc=zero, adc_known=False, r2_prime=None,
-        record={**maps.record, "sodium": note, "simulated": "SIMULATED"},
-    )  # fmt: skip
+    known = replace(maps, record={**maps.record, "sodium": note, "simulated": "SIMULATED"})
     first, second = (
-        SODIUM.maps(clean, share * part, t1_ms=t1, t2_ms=t2, ppm=zero)
+        SODIUM.pool(known, share * part, t1_ms=t1, t2_ms=t2)
         for part, t2 in ((FAST_SHARE, fast), (1.0 - FAST_SHARE, slow))
     )
     return first, second

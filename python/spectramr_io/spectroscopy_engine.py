@@ -14,11 +14,11 @@ from typing import Any, NamedTuple
 from spectramr_io import _native, dispatch
 from spectramr_io.dispatch import exact_products
 from spectramr_io.nuclei import PROTON, WATER_PROTONS_MM, Nucleus
-from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, object_coils
-from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
+from spectramr_io.slice_layout import cell_positions, layers_of
+from spectramr_io.tissue_maps import TissueMaps, fat_cells
 
-__all__ = ["Decays", "Pool", "Readout", "acquire", "cell_positions", "layers_of"]
+__all__ = ["Decays", "Pool", "Readout", "acquire", "pools_decay", "whole_slices"]
 
 
 class Pool(NamedTuple):
@@ -29,6 +29,8 @@ class Pool(NamedTuple):
     t1_ms: float
     t2_ms: float
     lines: tuple[Any, Any]
+    #: How much wider than its T2 a line is, Hz: couplings that an echo would refocus in part, so none of it acts during the echo time.
+    width_hz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -89,24 +91,13 @@ class Decays(NamedTuple):
     record: dict
 
 
-def layers_of(maps: Any) -> tuple[TissueMaps, ...]:
-    """The slices of a slice, a Slab or a sequence of slices."""
-    layers = maps.layers if isinstance(maps, Slab) else maps
-    layers = (layers,) if isinstance(layers, TissueMaps) else tuple(layers)
-    if not layers or not all(isinstance(m, TissueMaps) and not isinstance(m, Slab) for m in layers):
-        raise ValueError(
-            "spectroscopy: needs the TissueMaps of a slice, a Slab or a sequence of slices"
-        )
+def whole_slices(maps: Any) -> tuple[TissueMaps, ...]:
+    """``layers_of`` for spectroscopy, which needs the labels of tissue: maps of pools or of another nucleus are refused."""
+    layers = layers_of(maps, "spectroscopy")
     whole = [maps] if isinstance(maps, TissueMaps) else []
     if any(key in m.record for m in (*whole, *layers) for key in ("pools", "nucleus")):
         raise ValueError("spectroscopy: these maps hold pools of a slice, not the slice")
     return layers
-
-
-def cell_positions(maps: TissueMaps) -> Any:
-    """``(3, h, w)`` mm of the cells of a slice."""
-    (h, w), os = maps.pd.shape, maps.oversample
-    return positions((h, w), (h // os, w // os), maps.fov_mm, device=maps.pd.device)
 
 
 def _checked(layers: tuple[TissueMaps, ...], scanner: ScannerCondition, sequence: Readout) -> None:
@@ -150,7 +141,17 @@ def _sums(weight: Any, hz: Any, encode: Any, coils: Any, t: Any) -> Any:
     return out.permute(1, 3, 2, 0).flatten(2)[..., :n]
 
 
-def _pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
+def _refuse_folding(name: str, far: float, sequence: Readout) -> None:
+    """A line ``far`` Hz from the centre, beyond half the bandwidth, would come back at another shift; a receiver's filter would take it away. The field of
+    the maps is not counted."""
+    if far >= sequence.bandwidth_hz / 2:
+        raise ValueError(
+            f"spectroscopy: {name} lies {far:.0f} Hz from the centre and folds at bandwidth_hz "
+            f"{sequence.bandwidth_hz:g}; it needs more than {2 * far:.0f}"
+        )
+
+
+def pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
     """The decay of a cell of unit weight that holds ``pools``, complex64."""
     import torch
 
@@ -159,7 +160,8 @@ def _pools_decay(pools: list[Pool], sequence: Readout, t: Any) -> Any:
         hz, amount = (torch.as_tensor(x, device=t.device) for x in p.lines)
         lines = torch.exp(2j * math.pi * torch.outer(t, hz)) @ amount.to(torch.complex128)
         size = p.mm / WATER_PROTONS_MM * float(sequence.left(p.t1_ms))
-        out += size * lines * torch.exp(-(1e3 * t + sequence.te_ms) / p.t2_ms)
+        decay = size * lines * torch.exp(-(1e3 * t + sequence.te_ms) / p.t2_ms)
+        out += decay if p.width_hz == 0 else decay * torch.exp(-math.pi * p.width_hz * t)
     return (out * sequence.nucleus.strength).to(torch.complex64)
 
 
@@ -196,7 +198,7 @@ def acquire(
     cells ``(3, h, w)`` mm; it adds to 1 over a uniform object. ``volume_mm3`` is the volume that counts 1."""
     import torch
 
-    layers = layers_of(maps)
+    layers = whole_slices(maps)
     _checked(layers, scanner, sequence)
     cells = _Cells(layers, scanner, sequence)
     nucleus, names = sequence.nucleus, layers[0].label_names
@@ -222,8 +224,12 @@ def acquire(
         )
         damp = torch.exp(-rate * t)
         if pools := sequence.pools(name, f0, concentrations):
+            for p in pools:
+                if p.mm:
+                    far = max((abs(float(v)) for v in p.lines[0]), default=0.0)
+                    _refuse_folding(p.name, far, sequence)
             signal += _sums(weight, hz, kept, coils, t) * (
-                _pools_decay(pools, sequence, t) * damp
+                pools_decay(pools, sequence, t) * damp
             ).to(signal)
             note[name] = sequence.note(name, concentrations)
             for p in pools:
@@ -261,6 +267,7 @@ def _add_water_and_fat(
     share = torch.where(cells.fat[at], 1.0, float(sequence.water_residual))
     if not bool((share > 0).any()):
         return
+    _refuse_folding("fat or water", float((ppm.abs() * (share > 0)).max()) * f0, sequence)
     level = amount * sequence.left(t1) * torch.exp(-sequence.te_ms / t2) * share
     weight, hz, kept, coils = own
     t2_mean = (level.abs() * t2).sum() / level.abs().sum()

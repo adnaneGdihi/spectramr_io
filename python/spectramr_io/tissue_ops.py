@@ -15,9 +15,12 @@ __all__ = [
     "MAP_NAMES",
     "blur",
     "by_depth",
+    "checked_amounts",
     "deepest_first",
     "displace",
     "fill",
+    "present",
+    "refuse_unknown",
     "spacing",
     "stack",
     "tissue_mask",
@@ -87,6 +90,38 @@ def refuse_several(maps: TissueMaps, op: str) -> None:
     if "diseases" in maps.record:
         names = maps.record["pathology"]
         raise ValueError(f"{op}: the maps hold several diseases ({names}); give one disease")
+
+
+def present(maps: TissueMaps, where: Any = None) -> list[str]:
+    """The tissues of the cells ``where`` (by default those with signal), in the order of ``label_names``."""
+    import torch
+
+    cells = maps.labels[maps.pd > 0 if where is None else where]
+    return [maps.label_names[i] for i in torch.unique(cells).tolist()]
+
+
+def refuse_unknown(maps: TissueMaps, given: Mapping[str, Any] | None, op: str) -> None:
+    """A ``ValueError`` in the name of ``op`` for a tissue of ``given`` that the maps do not know."""
+    if lost := sorted(set(given or {}) - set(maps.label_names)):
+        raise ValueError(f"{op}: no tissue {lost}; the maps know {list(maps.label_names)}")
+
+
+def checked_amounts(
+    tissue: str, concentrations: Mapping[str, Mapping[str, float]] | None, known: Mapping[str, Any], op: str, *, held: bool,
+) -> dict[str, float]:  # fmt: skip
+    """The mM that ``concentrations`` ``{tissue: {name: mM}}`` gives ``tissue``, whose names are those of ``known``. A tissue that is neither given nor
+    ``held``, an unknown name and an amount below 0 are refused in the name of ``op``."""
+    given = (concentrations or {}).get(tissue)
+    if given is None and not held:
+        raise ValueError(
+            f"{op}: no metabolites are held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
+        )
+    for name, mm in (given or {}).items():
+        if name not in known:
+            raise ValueError(f"{op}: unknown metabolite {name!r}; known: {sorted(known)}")
+        if not (math.isfinite(mm) and mm >= 0):
+            raise ValueError(f"{op}: {name} in {tissue} must be at least 0 mM, got {mm}")
+    return {name: float(mm) for name, mm in (given or {}).items()}
 
 
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:

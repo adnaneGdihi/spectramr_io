@@ -1600,7 +1600,8 @@ brightness at b = 1000 is T2 shine-through.
 * Enhancement exists only as a change of T1. Microbleeds, calcium and the iron of the nuclei are put into rendered maps
   (`haemorrhage`, `insert_lesion`, `brain_iron`, the calcium of a plaque by `vessel_disease`), not drawn by `PatientSpec`.
 * A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
-* The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md).
+* The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md), and so have
+  heating, lung function, other nuclei, EEG with fMRI and small animals ([patient-branches.md](patient-branches.md)).
 * Maps are point samples of the object grid; there is no slice profile.
 
 ## Values

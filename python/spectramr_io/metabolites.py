@@ -1,4 +1,4 @@
-"""Concentration, T1 and T2 of the metabolites that proton spectroscopy sees in a brain and its lesions. SIMULATED.
+"""Concentration, T1 and T2 of the metabolites that proton spectroscopy sees in a brain, its lesions and, from ``body_metabolites``, other tissue. SIMULATED.
 
 :func:`tissue_metabolites` gives the table of one tissue. Every number has a status: ``source`` (read in the paper of its
 DOI), ``derived`` (computed from one: a ratio, or the value of another tissue of the same paper) or ``assumption``. The relaxation times are used at every
@@ -10,14 +10,14 @@ between them; the numbers here are taken as printed.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from spectramr_io.body_metabolites import BODY, BODY_EMPTY
 from spectramr_io.spin_systems import SPINS
-from spectramr_io.tissue_ops import with_nuclei
+from spectramr_io.tissue_ops import checked_amounts, with_nuclei
 
-__all__ = ["EMPTY", "TISSUES", "Metabolite", "tissue_metabolites"]
+__all__ = ["BRAIN", "EMPTY", "GABA", "TISSUES", "Metabolite", "tissue_metabolites"]
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,7 @@ _MADAN = "10.1002/mrm.25352"
 _DAVIE = "10.1136/jnnp.63.6.736"
 _DUIJN = "10.1148/radiology.183.3.1584925"
 _SAPPEY = "10.1002/mrm.1910260211"
+_PUTS, _EDDEN = "10.1002/jmri.23817", "10.1002/jmri.22865"
 
 #: ``name: (T1 ms, T2 ms, status, DOIs)`` of white and of grey matter. T2: left (mostly white) and medial (mostly grey) occipital cortex.
 #: T1 of NAA, Cr and Cho: white matter, taken for grey matter too; of mI, Glu and Gln: 7 T, grey matter, so assumptions here.
@@ -56,8 +57,9 @@ _WHITE_TIMES = {
     "Glu": (1270.0, 180.0, "assumption", (_AN, _GANJI)),
     "Gln": (1040.0, 180.0, "assumption", (_AN, _GANJI)),
     "Lac": (2000.0, 240.0, "assumption", (_LANDHEER, _MADAN)),
+    "GABA": (1310.0, 88.0, "source", (_PUTS, _EDDEN)),
 }
-_GREY_T2 = {"NAA": 258.0, "Cr": 147.0, "Cho": 241.0, "mI": 197.0, "Glu": 181.0, "Gln": 181.0, "Lac": 240.0}  # fmt: skip
+_GREY_T2 = {"NAA": 258.0, "Cr": 147.0, "Cho": 241.0, "mI": 197.0, "Glu": 181.0, "Gln": 181.0, "Lac": 240.0, "GABA": 88.0}  # fmt: skip
 
 
 def _tissue(times: dict, **amounts: tuple) -> dict[str, Metabolite]:
@@ -120,7 +122,7 @@ _CORE = {
     "Lac": replace(_TUMOUR["Lac"], status="assumption", doi=None, note="as the rest of the tumour")
 }
 
-TISSUES: dict[str, dict[str, Metabolite]] = with_nuclei(
+_BRAIN: dict[str, dict[str, Metabolite]] = with_nuclei(
     {
         "cortical_grey": _GREY,
         "deep_grey": _DEEP,
@@ -133,8 +135,33 @@ TISSUES: dict[str, dict[str, Metabolite]] = with_nuclei(
         "oedema": _scaled(_WHITE),
     }
 )
+#: The tissue of a brain and its lesions.
+BRAIN = tuple(_BRAIN)
+#: White matter holds what no other tissue has a relaxation for.
+_RELAXED = {**_tissue(_WHITE_TIMES, GABA=(0.0, "assumption", None)), **_WHITE}
+
+
+def _elsewhere(amounts: Mapping[str, tuple], own: Mapping[str, tuple]) -> dict[str, Metabolite]:
+    guessed = {k: (t1, t2, "assumption", d) for k, (t1, t2, _, d) in _WHITE_TIMES.items()}
+    return _tissue({**guessed, **own}, **amounts)
+
+
+TISSUES: dict[str, dict[str, Metabolite]] = {
+    **_BRAIN, **{tissue: _elsewhere(*rows) for tissue, rows in BODY.items()},
+}  # fmt: skip
+def _gaba(mm: float, status: str, doi: str | None) -> Metabolite:
+    return replace(_RELAXED["GABA"], mm=mm, status=status, doi=doi)
+
+
+#: Only an edited spectrum holds it (``edited_spectra``): occipital cortex, basal ganglia and cerebellum at 7 T; a lesion holds none.
+GABA: dict[str, Metabolite] = with_nuclei({
+    "cortical_grey": _gaba(1.5, "source", _MARJANSKA),
+    "deep_grey": _gaba(1.7, "source", _MARJANSKA),
+    "white_matter": _gaba(0.6, "assumption", None),
+    "cerebellum_brainstem": _gaba(1.5, "source", _MARJANSKA),
+})  # fmt: skip
 #: Tissues without metabolites here. ASSUMPTION: fluid holds a little lactate and glutamine, muscle creatine.
-EMPTY = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle", "blood", "fluid")
+EMPTY = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle", "blood", "fluid", *BODY_EMPTY)
 
 
 def tissue_metabolites(
@@ -142,18 +169,9 @@ def tissue_metabolites(
 ) -> dict[str, Metabolite]:
     """The metabolites of ``tissue``. ``concentrations`` ``{tissue: {metabolite: mM}}`` replaces or adds amounts (status ``given``), with the
     relaxation of the tissue, or of white matter where it has none. A tissue that is in no list is refused by name."""
-    own = (concentrations or {}).get(tissue)
-    if own is None and tissue not in TISSUES and tissue not in EMPTY:
-        raise ValueError(
-            f"spectroscopy: no metabolites are held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} "
-            "with concentrations="
-        )
+    held = tissue in TISSUES or tissue in EMPTY
     out = dict(TISSUES.get(tissue, {}))
-    for name, mm in (own or {}).items():
-        if name not in SPINS:
-            raise ValueError(f"spectroscopy: unknown metabolite {name!r}; known: {sorted(SPINS)}")
-        if not (math.isfinite(mm) and mm >= 0):
-            raise ValueError(f"spectroscopy: {name} in {tissue} must be at least 0 mM, got {mm}")
-        base = out.get(name, _WHITE[name])
-        out[name] = replace(base, mm=float(mm), status="given", doi=None, note="")
+    for name, mm in checked_amounts(tissue, concentrations, SPINS, "spectroscopy", held=held).items():
+        base = out.get(name, _RELAXED[name])
+        out[name] = replace(base, mm=mm, status="given", doi=None, note="")
     return out

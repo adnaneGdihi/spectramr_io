@@ -33,6 +33,7 @@ import numpy as np
 
 from spectramr_io.dispatch import exact_products
 from spectramr_io.patient_motion import Heartbeat
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.velocity_field import VelocityField
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
@@ -288,14 +289,13 @@ def acquire_imported(
     ``PhaseContrast``; ``scan`` holds its other arguments. Each phase is a scan of its own, noise included."""
     import torch
 
-    from spectramr_io import _native
     from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
 
     if "views" in scan:
         raise ValueError("acquire_imported: one beat is gated ideally; views is not served")
     parts = []
     for f in range(flow.frames):
-        seed = None if noise_seed is None else _native.derive_seed(noise_seed, "flow_import", [f])
+        seed = scan_seed(noise_seed, "flow_import", f)
         now: dict[str, Any] = {"flow": flow.at(f, inflow=inflow), "noise_seed": seed}
         parts.append(acquire_volume_phase_contrast(layers, scanner, **now, **scan))
     joined = {
