@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from spectramr_io.disease_interaction import SOLID, named_rank
+from spectramr_io.disease_interaction import SOLID, multiplied, named_rank
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import displace, tissue_mask, values_of, without_lesion
 
@@ -96,9 +96,10 @@ def _mix(host: TissueMaps, layers: list[TissueMaps], names: list[tuple[str, ...]
     for q in _VALUES:
         ratio, base = torch.stack([getattr(m, q) for m in layers]), getattr(host, q)
         alone = base * ratio.gather(0, top)[0]
-        # No more free water than CSF has, unless one lesion alone gives it.
-        most = torch.maximum(torch.as_tensor(fluid[q]).to(base), base * ratio.amax(0))
-        changes[q] = torch.where(hard, alone, torch.minimum(base * ratio.prod(0), most)).float()
+        most = torch.as_tensor(fluid[q]).to(base)
+        changes[q] = torch.where(
+            hard, alone, multiplied(base, ratio, most, base * ratio.amax(0), 0)
+        ).float()
     labels = torch.where(label >= 0, label, host.labels.long()).to(torch.uint8)
     lesion = torch.stack([m.lesion for m in layers]).amax(0)
     return replace(host, **changes, labels=labels, label_names=every, lesion=lesion)
@@ -114,15 +115,15 @@ def together(
     for states in zip(*parts.values(), strict=True):
         own = [s.record["course"] for s in states]
         pushes = [n.get("pushes", []) for n in own]
-        host, layers, names = healthy, [], []
-        for k in reversed(range(len(states))):
-            layer = _layer(states[k], _pushed(healthy, pushes[k]))
+        host, layers = healthy, []
+        for push in reversed(pushes):
+            host = _pushed(host, push)
+        for k, state in enumerate(states):
+            layer = _layer(state, _pushed(healthy, pushes[k]))
             for before in reversed(pushes[:k]):
                 layer = _moved(layer, before)
-            layers.insert(0, layer)
-            names.insert(0, states[k].label_names)
-            host = _pushed(host, pushes[k])
-        mixed = _mix(host, layers, names)
+            layers.append(layer)
+        mixed = _mix(host, layers, [s.label_names for s in states])
         listed = [{**note, **said} for note, said in zip(notes, own, strict=True)]
         note = {"kind": "+".join(parts), "diseases": listed, "overlap": "combined (assumption)"}
         out.append(replace(mixed, record={**maps.record, "course": note}))

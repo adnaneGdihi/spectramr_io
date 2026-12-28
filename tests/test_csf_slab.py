@@ -4,14 +4,13 @@ measured share."""
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 import pytest
 
 torch = pytest.importorskip("torch")
 
 from spectramr_io import patient_twin as pt
-from spectramr_io.csf_flow import CsfPulse, csf_velocity
+from spectramr_io.csf_flow import csf_velocity
 from spectramr_io.csf_slab import CsfBreath, add_fourth_ventricle, csf_slab
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.tissue_ops import tissue_mask
@@ -70,9 +69,8 @@ def test_refusals_of_a_slab():
     some = layers(0, 1)
     with pytest.raises(ValueError, match="profile"):
         csf_slab(some, profile="round")
-    with pytest.raises(ValueError, match="at least one"):
+    with pytest.raises(ValueError, match="no layers"):
         csf_slab([])
-    assert replace(CsfPulse(), aqueduct_ul=1.0) != CsfPulse()
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")

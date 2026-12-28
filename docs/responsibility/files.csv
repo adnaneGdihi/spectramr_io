@@ -2295,10 +2295,10 @@ python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-N
 python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
-python/spectramr_io/course_together.py,129,py,impl,R-TWIN-015,Several diseases of one brain over time
+python/spectramr_io/course_together.py,130,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csf_flow.py,195,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
-python/spectramr_io/csf_slab.py,135,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
+python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
+python/spectramr_io/csf_slab.py,125,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
 python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
 python/spectramr_io/csm_calibrated.py,217,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
@@ -2317,7 +2317,7 @@ python/spectramr_io/diffusion/table.py,99,py,impl,R-SPATIAL-010,The gradient tab
 python/spectramr_io/diffusion/tck.py,38,py,impl,R-SPATIAL-012,MRtrix track file writer.
 python/spectramr_io/diffusion/tracking.py,277,py,owner,R-SPATIAL-012,Deterministic and probabilistic streamlines.
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/disease_interaction.py,124,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
+python/spectramr_io/disease_interaction.py,170,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
 python/spectramr_io/dispatch.py,348,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/elastography.py,183,py,owner,R-SPATIAL-014,"Elastography harmonic, filters and inversion."
@@ -2495,9 +2495,9 @@ python/spectramr_io/vessel_anatomy.py,338,py,impl,R-TWIN-016,"Circle of Willis, 
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
 python/spectramr_io/vessel_net.py,603,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,352,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_separation.py,186,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
+python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/vessel_vortex.py,82,py,impl,R-TWIN-016,Blood that turns in an aneurysm
+python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
 python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves

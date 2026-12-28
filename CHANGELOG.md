@@ -12,9 +12,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `course(also=[CourseDisease(...)])`: several diseases in one course. `course(options=StrokeCourse(...))`: a reopened artery, territories and
   a ventricle that widens. Course kind `white_matter_disease`; `dementia_course`: a dementia over the years.
 - `insert_haemorrhage(mass_effect=True)`. `csf_slab`: moving CSF of a slab, a fourth ventricle and breathing (`CsfBreath`).
-- `vessel_vortex.with_sac_vortex`: blood that turns in an aneurysm. `cine_navigator.navigated`: a gated scan that reads while the breath is out.
+- `cine_navigator.navigated`: a gated scan that reads while the breath is out.
   `Veins(spin_echo=)`: draining veins in a spin echo; `Veins(vessels=)`: painted vessels as the veins of the regions near them.
-- `vessel_separation.with_exchange`: separation behind a fork (`Separation`) and the jet through the neck of an aneurysm (`NeckJet`), reduced
+- `vessel_separation.with_exchange`: separation behind a fork (`Separation`), the jet through the neck of an aneurysm (`NeckJet`) and blood that turns in it (`vessel_vortex.SacVortex`), reduced
   models that keep the flow through every section.
 - `interaction="combined"` for a spine: the herniation of a degenerated disc loses T2 as its nucleus.
 - Docs: the post-stimulus undershoot of a `Balloon` comes from the flow of the `HRF`; the balloon alone gives nearly none.

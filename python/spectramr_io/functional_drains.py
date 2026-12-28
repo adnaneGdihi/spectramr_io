@@ -23,8 +23,10 @@ def _vessel_cells(maps: Sequence[Any], names: Sequence[str]) -> Any:
     """Bool ``(slice, h, w)``: the blood of the painted vessels and nets ``names``."""
     import torch
 
+    from spectramr_io.net_volume import net_cells
     from spectramr_io.vessel_flow import _positions
     from spectramr_io.vessel_path import near_path
+    from spectramr_io.vessel_volume import _cell
 
     record = maps[0].record
     paths, nets = record.get("vessel_paths", {}), record.get("vessel_nets", {})
@@ -32,13 +34,16 @@ def _vessel_cells(maps: Sequence[Any], names: Sequence[str]) -> Any:
         raise ValueError(
             f"Veins: no painted vessel {missing}; the slices have {sorted([*paths, *nets])}, paint them first"
         )
-    tubes = [t for n in names for t in (nets[n].parts.values() if n in nets else [paths[n]])]
     y, x = _positions(maps[0])
-    size = (*(f / n for f, n in zip(maps[0].fov_mm, maps[0].pd.shape, strict=True)), float(maps[0].slice_mm))  # fmt: skip
     z = np.asarray(heights(maps), dtype=np.float64)
     out = torch.zeros((len(maps), *maps[0].pd.shape), dtype=torch.bool, device=maps[0].pd.device)
-    for tube in tubes:
-        out.view(-1)[near_path(tube, y, x, z, size)[0]] = True
+    for name in names:
+        own = (
+            net_cells(nets[name], maps)
+            if name in nets
+            else near_path(paths[name], y, x, z, _cell(maps[0]))[0]
+        )
+        out.view(-1)[own] = True
     return out & torch.stack([tissue_mask(m, "blood") for m in maps])
 
 
@@ -59,12 +64,12 @@ def drained(maps: Sequence[Any], masks: Any, names: Sequence[str], reach_mm: flo
         region = place[mask]
         for i in range(0, len(vein) if len(region) else 0, 4096):
             least[r, i : i + 4096] = torch.cdist(vein[i : i + 4096], region).amin(1)
-    far, which = least.min(0) if len(vein) else (least.sum(0), least.sum(0).long())
-    if not bool((far <= reach_mm).any()):
+    far, which = least.min(0)
+    near = far <= reach_mm
+    if not bool(near.any()):
         raise ValueError(
             f"Veins: no blood of {list(names)} lies within {reach_mm:g} mm of an active region; raise reach_mm or move the region"
         )
     out = torch.zeros_like(masks)
-    index = blood.nonzero()[far <= reach_mm]
-    out[which[far <= reach_mm], index[:, 0], index[:, 1], index[:, 2]] = True
+    out[(which[near], *blood.nonzero()[near].T)] = True
     return out

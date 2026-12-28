@@ -24,6 +24,8 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.vessel_vortex import SacVortex, sac_frame, turned
+
 __all__ = ["NeckJet", "Separation", "with_exchange"]
 
 
@@ -101,11 +103,11 @@ def _behind_fork(flow: Any, net: Any, one: Separation, places: Any, grid: tuple)
     nothing = f"Separation: no moving cell of these layers lies behind the fork of {one.part!r}"
     if not len(found):
         raise ValueError(nothing)
-    order = found.argsort()
-    spot = torch.searchsorted(found[order], flow.cells).clamp_max(len(found) - 1)
-    own = found[order][spot] == flow.cells
+    # ``near_path`` gives its cells in ascending order.
+    spot = torch.searchsorted(found, flow.cells).clamp_max(len(found) - 1)
+    own = found[spot] == flow.cells
     # Away from the fork, along ``t``.
-    s, off, t = s[order][spot], off[:, order][:, spot], sign * t[:, order][:, spot]
+    s, off, t = s[spot], off[:, spot], sign * t[:, spot]
     s = (float(length[-1]) - s if last else s) - parent.radius_mm
     side = torch.as_tensor(outer, device=off.device, dtype=off.dtype)[:, None]
     side = side - (side * t).sum(0) * t
@@ -123,15 +125,9 @@ def _behind_fork(flow: Any, net: Any, one: Separation, places: Any, grid: tuple)
 def _through_neck(flow: Any, net: Any, one: NeckJet, places: Any, grid: tuple) -> tuple[Any, Any]:
     import torch
 
-    if f"{one.part}_sac" not in net.parts:
-        raise ValueError(
-            f"NeckJet: {one.part!r} has no aneurysm; add one with vessel_disease.with_aneurysm"
-        )
-    sac, neck, parent = (net.parts[n] for n in (f"{one.part}_sac", f"{one.part}_neck", one.part))
+    sac, centre, way, tangent = sac_frame(net, one)
+    neck, parent = net.parts[f"{one.part}_neck"], net.parts[one.part]
     on = lambda v: torch.as_tensor(np.array(v), device=places.device, dtype=places.dtype)[:, None]  # noqa: E731
-    ends, (_, trunk, along) = sac.points_mm, parent.dense(0.1)
-    centre, way = ends.mean(0), _unit(ends[-1] - ends[0], "NeckJet: the sac has no direction")
-    tangent = along[int(np.linalg.norm(trunk - centre, axis=1).argmin())]
     side = _unit(tangent - np.dot(tangent, way) * way, "NeckJet: the sac lies along its artery")
     # Half in the artery and half in the sac, with the neck in the middle.
     half = min(sac.radius_mm, 2.0 * parent.radius_mm)
@@ -150,10 +146,13 @@ def _through_neck(flow: Any, net: Any, one: NeckJet, places: Any, grid: tuple) -
 _KINDS: dict[type, Callable[..., tuple[Any, Any]]] = {
     Separation: _behind_fork,
     NeckJet: _through_neck,
+    SacVortex: turned,
 }
 
 
-def with_exchange(flow: Any, layers: Sequence[Any], net: Any, one: Separation | NeckJet) -> Any:
+def with_exchange(
+    flow: Any, layers: Sequence[Any], net: Any, one: Separation | NeckJet | SacVortex
+) -> Any:
     """``flow`` (a ``volume_flow.VolumeFlow`` of ``layers`` with the vessels of ``net``) with ``one`` added. Every section keeps its
     volume flow."""
     import torch
@@ -162,7 +161,7 @@ def with_exchange(flow: Any, layers: Sequence[Any], net: Any, one: Separation | 
     from spectramr_io.vessel_volume import _cell, _heights
 
     if type(one) not in _KINDS:
-        raise TypeError(f"with_exchange: needs a Separation or a NeckJet, got {one!r}")
+        raise TypeError(f"with_exchange: needs one of {[k.__name__ for k in _KINDS]}, got {one!r}")
     names = {one.part, getattr(one, "parent", one.part)}
     if missing := sorted(names - set(net.parts)):
         raise ValueError(f"with_exchange: no part {missing}; the net has {sorted(net.parts)}")

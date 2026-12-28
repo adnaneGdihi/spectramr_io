@@ -94,7 +94,7 @@ layers = paint_diseased_net(layers, "aorta", net, plaques={"aorta": Plaque()}, r
 * **Aneurysm**: a ball open to the artery through a neck. Maximum diameter 6.29 +- 4.63 mm and neck 3.66 +- 1.37 mm
   (446 people with an unruptured one, doi:10.3389/fsurg.2023.1148274); the means, or drawn with `seed`. `SITES` holds
   the places on the circle of Willis (assumptions). The blood in it takes part in the flow of the net, which has no
-  inertia: it is slow in the sac, and there is no jet. `with_sac_vortex(flow, layers, net, SacVortex("communicating", 0.3))`
+  inertia: it is slow in the sac, and there is no jet. `with_exchange(flow, layers, net, SacVortex("communicating", 0.3))`
   (`vessel_vortex`) adds the turn of the blood in the sac, without divergence or net flow; its size is yours to choose. `with_exchange(flow, layers, net, NeckJet("communicating"))` lets blood in
   along the far side of the neck and out along the near one (`vessel_separation`). `lesion` marks the sac.
 * **Separation behind a fork**: `with_exchange(flow, layers, net, Separation("internal", "common", strength=1.3))` slows the blood at the outer wall of

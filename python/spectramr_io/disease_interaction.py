@@ -14,7 +14,7 @@ from typing import Any
 
 from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
 
-__all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "named_rank"]
+__all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "multiplied", "named_rank"]
 
 #: The material table (``patient/values.rs``): its width and the columns of T1, T2, PD and ADC, ppm, the label and
 #: the lesion.
@@ -36,6 +36,14 @@ _NAMED = ("white_matter_disease", "oedema", "ms_lesion", "ms_enhancing", "stroke
 def named_rank(label: str) -> int:
     """Which of several lesions of a cell names it: the one with the highest rank, 0 for a label that is none."""
     return _NAMED.index(label) + 1 if label in _NAMED else 0
+
+
+def multiplied(base: Any, ratios: Any, fluid: Any, strongest: Any, dim: int) -> Any:
+    """``base`` with the changes ``ratios`` of several lesions along ``dim``: their product, which gives no more free water than
+    ``fluid``, unless one lesion alone gives ``strongest``."""
+    import torch
+
+    return torch.minimum(base * ratios.prod(dim), torch.maximum(fluid, strongest))
 
 
 def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
@@ -100,11 +108,9 @@ def combined(
     alone = table[top, host]
     several = ((states > 0).sum(1) > 1) & ~solid[top]
     ratio = table[states, host[:, None]][..., _SCALED] / values[:, None].clamp_min(1e-9)
-    # No lesion has more free water than CSF, unless the table itself gives it one.
     csf = [names[int(v)] for v in material[:tissues, _LABEL]].index("csf")
-    fluid = table[0, csf, _SCALED]
-    most = torch.maximum(fluid, table[states, host[:, None]][..., _SCALED].amax(1))
-    mixed = torch.minimum(values * ratio.prod(1), most)
+    most = table[states, host[:, None]][..., _SCALED].amax(1)
+    mixed = multiplied(values, ratio, table[0, csf, _SCALED], most, 1)
     scaled = torch.where(several[..., None], mixed, alone[..., _SCALED])
     maps = torch.cat([scaled, alone[..., _PPM : _PPM + 1], alone[..., _LESION:]], -1)
     return maps.movedim(-1, 1).contiguous(), alone[..., _LABEL].to(torch.uint8)

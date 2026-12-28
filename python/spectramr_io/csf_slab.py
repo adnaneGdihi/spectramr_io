@@ -1,6 +1,6 @@
 """The CSF of a slab, the fourth ventricle, and what breathing adds. SIMULATED.
 
-:func:`csf_slab` stacks the fields of ``csf_flow.csf_velocity`` into the ``VolumeFlow`` that ``scanner_volume.play_volume`` takes.
+:func:`csf_slab` stacks the waves of ``csf_flow.csf_waves`` into the ``VolumeFlow`` that ``scanner_volume.play_volume`` takes.
 Every slice keeps the stroke volume of its own height. CSF stays in the slab, so its signal has no inflow effect.
 Runs on the device of the maps.
 """
@@ -97,38 +97,28 @@ def csf_slab(
     import torch
 
     from spectramr_io.csf_flow import CsfPulse as Pulse
-    from spectramr_io.csf_flow import csf_parts, csf_velocity
+    from spectramr_io.csf_flow import csf_waves
+    from spectramr_io.vessel_volume import _checked
     from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
-    layers = list(layers)
-    if not layers:
-        raise ValueError("csf_slab: needs at least one slice")
-    fields = [
-        csf_velocity(
-            m, pulse=pulse, frames=frames, rr_ms=rr_ms, heartbeat=heartbeat, profile=profile, breath=breath, inflow=False
-        )
-        for m in layers
-    ]  # fmt: skip
-    pulse = pulse or Pulse()
+    layers, pulse = _checked(layers), pulse or Pulse()
     shape = (len(layers), *layers[0].pd.shape)
     cells, unit, vessel, waves, notes = [], [], [], [], []
-    for k, field in enumerate(fields):
-        # Every part of a slice moves with one wave; its cells differ by a constant.
-        parts = csf_parts(layers[k], pulse, profile)
-        speed = field.velocity_cm_s[:, 2].flatten(1).double()
-        for name, note in field.record["csf"].items():
-            own = parts[name][0].flatten().nonzero()[:, 0]
-            wave = speed[:, own].mean(1)
-            gain = (speed[:, own] * wave[:, None]).sum(0) / wave.square().sum().clamp_min(1e-30)
-            cells.append(own + k * shape[1] * shape[2])
+    for k, maps in enumerate(layers):
+        _, parts = csf_waves(
+            maps, pulse, frames=frames, rr_ms=rr_ms, heartbeat=heartbeat, profile=profile, breath=breath
+        )  # fmt: skip
+        for name, own, wave, gain, note in parts:
+            at = own.flatten().nonzero()[:, 0]
+            cells.append(at + k * shape[1] * shape[2])
             unit.append(torch.stack([gain * 0, gain * 0, gain]))
-            vessel.append(torch.full_like(own, len(waves)))
-            waves.append(wave)
+            vessel.append(torch.full_like(at, len(waves)))
+            waves.append(wave.double())
             notes.append({"layer": k, "part": name, **note})
     index = torch.cat(cells)
     never = torch.full((2, len(index)), math.inf, dtype=torch.float64, device=index.device)
     return VolumeFlow(
-        shape=shape, cells=index, unit=torch.cat(unit, 1).float(), vessel=torch.cat(vessel),
+        shape=shape, cells=index, unit=torch.cat(unit, 1), vessel=torch.cat(vessel),
         waves_cm_s=np.asarray(torch.stack(waves).cpu()), travel_mm=never, onward_mm=never.clone(),
         heartbeat=heartbeat, inflow=False,
         record={**stack_identity(layers), "csf": notes, "status": "assumption"},

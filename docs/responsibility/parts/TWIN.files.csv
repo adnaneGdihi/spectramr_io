@@ -140,13 +140,13 @@ python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cin
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
-python/spectramr_io/course_together.py,129,py,impl,R-TWIN-015,Several diseases of one brain over time
-python/spectramr_io/csf_flow.py,195,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
-python/spectramr_io/csf_slab.py,135,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
+python/spectramr_io/course_together.py,130,py,impl,R-TWIN-015,Several diseases of one brain over time
+python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
+python/spectramr_io/csf_slab.py,125,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
 python/spectramr_io/dementia_course.py,88,py,impl,R-TWIN-015,A dementia over the years
 python/spectramr_io/demographics.py,188,py,impl,R-TWIN-003,Size of a brain and filling of a heart by age and sex
 python/spectramr_io/digitiser.py,69,py,owner,R-TWIN-012,"The receiver's analogue-to-digital converter, applied to the samples of a simulated scan"
-python/spectramr_io/disease_interaction.py,124,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
+python/spectramr_io/disease_interaction.py,170,py,owner,R-TWIN-065,Several diseases of one brain that act on each other
 python/spectramr_io/eddy_order.py,110,py,impl,R-TWIN-016,Eddy currents along the order in which the lines of several files are played
 python/spectramr_io/fat_pulse.py,210,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/fat_spectrum.py,136,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
@@ -249,9 +249,9 @@ python/spectramr_io/vessel_anatomy.py,338,py,impl,R-TWIN-016,"Circle of Willis, 
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
 python/spectramr_io/vessel_net.py,603,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,352,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_separation.py,186,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
+python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
-python/spectramr_io/vessel_vortex.py,82,py,impl,R-TWIN-016,Blood that turns in an aneurysm
+python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
 python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
