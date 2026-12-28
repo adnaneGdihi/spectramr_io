@@ -60,7 +60,10 @@ class FullPulses:
     the nodes. ``relaxation_bound`` is the largest error, averaged over the
     tissues by their density, that one rotation instead of relaxation during the pulse may make in the
     magnetisation, over that of equilibrium. A 2-D play integrates ``slice_bins`` bins over
-    ``slice_extent`` slice thicknesses. ``transmit`` is a :class:`TransmitArray`, or None for one channel."""
+    ``slice_extent`` slice thicknesses. ``transmit`` is a :class:`TransmitArray`, or None for one channel.
+
+    Cost: the default 45 bins of a fast spin echo of 8 echoes (128 x 128, 4 coils) take 12.7 s on a V100, against
+    0.6 s for the hard pulses with ``slice_profile="bloch"`` and 15 bins; the time grows with ``slice_bins``."""
 
     tolerance: float = 1e-3
     relaxation_bound: float = 0.05

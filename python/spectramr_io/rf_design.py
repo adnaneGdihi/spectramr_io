@@ -298,11 +298,9 @@ def adiabatic_pulse(
         raise ValueError(f"peak_hz {peak_hz:g} is not adiabatic; this pulse needs {least:.0f} Hz")
     if bandwidth_hz * span / samples > 0.5:
         raise ValueError("the samples are too long for bandwidth_hz; raise samples")
-    t = ((np.arange(samples) + 0.5) / samples - 0.5) * span
-    shape = 1 / np.cosh(beta * t)
+    shape = 1 / np.cosh(beta * ((np.arange(samples) + 0.5) / samples - 0.5) * span)
     rf = peak_hz * shape * np.exp(1j * mu * np.log(shape))
-    edge = beta / math.pi  # how fast the profile falls from 1 to 0
-    half = bandwidth_hz / 2
+    half, edge = bandwidth_hz / 2, beta / math.pi  # edge: how fast the profile falls from 1 to 0
     return RFPulse(rf, span / samples, 180.0, max(0.0, half - edge), half + edge)
 
 
@@ -321,14 +319,11 @@ def multiband(pulse: RFPulse, offsets_hz: object, phases: object = "schroeder") 
     if np.abs(offsets).max() + pulse.stopband_hz > 0.5 / pulse.dt_s:
         raise ValueError("a band lies beyond what the samples of the pulse can play")
     table = {"schroeder": schroeder_phases(len(offsets)), "zero": np.zeros(len(offsets))}
-    if isinstance(phases, str):
-        if phases not in table:
-            raise ValueError(f"unknown phases {phases!r}; known: {sorted(table)}")
-        phase = table[phases]
-    else:
-        phase = np.asarray(phases, dtype=float)
-        if phase.shape != offsets.shape or not np.isfinite(phase).all():
-            raise ValueError(f"phases needs one finite angle per band, {len(offsets)}")
+    if isinstance(phases, str) and phases not in table:
+        raise ValueError(f"unknown phases {phases!r}; known: {sorted(table)}")
+    phase = table[phases] if isinstance(phases, str) else np.asarray(phases, dtype=float)
+    if phase.shape != offsets.shape or not np.isfinite(phase).all():
+        raise ValueError(f"phases needs one finite angle per band, {len(offsets)}")
     t = (np.arange(len(pulse.rf_hz)) + 0.5) * pulse.dt_s - pulse.duration_s / 2
     tones = np.exp(1j * (2 * np.pi * np.outer(t, offsets) + phase)).sum(1)
     return RFPulse(

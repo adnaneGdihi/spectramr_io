@@ -8,6 +8,7 @@ import pytest
 import torch
 from _pulse_helpers import GRE, SCANNER, SLICE, N, apart, maps, on_cuda, scan, sequence, stack
 from _sequence_helpers import Builder
+from spectramr_io.digitiser import Digitiser
 from spectramr_io.full_pulses import FullPulses, TransmitArray
 from spectramr_io.rf_design import adiabatic_pulse, caipi_phases, multiband, slr_pulse
 from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
@@ -65,6 +66,27 @@ def test_the_field_of_view_moves_along_the_readout():
     images = [torch.fft.fftshift(torch.fft.ifft2(torch.fft.ifftshift(v))) for v in (centred, moved)]
     # 30 mm are 3 of the 10 mm pixels; what lay at x lies at x - 30 mm.
     assert apart(images[1], torch.roll(images[0], -3, 1)) < 1e-3
+
+
+def test_an_offset_readout_carries_the_noise_and_then_meets_the_converter():
+    def played(seed, offset, digitiser=None):
+        seq = sequence(**GRE, read_offset_mm=offset)
+        on = dataclasses.replace(SCANNER, digitiser=digitiser)
+        return play(seq, maps(), on, matrix=(N, N), noise_seed=seed, pulses=COARSE)
+
+    exact, noisy = played(None, 30.0), played(5, 30.0)
+    noise = noisy.signal - exact.signal
+    centred = played(5, 0.0).signal - played(None, 0.0).signal
+    # The offset turns the noise with the signal: the same draw, the same size, another phase.
+    torch.testing.assert_close(noise.abs(), centred.abs(), atol=1e-5, rtol=0.0)
+    assert apart(noise, centred) > 0.1
+    out = played(5, 30.0, Digitiser(bits=8))
+    lsb = float(out.digitised.lsb)
+    # The converter comes last: its samples lie on its steps, half a step from those it was given.
+    parts = torch.view_as_real(out.signal).double() / lsb
+    torch.testing.assert_close(parts, parts.round(), atol=1e-3, rtol=0.0)
+    worst = torch.view_as_real(out.signal - noisy.signal).abs().max()
+    assert 0.0 < float(worst) <= 0.51 * lsb
 
 
 def test_offsets_need_full_pulses():
