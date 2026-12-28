@@ -12,7 +12,7 @@ import torch
 from _moving_spins import STEP
 from _pulse_helpers import N, maps, on_cuda
 from _sequence_helpers import CRUSH, PULSE, RAMP, Builder
-from spectramr_io import gpu
+from spectramr_io import _native, gpu
 from spectramr_io.full_pulses import FullPulses
 from spectramr_io.scanner_twin import ScannerCondition, play
 
@@ -143,3 +143,17 @@ def test_a_spin_at_the_frequency_of_the_pulse_falls_in_phase():
     want, got = physical(seq, 0.0, **kw), played(seq, b0=3000.0)
     assert np.linalg.norm(got - want) / np.linalg.norm(want) < 2e-2
     assert np.degrees(np.angle(got[1:] / got[:-1])).mean() == pytest.approx(-10.8, abs=0.1)
+
+
+def test_a_pulse_is_asked_for_with_the_phase_of_the_file_and_played_with_its_negative():
+    def one(hz):
+        b = Builder()
+        b.pulse(FLIP, 70.0, "e", hz=hz)
+        b.grad(1000, x=-0.5 * (N + 10) / FOV)
+        b.read(N, 10, FOV)
+        return b.sequence().native
+
+    asked = _native.sequence_pulses(one(300.0))[0]
+    assert (asked["offset_hz"], asked["phase_rad"]) == pytest.approx((300.0, np.radians(70.0)))
+    played = _native.sequence_periods(one(0.0), 1.5)[0][0]["phase_rad"]
+    assert np.exp(1j * played) == pytest.approx(np.exp(-1j * np.radians(70.0)), abs=1e-9)

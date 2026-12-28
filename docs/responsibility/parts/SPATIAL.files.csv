@@ -13,7 +13,7 @@ python/spectramr_io/spatial/__init__.py,58,py,glue,R-SPATIAL-001,The public name
 python/spectramr_io/spatial/brain.py,227,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
 python/spectramr_io/spatial/deformable.py,206,py,owner,R-SPATIAL-004,"Demons and local-correlation displacement, its inverse, intensity matching and Jacobian"
 python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
-python/spectramr_io/spatial/labels.py,139,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
+python/spectramr_io/spatial/labels.py,152,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
 python/spectramr_io/spatial/local_correlation.py,41,py,impl,R-SPATIAL-004,Local correlation of two volumes and its slope
 python/spectramr_io/spatial/mask_tools.py,173,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"

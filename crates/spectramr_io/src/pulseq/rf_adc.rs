@@ -18,10 +18,15 @@ pub enum Pulses {
     Full,
 }
 
+/// The phase of an offset as the file states it, which rises with a positive frequency offset.
+pub(super) fn file_phase(o: Offset, field_t: f64) -> f64 {
+    o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t
+}
+
 /// The phase of an offset as the players count it: the negative of the file's, for a phase that rises
 /// in the file follows a spin of positive frequency, whose own phase falls here.
 pub(super) fn phase(o: Offset, field_t: f64) -> f64 {
-    -(o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t)
+    -file_phase(o, field_t)
 }
 
 /// The frequency of an offset in Hz.

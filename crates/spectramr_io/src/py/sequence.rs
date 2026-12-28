@@ -5,8 +5,8 @@ use super::super::core::error::Error;
 use super::super::kernels::scanner_twin::{Object, seeded};
 use super::super::kernels::sequence::{self as engine, B0Axis, Graph, Grid, Pose, Poses};
 use super::super::pulseq::{
-    Gradients, Program, Readout, adc_frequencies, moments, program, program_full, program_with,
-    pulses, roles,
+    Gradients, Program, PulseEvent, Readout, adc_frequencies, moments, program, program_full,
+    program_with, pulse_events, pulses, roles,
 };
 use super::plane::{err, threads_of};
 use super::pulseq::PySeq;
@@ -337,6 +337,29 @@ fn sequence_pulse_roles(py: Python<'_>, seq: &Bound<'_, PySeq>) -> PyResult<Vec<
     py.detach(|| roles(seq)).map_err(err)
 }
 
+/// Every RF pulse of `seq` in play order: `center_s` from the start, the `use` letter of the file (`u`
+/// when it states none, as 1.4 files do), the id of its RF `event`, its `block`, and `wave`, the number
+/// of its samples in `sequence_pulses(distinct=True)`.
+#[pyfunction]
+fn sequence_pulse_events<'py>(
+    py: Python<'py>,
+    seq: &Bound<'py, PySeq>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let seq = &seq.get().seq;
+    let all = py.detach(|| pulse_events(seq)).map_err(err)?;
+    let column = |of: fn(&PulseEvent) -> i64| PyArray1::from_iter(py, all.iter().map(of));
+    let d = PyDict::new(py);
+    d.set_item(
+        "center_s",
+        PyArray1::from_iter(py, all.iter().map(|p| p.center_s)),
+    )?;
+    d.set_item("use", all.iter().map(|p| p.letter).collect::<Vec<char>>())?;
+    d.set_item("event", column(|p| p.event as i64))?;
+    d.set_item("block", column(|p| p.block as i64))?;
+    d.set_item("wave", column(|p| p.wave as i64))?;
+    Ok(d)
+}
+
 /// The frequency offset in Hz of every ADC event of `seq` in play order.
 #[pyfunction]
 fn sequence_adc_offsets(seq: &Bound<'_, PySeq>, field_t: f64) -> Vec<f64> {
@@ -344,16 +367,18 @@ fn sequence_adc_offsets(seq: &Bound<'_, PySeq>, field_t: f64) -> Vec<f64> {
 }
 
 /// Every RF pulse of `seq` with its samples and the gradients under it; `field_t` scales the ppm
-/// part of its frequency offset.
+/// part of its offsets, whose `offset_hz` and `phase_rad` have the sign of the file. `distinct` gives
+/// the first pulse of each set of samples alone (`wave` of `sequence_pulse_events`).
 #[pyfunction]
-#[pyo3(signature = (seq, field_t=0.0))]
+#[pyo3(signature = (seq, field_t=0.0, distinct=false))]
 fn sequence_pulses<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
     field_t: f64,
+    distinct: bool,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let seq = &seq.get().seq;
-    let shapes = py.detach(|| pulses(seq, field_t)).map_err(err)?;
+    let shapes = py.detach(|| pulses(seq, field_t, distinct)).map_err(err)?;
     shapes
         .into_iter()
         .map(|s| {
@@ -368,6 +393,7 @@ fn sequence_pulses<'py>(
             d.set_item("gz", s.gz)?;
             d.set_item("gz_spread", s.gz_spread)?;
             d.set_item("offset_hz", s.offset_hz)?;
+            d.set_item("phase_rad", s.phase_rad)?;
             let grad = Array2::from_shape_fn((s.grad.len(), 3), |(i, j)| s.grad[i][j]);
             d.set_item("grad", grad.into_pyarray(py))?;
             Ok(d)
@@ -555,6 +581,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sequence_sample_noise, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_periods, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulses, m)?)?;
+    m.add_function(wrap_pyfunction!(sequence_pulse_events, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_adc_offsets, m)?)?;
     m.add_function(wrap_pyfunction!(sequence_pulse_roles, m)?)?;
     m.add_function(wrap_pyfunction!(scanner_coil_maps, m)?)
