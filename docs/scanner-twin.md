@@ -64,7 +64,7 @@ and the share clipped.
 |---|---|
 | `gain="per_coil"` | each coil has the gain of its own largest component, undone in the samples; `full_scale` and `lsb` have one value per coil |
 | `coil_gain` | one factor per coil that stays in the samples, real or complex |
-| `cubic` | the converter delivers `v + cubic v^3 / full_scale^2`: a tone at the full scale gets a third harmonic of `cubic / 4` |
+| `cubic` | the converter delivers `v + cubic v^3 / full_scale^2`, after an input beyond the full scale has saturated: a tone at the full scale gets a third harmonic of `cubic / 4` |
 | `clock_jitter_ps`, `carrier_mhz`, `jitter_seed` | a random phase per sample of `2 pi f sigma / sqrt(oversampling)`, common to all coils, of a converter that samples the carrier itself |
 
 The jitter is white; the slow phase noise of an oscillator is left out. Give each acquisition its own `jitter_seed`.

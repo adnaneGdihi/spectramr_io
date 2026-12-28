@@ -28,7 +28,7 @@ class Digitiser:
     ``gain="per_coil"`` gives each coil its own gain, from its own largest component; it is undone in
     the samples. ``coil_gain`` ``(coil,)`` is what stays: a factor on each channel, real or complex, that
     the reconstruction does not know. ``cubic`` is a nonlinearity of the converter, which delivers
-    ``v + cubic v^3 / full_scale^2``. ``clock_jitter_ps`` is the rms error of the instants of a converter that
+    ``v + cubic v^3 / full_scale^2`` of an input ``v`` that saturates at the full scale. ``clock_jitter_ps`` is the rms error of the instants of a converter that
     samples the carrier of ``carrier_mhz`` itself: a phase per sample, drawn from ``jitter_seed`` and
     common to all coils."""
 
@@ -111,10 +111,14 @@ def digitise(signal: Any, digitiser: Digitiser, noise_std: Any) -> tuple[Any, Di
         step = step[..., None]
     if each:
         full, lsb = full[..., None], lsb[..., None]
-    if digitiser.cubic:
-        parts = parts + digitiser.cubic * parts**3 / full**2
     low, high = -full, full - lsb
-    clipped = ((parts < low) | (parts > high)).double().mean()
+    beyond = (parts < low) | (parts > high)
+    if digitiser.cubic:
+        # The input saturates first: beyond the full scale a negative cubic term would fold it back.
+        held = parts.clamp(-full, full)
+        parts = held + digitiser.cubic * held**3 / full**2
+        beyond = beyond | (parts < low) | (parts > high)
+    clipped = beyond.double().mean()
     out = (torch.round(parts.clamp(low, high) / step) * step).float()
     if each:
         full, lsb = full.flatten(), lsb.flatten()

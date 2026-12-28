@@ -157,6 +157,22 @@ def test_the_cubic_term_makes_the_third_harmonic_of_a_tone(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("gain", ["common", "per_coil"])
+@pytest.mark.parametrize("cubic", [-1 / 3, 1 / 3])
+def test_an_input_beyond_the_full_scale_saturates_and_does_not_fold_back(cubic, gain, device):
+    ramp = torch.linspace(-1, 1, 2001, device=device)
+    x = torch.complex(torch.stack([ramp, 0.5 * ramp]), torch.zeros(2, 2001, device=device))
+    got, info = digitise(x, Digitiser(bits=16, fill=1.7, cubic=cubic, gain=gain), 0.0)
+    assert bool((got.real.diff(dim=1) >= 0).all())
+    full = info.full_scale.expand(2)
+    top = torch.clamp(1 + torch.tensor(cubic), max=1.0) * full[0]
+    assert float(got.real[0, -1]) == pytest.approx(float(top), abs=1.01 * float(info.lsb.max()))
+    # Of each component that holds the ramp the part above 1 / 1.7 of its peak is beyond, and more if it is raised.
+    coils = 1 if gain == "common" else 2
+    assert float(info.clipped) >= coils * (1 - 1 / 1.7) / 4 - 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_clock_jitter_is_a_common_phase_of_the_size_of_the_carrier(device):
     x = torch.ones((2, 100_000), dtype=torch.complex64, device=device)
     d = Digitiser(bits=24, clock_jitter_ps=5.0, carrier_mhz=127.7, jitter_seed=3, oversampling=4)
