@@ -32,6 +32,7 @@ pub mod right;
 mod rows;
 pub mod shape;
 pub mod shoulder;
+pub mod sizes;
 mod spread;
 pub mod states;
 mod stroke;
@@ -70,6 +71,8 @@ pub struct Spec {
     pub tissue_cv: Option<[f64; 4]>,
     /// Between-patient coefficient of variation of the height of a head; `None` is one height for all.
     pub head_height_cv: Option<f64>,
+    /// Factors on the drawn size of a head, its brain and its ventricles; `None` leaves them.
+    pub sizes: Option<sizes::Sizes>,
     /// How a heart works; `None` is a healthy one whose infarct moves like the rest.
     pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
@@ -203,7 +206,8 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, parts) = diseases::parts(spec)?;
     let cv = spread::check(spec.tissue_cv)?;
-    let taller = height::drawn(spec)?;
+    let (own, larger) = (height::drawn(spec)?, sizes::of(spec)?.head);
+    let taller = own * larger;
     let (spec, before) = &before::prepare(spec, a.name, &parts)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
@@ -315,8 +319,11 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),
         None => (of(Pool::Whole), None),
     };
+    if spec.sizes.is_some() {
+        height::points(&mut record, larger);
+    }
     if let Some(cv) = spec.head_height_cv {
-        height::stretch(&mut record, cv, taller);
+        height::stretch(&mut record, cv, own);
     }
     let grid = Grid::new(req, z / taller);
     Ok(Patient {

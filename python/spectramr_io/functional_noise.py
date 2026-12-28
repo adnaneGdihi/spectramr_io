@@ -26,7 +26,7 @@ from spectramr_io import _native
 from spectramr_io.dispatch import exact_products
 from spectramr_io.functional_values import NOISE_RATIOS, NOISE_SHARES, TISSUE_NOISE, Value, value
 from spectramr_io.patient_motion import draw_physiology
-from spectramr_io.tissue_ops import blur, tissue_mask
+from spectramr_io.tissue_ops import blur, tissue_mask, with_nuclei
 
 __all__ = ["SOURCES", "NoiseDraw", "PhysiologicalNoise", "draw_noise", "noise_maps"]
 
@@ -165,7 +165,7 @@ def noise_maps(maps: Sequence[Any], source: str) -> Any:
         near = torch.stack([blur(w, [_REACH_MM / v for v in step]) for w in wet])
         # Beside CSF and vessels; a little everywhere.
         place = 0.1 + near
-    for name, size in TISSUE_NOISE.items():
+    for name, size in with_nuclei(TISSUE_NOISE).items():
         cells = torch.stack([tissue_mask(m, name) for m in maps])
         if source != "cardiac":
             out = torch.where(cells, size, out)

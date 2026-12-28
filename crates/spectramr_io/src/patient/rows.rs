@@ -39,7 +39,10 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, h| Ok(Anat::Brain(brain::build(d, s, r, h))),
+        build: |d, s, r, _, _, h| {
+            let sizes = sizes::of(h.0)?;
+            Ok(Anat::Brain(brain::build(d, s, r, h, sizes)))
+        },
     },
     Anatomy {
         name: "knee",

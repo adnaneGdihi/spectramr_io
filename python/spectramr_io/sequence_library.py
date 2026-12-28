@@ -21,7 +21,15 @@ from typing import Any
 
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.pulseq import PulseqSequence, SpinEchoProtocol, read_pulseq, write_spin_echo
-from spectramr_io.sequence_blocks import Geometry, Writer, dummy_count, flip_angle, raster, until
+from spectramr_io.sequence_blocks import (
+    Geometry,
+    Writer,
+    dummy_count,
+    flip_angle,
+    planar_train,
+    raster,
+    until,
+)
 from spectramr_io.sequence_noncartesian import radial, spiral
 
 __all__ = ["families", "family_options", "parsed_sequence", "write_sequence"]
@@ -288,23 +296,19 @@ def _echo_planar(
 ) -> None:  # fmt: skip
     """All lines after one excitation, read in alternating directions, a gradient echo at
     ``te_ms``. Without ``tr_ms`` the only excitation starts from equilibrium."""
-    te, flip, ny = raster("te_ms", te_ms), flip_angle("flip_deg", flip_deg, 90.0), w.g.matrix[0]
+    te, flip = raster("te_ms", te_ms), flip_angle("flip_deg", flip_deg, 90.0)
     if tr_ms is None and dummies:
         raise ValueError("echo_planar: dummies need a tr_ms")
-    skip, blip = (0 if tr_ms is None else dummy_count(dummies, tr_ms)), 300
+    skip = 0 if tr_ms is None else dummy_count(dummies, tr_ms)
     for shot in range(-skip, 1):
         start = w.time
         w.pulse(flip, 0.0, "e")
         w.move(1500, "te_ms", x=-w.read_pre, y=w.ky(0), z=-w.half)
-        lead = ny // 2 * (w.read_us + blip) + w.to_echo
-        w.wait(int(start + w.after_pulse + te - lead - w.time) // 10 * 10, "te_ms")
-        for i in range(ny):
-            w.read(sign=1 - 2 * (i % 2), sampled=shot == 0)
-            if i < ny - 1:
-                w.move(blip, "the blip", y=w.ky(1) - w.ky(0))
+        planar_train(w, start + w.after_pulse + te, sampled=shot == 0)
         w.spoiler(5)
         if tr_ms is not None:
             until(w, start, raster("tr_ms", tr_ms), "tr_ms")
 
 
+from spectramr_io import sequence_echo_planar as _sequence_echo_planar  # noqa: E402,F401
 from spectramr_io import sequence_flow as _sequence_flow  # noqa: E402,F401  (phase_contrast)

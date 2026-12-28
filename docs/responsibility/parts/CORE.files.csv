@@ -54,7 +54,7 @@ crates/spectramr_io/src/core/dicom_tests.rs,341,cpu,test-support,R-CORE-037;R-CO
 crates/spectramr_io/src/core/dicom_volumes.rs,265,cpu,owner,R-CORE-112,Records of the volumes of a folder and their read plans
 crates/spectramr_io/src/core/dicom_write_tags.rs,249,cpu,impl,R-CORE-114,Shared elements of a written series and those copied from a source
 crates/spectramr_io/src/core/dicom_writer.rs,220,cpu,owner,R-CORE-114,Writes a volume as a DICOM MR series
-crates/spectramr_io/src/core/dtype.rs,229,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
+crates/spectramr_io/src/core/dtype.rs,228,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
 crates/spectramr_io/src/core/error.rs,94,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/f32_decode.rs,70,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
 crates/spectramr_io/src/core/freesurfer.rs,75,cpu,owner,R-CORE-070,FreeSurfer morph data reader

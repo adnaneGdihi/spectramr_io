@@ -4,6 +4,34 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
+  (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
+- Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
+  deoxyhaemoglobin, with the effect of flow on T1; `family="spin_echo_planar"` (new in `sequence_library`) gives spin-echo BOLD, and
+  `functional_echoes.multi_echo_series` several echoes. The default series keeps its bits.
+- `csf_flow`: cerebrospinal fluid that moves to and fro with the heartbeat (`csf_velocity`), and the aqueduct of a brain
+  (`add_aqueduct`), for phase contrast and any play of one slice.
+- `perfusion_kinetics.asl_series`: pulsed and pseudo-continuous ASL at several delays with a transit time per tissue (general kinetic
+  model). `first_pass.first_pass`: a contrast bolus through the brain with an arterial input, residue functions and optional
+  leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
+- `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
+  A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
+- Fixed: a tumour that the maps hold shrank for two weeks in an untreated `course`, and small ones lost their necrotic core, since
+  the course started from a density with a step at the edge. It starts now from one that agrees with the labels, and no
+  compartment recedes unless a treatment kills it. **Every course of a held tumour changes**; one from a seed keeps its bits
+  without radiotherapy.
+- Changed: tissue killed by radiotherapy is cleared with a time constant of 60 days (`Radiotherapy(clearance_days=)`, an assumption)
+  and looks necrotic meanwhile; before, 6 % of a tumour or less was left at the end of the treatment. 0 clears it at once.
+- Changed: the infarct of a `course` grows and swells in the first days and contracts afterwards, by the measured volumes of
+  Gaudinski 2008, and CSF takes the room; its size was constant. **Every stroke course changes** after its first moment.
+- Fixed: a `course` of multiple sclerosis had no new lesion after a year. They come at 3 to 8 a year now for as long as it runs. The first year
+  keeps its bits.
+- Haemorrhage as a lesion (`haemorrhage.insert_haemorrhage`, `insert_microbleeds`), as a `course` and as bleeding into an infarct or a tumour
+  (`Bleeding`); calcification (`insert_lesion(kind="calcification")`); the iron of the deep nuclei (`brain_iron.with_iron`).
+  `with_r2_prime` gives them their T2* and `tissue_susceptibility.carry_susceptibility` their field.
+  A named nucleus keeps the perfusion, permeability, anisotropy and physiological noise of deep grey matter, and a functional series takes the T2* of its iron.
+- `PatientSpec(interaction="combined")`: a tumour displaces the lesions of the other diseases and its oedema adds to them, where the later disease
+  hides the earlier without it.
 - The patient twin has five more anatomies: `breast` (with `breast_cancer`), `lumbar_spine` (with `disc_degeneration` and
   `disc_herniation`), `neck`, `shoulder` (with `cuff_tear`) and `fetus`, a pregnancy at 24 to 36 weeks; and
   `PatientSpec(details=("pancreas",))` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and

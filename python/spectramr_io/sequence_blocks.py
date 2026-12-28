@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "until"]
+__all__ = ["Geometry", "Writer", "dummy_count", "flip_angle", "planar_train", "until"]
 
 RASTER = 10
 #: Ids of the shapes after the two of the sinc pulse.
@@ -304,3 +304,14 @@ def flip_angle(name: str, deg: float, most: float = 180.0) -> float:
 def until(w: Writer, start: int, us: int, what: str) -> None:
     """Waits until ``us`` after ``start``."""
     w.wait(start + us - w.time, what)
+
+
+def planar_train(w: Writer, echo_us: float, *, sampled: bool) -> None:
+    """Every line in alternating directions, the centre of k-space at the time ``echo_us``."""
+    ny, blip = w.g.matrix[0], 300
+    lead = ny // 2 * (w.read_us + blip) + w.to_echo
+    w.wait(int(echo_us - lead - w.time) // 10 * 10, "te_ms")
+    for i in range(ny):
+        w.read(sign=1 - 2 * (i % 2), sampled=sampled)
+        if i < ny - 1:
+            w.move(blip, "the blip", y=w.ky(1) - w.ky(0))

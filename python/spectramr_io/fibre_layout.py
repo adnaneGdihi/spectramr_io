@@ -17,7 +17,7 @@ from typing import Any
 from spectramr_io.scanner_fields import positions
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_micro import smooth_direction
-from spectramr_io.tissue_ops import blur, spacing, tissue_mask
+from spectramr_io.tissue_ops import NUCLEI, blur, spacing, tissue_mask
 
 __all__ = ["LAYOUTS", "POPULATIONS", "anatomical_layout", "strongest", "synthetic_layout"]
 
@@ -106,7 +106,7 @@ def anatomical_layout(maps: TissueMaps, seed: int | None = None) -> tuple[Any, A
         _window(wide, 0.33 + 0.12 * open_, 0.14) + 0.35 * max(0.0, w) ** 0.5 * one + 0.1,
         _window(wide, 0.62, 0.13) * _window(v, 0.0, 0.8) + 0.05,
     ])  # fmt: skip
-    stem = tissue_mask(maps, "cerebellum_brainstem", "deep_grey")
+    stem = tissue_mask(maps, "cerebellum_brainstem", "deep_grey", *NUCLEI)
     shares = torch.where(stem, shares.new_tensor([0.0, 1.0, 0.0])[:, None, None], shares)
     directions = torch.stack([_unit(d) for d in (callosal, projection, association)])
     directions = _along_ventricle(maps, directions)

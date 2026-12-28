@@ -6,6 +6,7 @@ use super::before::Before;
 use super::detail::{self, GYRI};
 use super::draw::{Draws, Record, floats, put};
 use super::shape::{ANY, Con, Scene, mask};
+use super::sizes::Sizes;
 use super::tissue::*;
 use super::{Spec, head};
 
@@ -65,21 +66,28 @@ pub(super) fn ell(x: f64, y: f64, z: f64, a: [f64; 3], rot_deg: f64) -> Ell {
     }
 }
 
+/// The widest that the draw, age and disease together make the ventricles: the largest draw at the largest
+/// size a caller may give. Wider ones would reach the cortex.
+const WIDEST: f64 = 1.35 * 2.0;
+
 pub fn build(
     dr: &mut Draws,
     scene: &mut Scene,
     record: &mut Record,
     (spec, before): (&Spec, Before),
+    sizes: Sizes,
 ) -> Brain {
     let loss = before.loss;
     let (sx, sy) = (dr.range(0.95, 1.05), dr.range(0.95, 1.05));
-    let vent = dr.range(0.8, 1.35) * loss.ventricle;
+    let (sx, sy) = (sx * sizes.head, sy * sizes.head);
+    let vent = (dr.range(0.8, 1.35) * sizes.ventricles * loss.ventricle).min(WIDEST);
     let thickness = dr.range(2.6, 3.4) * loss.cortex;
     let depth = dr.range(0.09, 0.13) * loss.sulcus;
     let sulci = (dr.range(18.0, 25.0)).floor();
     let phase = dr.range(0.0, std::f64::consts::TAU);
     let axes = |d: f64| [(76.0 - d) * sx, (96.0 - d) * sy, 92.0 - d];
     let (scalp, skull, inner, pial) = (axes(0.0), axes(5.0), axes(11.0), axes(13.0 + loss.sunk));
+    let pial = pial.map(|a| a * sizes.brain);
     let whole = |a: [f64; 3]| Con::In {
         c: [0.0; 3],
         a,

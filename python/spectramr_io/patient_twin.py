@@ -12,6 +12,8 @@ from dataclasses import astuple, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io.demographics import Demographics, sizes_of
+from spectramr_io.disease_interaction import check_interaction
 from spectramr_io.heart_function import HeartFunction
 from spectramr_io.tissue_maps import TissueMaps, slab
 
@@ -98,6 +100,11 @@ class PatientSpec:
     #: Structures to draw beyond the plain anatomy, of :func:`list_details`; a disease that lies in one
     #: brings it along.
     details: tuple[str, ...] = ()
+    #: Age and sex of a brain (``demographics.Demographics``); None is the adult drawn before.
+    demographics: Demographics | None = None
+    #: How several diseases act on each other, a rule of ``disease_interaction.INTERACTIONS``; None lets the
+    #: later one hide the earlier.
+    interaction: str | None = None
 
 
 def list_patients() -> list[tuple[str, str, str | None]]:
@@ -237,6 +244,9 @@ def render_slices(
     fov = _pair(fov_mm, float)
     if spec.heart is not None and not isinstance(spec.heart, HeartFunction):
         raise TypeError(f"patient_twin: heart is a HeartFunction, got {spec.heart!r}")
+    rule = None
+    if spec.interaction is not None:
+        rule = check_interaction(spec.interaction, spec.anatomy, bool(spec.also))
     built = []
     for one in slices:
         phase, z_mm = one.get("phase", (0.0, 0.0)), one.get("z_mm")
@@ -246,13 +256,16 @@ def render_slices(
             one.get("slice_index", 0), oversample, z_mm, spec.knee_adc,
             phase=(float(phase[0]), float(phase[1])), tissue_cv=_spread(spec.tissue_cv),
             also=_further(spec.also), heart=None if spec.heart is None else spec.heart.native(),
-            head_height_cv=spec.head_height_cv, details=_details(spec.details),
+            head_height_cv=spec.head_height_cv, sizes=sizes_of(spec),
+            details=_details(spec.details),
         ))  # fmt: skip
+        if spec.demographics is not None:
+            built[-1]["record"]["demographics"] = spec.demographics.record()
         if z_mm is not None and "fat_table" in built[-1]:
             raise ValueError(
                 f"{op}: a slice of a fatty liver is two pools already; it has no volume"
             )
-    whole = _sampled(built, fov, field_t, oversample, dev)
+    whole = _sampled(built, fov, field_t, oversample, dev, rule)
     if "fat_table" not in built[0]:
         return whole
     fat = [{**b, "table": b["fat_table"]} for b in built]
@@ -263,16 +276,29 @@ def render_slices(
     return [replace(p, record={**p.record, "pools": "water_fat"}) for p in pools]
 
 
-def _sampled(
-    built: list[dict], fov: tuple, field_t: float, oversample: int, dev: Any
-) -> list[TissueMaps]:
+def _launch(built: list[dict], dev: Any) -> tuple[Any, Any]:
     import torch
 
     cells = built[0]["cells"]
     maps = torch.empty((len(built), 6, *cells), dtype=torch.float32, device=dev)
     labels = torch.empty((len(built), *cells), dtype=torch.uint8, device=dev)
     dispatch.op(RENDER, maps, labels, built=built)
+    return maps, labels
+
+
+def _sampled(
+    built: list[dict], fov: tuple, field_t: float, oversample: int, dev: Any, rule: Any = None
+) -> list[TissueMaps]:
     names = tuple(_native.patient_labels())
+    if rule is None:
+        maps, labels = _launch(built, dev)
+    else:
+        combine, says = rule
+        found = {
+            d["pathology"]: LESION_LABELS[d["pathology"]] for d in built[0]["record"]["diseases"]
+        }
+        maps, labels = combine(built, lambda scenes: _launch(scenes, dev), names, found)
+        built = [{**b, "record": {**b["record"], "overlap_rule": says}} for b in built]
     return [
         _maps(b, m, marks, fov, field_t, oversample, names)
         for b, m, marks in zip(built, maps, labels, strict=True)
