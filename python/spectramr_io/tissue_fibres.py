@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.fibre_layout import LAYOUTS, strongest
 from spectramr_io.restricted_diffusion import cylinder_diffusivity, sphere_diffusivity
 from spectramr_io.tissue_maps import Slab, TissueMaps, decay_exponent, slab
@@ -254,7 +255,8 @@ def fibre_truth(maps: TissueMaps, micro: Microstructure | None = None) -> FibreT
     weight = torch.stack([x * x, y * y, z * z, 2 * x * y, 2 * x * z, 2 * y * z], 1)
     mk = torch.zeros_like(md)
     for part in weight.split(16):
-        d = torch.einsum("mq,pqyx->pmyx", part, tensors)
+        with exact_products(tensors):
+            d = torch.einsum("mq,pqyx->pmyx", part, tensors)
         first = (shares[:, None] * d).sum(0)
         second = (shares[:, None] * d**2).sum(0)
         mk += (3 * (second / first.clamp_min(1e-12) ** 2 - 1)).clamp_min(0).sum(0)
