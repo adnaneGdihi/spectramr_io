@@ -96,6 +96,22 @@ def test_a_tumour_is_softer_in_the_map_as_in_the_truth(seed):
     assert out[lesion].median() < 0.9 * out[white].median()
 
 
+def test_the_box_of_the_patient_and_a_wave_without_an_answer():
+    maps = brain()
+    roomy = [torch.nn.functional.pad(getattr(maps, k), (6, 2, 3, 5)) for k in ("pd", "labels")]
+    wide = replace(
+        maps,
+        pd=roomy[0],
+        labels=roomy[1],
+        fov_mm=tuple(f * (2 * N + 8) / (2 * N) for f in maps.fov_mm),
+    )
+    got = ew.shear_wave(wide).displacement_um[3:-5, 6:-2]
+    torch.testing.assert_close(got, ew.shear_wave(maps).displacement_um, rtol=1e-4, atol=1e-4)
+    empty = torch.zeros((3, 3), dtype=torch.complex128)
+    with pytest.raises(ValueError, match="no one solution"):
+        ew._solve(empty, empty != 0, 1.0, (1e-3, 1e-3), 0.0)
+
+
 def test_factors_are_receive_fields():
     maps, seq = brain(), echo(8.0)
     one = torch.ones_like(maps.pd)

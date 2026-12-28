@@ -101,17 +101,19 @@ def _solve(g: Any, held: Any, value: Any, step_m: tuple[float, float], scale: fl
     middle = torch.where(free, scale - up - down - left - right, size + 0j)
     up, down, left, right = (torch.where(free, x, 0.0) for x in (up, down, left, right))
     known = torch.where(held, value * size, 0.0)
-    across = torch.diag_embed(middle)
-    across += torch.diag_embed(right[:, :-1], 1) + torch.diag_embed(left[:, 1:], -1)
-    carried, sent = [], []
+    carried, sent, broken = [], [], []
     for r in range(h):
-        block, rhs = across[r], known[r]
+        block = torch.diag(middle[r]) + torch.diag(right[r, :-1], 1) + torch.diag(left[r, 1:], -1)
+        rhs = known[r]
         if r:
             block = block - up[r][:, None] * carried[-1]
             rhs = rhs - up[r] * sent[-1]
-        both = torch.linalg.solve(block, torch.cat([torch.diag(down[r]), rhs[:, None]], 1))
+        both, info = torch.linalg.solve_ex(block, torch.cat([torch.diag(down[r]), rhs[:, None]], 1))
         carried.append(both[:, :w])
         sent.append(both[:, w])
+        broken.append(info)
+    if bool(torch.stack(broken).any()):
+        raise ValueError("elastic_wave: the equations have no one solution; give the tissue a loss with stiffness=")  # fmt: skip
     out = [sent[-1]]
     for r in range(h - 2, -1, -1):
         out.append(sent[r] - torch.mv(carried[r], out[-1]))
@@ -163,7 +165,10 @@ def shear_wave(
     x, y = (x - centre[1]) * step[1], (y - centre[0]) * step[0]
     r = torch.hypot(x, y).clamp_min(1e-9)
     moved = _rim(solid) & DRIVERS[driver](x / r, y / r)
-    u = _solve(g, moved, amplitude_um, (step[0] * 1e-3, step[1] * 1e-3),
+    # The rows and columns of air hold no equation.
+    box = tuple(slice(int(a), int(b) + 1) for a, b in torch.stack(where.aminmax(dim=0)).T.tolist())
+    u = torch.zeros_like(g)
+    u[box] = _solve(g[box], moved[box], amplitude_um, (step[0] * 1e-3, step[1] * 1e-3),
                density * (2 * math.pi * frequency) ** 2)  # fmt: skip
     record = {
         "simulated": "SIMULATED", "frequency_hz": frequency, "driver": driver, "amplitude_um": amplitude_um, "density": density,

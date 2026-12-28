@@ -20,6 +20,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+import numpy as np
+
 from spectramr_io.image_grid import centred_image
 from spectramr_io.nuclei import CARBON
 from spectramr_io.scan_seeds import scan_seed
@@ -144,34 +146,45 @@ def _tissue_rates(maps: Any, rates: Mapping[str, Rates] | None) -> dict[str, Rat
     return {name: table[name] for name in names}
 
 
-def _courses(p: CarbonProtocol, bolus: Bolus, k: Any, b1: Any, steps: int) -> Any:
-    """``(metabolite, frame, h, w)``: what each excitation finds."""
-    import torch
-
-    kpl, kpb, delivery = k
-    state = torch.zeros((3, *kpl.shape), dtype=torch.float64, device=kpl.device)
+def _intervals(p: CarbonProtocol, bolus: Bolus, table: np.ndarray, steps: int) -> np.ndarray:
+    """``(frame, 3, 4, tissue)``: what the time before each frame makes of a unit of each metabolite, and in the last column of the bolus.
+    The equations are linear, so this holds for every cell of a tissue whatever its excitations left; ``table`` is ``(kpl, kpb, delivery)``."""
+    kpl, kpb, delivery = table
     r1 = [1 / t for t in p.t1_s]
-    kept = torch.stack([torch.cos(math.radians(f) * b1) for f in p.flip_deg])
-    out, t = [], 0.0
     lose = r1[0] + kpl + kpb
+    start = np.repeat(np.eye(3, 4)[..., None], table.shape[1], 2)
+    fed = np.zeros((4, table.shape[1]))
 
-    def slope(s: Any, at: float) -> Any:
-        return torch.stack([
-            delivery * bolus.rate(at) - lose * s[0], kpl * s[0] - r1[1] * s[1], kpb * s[0] - r1[2] * s[2],
-        ])  # fmt: skip
+    def slope(s: np.ndarray, at: float) -> np.ndarray:
+        fed[3] = delivery * bolus.rate(at)
+        return np.stack([fed - lose * s[0], kpl * s[0] - r1[1] * s[1], kpb * s[0] - r1[2] * s[2]])
 
+    out, t = [], 0.0
     for frame in range(p.frames):
-        until = p.start_s + frame * p.interval_s
+        until, s = p.start_s + frame * p.interval_s, start
         n = max(1, math.ceil((until - t) / p.interval_s * steps)) if until > t else 0
         h = (until - t) / n if n else 0.0
         for _ in range(n):
-            a = slope(state, t)
-            b = slope(state + h / 2 * a, t + h / 2)
-            c = slope(state + h / 2 * b, t + h / 2)
-            d = slope(state + h * c, t + h)
-            state = state + h / 6 * (a + 2 * b + 2 * c + d)
+            a = slope(s, t)
+            b = slope(s + h / 2 * a, t + h / 2)
+            c = slope(s + h / 2 * b, t + h / 2)
+            s = s + h / 6 * (a + 2 * b + 2 * c + slope(s + h * c, t + h))
             t += h
         t = until
+        out.append(s)
+    return np.stack(out)
+
+
+def _courses(p: CarbonProtocol, intervals: Any, maps: Any, b1: Any) -> Any:
+    """``(metabolite, frame, h, w)``: what each excitation finds."""
+    import torch
+
+    cells, tissue = maps.labels.long(), maps.pd > 0
+    kept = torch.stack([torch.cos(math.radians(f) * b1) for f in p.flip_deg])
+    state, out = torch.zeros_like(kept), []
+    for step in intervals:
+        own = step[:, :, cells]
+        state = ((own[:, :3] * state).sum(1) + own[:, 3]) * tissue
         out.append(state)
         state = state * kept
     return torch.stack(out, 1)
@@ -190,11 +203,12 @@ def acquire_carbon(
     one_slice(maps, "hyperpolarised_carbon", protons=True)
     bolus = Bolus() if bolus is None else bolus
     held = _tissue_rates(maps, rates)
-    rows = [[getattr(held[n], a) if n in held else 0.0 for n in maps.label_names] for a in ("kpl", "kpb", "delivery")]  # fmt: skip
-    table = torch.tensor(rows, dtype=torch.float64, device=maps.pd.device)
-    k = table[:, maps.labels.long()] * (maps.pd > 0)
-    b1 = torch.as_tensor(scanner.b1_scale, device=maps.pd.device).double().expand(maps.pd.shape)
-    found = _courses(protocol, bolus, k, b1, steps) * bolus.polarisation
+    table = np.array([[getattr(held[n], a) if n in held else 0.0 for n in maps.label_names]
+                      for a in ("kpl", "kpb", "delivery")])  # fmt: skip
+    device = maps.pd.device
+    intervals = torch.from_numpy(_intervals(protocol, bolus, table, steps)).to(device)
+    b1 = torch.as_tensor(scanner.b1_scale, device=device).double().expand(maps.pd.shape)
+    found = _courses(protocol, intervals, maps, b1) * bolus.polarisation
     share = found * CARBON.polarised_share(maps.field_t)
     # One play of unit density per metabolite, whose cells are then weighted by what each frame finds.
     ones = (maps.pd > 0).to(maps.pd)
@@ -209,7 +223,8 @@ def acquire_carbon(
         "simulated": "SIMULATED", "bolus": asdict(bolus), "protocol": asdict(protocol), "metabolites": METABOLITES,
         "rates": {name: asdict(r) for name, r in held.items()}, "patient": maps.record,
     }  # fmt: skip
-    return CarbonSeries(torch.stack(out), k[0].float(), found.float(), protocol, record)
+    kpl = torch.from_numpy(table[0]).to(maps.pd)[maps.labels.long()] * (maps.pd > 0)
+    return CarbonSeries(torch.stack(out), kpl, found.float(), protocol, record)
 
 
 def fit_kpl(series: CarbonSeries, *, threshold: float = 0.1) -> Any:

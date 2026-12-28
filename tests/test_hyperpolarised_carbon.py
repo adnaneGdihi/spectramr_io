@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -35,8 +36,9 @@ def test_the_kinetics_against_the_closed_form():
     """Without excitations and delivery ends: two exponentials after a short bolus."""
     bolus = hc.Bolus(peak_mm_s=1.0, arrival_s=0.0, peak_s=0.01, shape=2.0, polarisation=1.0)
     p = hc.CarbonProtocol(frames=5, interval_s=5.0, start_s=1.0, flip_deg=(1e-6, 1e-6, 1e-6))
-    one = torch.ones((1, 1), dtype=torch.float64)
-    got = hc._courses(p, bolus, (0.03 * one, 0.005 * one, one), one, 3000)[:, :, 0, 0]
+    got = np.zeros((3, p.frames))
+    for i, step in enumerate(hc._intervals(p, bolus, np.array([[0.03], [0.005], [1.0]]), 3000)):
+        got[:, i] = np.dot(step[:, :3, 0], got[:, i - 1] if i else np.zeros(3)) + step[:, 3, 0]
     loss, r = 1 / 30 + 0.035, 1 / 25
     for i in range(1, 5):
         t = 5.0 * i
