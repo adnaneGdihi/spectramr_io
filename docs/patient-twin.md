@@ -1406,7 +1406,8 @@ The twins themselves stay scalar.
 `uptake(maps, minutes, dose)` shortens T1 and T2 by `r C_t` with the extended Tofts model and the
 biexponential plasma input of [44]. `PERMEABILITY` (Ktrans, v_e, v_p per tissue) and `RELAXIVITY`
 (gadoterate by field, of the order of [45], not re-read) are assumptions. A tissue of the maps without a row is refused by name,
-so outside the brain give `permeability=`, with `(0, 1, 0)` for a tissue that takes up nothing. Maps of a tumour rendered with
+so outside the brain give `permeability=`, with `(0, 1, 0)` for a tissue that takes up nothing. The table given replaces the default, so extend it with
+`{**PERMEABILITY, ...}`. Drawn vessels need a row for `blood` too: `(0, 1, 1 - haematocrit)`, since its plasma holds the agent. Maps of a tumour rendered with
 `contrast_agent` are refused.
 
 ## Perfusion (`tissue_flow`)

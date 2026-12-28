@@ -6,7 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - Changed: `uptake`, `ivim`, `ivim_adc`, `asl_pair`, `asl_series` and `first_pass` refuse a tissue that has no value, by name. It took up
   no agent and had no blood flow, without a word: a breast cancer did not enhance. The tables hold the brain, whose results keep their
-  bits; **elsewhere a call now needs values of yours** (`permeability=`, `fraction=`, `cbf=`, `cbv=`), 0 where there is none.
+  bits unless vessels are drawn (`uptake` asks for `blood`); **elsewhere a call now needs values of yours** (`permeability=`, `fraction=`, `cbf=`, `cbv=`, `arrival_s=`), 0 where there is none.
+- `first_pass(permeability=)` sets the leakage of each tissue.
 - `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
   (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
 - Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and

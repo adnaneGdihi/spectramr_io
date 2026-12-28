@@ -15,8 +15,11 @@ from _twin_helpers import sequence
 from spectramr_io import lesion_insert as li
 from spectramr_io import patient_twin as pt
 from spectramr_io import tissue_flow as tf
+from spectramr_io.first_pass import first_pass
 from spectramr_io.patient_volume import render_volume
+from spectramr_io.perfusion_kinetics import asl_series
 from spectramr_io.scanner_twin import ScannerCondition, scan
+from spectramr_io.tissue_micro import uptake
 from spectramr_io.tissue_ops import tissue_mask
 
 
@@ -106,39 +109,53 @@ def test_cuda_matches_the_cpu():
     torch.testing.assert_close(tf.asl_pair(a)[1].pd, tf.asl_pair(b)[1].pd.cpu())
 
 
-def _no_value_calls():
-    from spectramr_io.first_pass import first_pass
-    from spectramr_io.perfusion_kinetics import asl_series
-    from spectramr_io.tissue_micro import uptake
-
-    return {
-        "uptake": lambda m: uptake(m, 5.0),
-        "ivim": lambda m: tf.ivim_adc(m, 200.0),
-        "asl_pair": tf.asl_pair,
-        "asl_series": asl_series,
-        "first_pass": lambda m: first_pass(m, [10.0]),
-    }
+@pytest.fixture(scope="module")
+def abdomen():
+    return render(pt.PatientSpec("abdomen", "healthy", 3))
 
 
-@pytest.mark.parametrize("op", ["uptake", "ivim", "asl_pair", "asl_series", "first_pass"])
-def test_a_tissue_without_a_value_is_refused_by_name(op):
-    call = _no_value_calls()[op]
+@pytest.mark.parametrize(
+    ("op", "call"),
+    [
+        ("uptake", lambda m: uptake(m, 5.0)),
+        ("ivim", lambda m: tf.ivim_adc(m, 200.0)),
+        ("asl_pair", tf.asl_pair),
+        ("asl_series", asl_series),
+        ("first_pass", lambda m: first_pass(m, [10.0])),
+    ],
+)
+def test_a_tissue_without_a_value_is_refused_by_name(op, call, abdomen):
     call(brain())  # its fluids and fat have none
-    liver = pt.render_patient(
-        pt.PatientSpec("abdomen", "healthy", 3), matrix=96, fov_mm=380.0, field_t=3.0
-    )
     with pytest.raises(ValueError, match=rf"^{op}: .* no value for .*'liver'"):
-        call(liver)
+        call(abdomen)
 
 
-def test_a_stated_zero_is_a_value():
-    from spectramr_io.tissue_micro import uptake
+def test_blood_in_a_vessel_needs_a_permeability():
+    maps = brain()
+    names = (*maps.label_names, "blood")
+    labels = torch.where(tissue_mask(maps, "deep_grey"), len(names) - 1, maps.labels)
+    with pytest.raises(ValueError, match=r"no value for \['blood'\]"):
+        uptake(replace(maps, label_names=names, labels=labels.to(maps.labels.dtype)), 5.0)
 
-    maps = pt.render_patient(
-        pt.PatientSpec("abdomen", "healthy", 3), matrix=96, fov_mm=380.0, field_t=3.0
-    )
-    rows = dict.fromkeys(maps.label_names, (0.0, 1.0, 0.0)) | {"liver": (0.1, 0.3, 0.05)}
-    after = uptake(maps, 3.0, permeability=rows)
-    liver = maps.labels == maps.label_names.index("liver")
-    assert (after.t1_ms < maps.t1_ms)[liver].all()
-    assert torch.equal(after.t1_ms[~liver], maps.t1_ms[~liver])
+
+def test_a_stated_zero_is_a_value(abdomen):
+    rows = dict.fromkeys(abdomen.label_names, (0.0, 1.0, 0.0)) | {"liver": (0.1, 0.3, 0.05)}
+    after = uptake(abdomen, 3.0, permeability=rows)
+    liver = tissue_mask(abdomen, "liver")
+    assert (after.t1_ms < abdomen.t1_ms)[liver].all()
+    assert torch.equal(after.t1_ms[~liver], abdomen.t1_ms[~liver])
+
+
+def test_a_bolus_needs_every_value_of_an_organ_and_leaks_with_them(abdomen):
+    flows = dict.fromkeys(abdomen.label_names, 0.0) | {"liver": 100.0}
+    given = {"cbf": flows, "cbv": flows}
+    with pytest.raises(ValueError, match=r"arrival_s has no value for \['liver'\]"):
+        first_pass(abdomen, [40.0], **given)
+    given["arrival_s"] = {"liver": 1.0}
+    with pytest.raises(ValueError, match=r"permeability has no value for \['liver'\]"):
+        first_pass(abdomen, [40.0], leakage=True, **given)
+    given["permeability"] = {"liver": (0.1, 0.3, 0.05)}
+    with pytest.raises(ValueError, match="needs leakage"):
+        first_pass(abdomen, [40.0], **given)
+    out = first_pass(abdomen, [40.0], leakage=True, **given)
+    assert float(out.leaked_mmol_l["liver"][0]) > 0

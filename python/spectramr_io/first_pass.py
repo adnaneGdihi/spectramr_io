@@ -21,7 +21,7 @@ import numpy as np
 from spectramr_io.tissue_flow import CBF, _per_tissue
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_micro import PERMEABILITY, relaxivity
-from spectramr_io.tissue_ops import NUCLEI, require_values, stack, tissue_mask, with_nuclei
+from spectramr_io.tissue_ops import require_values, stack, tissue_mask, with_nuclei
 
 __all__ = ["ARRIVAL_S", "CBV", "RESIDUES", "Bolus", "FirstPass", "first_pass"]
 
@@ -38,8 +38,8 @@ CBV = {
     "ms_lesion": 1.7,
     "ms_enhancing": 2.5,
 }
-#: Seconds after the artery until the bolus is in a tissue; 0 if not listed. Assumption.
-ARRIVAL_S = {"stroke": 4.0, "tumour_core": 1.0, "white_matter": 0.5}
+#: Seconds after the artery until the bolus is in a tissue. Assumption.
+ARRIVAL_S = {**dict.fromkeys(CBV, 0.0), "stroke": 4.0, "tumour_core": 1.0, "white_matter": 0.5}
 #: Gradient-echo relaxivity of agent in the vessels of a tissue, 1/s per mmol per litre of tissue at 3 T
 #: (10.1007/s10334-016-0567-y, volunteers, abstract read). In proportion to the field: an assumption.
 R2_STAR = 32.0
@@ -140,11 +140,13 @@ def first_pass(
     maps: Any, times_s: Any, bolus: Bolus | None = None, *, residue: str = "exponential",
     cbf: dict[str, float] | None = None, cbv: dict[str, float] | None = None,
     arrival_s: dict[str, float] | None = None, leakage: bool = False,
+    permeability: dict[str, tuple[float, float, float]] | None = None,
 ) -> FirstPass:  # fmt: skip
     """``maps`` (one slice, a Slab or a sequence of slices) at each of ``times_s`` while ``bolus`` passes. ``cbf``, ``cbv`` and
     ``arrival_s`` replace rows of ``tissue_flow.CBF``, :data:`CBV` and :data:`ARRIVAL_S`. Before the bolus, and with no dose,
     the object is ``maps``. R2* less R2 goes to ``r2_prime``, on top of what the maps have. Blood in drawn vessels stays as it
-    is: take the input from ``arterial_mmol_l``."""
+    is: take the input from ``arterial_mmol_l``. A tissue without a flow, volume or arrival is refused, and with ``leakage`` one
+    without a row of ``tissue_micro.PERMEABILITY``, whose rows ``permeability`` replaces."""
     import torch
 
     bolus = Bolus() if bolus is None else bolus
@@ -165,15 +167,20 @@ def first_pass(
         if flows.get(n, 0) > 0 and volumes.get(n, 0) > 0 and bool(tissue_mask(volume, n).any())
     ]  # fmt: skip
     if unknown := sorted(
-        {*(cbf or {}), *(cbv or {}), *(arrival_s or {})} - set(volume.label_names)
+        {*(cbf or {}), *(cbv or {}), *(arrival_s or {}), *(permeability or {})}
+        - set(volume.label_names)
     ):
         raise ValueError(f"first_pass: {unknown} are no tissues of these maps")
     # Blood in drawn vessels stays as it is.
     for rows, what in ((flows, "cbf"), (volumes, "cbv")):
         require_values(volume, rows, f"first_pass: {what}", but=("blood",))
+    still = tuple(n for n in volume.label_names if n not in present)
+    require_values(volume, late, "first_pass: arrival_s", but=still)
+    leaky = with_nuclei({**PERMEABILITY, **(permeability or {})}) if leakage else {}
     if leakage:
-        still = (*(n for n in volume.label_names if n not in present), *NUCLEI)
-        require_values(volume, PERMEABILITY, "first_pass: leakage", but=still)
+        require_values(volume, leaky, "first_pass: permeability", but=still)
+    elif permeability is not None:
+        raise ValueError("first_pass: permeability needs leakage=True")
     mtt = {n: 60.0 * volumes[n] / flows[n] for n in present}
     fine = np.arange(0.0, float(times.max()) + 2 * _STEP, _STEP)
     # Of blood with the haematocrit of an artery, in vessels with that of capillaries.
@@ -183,8 +190,8 @@ def first_pass(
         blood = bolus.arterial(fine - late.get(n, 0.0))
         shape = RESIDUES[residue]
         vessels[n] = _held(gain * flows[n], times, fine, blood, lambda t, m=mtt[n]: shape(t, m))
-        ktrans, ve, _ = PERMEABILITY.get(n, (0.0, 1.0, 0.0))
-        rate = ktrans / 60.0 if leakage else 0.0
+        ktrans, ve, _ = leaky.get(n, (0.0, 1.0, 0.0))
+        rate = ktrans / 60.0
         plasma = blood / (1.0 - HAEMATOCRIT[0])
         leaked[n] = _held(rate, times, fine, plasma, lambda t, k=rate / ve: np.exp(-k * t))
     field = float(volume.field_t)
