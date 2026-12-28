@@ -24,7 +24,9 @@ from spectramr_io.image_grid import centred_image
 from spectramr_io.many_fields import play_factors
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.sequence_encoding import cartesian
-from spectramr_io.tissue_maps import Slab, TissueMaps
+from spectramr_io.slice_layout import one_slice
+from spectramr_io.tissue_maps import TissueMaps
+from spectramr_io.tissue_ops import present, refuse_unknown
 from spectramr_io.tissue_stiffness import modulus
 
 __all__ = [
@@ -132,23 +134,18 @@ def shear_wave(
     part of the outer rim that moves by ``amplitude_um``. ``record["stiffness"]`` lists the modulus of each tissue."""
     import torch
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab):
-        raise ValueError("elastic_wave: needs the TissueMaps of one slice")
+    one_slice(maps, "elastic_wave")
     if driver not in DRIVERS:
         raise ValueError(f"elastic_wave: no driver {driver!r}; known: {sorted(DRIVERS)}")
     if not (frequency > 0 and amplitude_um > 0 and density > 0):
         raise ValueError("elastic_wave: frequency, amplitude_um and density must be positive")
     solid = maps.pd > 0
     solid |= maps.labels == maps.label_names.index("bone")
-    if lost := sorted(set(stiffness or {}) - set(maps.label_names)):
-        raise ValueError(f"elastic_wave: no tissue {lost}; the maps know {list(maps.label_names)}")
-    held = {}
-    row = [0j] * len(maps.label_names)
-    for i in torch.unique(maps.labels[solid]).tolist():
-        m = held[maps.label_names[i]] = modulus(maps.label_names[i], frequency, stiffness)
-        row[i] = complex(m.storage, m.loss)
+    refuse_unknown(maps, stiffness, "elastic_wave")
+    held = {name: modulus(name, frequency, stiffness) for name in present(maps, solid)}
     if not held:
         raise ValueError("elastic_wave: the slice is empty")
+    row = [complex(held[n].storage, held[n].loss) if n in held else 0j for n in maps.label_names]
     values = torch.tensor(row, dtype=torch.complex128, device=maps.pd.device)
     g = torch.where(solid, values[maps.labels.long()], 0.0)
     (h, w), step = maps.pd.shape, [f / n for f, n in zip(maps.fov_mm, maps.pd.shape, strict=True)]

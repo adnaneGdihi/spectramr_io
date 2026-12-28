@@ -14,12 +14,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from spectramr_io.image_grid import centred_image
+from spectramr_io.image_grid import centred_image, voxel_mean
 from spectramr_io.implant_shapes import Implant, Rod
 from spectramr_io.metal_implant import with_implant
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.sequence_encoding import cartesian
+from spectramr_io.slice_layout import one_slice
 from spectramr_io.tissue_heating import SHIFT_PPM, Heating, heated
-from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
+from spectramr_io.tissue_maps import TissueMaps, fat_cells
 
 __all__ = ["Needle", "Thermometry", "acquire_thermometry", "temperature_change"]
 
@@ -91,20 +93,17 @@ def acquire_thermometry(
 ) -> Thermometry:  # fmt: skip
     """Play ``seq``, a Cartesian gradient echo, at each time of ``heating``. ``drift_hz`` is the offset of the static field at each. ``options`` go to ``play``."""
     import torch
-    from torch.nn import functional as F
 
-    from spectramr_io import _native
     from spectramr_io.scanner_twin import play
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab):
-        raise ValueError("ablation: thermometry takes the TissueMaps of one slice")
+    one_slice(maps, "ablation")
     n = len(heating.times_s)
     drift = [0.0] * n if drift_hz is None else [float(v) for v in drift_hz]
     if len(drift) != n:
         raise ValueError(f"ablation: {len(drift)} values of drift_hz for {n} times")
     out = []
     for i, offset in enumerate(drift):
-        seed = None if noise_seed is None else _native.derive_seed(int(noise_seed), "ablation", [i])
+        seed = scan_seed(noise_seed, "ablation", i)
         there = scanner if offset == 0 else replace(scanner, b0_hz=scanner.b0_hz + offset)
         played = play(
             seq, heated(maps, heating, i), there, matrix=matrix, noise_seed=seed, **options
@@ -112,11 +111,10 @@ def acquire_thermometry(
         out.append(cartesian(played.signal, played.k, matrix, maps.fov_mm))
     kspace = torch.stack(out)
     weight = torch.where(fat_cells(maps), 0.0, maps.pd)
-    pool = lambda t: F.avg_pool2d(t[:, None], maps.oversample)[:, 0]  # noqa: E731
-    water = pool(weight[None])
+    water = voxel_mean(weight, maps.oversample)
     rise = heating.temperature_c - heating.temperature_c[:1]
-    change = pool(rise * weight) / torch.where(water > 0, water, 1.0)
-    share = (water / pool(maps.pd[None]).clamp_min(1e-12))[0]
+    change = voxel_mean(rise * weight, maps.oversample) / torch.where(water > 0, water, 1.0)
+    share = water / voxel_mean(maps.pd, maps.oversample).clamp_min(1e-12)
     te = 1e3 * seq.timeline()[0].te_s
     record = {"heating": heating.record, "drift_hz": drift, "patient": maps.record}
     return Thermometry(kspace, change, share, te, float(maps.field_t), record)

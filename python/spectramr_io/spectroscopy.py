@@ -29,13 +29,13 @@ from spectramr_io.macromolecules import SPREAD_HZ_PER_T, T1_MS, T2_MS, broad_lin
 from spectramr_io.metabolites import Metabolite, tissue_metabolites
 from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.slice_layout import cell_positions
 from spectramr_io.spectroscopy_engine import (
     Decays,
     Pool,
     Readout,
     acquire,
-    cell_positions,
-    layers_of,
+    whole_slices,
 )
 from spectramr_io.spin_systems import SPINS, WATER_PPM, SpinSystem, press_lines
 from spectramr_io.tissue_maps import Slab, TissueMaps, whole_thickness
@@ -152,7 +152,7 @@ class Spectra:
 
 def _grid(maps: Any) -> tuple[TissueMaps, float]:
     """The first slice, and how thick all of them are together."""
-    layers = layers_of(maps)
+    layers = whole_slices(maps)
     if isinstance(maps, Slab):
         return layers[0], whole_thickness(maps, "spectroscopy")
     return layers[0], sum(float(m.slice_mm) for m in layers)

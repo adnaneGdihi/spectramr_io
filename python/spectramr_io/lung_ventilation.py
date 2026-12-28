@@ -14,8 +14,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from spectramr_io.image_grid import centred_image
+from spectramr_io.image_grid import centred_image, voxel_mean
 from spectramr_io.lung_regions import LungRegion, lung_mask, scaled_by_regions
+from spectramr_io.scan_seeds import scan_seed
 
 __all__ = ["VentilationSeries", "fractional_ventilation", "ventilation_series"]
 
@@ -42,9 +43,7 @@ def ventilation_series(
     """``seq`` is run by ``scan`` (or ``run`` of the same call) at each frame of ``spec``, a heart with ``lungs=LungBreath(...)``. In a region the
     lung takes in ``ventilation`` times the air of the rest."""
     import torch
-    from torch.nn import functional as F
 
-    from spectramr_io import _native
     from spectramr_io.patient_twin import render_phases
     from spectramr_io.scanner_twin import scan
 
@@ -59,7 +58,6 @@ def ventilation_series(
     maps = render_phases(spec, [(b, 0.0) for b in breaths], matrix=matrix, fov_mm=fov_mm, slice_index=slice_index,
                          field_t=float(scanner.field_t), device=device)  # fmt: skip
     k, share, truth = [], [], []
-    pool = lambda t, m: F.avg_pool2d(t[None, None], m.oversample)[0, 0]  # noqa: E731
     for i, (m, b) in enumerate(zip(maps, breaths, strict=True)):
         lung = lung_mask(m, "lung_ventilation")
         own = scaled_by_regions(m, regions, "ventilation") * air.tidal_ml
@@ -67,11 +65,11 @@ def ventilation_series(
             # The drawn density is that of the whole lung; here each cell has its own breath.
             density = air.rest_ml / (air.rest_ml + b * own) / air.density(b)
             m = replace(m, pd=torch.where(lung, m.pd * density, m.pd))
-        seed = None if noise_seed is None else _native.derive_seed(int(noise_seed), "lung_ventilation", [i])  # fmt: skip
+        seed = scan_seed(noise_seed, "lung_ventilation", i)
         k.append(run(seq, m, scanner, noise_seed=seed).kspace)
-        share.append(pool(lung.float(), m))
+        share.append(voxel_mean(lung.float(), m.oversample))
         fresh = torch.where(lung, own / (air.rest_ml + own), 0.0)
-        truth.append(pool(fresh, m) / share[-1].clamp_min(1e-6))
+        truth.append(voxel_mean(fresh, m.oversample) / share[-1].clamp_min(1e-6))
     record = {
         "simulated": "SIMULATED", "breaths": breaths, "lungs": asdict(air), "regions": [asdict(r) for r in regions], "patient": maps[0].record,
     }  # fmt: skip

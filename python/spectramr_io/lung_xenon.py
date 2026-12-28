@@ -17,12 +17,13 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from spectramr_io.hyperpolarised_carbon import polarised_share
 from spectramr_io.image_grid import centred_image
-from spectramr_io.lung_regions import LungRegion, lung_mask, scaled_by_regions
+from spectramr_io.lung_regions import FUNCTIONS, LungRegion, lung_mask, scaled_by_regions
 from spectramr_io.nuclei import XENON
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.sequence_encoding import cartesian
-from spectramr_io.tissue_maps import Slab, TissueMaps
+from spectramr_io.slice_layout import one_slice
+from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = [
     "BLOOD_PPM", "XenonGas", "XenonProtocol", "XenonScan", "acquire_xenon", "dixon_te_ms", "gas_exchange",
@@ -126,32 +127,28 @@ def acquire_xenon(
     """Both images of one slice with lungs. ``maps`` and ``scanner`` are those of protons; ``maps.slice_mm`` is the thickness that is excited."""
     import torch
 
-    from spectramr_io import _native
     from spectramr_io.scanner_twin import play
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab) or "nucleus" in maps.record:
-        raise ValueError("lung_xenon: needs the proton TissueMaps of one slice")
+    one_slice(maps, "lung_xenon", protons=True)
     gas = XenonGas() if gas is None else gas
     p = XenonProtocol() if protocol is None else protocol
     lung = lung_mask(maps, "lung_xenon")
     t2 = p.times(float(maps.field_t))
-    factor = {n: scaled_by_regions(maps, regions, n) for n in ("ventilation", "membrane", "blood")}
+    factor = {n: scaled_by_regions(maps, regions, n) for n in FUNCTIONS}
     xenon = torch.where(lung, gas.concentration_mm() * factor["ventilation"], 0.0)
     barrier = gas.dissolved / (1 + gas.blood_ratio) * factor["membrane"]
     blood = gas.dissolved - gas.dissolved / (1 + gas.blood_ratio)
     # What reaches the red cells passes the barrier; both are fed by the gas of their own place.
     blood = blood * factor["blood"]
-    unit = gas.polarisation * polarised_share(XENON, maps.field_t) / XENON.strength
-    zero = torch.zeros_like(maps.pd)
-    clean = replace(maps, adc=zero, adc_known=False, r2_prime=None, flow=None)
+    unit = gas.polarisation * XENON.polarised_share(maps.field_t) / XENON.strength
     seen = replace(XENON.scanner(scanner), digitiser=None)
 
     def image(share: Any, t1_ms: float, t2_ms: float, ppm: float, seq: Any, seed: int | None) -> Any:  # fmt: skip
-        body = XENON.maps(clean, share * unit, t1_ms=zero + t1_ms, t2_ms=zero + t2_ms, ppm=zero + ppm)  # fmt: skip
+        body = XENON.pool(maps, share * unit, t1_ms=t1_ms, t2_ms=t2_ms, ppm=ppm)
         played = play(seq, body, seen, matrix=p.matrix, noise_seed=seed)
         return cartesian(played.signal, played.k, p.matrix, maps.fov_mm)
 
-    seeds = [None if noise_seed is None else _native.derive_seed(int(noise_seed), "lung_xenon", [i]) for i in range(2)]  # fmt: skip
+    seeds = [scan_seed(noise_seed, "lung_xenon", i) for i in range(2)]
     first, second = p.sequence(maps, gas=True), p.sequence(maps, gas=False)
     # Magnetisation that does not come back is a T1 without end.
     of_gas = image(xenon, 1e9, t2[0], 0.0, first, seeds[0])
@@ -171,10 +168,7 @@ def gas_exchange(scan: XenonScan, *, threshold: float = 0.15) -> dict[str, Any]:
     gas is below ``threshold`` of that percentile."""
     import torch
 
-    def image(k: Any) -> Any:
-        return centred_image(k)
-
-    gas, dissolved = image(scan.gas), image(scan.dissolved)
+    gas, dissolved = centred_image(scan.gas), centred_image(scan.dissolved)
     p, model = scan.protocol, scan.gas_model
     power = gas.abs().square().sum(0)
     size = power.sqrt()

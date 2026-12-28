@@ -16,8 +16,9 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from spectramr_io import _native, dispatch, scanner_errors
+from spectramr_io import dispatch, scanner_errors
 from spectramr_io.fat_pulse import weighted
+from spectramr_io.image_grid import voxel_mean
 from spectramr_io.pool_values import asymmetry_check
 from spectramr_io.saturation_check import (
     check_patient,
@@ -27,6 +28,7 @@ from spectramr_io.saturation_check import (
 )
 from spectramr_io.saturation_entries import PREPARE
 from spectramr_io.saturation_protocol import Readout, SaturationTrain
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, _object, object_coils, play
 from spectramr_io.sequence_encoding import played_kspace
@@ -120,7 +122,6 @@ def _acquire(
 ) -> SaturationScan:  # fmt: skip
     import numpy as np
     import torch
-    from torch.nn import functional as F
 
     code, images = check_saturation(
         maps=maps, pools=pools, scanner=scanner, train=train, readout=readout, noise_seed=noise_seed,
@@ -144,10 +145,7 @@ def _acquire(
         **options,
     )  # fmt: skip
     for e, w in enumerate(weight):
-        # Derived, so that scans of consecutive seeds share no image's noise.
-        seed = (
-            None if noise_seed is None else _native.derive_seed(noise_seed, "saturation_scan", [e])
-        )
+        seed = scan_seed(noise_seed, "saturation_scan", e)
         there = scanner_errors.held_at(fixed, code.sequence, poses[e].tolist())
         out = weighted(run, lambda v: replace(maps, pd=maps.pd * v), w, there, seed)
         grid, sampled = played_kspace(out.signal, code, (ny, nx), maps.fov_mm)
@@ -160,9 +158,8 @@ def _acquire(
         sampled = sampled & row[:, None]
         levels[:, ~row.cpu().numpy()] = 0.0
         series = series * sampled
-    pool = lambda t: F.avg_pool2d(t[:, None], maps.oversample)[:, 0]  # noqa: E731
-    protons = pool(maps.pd[None])
-    over = lambda t: pool(t * maps.pd) / torch.where(protons > 0, protons, 1.0)  # noqa: E731
+    protons = voxel_mean(maps.pd[None], maps.oversample)
+    over = lambda t: voxel_mean(t * maps.pd, maps.oversample) / torch.where(protons > 0, protons, 1.0)  # fmt: skip  # noqa: E731
     record = {
         "simulated": "SIMULATED", "kind": kind, "train": asdict(train),
         "readout": {**asdict(readout), "lines": None if wanted is None else sorted(wanted)},

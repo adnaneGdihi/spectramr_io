@@ -14,7 +14,7 @@ from spectramr_io import patient_twin as pt
 from spectramr_io import sequence_library as sl
 from spectramr_io import tissue_heating as th
 from spectramr_io.scanner_twin import ScannerCondition
-from spectramr_io.spectroscopy_engine import cell_positions
+from spectramr_io.slice_layout import cell_positions
 from test_spectroscopy import DEVICES, uniform
 
 N, FOV = 64, 192.0

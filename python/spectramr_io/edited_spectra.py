@@ -15,8 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from spectramr_io import _native
 from spectramr_io.metabolites import GABA_MM, Metabolite, tissue_metabolites
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.spectroscopy import Press, Spectra, single_voxel
 from spectramr_io.spectrum_fit import first_coil, pool_columns, real_amounts
 from spectramr_io.spin_systems import SPINS, Edit, SpinSystem, press_lines
@@ -78,9 +78,7 @@ def edited_voxel(
         raise TypeError(f"edited_spectra: needs a MegaPress, got {type(sequence).__name__}")
     pair = []
     for edited in (True, False):
-        seed = noise_seed
-        if noise_seed is not None:
-            seed = _native.derive_seed(int(noise_seed), "edited_spectra", [int(edited)])
+        seed = scan_seed(noise_seed, "edited_spectra", int(edited))
         pair.append(
             single_voxel(maps, scanner, replace(sequence, edited=edited), centre_mm=centre_mm,
                          size_mm=size_mm, noise_seed=seed, concentrations=concentrations)

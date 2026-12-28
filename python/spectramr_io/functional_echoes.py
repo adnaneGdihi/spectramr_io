@@ -12,8 +12,8 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
-from spectramr_io import _native
 from spectramr_io.functional_series import FunctionalProtocol, FunctionalSeries, functional_series
+from spectramr_io.scan_seeds import scan_seed
 
 __all__ = ["MultiEchoSeries", "multi_echo_series"]
 
@@ -68,8 +68,6 @@ def multi_echo_series(
             )
     out = []
     for i, p in enumerate(protocols):
-        seed = (
-            None if noise_seed is None else _native.derive_seed(noise_seed, "functional_echo", [i])
-        )
+        seed = scan_seed(noise_seed, "functional_echo", i)
         out.append(functional_series(maps, scanner, p, spec, noise_seed=seed, **options))
     return MultiEchoSeries(tuple(out), times)

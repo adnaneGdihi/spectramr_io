@@ -18,6 +18,8 @@ __all__ = [
     "deepest_first",
     "displace",
     "fill",
+    "present",
+    "refuse_unknown",
     "spacing",
     "stack",
     "tissue_mask",
@@ -87,6 +89,20 @@ def refuse_several(maps: TissueMaps, op: str) -> None:
     if "diseases" in maps.record:
         names = maps.record["pathology"]
         raise ValueError(f"{op}: the maps hold several diseases ({names}); give one disease")
+
+
+def present(maps: TissueMaps, where: Any = None) -> list[str]:
+    """The tissues of the cells ``where`` (by default those with signal), in the order of ``label_names``."""
+    import torch
+
+    cells = maps.labels[maps.pd > 0 if where is None else where]
+    return [maps.label_names[i] for i in torch.unique(cells).tolist()]
+
+
+def refuse_unknown(maps: TissueMaps, given: Mapping[str, Any] | None, op: str) -> None:
+    """A ``ValueError`` in the name of ``op`` for a tissue of ``given`` that the maps do not know."""
+    if lost := sorted(set(given or {}) - set(maps.label_names)):
+        raise ValueError(f"{op}: no tissue {lost}; the maps know {list(maps.label_names)}")
 
 
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:

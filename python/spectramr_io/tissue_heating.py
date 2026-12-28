@@ -23,9 +23,10 @@ from typing import Any
 
 from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.patient_field import carry_b0
-from spectramr_io.scanner_fields import positions
+from spectramr_io.slice_layout import layers_of, stack_positions
 from spectramr_io.tissue_maps import fat_cells
-from spectramr_io.tissue_ops import spacing, stack
+from spectramr_io.tissue_ops import present, refuse_unknown, spacing, stack
+from spectramr_io.tumour_growth import face_coefficients
 
 __all__ = ["DEAD", "THERMAL", "Heating", "Spot", "Thermal", "heat", "heated"]
 
@@ -117,20 +118,6 @@ def _rate(celsius: Any) -> Any:
     return (math.log(RATE) - ENERGY / _GAS / (celsius + 273.15)).exp()
 
 
-def _places(maps: Any, volume: Any, z_mm: Sequence[float] | None) -> Any:
-    """``(3, [z,] y, x)`` mm of the cells."""
-    import torch
-
-    layers = list(getattr(maps, "layers", ()) or (maps if isinstance(maps, (tuple, list)) else [maps]))  # fmt: skip
-    heights = [m.record.get("slice_z_mm") for m in layers] if z_mm is None else list(z_mm)
-    if len(heights) != len(layers) or None in heights:
-        raise ValueError("tissue_heating: give z_mm, the height of each slice")
-    first, (h, w) = layers[0], layers[0].pd.shape
-    matrix = (h // first.oversample, w // first.oversample)
-    where = [positions((h, w), matrix, first.fov_mm, offset_mm=float(z), device=first.pd.device) for z in heights]  # fmt: skip
-    return torch.stack(where, 1) if volume.pd.ndim == 3 else where[0]
-
-
 def heat(
     maps: Any, sources: Sequence[Any], times_s: Sequence[float], *, core_c: float = 37.0,
     thermal: Mapping[str, Thermal] | None = None, z_mm: Sequence[float] | None = None, step_s: float | None = None,
@@ -144,8 +131,7 @@ def heat(
     if not times or times[0] < 0 or any(b <= a for a, b in pairwise(times)):
         raise ValueError(f"tissue_heating: times_s must grow from 0 or later, got {times_s}")
     volume, _ = stack(maps, "tissue_heating")
-    if lost := sorted(set(thermal or {}) - set(volume.label_names)):
-        raise ValueError(f"tissue_heating: no tissue {lost}")
+    refuse_unknown(volume, thermal, "tissue_heating")
     table = {**THERMAL, **(thermal or {})}
     rows = [table.get(name, _SOFT) for name in volume.label_names]
     values = torch.tensor([[r.density * r.capacity, r.conductivity, r.perfusion] for r in rows])
@@ -153,31 +139,31 @@ def heat(
     capacity, conductivity, perfusion = values.to(volume.pd)[volume.labels.long()].movedim(-1, 0)
     conductivity = torch.where(body, conductivity, 0.0)
     cell = [s * 1e-3 for s in spacing(volume)]
-    faces = []
-    for axis, s in enumerate(cell):
-        a, b = conductivity.narrow(axis, 0, body.shape[axis] - 1), conductivity.narrow(axis, 1, body.shape[axis] - 1)  # fmt: skip
-        faces.append(2 * a * b / torch.where(a + b > 0, a + b, 1.0) / s**2)
-    where = _places(maps, volume, z_mm)
+    dy, dx, dz = face_coefficients(conductivity, *cell[-2:], *cell[:-2])
+    faces = {axis: g for axis, g in ((-3, dz), (-2, dy), (-1, dx)) if g is not None}
+    where = stack_positions(layers_of(maps, "tissue_heating"), z_mm, "tissue_heating")
+    where = where if volume.pd.ndim == 3 else where[:, 0]
     powers = [(s.on_s, torch.where(body, 1e6 * s.power(where).to(volume.pd), 0.0)) for s in sources]
     fastest = max(r.conductivity / (r.density * r.capacity) for r in rows)
     stable = 0.5 / (fastest * sum(1 / s**2 for s in cell))
     limit = 0.5 * stable if step_s is None else float(step_s)
     if not 0 < limit <= stable:
         raise ValueError(f"tissue_heating: step_s must be in (0, {stable:.3g}] here, got {step_s}")
+    drain = BLOOD * perfusion
     rise, dose, damage = (torch.zeros_like(volume.pd) for _ in range(3))
     edges = sorted({0.0, *times, *(t for on, _ in powers for t in on if t < times[-1])})
-    kept, steps = {}, 0
+    kept, steps = [], 0
     highest = torch.zeros((), device=rise.device, dtype=rise.dtype)
     at_rest = _rate(torch.tensor(core_c, dtype=torch.float64)).item()
     if times[0] == 0.0:
-        kept[0.0] = (rise.clone(), dose.clone(), damage.clone())
+        kept.append((rise.clone(), dose.clone(), damage.clone()))
     for start, end in pairwise(edges):
         given = sum((p for on, p in powers if on[0] <= start < on[1]), torch.zeros_like(rise))
         n = math.ceil((end - start) / limit)
         dt = (end - start) / n
         for _ in range(n):
-            flow = given - BLOOD * perfusion * torch.exp(-damage) * rise
-            for axis, g in enumerate(faces):
+            flow = given - drain * torch.exp(-damage) * rise
+            for axis, g in faces.items():
                 through = g * rise.diff(dim=axis)
                 size = through.shape[axis]
                 flow.narrow(axis, 0, size).add_(through)
@@ -190,18 +176,17 @@ def heat(
             damage += dt * (_rate(middle.double()) - at_rest).clamp_min(0).to(rise)
         steps += n
         if end in times:
-            kept[end] = (rise.clone(), dose.clone(), damage.clone())
+            kept.append((rise.clone(), dose.clone(), damage.clone()))
     # Between two kept times, too: the damage of a boiling moment would stay in them.
     hottest = core_c + float(highest)
     if not hottest < BOILING_C:
         raise ValueError(
             f"tissue_heating: the tissue reaches {hottest:.0f} degrees; it boils at {BOILING_C:g}, which is not modelled. Lower the power"
         )
-    grown, doses, damages = (torch.stack([kept[t][i] for t in times]) for i in range(3))
-    present = [volume.label_names[i] for i in torch.unique(volume.labels[body]).tolist()]
+    grown, doses, damages = (torch.stack(v) for v in zip(*kept, strict=True))
     record = {
         "simulated": "SIMULATED", "core_c": core_c, "steps": steps, "sources": [repr(s) for s in sources],
-        "thermal": {name: asdict(table.get(name, _SOFT)) for name in present},
+        "thermal": {name: asdict(table.get(name, _SOFT)) for name in present(volume, body)},
     }  # fmt: skip
     return Heating(tuple(times), core_c + grown, doses, damages, record)
 
@@ -226,7 +211,7 @@ def heated(maps: Any, heating: Heating, time: int) -> Any:
     note = {"time_s": heating.times_s[time], **heating.record}
     out = restore(new, lambda record: {**record, "heating": note})
     shift = torch.where(fat, 0.0, SHIFT_PPM * rise) * GAMMA_MHZ_T * float(volume.field_t)
-    layers = maps if isinstance(maps, (tuple, list)) else getattr(maps, "layers", None) or [maps]
+    layers = layers_of(maps, "tissue_heating")
     own = [m.b0_hz for m in layers]
     if any(b is not None for b in own):
         carried = torch.stack([torch.zeros_like(m.pd) if b is None else b for m, b in zip(layers, own, strict=True)])  # fmt: skip

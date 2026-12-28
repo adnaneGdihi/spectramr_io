@@ -21,12 +21,14 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from spectramr_io.image_grid import centred_image
-from spectramr_io.nuclei import CARBON, GAMMA_MHZ_T, WATER_PROTONS_MM, Nucleus
+from spectramr_io.nuclei import CARBON
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.sequence_encoding import cartesian
-from spectramr_io.tissue_ops import with_nuclei
+from spectramr_io.slice_layout import one_slice
+from spectramr_io.tissue_ops import present, refuse_unknown, with_nuclei
 
 __all__ = [
-    "METABOLITES", "RATES", "Bolus", "CarbonProtocol", "CarbonSeries", "Rates", "acquire_carbon", "fit_kpl", "polarised_share",
+    "METABOLITES", "RATES", "Bolus", "CarbonProtocol", "CarbonSeries", "Rates", "acquire_carbon", "fit_kpl",
 ]  # fmt: skip
 
 METABOLITES = ("pyruvate", "lactate", "bicarbonate")
@@ -131,31 +133,15 @@ class CarbonSeries:
     simulated: bool = True
 
 
-def polarised_share(nucleus: Nucleus, field_t: float, celsius: float = 37.0) -> float:
-    """What 1 mmol/l of fully polarised ``nucleus`` counts as density in the scan engine at ``field_t``: over the protons of water, whose thermal
-    polarisation at the field that stands for this nucleus is ``h f / 2 k T``."""
-    thermal = 6.62607015e-34 * GAMMA_MHZ_T * 1e6 * nucleus.field(field_t)
-    thermal /= 2 * 1.380649e-23 * (celsius + 273.15)
-    return nucleus.ratio / WATER_PROTONS_MM / thermal
-
-
 def _tissue_rates(maps: Any, rates: Mapping[str, Rates] | None) -> dict[str, Rates]:
-    import torch
-
-    names = maps.label_names
-    if lost := sorted(set(rates or {}) - set(names)):
-        raise ValueError(f"hyperpolarised_carbon: no tissue {lost}; the maps know {list(names)}")
-    table, out, unknown = {**RATES, **(rates or {})}, {}, []
-    for i in torch.unique(maps.labels[maps.pd > 0]).tolist():
-        if names[i] in table:
-            out[names[i]] = table[names[i]]
-        elif names[i] not in _EMPTY:
-            unknown.append(names[i])
-    if unknown:
+    refuse_unknown(maps, rates, "hyperpolarised_carbon")
+    table = {**RATES, **(rates or {})}
+    names = [name for name in present(maps) if name not in _EMPTY or name in table]
+    if unknown := [name for name in names if name not in table]:
         raise ValueError(
             f"hyperpolarised_carbon: no rates are held for {', '.join(unknown)}; give {{tissue: Rates(...)}} with rates="
         )
-    return out
+    return {name: table[name] for name in names}
 
 
 def _courses(p: CarbonProtocol, bolus: Bolus, k: Any, b1: Any, steps: int) -> Any:
@@ -199,14 +185,9 @@ def acquire_carbon(
     of the fourth-order integration fit into an interval."""
     import torch
 
-    from spectramr_io import _native
     from spectramr_io.many_fields import play_factors
-    from spectramr_io.tissue_maps import Slab, TissueMaps
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab) or "nucleus" in maps.record:
-        raise ValueError("hyperpolarised_carbon: needs the proton TissueMaps of one slice")
-    if maps.flow is not None:
-        raise ValueError("hyperpolarised_carbon: flowing blood is not served; replace(maps, flow=None)")  # fmt: skip
+    one_slice(maps, "hyperpolarised_carbon", protons=True)
     bolus = Bolus() if bolus is None else bolus
     held = _tissue_rates(maps, rates)
     rows = [[getattr(held[n], a) if n in held else 0.0 for n in maps.label_names] for a in ("kpl", "kpb", "delivery")]  # fmt: skip
@@ -214,17 +195,13 @@ def acquire_carbon(
     k = table[:, maps.labels.long()] * (maps.pd > 0)
     b1 = torch.as_tensor(scanner.b1_scale, device=maps.pd.device).double().expand(maps.pd.shape)
     found = _courses(protocol, bolus, k, b1, steps) * bolus.polarisation
-    share = found * polarised_share(CARBON, maps.field_t)
+    share = found * CARBON.polarised_share(maps.field_t)
     # One play of unit density per metabolite, whose cells are then weighted by what each frame finds.
-    ones, zero = (maps.pd > 0).to(maps.pd), torch.zeros_like(maps.pd)
-    clean = replace(maps, adc=zero, adc_known=False, r2_prime=None, pd=ones)
+    ones = (maps.pd > 0).to(maps.pd)
     out = []
     for m in range(len(METABOLITES)):
-        body = CARBON.maps(clean, ones / CARBON.strength, t1_ms=ones * 1e3 * protocol.t1_s[m] + (1 - ones),
-                           t2_ms=torch.full_like(ones, protocol.t2_ms[m]), ppm=zero)  # fmt: skip
-        seed = None
-        if noise_seed is not None:
-            seed = _native.derive_seed(int(noise_seed), "hyperpolarised_carbon", [m])
+        body = CARBON.pool(maps, ones / CARBON.strength, t1_ms=1e3 * protocol.t1_s[m], t2_ms=protocol.t2_ms[m])  # fmt: skip
+        seed = scan_seed(noise_seed, "hyperpolarised_carbon", m)
         signal, played = play_factors(protocol.sequence(m, maps), body, CARBON.scanner(scanner), share[m],
                                  matrix=protocol.matrix, noise_seed=seed)  # fmt: skip
         out.append(cartesian(signal, played.k, protocol.matrix, maps.fov_mm))

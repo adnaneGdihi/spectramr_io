@@ -14,11 +14,11 @@ from typing import Any, NamedTuple
 from spectramr_io import _native, dispatch
 from spectramr_io.dispatch import exact_products
 from spectramr_io.nuclei import PROTON, WATER_PROTONS_MM, Nucleus
-from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, object_coils
-from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
+from spectramr_io.slice_layout import cell_positions, layers_of
+from spectramr_io.tissue_maps import TissueMaps, fat_cells
 
-__all__ = ["Decays", "Pool", "Readout", "acquire", "cell_positions", "layers_of", "pools_decay"]
+__all__ = ["Decays", "Pool", "Readout", "acquire", "pools_decay", "whole_slices"]
 
 
 class Pool(NamedTuple):
@@ -91,24 +91,13 @@ class Decays(NamedTuple):
     record: dict
 
 
-def layers_of(maps: Any) -> tuple[TissueMaps, ...]:
-    """The slices of a slice, a Slab or a sequence of slices."""
-    layers = maps.layers if isinstance(maps, Slab) else maps
-    layers = (layers,) if isinstance(layers, TissueMaps) else tuple(layers)
-    if not layers or not all(isinstance(m, TissueMaps) and not isinstance(m, Slab) for m in layers):
-        raise ValueError(
-            "spectroscopy: needs the TissueMaps of a slice, a Slab or a sequence of slices"
-        )
+def whole_slices(maps: Any) -> tuple[TissueMaps, ...]:
+    """``layers_of`` for spectroscopy, which needs the labels of tissue: maps of pools or of another nucleus are refused."""
+    layers = layers_of(maps, "spectroscopy")
     whole = [maps] if isinstance(maps, TissueMaps) else []
     if any(key in m.record for m in (*whole, *layers) for key in ("pools", "nucleus")):
         raise ValueError("spectroscopy: these maps hold pools of a slice, not the slice")
     return layers
-
-
-def cell_positions(maps: TissueMaps) -> Any:
-    """``(3, h, w)`` mm of the cells of a slice."""
-    (h, w), os = maps.pd.shape, maps.oversample
-    return positions((h, w), (h // os, w // os), maps.fov_mm, device=maps.pd.device)
 
 
 def _checked(layers: tuple[TissueMaps, ...], scanner: ScannerCondition, sequence: Readout) -> None:
@@ -210,7 +199,7 @@ def acquire(
     cells ``(3, h, w)`` mm; it adds to 1 over a uniform object. ``volume_mm3`` is the volume that counts 1."""
     import torch
 
-    layers = layers_of(maps)
+    layers = whole_slices(maps)
     _checked(layers, scanner, sequence)
     cells = _Cells(layers, scanner, sequence)
     nucleus, names = sequence.nucleus, layers[0].label_names

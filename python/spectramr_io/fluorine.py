@@ -14,10 +14,11 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from spectramr_io.coil_ops import sense_combine
-from spectramr_io.image_grid import centred_image, image_coils
+from spectramr_io.image_grid import centred_image, image_coils, voxel_mean
 from spectramr_io.nuclei import FLUORINE, WATER_PROTONS_MM
 from spectramr_io.sequence_encoding import cartesian
-from spectramr_io.tissue_maps import Slab, TissueMaps
+from spectramr_io.slice_layout import cell_positions, one_slice
+from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = ["CellDepot", "FluorineScan", "ReferenceTube", "acquire_fluorine", "count_cells"]
 
@@ -90,13 +91,10 @@ def acquire_fluorine(
     """Play ``seq``, a Cartesian gradient echo of ``FLUORINE.limits()``, ``averages`` times. ``maps`` are the proton maps of the slice, which give the field
     and the grid. A tube in the patient is refused; a depot is not."""
     import torch
-    from torch.nn import functional as F
 
     from spectramr_io.scanner_twin import play
-    from spectramr_io.spectroscopy_engine import cell_positions
 
-    if not isinstance(maps, TissueMaps) or isinstance(maps, Slab) or "nucleus" in maps.record:
-        raise ValueError("fluorine: needs the proton TissueMaps of one slice")
+    one_slice(maps, "fluorine", protons=True)
     if averages < 1 or not (t1_ms > 0 and t2_ms > 0):
         raise ValueError("fluorine: averages, t1_ms and t2_ms must be positive")
     where = cell_positions(maps)
@@ -112,9 +110,7 @@ def acquire_fluorine(
         held = held + torch.where(inside, d.concentration_mm(), 0.0)
         if isinstance(d, CellDepot):
             cells.append(float(inside.float().mean()) * size * d.cells_per_ml)
-    one = torch.ones_like(maps.pd)
-    clean = replace(maps, adc=0 * one, adc_known=False, r2_prime=None, flow=None)
-    body = FLUORINE.maps(clean, held / WATER_PROTONS_MM, t1_ms=t1_ms * one, t2_ms=t2_ms * one, ppm=0 * one)  # fmt: skip
+    body = FLUORINE.pool(maps, held / WATER_PROTONS_MM, t1_ms=t1_ms, t2_ms=t2_ms)
     seen = replace(FLUORINE.scanner(scanner), snr0=scanner.snr0 * math.sqrt(averages))
     played = play(seq, body, seen, matrix=matrix, noise_seed=noise_seed)
     record = {
@@ -123,7 +119,7 @@ def acquire_fluorine(
     }  # fmt: skip
     return FluorineScan(
         cartesian(played.signal, played.k, matrix, maps.fov_mm), image_coils(scanner, maps, matrix),
-        F.avg_pool2d(held[None], maps.pd.shape[0] // matrix[0])[0], tuple(cells), size / (matrix[0] * matrix[1]), record,
+        voxel_mean(held, maps.pd.shape[0] // matrix[0]), tuple(cells), size / (matrix[0] * matrix[1]), record,
     )  # fmt: skip
 
 

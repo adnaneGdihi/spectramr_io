@@ -18,6 +18,7 @@ from spectramr_io import _native
 from spectramr_io.coil_ops import sense_combine
 from spectramr_io.image_grid import centred_image, image_coils
 from spectramr_io.rodent_tissue import TISSUES, rodent_tissue
+from spectramr_io.scan_seeds import scan_seed
 from spectramr_io.scanner_fields import positions
 from spectramr_io.sequence_encoding import cartesian
 from spectramr_io.tissue_maps import TissueMaps
@@ -192,7 +193,7 @@ def measure_relaxation(
             "spin_echo", ideal_spoiling=True, matrix=(matrix, matrix), fov_mm=maps.fov_mm, slice_mm=maps.slice_mm, tr_ms=tr, te_ms=te, dwell_us=dwell_us,
             dummies=1, **LIMITS,
         )  # fmt: skip
-        seed = None if noise_seed is None else _native.derive_seed(int(noise_seed), "rodent_scan", [i])  # fmt: skip
+        seed = scan_seed(noise_seed, "rodent_scan", i)
         played = play(seq, maps, scanner, matrix=(matrix, matrix), noise_seed=seed)
         image = centred_image(cartesian(played.signal, played.k, (matrix, matrix), maps.fov_mm))
         images.append(sense_combine(image, coils, 0))

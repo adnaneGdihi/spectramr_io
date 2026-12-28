@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.slice_layout import cell_positions
 from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = ["LungRegion", "lung_mask", "scaled_by_regions"]
@@ -42,8 +43,6 @@ def lung_mask(maps: Any, op: str) -> Any:
 def scaled_by_regions(maps: Any, regions: Sequence[LungRegion], function: str) -> Any:
     """``(h, w)`` float32: the factor of ``function`` in each cell. Regions that overlap multiply."""
     import torch
-
-    from spectramr_io.spectroscopy_engine import cell_positions
 
     x, y, _ = cell_positions(maps)
     out = torch.ones_like(maps.pd)
