@@ -14,13 +14,14 @@ pub enum Pulses {
     /// One rotation of the nominal flip angle; what that cannot stand for is refused.
     #[default]
     Hard,
-    /// The caller has the rotation of every pulse. Phases are then the negative of the file's, for a
-    /// phase that rises in the file follows a spin of positive frequency, whose own phase falls here.
+    /// The caller has the rotation of every pulse.
     Full,
 }
 
+/// The phase of an offset as the players count it: the negative of the file's, for a phase that rises
+/// in the file follows a spin of positive frequency, whose own phase falls here.
 pub(super) fn phase(o: Offset, field_t: f64) -> f64 {
-    o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t
+    -(o.rad + o.phase_ppm * 1e-6 * GAMMA_HZ_PER_T * field_t)
 }
 
 /// The frequency of an offset in Hz.
@@ -109,10 +110,7 @@ pub(super) fn sampled(
                 .map(|n| start[i] + ps(a.delay_s + a.dwell_s * (n as f64 + 0.5)))
                 .collect(),
             dwell_s: a.dwell_s,
-            phase_rad: match how {
-                Pulses::Hard => phase(a.offset, field_t),
-                Pulses::Full => -phase(a.offset, field_t),
-            },
+            phase_rad: phase(a.offset, field_t),
             line: b.line,
         });
     }

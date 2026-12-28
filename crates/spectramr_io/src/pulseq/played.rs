@@ -22,7 +22,8 @@ pub(super) struct Pulse {
     /// From the block start.
     pub center: i64,
     pub flip_deg: f64,
-    /// Phase of the RF integral (amplitude sign and shape), without the event's offset.
+    /// Phase of the RF integral (amplitude sign and shape), without the event's offset, counted as
+    /// [`super::rf_adc::phase`] does.
     pub phase_rad: f64,
     pub use_: RfUse,
 }
@@ -63,7 +64,7 @@ fn rf_shape(s: &Sequence, r: &Rf) -> [f64; 4] {
         let at: Vec<usize> = (0..n).filter(|&i| mag[i].abs() >= peak * 0.99999).collect();
         0.5 * (t[at[0]] + t[at[at.len() - 1]])
     });
-    let phase = (r.amp_hz * im).atan2(r.amp_hz * re);
+    let phase = -(r.amp_hz * im).atan2(r.amp_hz * re);
     [
         center,
         360.0 * r.amp_hz.abs() * re.hypot(im),

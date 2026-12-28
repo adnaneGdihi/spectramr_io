@@ -171,8 +171,10 @@ Limits:
   so are `slice_profile`, `method="tissues"`, flowing blood, and a `TransmitArray` under a moving object.
 * `slice_bins` (45) over `slice_extent` (3) slice thicknesses must resolve the turns of crushers and spoilers. With 15 bins a
   spoiler of 6 turns per slice left 2 % of the signal; with 45 bins under 0.2 %. A slice that the off-resonance moves out of the extent is lost.
-* The phases of the file enter with their sign reversed, so that a phase that rises follows a spin of positive frequency. The
-  hard pulses take them as written. A spoiled gradient echo then ends with the conjugate of its small residual phase; the size is the same.
+* The phases of the file, of RF pulses and of the receiver, enter with their sign reversed, in hard pulses as in full ones: a proton precesses
+  clockwise, so a phase that rises follows a spin of positive frequency, whose own phase falls in `out.signal`.
+  [`spectroscopy`](nuclei-and-spectra.md) keeps the sign of an NMR display, where a positive frequency is a rising phase. No function takes data
+  from one to the other; to compare them yourself, take the conjugate of the decay of each voxel, not of k-space, whose encoding has one sign in both.
 * An ADC phase shape is refused, and so is a frequency offset for an ADC of one sample.
 
 Cost on a V100 (128 x 128, 4 coils, 2 x 2 cells per voxel, graded B1 and B0): every bin is a run of its own, and no two cells

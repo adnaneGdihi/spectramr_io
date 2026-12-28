@@ -12,6 +12,9 @@ Amounts are relative to the protons of pure water, so the water signal of the sa
 
 Not modelled: macromolecules, the chemical-shift displacement of the voxel, the lines of fat other than its largest, eddy currents, motion, spoiling errors. ``b1_scale``
 acts on each cell as on an uncoupled spin. RF pulses play no sequence file: ``play`` has no spectroscopy.
+
+The sign of time is that of an NMR display, where a positive frequency is a rising phase. In ``play`` it is a falling one, as
+a proton precesses: compare the two by the conjugate of the decay of a voxel, not of k-space, which both encode alike.
 """
 
 from __future__ import annotations

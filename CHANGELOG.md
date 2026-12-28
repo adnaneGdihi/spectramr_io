@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Fixed: hard pulses, the default of `play` and `play_volume`, took the phases of RF pulses and of the receiver with the opposite sign to that of a precessing
+  proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): on resonance
+  the steady state takes the conjugate of its small phase (6 to 14 degrees in all for flip angles of 25) with the same size to 0.02 %, off resonance magnitudes move by up to
+  2 %. **Scans whose phases do not step from line to line keep their magnitudes bit for bit** (spin echo, fast spin echo, inversion recovery, echo planar, balanced, no RF spoiling);
+  numbers that are zero but for rounding may differ in it. The `fingerprint` of a frozen contrast changes with the phases of its sequence.
 - `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
   place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
