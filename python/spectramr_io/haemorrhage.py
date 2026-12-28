@@ -77,18 +77,28 @@ def _paint_blood(maps: TissueMaps, mask: Any, age_days: float) -> TissueMaps:
     return maps
 
 
-def insert_haemorrhage(maps: Any, mask: Any, *, age_days: float) -> Any:
+def insert_haemorrhage(
+    maps: Any, mask: Any, *, age_days: float, mass_effect: bool = False
+) -> Any:
     """Blood that left its vessel ``age_days`` ago where the bool ``mask`` is, on the grid and device of the maps
-    (one slice, a Slab or a sequence of slices). After 14 days it is fluid in a rim of haemosiderin."""
+    (one slice, a Slab or a sequence of slices). After 14 days it is fluid in a rim of haemosiderin.
+    ``mass_effect``: the blood pushes the tissue around it aside by its volume of that day (:data:`CLOT`), as a course does."""
     volume, restore = stack(maps, "insert_haemorrhage")
     if mask.shape != volume.pd.shape or mask.device != volume.pd.device:
         raise ValueError(
             f"insert_haemorrhage: mask {tuple(mask.shape)} on {mask.device} is not on the maps' grid "
             f"{tuple(volume.pd.shape)} on {volume.pd.device}"
         )
-    out = _paint_blood(volume, mask.bool(), float(age_days))
+    mask, added = mask.bool(), 0.0
+    if mass_effect and bool(mask.any()):
+        cells, cell = int(mask.sum()), math.prod(spacing(volume))
+        added = cells * cell * knotted(CLOT, float(age_days)) ** (mask.ndim / 3)
+        volume = displace(volume, tuple(mask.nonzero().float().mean(0).tolist()), added)
+    out = _paint_blood(volume, mask, float(age_days))
     entry = {"kind": stage_of(age_days), "age_days": float(age_days), "values": "assumption",
              "simulated": True}  # fmt: skip
+    if mass_effect:
+        entry["added_area_mm2" if mask.ndim == 2 else "added_volume_mm3"] = added
     return restore(out, lambda r: {**r, "inserted": [*r.get("inserted", []), entry]})
 
 
@@ -169,6 +179,7 @@ def haemorrhage_course(maps: TissueMaps, days: list, items: tuple, seed: int) ->
             f"blood_{measure}": float(masks[0].sum()) * cell,
             f"oedema_{measure}": float((masks[1] & ~masks[0]).sum()) * cell,
             f"added_{measure}": added,
+            "pushes": [[list(centre), added]],
         }
         out.append(replace(state, record={**maps.record, "course": notes}))
     return out

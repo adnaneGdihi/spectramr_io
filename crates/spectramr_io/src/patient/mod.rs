@@ -43,6 +43,7 @@ mod structure;
 pub mod tissue;
 mod tumour;
 pub mod values;
+mod vascular;
 pub mod ventricle;
 mod wall;
 

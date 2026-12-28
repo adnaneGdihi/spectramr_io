@@ -12,6 +12,7 @@ from dataclasses import astuple, dataclass, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
 from spectramr_io.demographics import Demographics, options_of
 from spectramr_io.disease_interaction import check_interaction
 from spectramr_io.heart_function import HeartFunction
@@ -59,6 +60,8 @@ LESION_LABELS = {
     "disc_degeneration": ("disc_degenerated",),
     "disc_herniation": ("disc_herniation",),
     "cuff_tear": ("cuff_tear",),
+    "white_matter_disease": ("white_matter_disease",),
+    "haemorrhage": (*(name for _, name in STAGES), HAEMOSIDERIN, "oedema"),
 }
 
 

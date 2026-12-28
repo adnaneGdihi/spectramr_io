@@ -11,6 +11,20 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
 - `rf_design.adiabatic_pulse` and `caipi_phases`; `multiband` takes one phase per band. The sequence writers take `excitation`, `refocusing`,
   `inversion`, `slice_offset_mm` and `read_offset_mm`, and `multislice_gradient_echo` and `multislice_spin_echo` are new families.
+- Fixed: the severity of a `tumour` moved its centre. The place now has room for the largest one. **Tumours whose first place was near the skull
+  move**; the others keep their bits.
+- Fixed: `hypertrophic_cardiomyopathy` ejected less than a healthy heart (0.59 to 0.63); it is 0.67 to 0.73 now. **Every such heart changes.**
+- Fixed: `flow_import.place_flow` ran for minutes on a field in wrong units; a speed above `FASTEST_CM_S` (1000 cm/s) is refused.
+- Pathologies `haemorrhage` (five stages, oedema, mass effect) and `white_matter_disease`, three patterns of `dementia` (`stage`), and an `infarct` in a dilated heart.
+- `course(also=[CourseDisease(...)])`: several diseases in one course. `course(options=StrokeCourse(...))`: a reopened artery, territories and
+  a ventricle that widens. Course kind `white_matter_disease`; `dementia_course`: a dementia over the years.
+- `insert_haemorrhage(mass_effect=True)`. `csf_slab`: moving CSF of a slab, a fourth ventricle and breathing (`CsfBreath`).
+- `cine_navigator.navigated`: a gated scan that reads while the breath is out.
+  `Veins(spin_echo=)`: draining veins in a spin echo; `Veins(vessels=)`: painted vessels as the veins of the regions near them.
+- `vessel_separation.with_exchange`: separation behind a fork (`Separation`), the jet through the neck of an aneurysm (`NeckJet`) and blood that turns in it (`vessel_vortex.SacVortex`), reduced
+  models that keep the flow through every section.
+- `interaction="combined"` for a spine: the herniation of a degenerated disc loses T2 as its nucleus.
+- Docs: the post-stimulus undershoot of a `Balloon` comes from the flow of the `HRF`; the balloon alone gives nearly none.
 - Fixed: the simulated skulls held a third more than those of the study they cite, since they reached 92 mm above the reference slice; it is 72.1 mm now and a skull holds
   1503 ml in men and 1326 ml in women. **Every brain changes but for its reference slice**, which keeps its bits; the paths of
   the cerebral vessels move with the height of the head.
