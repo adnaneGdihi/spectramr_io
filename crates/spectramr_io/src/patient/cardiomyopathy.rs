@@ -1,6 +1,7 @@
 //! Hypertrophic and dilated cardiomyopathy as a different ventricle: its wall, its cavity and its ejection
 //! fraction, through the same [`Function`] that a caller may give. The numbers are assumptions within
-//! what the names mean: a wall of 15 mm and more, a wide cavity that ejects less than 45 %.
+//! what the names mean: a wall of 15 mm and more round a
+//! small cavity that ejects more than the 64 % of a healthy one, a wide cavity that ejects less than 45 %.
 
 use super::ventricle::{Function, Motion, Region, SCAR};
 use std::f64::consts::PI;
@@ -32,7 +33,9 @@ pub(super) const KINDS: [Kind; 2] = [
                 chronic: false,
                 thick: Some(1.5 + 0.8 * severity),
             };
+            let ejection = 0.67 + 0.06 * severity;
             let work = Function {
+                ejection: Some((ejection, ejection)),
                 cavity: 0.92,
                 wall: 1.1,
                 region: Motion::Share(0.6),

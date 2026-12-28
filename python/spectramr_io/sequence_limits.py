@@ -60,7 +60,7 @@ class SequenceLimits:
 def _gradients(seq: PulseqSequence, limits: SequenceLimits, device: Any) -> dict[str, float]:
     import torch
 
-    most = dict.fromkeys(("pns_percent", "grad_mt_m", "slew_t_m_s"), 0.0)
+    most = []
     start, end = 0.0, seq.duration_s
     while start < end:
         length = min(_PART_S, end - start)
@@ -74,14 +74,12 @@ def _gradients(seq: PulseqSequence, limits: SequenceLimits, device: Any) -> dict
             else:
                 pns = safe_pns(g, _RASTER_S, limits.hardware)["total"]
             slew = g.diff(dim=0).norm(dim=1) / _RASTER_S
-            for name, v in (
-                ("pns_percent", pns),
-                ("grad_mt_m", g.norm(dim=1) * 1e3),
-                ("slew_t_m_s", slew),
-            ):
-                most[name] = max(most[name], float(v[kept:].max()))
+            most.append(torch.stack([v[kept:].max() for v in (pns, g.norm(dim=1) * 1e3, slew)]))
         start += _PART_S - _AGAIN_S
-    return most
+    names = ("pns_percent", "grad_mt_m", "slew_t_m_s")
+    if not most:
+        return dict.fromkeys(names, 0.0)
+    return dict(zip(names, torch.stack(most).amax(0).tolist(), strict=True))
 
 
 def _pulses(text: str) -> tuple[Any, Any, float]:

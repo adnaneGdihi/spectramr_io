@@ -4,6 +4,7 @@ use super::body::{BODY_STATES, N_BODY_STATE};
 use super::organs::{N_ORGAN_STATE, ORGAN_STATES};
 use super::structure::{N_STRUCTURE_STATE, STRUCTURE_STATES};
 use super::tissue::{CARTILAGE, FLUID, V, WHITE, a, d, s};
+use super::vascular::{N_VASCULAR_STATE, VASCULAR_STATES};
 
 /// A lesion state: ratios to the normal tissue of the same study, applied to `host` (the tissue
 /// underneath when `None`).
@@ -55,7 +56,9 @@ pub const DEGENERATE: u8 = 8;
 pub const LOST: u8 = 9;
 /// The states of the brain and the knee, whose draws come first.
 pub const N_FIRST_STATE: usize = 10;
-pub const N_STATE: usize = N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE + N_ORGAN_STATE;
+pub(super) const N_BEFORE_VASCULAR: usize =
+    N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE + N_ORGAN_STATE;
+pub const N_STATE: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
 
 const UNIT: V = a(1.0);
 const PIRKL: &str = "Pirkl 2021";
@@ -63,7 +66,7 @@ const DURAND: &str = "Durand-Munoz 2019";
 const SRIV: &str = "Srivastava 2008";
 const HAGI: &str = "Hagiwara 2017";
 
-/// The rows of `super::body`, `super::structure` and `super::organs` follow, so an index never changes.
+/// The rows of `super::body`, `super::structure`, `super::organs` and `super::vascular` follow, so an index never changes.
 pub const STATES: [State; N_STATE] = {
     let mut all = [FIRST[0]; N_STATE];
     let mut i = 0;
@@ -74,8 +77,10 @@ pub const STATES: [State; N_STATE] = {
             BODY_STATES[i - N_FIRST_STATE]
         } else if i < N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE {
             STRUCTURE_STATES[i - N_FIRST_STATE - N_BODY_STATE]
-        } else {
+        } else if i < N_BEFORE_VASCULAR {
             ORGAN_STATES[i - N_FIRST_STATE - N_BODY_STATE - N_STRUCTURE_STATE]
+        } else {
+            VASCULAR_STATES[i - N_BEFORE_VASCULAR]
         };
         i += 1;
     }

@@ -191,6 +191,7 @@ def tumour_course(
         added = EXPANSION * (float(total.sum()) * cell - cells0)
         state = displace(state, centre, added)
         extra[f"added_{measure}"] = added
+        extra["pushes"] = [[list(centre), added]]
         if done := [(when, size) for when, size in removed_of if when <= day]:
             extra["surgery"] = [{"day": when, f"removed_{measure}": size} for when, size in done]
         if growth is not None:
