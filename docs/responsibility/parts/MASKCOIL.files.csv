@@ -18,7 +18,7 @@ crates/spectramr_io/src/coils/noisefit/mod.rs,255,cpu,owner,R-MASKCOIL-026,"Nois
 crates/spectramr_io/src/coils/noisefit/solve.rs,69,cpu,impl,R-MASKCOIL-026,"C^2xC^2 normal-equation solve, conditioning refusal"
 crates/spectramr_io/src/coils/noisefit/support.rs,110,cpu,owner,R-MASKCOIL-027,PE-column fit support and band fraction
 crates/spectramr_io/src/coils/noisefit/tests.rs,242,cpu,test-support,R-MASKCOIL-026,"Noise fit recovery, thread independence, plants"
-crates/spectramr_io/src/coils/power_iter.rs,177,cpu,owner,R-MASKCOIL-021,"Power-iteration sensitivity maps: settings, the reference of a slice, the drive over bands"
+crates/spectramr_io/src/coils/power_iter.rs,183,cpu,owner,R-MASKCOIL-021,"Power-iteration sensitivity maps: settings, the reference of a slice, the drive over bands"
 crates/spectramr_io/src/coils/power_iter_band.rs,269,cpu,impl,R-MASKCOIL-021,"The power steps of one band of rows: box-filtered covariance, products, restart, phase"
 crates/spectramr_io/src/coils/sense.rs,286,cpu,owner,R-MASKCOIL-024,SENSE g-factor and unfold on alias sets
 crates/spectramr_io/src/coils/tests.rs,238,cpu,test-support,R-MASKCOIL-018;R-MASKCOIL-019,"Coil kernel tests (compress, combine, misc)"

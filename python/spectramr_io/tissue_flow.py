@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from spectramr_io.tissue_maps import Slab, TissueMaps, slab
-from spectramr_io.tissue_ops import stack, tissue_mask
+from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
 __all__ = ["CBF", "D_STAR", "PERFUSION", "asl_difference", "asl_pair", "ivim", "ivim_adc"]
 
@@ -60,7 +60,7 @@ def _per_tissue(maps: TissueMaps, table: dict[str, float]) -> Any:
     import torch
 
     out = torch.zeros_like(maps.pd)
-    for name, value in table.items():
+    for name, value in with_nuclei(table).items():
         out = torch.where(tissue_mask(maps, name), value, out)
     return out
 

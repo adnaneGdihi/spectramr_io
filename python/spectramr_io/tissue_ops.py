@@ -22,11 +22,14 @@ __all__ = [
     "stack",
     "tissue_mask",
     "values_of",
+    "with_nuclei",
     "without_lesion",
 ]
 
 #: The fields of ``TissueMaps`` that are tensors.
 MAP_NAMES = ("t1_ms", "t2_ms", "pd", "adc", "ppm", "labels", "lesion")
+#: What ``brain_iron.with_iron`` calls the parts of the deep grey matter.
+NUCLEI = ("globus_pallidus", "putamen", "caudate", "thalamus")
 
 
 def spacing(maps: TissueMaps) -> tuple[float, ...]:
@@ -129,6 +132,13 @@ def by_depth(maps: TissueMaps, region: Any, around: Any) -> Any:
 def deepest_first(order: Any) -> Any:
     """The flat indices of the cells that a lesion of :func:`by_depth` ``order`` can take, in that order."""
     return order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
+
+
+def with_nuclei(table: dict[str, Any]) -> dict[str, Any]:
+    """``table`` with its row of ``deep_grey`` for each nucleus that ``brain_iron.with_iron`` names and that has none."""
+    if "deep_grey" not in table:
+        return table
+    return {**dict.fromkeys(NUCLEI, table["deep_grey"]), **table}
 
 
 def fill(maps: TissueMaps, mask: Any, values: dict, label: str) -> TissueMaps:

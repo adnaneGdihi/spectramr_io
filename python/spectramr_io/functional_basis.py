@@ -51,11 +51,12 @@ def play_basis(
     return torch.stack(out), first
 
 
-def frames(basis: Any, courses: Any, sample_s: Any, orders: Any, pose: Any = None) -> Any:
+def frames(basis: Any, courses: Any, sample_s: Any, orders: Any, pose: Any = None, gains: Any = None) -> Any:
     """``(volume, coil, sample)`` complex64 from ``basis`` ``(1 + Q, coil, sample)``, the fall of
     R2* ``courses`` ``(volume, sample, Q)`` in 1/s, the sample times ``sample_s`` since the
     excitation and the number of terms ``orders[q]`` of each component. With ``pose`` ``(volume,)`` the
-    basis is ``(pose, 1 + Q, coil, sample)`` and each volume takes that of its own."""
+    basis is ``(pose, 1 + Q, coil, sample)`` and each volume takes that of its own.
+    ``gains``, of the shape of ``courses``, multiplies the signal of each component besides."""
     import torch
 
     volumes = len(courses)
@@ -73,6 +74,9 @@ def frames(basis: Any, courses: Any, sample_s: Any, orders: Any, pose: Any = Non
                 term = term * part / m
                 keep = torch.as_tensor([o >= m for o in orders], device=part.device)
                 total = total + term * keep
+            if gains is not None:
+                size = gains[start : start + _BATCH]
+                total = total * size + (size - 1.0)
             total = total.float().to(basis.dtype)
             if still:
                 out[start : start + _BATCH] += torch.einsum("tsq,qcs->tcs", total, basis[1:])

@@ -48,7 +48,7 @@ assumptions.
   Those are men of about 20 to 30 years only: women, children and older people are not covered by it. That the height is
   independent of length and width, and that skull and lesions stretch with it, are assumptions. The reference
   slice is the same for every height, so the option shows in volumes and in the other slices.
-  `record["head_height_scale"]` holds the draw.
+  `record["head_height_scale"]` holds the draw. Age and sex are an option of their own: [below](#age-and-sex-demographics).
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
   cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
@@ -65,6 +65,39 @@ assumptions.
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
 renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
 and that of muscle, an assumption, for the rest.
+
+## Age and sex (`demographics`)
+
+```python
+from spectramr_io.demographics import Demographics
+
+patient = pt.PatientSpec("brain", "healthy", seed=3, demographics=Demographics(age=72, sex="female"))
+heart = Heartbeat(900.0, filling=Demographics(72, "female").filling())
+```
+
+A brain takes three factors on what its seed draws, so the same seed at two ages is one person who grows older. They come
+from regressions of 300 healthy adults of 21 to 85 years at 3 T (10.1002/brb3.3619), with `a` the age:
+
+| | Male | Female |
+|---|---|---|
+| Volume inside the skull, ml | 1503 | 1326 |
+| Brain, percent of it | 85.0 + 0.211 a - 0.0036 a^2 | 87.1 + 0.192 a - 0.0033 a^2 |
+| CSF, percent of it | 15.1 - 0.224 a + 0.0036 a^2 | 12.9 - 0.193 a + 0.0032 a^2 |
+
+* The head scales, but for the thickness of the cortex and the width of lesions, by the cube root of the first row over the mean of the sexes: 1.020 and 0.979.
+* The surface of the brain moves in from a skull that stays, by the cube root of the second row over its value at 30 years.
+* The ventricles widen so that their area grows by the third row over its value at 30 years.
+
+ASSUMPTIONS: the patient drawn without the option stands for 30 years and the mean of the sexes; the ventricles grow
+as all of the CSF does, although large ones grow faster than the folds; the shape is that of an adult of 30 years. The spread
+between people of one age is that of the seed.
+
+T1 and T2 do not change with age. One study at 3 T found them nearly constant up to about 60 years and rising after
+(10.1097/RLI.0000000000000720), another no difference between age groups from 56 to 98 years (10.1002/brb3.2449). No numbers were
+taken from either. White-matter lesions of old age are not added; `also=` can give a patient a disease.
+
+Children, adolescents and ages above 85 are refused, for want of a source used here, as are other anatomies: a heart takes
+its filling through `Heartbeat`, from 25 to 75 years. `record["demographics"]` holds the age, the sex and the factors.
 
 ## Pathologies
 
@@ -559,6 +592,33 @@ stenosis: flow in the core of radius `(1 - narrowing) R`, rest around it, peak b
 over `(1 - narrowing)^2`. The lumen itself is not narrowed. The blood of the chambers does not follow the volume of a
 `HeartFunction`: between the two fillings, while that stands still, it moves at up to 50 cm/s. Not modelled: wall motion, transport of
 spins between cells from one excitation to the next, acceleration. A patient who moves: see below.
+
+### Fluid that pulsates (`csf_flow`)
+
+`csf_velocity(maps)` is a `VelocityField` for the cerebrospinal fluid of an axial slice of a brain, for `play` and
+`acquire_phase_contrast`; `blood=vessel_velocity(maps)` puts it beside moving blood. The fluid goes down in systole and up in diastole
+as one sinusoid per beat, and what goes returns. `add_aqueduct(maps)` paints the aqueduct, which the patient lacks, in a slice
+between -32 and -12 mm (`render_volume(..., offset=-10)` with slices of 2 mm); its 1.9 mm need cells below 0.95 mm.
+
+```python
+maps = add_aqueduct(render_volume(spec, matrix=256, fov_mm=154, slices=1, slice_mm=2.0, offset=-10, field_t=3.0)[0])
+maps = replace(maps, flow=csf_velocity(maps, heartbeat=Heartbeat(870.0)))
+cine = acquire_phase_contrast(maps, scanner, matrix=(256, 256), venc_cm_s=12, tr_ms=30, te_ms=12, flip_deg=10, noise_seed=1)
+```
+
+| Place | Volume to and fro, mm^3 | Caudal peak after that of arterial flow | Status |
+| --- | --- | --- | --- |
+| Aqueduct | 43 | 52.5 degrees of the beat | **source** |
+| Ventricles above it | 43 at -12 mm, falling to 0 at 21 mm | as the aqueduct | **assumption** |
+| Around the brain | 615 at the foramen magnum (-75 mm), falling to 0 at the vertex | 5.1 degrees at the neck, 22.1 from -30 mm up | ends **source**, course **assumption** |
+
+The volumes are those of 36 healthy adults (10.1186/s12987-024-00520-0), the lags those of Wagshul et al. 2006
+(10.3171/jns.2006.104.5.810, abstract read; that its negative lag means later is our reading), the diameter that of 10.1002/jmri.70139. The
+speed follows from the volume and the area of the slice: 5.2 cm/s on average in the aqueduct at the peak, where 5.0 up and 5.6
+down were measured, and below 0.1 cm/s around the brain. `CsfPulse(net_ml_min=-0.47)` adds the small net flow that was measured in the
+aqueduct; the default is 0. Laminar flow in the aqueduct is an assumption (the pulsation flattens it), as is its place.
+Left out: velocity in the plane, the jets at the foramina of Monro, the fourth ventricle (not drawn), breathing, and the higher
+harmonics of the beat, so the real downstroke is shorter and faster. A slab with moving CSF is not served.
 
 ### Vessels through a slab (`vessel_volume`, `volume_flow`)
 
@@ -1064,7 +1124,8 @@ paramagnetic, calcium diamagnetic, so their fields have opposite signs. `blood_p
 `insert_lesion` takes each stage and `calcification` as a kind; only `insert_haemorrhage` gives old blood its rim. A microbleed
 has a radius of 1 to 2.5 mm (assumption) and is refused on cells it does not fill. `with_iron` names the nuclei by the place
 of the cell in the analytic brain (the split of the lentiform nucleus is an assumption) and is refused for measured maps. `load` multiplies the
-iron, one number or one per nucleus; no rule for age or disease is built in. A rendered patient has no blood: there is no
+iron, one number or one per nucleus; no rule for age or disease is built in. A named nucleus keeps the perfusion, permeability,
+anisotropy and physiological noise of deep grey matter; `tissue_pools` has no row for it and refuses it by name. A rendered patient has no blood: there is no
 `haemorrhage` pathology of `PatientSpec`, only the lesion and the [course](#disease-over-time-patient_course).
 
 Limits: the stages change at once and not from the rim inwards; one susceptibility per label, no layers of settled blood; R2'
@@ -1273,6 +1334,37 @@ labelling efficiency, partition coefficient).
   TR only.
 * Through-slice inflow (time of flight) is `blood_flow`.
 
+### Labelled blood that is late (`perfusion_kinetics`)
+
+`asl_series(maps, Labelling((0.5, 1.0, 1.5, 2.0), label_s=1.8))` returns a control and a label object per delay, with the truth
+`cbf` and `transit_s` on the cells. Blood reaches a tissue after its transit time and relaxes there with the T1 of the
+tissue: the general kinetic model of Buxton et al. 1998 (10.1002/mrm.1910400308; abstract read, equations recalled and tested
+against an integration of the equation they solve). `kind="pulsed"` takes one label at t = 0 with the delays as inversion times.
+
+`TRANSIT` is 1.46 s in cortical and 1.32 s in deep grey matter (**source**: Juttukonda et al. 2021,
+10.1016/j.neuroimage.2021.117807, 36 to 90 years) and 1.815 s in white matter (**derived**, the mean of its two parts).
+**Assumptions**: cerebellum and brainstem 1.4, tumour rim 1.5, tumour core and enhancing plaque 1.8, oedema and plaque 1.9,
+infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps. Left out: the
+signal of labelled blood in the arteries before it reaches the tissue, dispersion of the bolus, and label lost to the pulses of
+a long readout.
+
+### First pass of a contrast bolus (`first_pass`)
+
+`first_pass(maps, times_s, Bolus(dose=0.1))` returns the object at each time, to be scanned by any sequence, with the truth
+`cbf`, `cbv`, `mtt_s` and `arrival_s` on its cells, the arterial input and the concentrations. The tissue curve is the
+arterial input convolved with CBF times a residue function (`exponential`, `box` or `triangle`), MTT = CBV / CBF. The agent
+raises R2* by 32 1/s per mmol per litre of tissue at 3 T (**source**: 10.1007/s10334-016-0567-y, abstract read), a quarter of it as R2,
+which a spin echo sees too; the rest goes to `r2_prime`. Before the bolus the object is the one given.
+
+**Assumptions**: `CBV` 4.0 (cortical grey), 3.7 (deep grey), 3.5 (cerebellum and brainstem), 2.0 (white matter), 9.0 (tumour rim),
+1.5 (tumour core, oedema, infarct), 1.7 (plaque), 2.5 (enhancing plaque) ml / 100 g; arrival later by 4 s in an infarct, 1 s in a tumour
+core, 0.5 s in white matter; relaxivity in proportion to the field; the quarter; a gamma-variate input that peaks after 4.5 s, whose area is
+dose x 70 kg over a cardiac output of 6 l/min; haematocrit 0.45 in arteries and 0.25 in capillaries; density 1.04 g/ml.
+
+`leakage=True` lets the agent cross where `PERMEABILITY` says so and shortens T1 and T2 there. Left out: recirculation, a loss
+that is not linear in the concentration, the agent in drawn vessels (their blood stays as it was), the T1 effect of agent
+that stays in the capillaries, and the field around large vessels. A frame costs about 1.4 ms for a slice of 256 x 256 cells on two cores.
+
 ## Volumes (`patient_volume`)
 
 `render_volume(spec, matrix=..., fov_mm=..., slices=..., slice_mm=..., field_t=..., device=...)` returns
@@ -1309,7 +1401,8 @@ brightness at b = 1000 is T2 shine-through.
 ## Simplifications
 
 * The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
-  `tissue_flow`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
+  `tissue_flow`, `perfusion_kinetics` and `first_pass`. Blood flows only through `blood_flow` (one velocity),
+  `velocity_field` and `patient_motion.blood_outflow`, cerebrospinal fluid only through `csf_flow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A rendered chronic stroke shows no tissue loss; one that has gone through a `course` does. Tumour oedema does not
   infiltrate the cortex.
