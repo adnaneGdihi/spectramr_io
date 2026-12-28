@@ -8,16 +8,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from spectramr_io.blood_products import MAGNETIC
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import Slab, TissueMaps, refuse_tensor, slab, whole_thickness
 
 __all__ = [
     "MAP_NAMES",
+    "UNPERFUSED",
     "blur",
     "by_depth",
     "deepest_first",
     "displace",
     "fill",
+    "require_values",
     "spacing",
     "stack",
     "tissue_mask",
@@ -30,6 +33,12 @@ __all__ = [
 MAP_NAMES = ("t1_ms", "t2_ms", "pd", "adc", "ppm", "labels", "lesion")
 #: What ``brain_iron.with_iron`` calls the parts of the deep grey matter.
 NUCLEI = ("globus_pallidus", "putamen", "caudate", "thalamus")
+#: Taken to have no blood flow and to take up no contrast agent. An ASSUMPTION for fat, cartilage and meniscus, which have little,
+#: and for blood outside its vessels, its remains and calcium.
+UNPERFUSED = (
+    "amniotic_fluid", "cartilage", "csf", "fat", "fluid", "meniscus", "urine", "ventricle",
+    *(name for name, row in MAGNETIC.items() if row.t1 is not None),
+)  # fmt: skip
 
 
 def spacing(maps: TissueMaps) -> tuple[float, ...]:
@@ -141,6 +150,18 @@ def with_nuclei[V](table: Mapping[str, V]) -> dict[str, V]:
     if "deep_grey" not in table:
         return dict(table)
     return {**dict.fromkeys(NUCLEI, table["deep_grey"]), **table}
+
+
+def require_values(
+    maps: TissueMaps, table: Mapping[str, Any], op: str, *, but: tuple[str, ...] = ()
+) -> None:
+    """Refuse ``maps`` with a tissue that ``table`` has no value for: it would silently count as 0. :data:`UNPERFUSED` and the
+    tissues ``but`` may be missing."""
+    present = {maps.label_names[i] for i in maps.labels[maps.pd > 0].unique().tolist()}
+    if missing := sorted(present.difference(table, UNPERFUSED, but)):
+        raise ValueError(
+            f"{op} has no value for {missing}: give one for each, 0 where there is none"
+        )
 
 
 def fill(maps: TissueMaps, mask: Any, values: dict, label: str) -> TissueMaps:

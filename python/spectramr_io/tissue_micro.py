@@ -16,7 +16,7 @@ from itertools import pairwise
 from typing import Any
 
 from spectramr_io.tissue_maps import TissueMaps
-from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
+from spectramr_io.tissue_ops import require_values, stack, tissue_mask, with_nuclei
 
 __all__ = [
     "ANISOTROPY",
@@ -46,7 +46,7 @@ ANISOTROPY = {
     "muscle": 0.25,
 }
 
-#: ``(K^trans 1/min, v_e, v_p)``; a tissue not listed takes up nothing. All assumptions.
+#: ``(K^trans 1/min, v_e, v_p)``. All assumptions.
 PERMEABILITY = {
     "tumour_rim": (0.25, 0.3, 0.05),
     "tumour_core": (0.02, 0.4, 0.01),
@@ -168,7 +168,8 @@ def uptake(
 ) -> Any:  # fmt: skip
     """``maps`` ``minutes`` after ``dose`` mmol/kg of contrast agent: T1 and T2 shortened by
     ``r C_t`` with the permeability of each tissue's label. A Slab or a sequence of slices comes back
-    as such. ``permeability`` goes in the place of :data:`PERMEABILITY`."""
+    as such. ``permeability`` goes in the place of :data:`PERMEABILITY`. A tissue without a row is refused
+    (``tissue_ops.UNPERFUSED`` takes up nothing); ``(0, 1, 0)`` states that one takes up nothing."""
     import torch
 
     if not (math.isfinite(minutes) and minutes >= 0 and math.isfinite(dose) and dose >= 0):
@@ -179,6 +180,7 @@ def uptake(
     r1, r2 = relaxivity(maps.field_t)
     conc = torch.zeros_like(maps.t1_ms)
     chosen = with_nuclei(PERMEABILITY if permeability is None else permeability)
+    require_values(maps, chosen, "uptake: permeability")
     for name, (ktrans, ve, vp) in chosen.items():
         c = tissue_concentration(minutes, dose, ktrans, ve, vp)
         conc = torch.where(tissue_mask(maps, name), c, conc)

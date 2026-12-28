@@ -104,3 +104,41 @@ def test_cuda_matches_the_cpu():
     a, b = brain(), brain("cuda")
     torch.testing.assert_close(tf.ivim_adc(a, 300.0).adc, tf.ivim_adc(b, 300.0).adc.cpu())
     torch.testing.assert_close(tf.asl_pair(a)[1].pd, tf.asl_pair(b)[1].pd.cpu())
+
+
+def _no_value_calls():
+    from spectramr_io.first_pass import first_pass
+    from spectramr_io.perfusion_kinetics import asl_series
+    from spectramr_io.tissue_micro import uptake
+
+    return {
+        "uptake": lambda m: uptake(m, 5.0),
+        "ivim": lambda m: tf.ivim_adc(m, 200.0),
+        "asl_pair": tf.asl_pair,
+        "asl_series": asl_series,
+        "first_pass": lambda m: first_pass(m, [10.0]),
+    }
+
+
+@pytest.mark.parametrize("op", ["uptake", "ivim", "asl_pair", "asl_series", "first_pass"])
+def test_a_tissue_without_a_value_is_refused_by_name(op):
+    call = _no_value_calls()[op]
+    call(brain())  # its fluids and fat have none
+    liver = pt.render_patient(
+        pt.PatientSpec("abdomen", "healthy", 3), matrix=96, fov_mm=380.0, field_t=3.0
+    )
+    with pytest.raises(ValueError, match=rf"^{op}: .* no value for .*'liver'"):
+        call(liver)
+
+
+def test_a_stated_zero_is_a_value():
+    from spectramr_io.tissue_micro import uptake
+
+    maps = pt.render_patient(
+        pt.PatientSpec("abdomen", "healthy", 3), matrix=96, fov_mm=380.0, field_t=3.0
+    )
+    rows = dict.fromkeys(maps.label_names, (0.0, 1.0, 0.0)) | {"liver": (0.1, 0.3, 0.05)}
+    after = uptake(maps, 3.0, permeability=rows)
+    liver = maps.labels == maps.label_names.index("liver")
+    assert (after.t1_ms < maps.t1_ms)[liver].all()
+    assert torch.equal(after.t1_ms[~liver], maps.t1_ms[~liver])

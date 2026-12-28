@@ -1405,13 +1405,15 @@ The twins themselves stay scalar.
 
 `uptake(maps, minutes, dose)` shortens T1 and T2 by `r C_t` with the extended Tofts model and the
 biexponential plasma input of [44]. `PERMEABILITY` (Ktrans, v_e, v_p per tissue) and `RELAXIVITY`
-(gadoterate by field, of the order of [45], not re-read) are assumptions. Maps of a tumour rendered with
+(gadoterate by field, of the order of [45], not re-read) are assumptions. A tissue of the maps without a row is refused by name,
+so outside the brain give `permeability=`, with `(0, 1, 0)` for a tissue that takes up nothing. Maps of a tumour rendered with
 `contrast_agent` are refused.
 
 ## Perfusion (`tissue_flow`)
 
 Every value here is an **assumption** (`PERFUSION`, `CBF`, `D_STAR` = 10e-3 mm^2/s, blood T1,
-labelling efficiency, partition coefficient).
+labelling efficiency, partition coefficient). The tables hold the brain and its lesions. Any other perfused tissue is refused by
+name until you give it a value, 0 included; fluids, fat, cartilage, meniscus, blood outside its vessels and calcium count as 0 (`tissue_ops.UNPERFUSED`).
 
 * **IVIM** [46]: `S(b)/S(0) = (1 - f) exp(-b D) + f exp(-b D*)`. `ivim(maps)` returns the tissue and
   blood pools as a `Slab`, whose layers `scan` adds, so every b-value of a sequence is exact; apply it

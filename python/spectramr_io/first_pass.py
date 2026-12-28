@@ -21,11 +21,11 @@ import numpy as np
 from spectramr_io.tissue_flow import CBF, _per_tissue
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_micro import PERMEABILITY, relaxivity
-from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
+from spectramr_io.tissue_ops import NUCLEI, require_values, stack, tissue_mask, with_nuclei
 
 __all__ = ["ARRIVAL_S", "CBV", "RESIDUES", "Bolus", "FirstPass", "first_pass"]
 
-#: Blood volume in ml / 100 g; a tissue not listed has none. Assumptions.
+#: Blood volume in ml / 100 g. Assumptions.
 CBV = {
     "cortical_grey": 4.0,
     "deep_grey": 3.7,
@@ -168,6 +168,12 @@ def first_pass(
         {*(cbf or {}), *(cbv or {}), *(arrival_s or {})} - set(volume.label_names)
     ):
         raise ValueError(f"first_pass: {unknown} are no tissues of these maps")
+    # Blood in drawn vessels stays as it is.
+    for rows, what in ((flows, "cbf"), (volumes, "cbv")):
+        require_values(volume, rows, f"first_pass: {what}", but=("blood",))
+    if leakage:
+        still = (*(n for n in volume.label_names if n not in present), *NUCLEI)
+        require_values(volume, PERMEABILITY, "first_pass: leakage", but=still)
     mtt = {n: 60.0 * volumes[n] / flows[n] for n in present}
     fine = np.arange(0.0, float(times.max()) + 2 * _STEP, _STEP)
     # Of blood with the haematocrit of an artery, in vessels with that of capillaries.
