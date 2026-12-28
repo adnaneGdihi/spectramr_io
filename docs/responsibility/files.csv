@@ -2294,8 +2294,8 @@ python/spectramr_io/cleanup/gibbs.py,104,py,owner,R-CLEANUP-002,Subvoxel-shift u
 python/spectramr_io/cleanup/n4.py,171,py,owner,R-CLEANUP-001,Histogram sharpening and multi-level B-spline field fit
 python/spectramr_io/cleanup/susceptibility.py,243,py,owner,R-CLEANUP-004,Gauss-Newton B-spline field of a reversed pair and unwarping
 python/spectramr_io/coil_entries.py,141,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
-python/spectramr_io/compare_geometry.py,191,py,impl,R-TWIN-073,Places and edges of discs and the distortion that follows
-python/spectramr_io/compare_image.py,175,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
+python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges of discs and the distortion that follows
+python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
@@ -2471,7 +2471,7 @@ python/spectramr_io/spatial/__init__.py,58,py,glue,R-SPATIAL-001,The public name
 python/spectramr_io/spatial/brain.py,227,py,owner,R-SPATIAL-006,"BET's surface: first sphere, vertex moves and the filled mask"
 python/spectramr_io/spatial/deformable.py,206,py,owner,R-SPATIAL-004,"Demons and local-correlation displacement, its inverse, intensity matching and Jacobian"
 python/spectramr_io/spatial/grid.py,86,py,owner,R-SPATIAL-001,"Grid: size and index-to-LPS matrix, its spacing, centre and the kernels' 18 floats"
-python/spectramr_io/spatial/labels.py,139,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
+python/spectramr_io/spatial/labels.py,152,py,owner,R-SPATIAL-008,"Label transfer, fusion and per-label statistics"
 python/spectramr_io/spatial/local_correlation.py,41,py,impl,R-SPATIAL-004,Local correlation of two volumes and its slope
 python/spectramr_io/spatial/mask_tools.py,173,py,owner,R-SPATIAL-005,Mask operations in mm by exact distance and label propagation
 python/spectramr_io/spatial/matrices.py,73,py,impl,R-SPATIAL-001,"4x4 transforms: check, compose, invert, ITK text files"
@@ -2507,7 +2507,7 @@ python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behin
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
-python/spectramr_io/vial_phantom.py,118,py,impl,R-TWIN-070,"Discs of given T1, T2, density and ADC as tissue maps, and region labels"
+python/spectramr_io/vial_phantom.py,129,py,impl,R-TWIN-070,"Discs of given T1, T2, density and ADC as tissue maps, and region labels"
 python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
 python/spectramr_io/white_matter_course.py,84,py,impl,R-TWIN-015,The white-matter disease of age over the years

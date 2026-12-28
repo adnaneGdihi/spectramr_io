@@ -139,8 +139,8 @@ python/spectramr_io/cine_inflow.py,459,py,impl,R-TWIN-007,Fresh blood and muscle
 python/spectramr_io/cine_navigator.py,67,py,impl,R-TWIN-007,A gated scan that reads while the breath is out
 python/spectramr_io/cine_order.py,162,py,impl,R-TWIN-007,When each line of a cine is read
 python/spectramr_io/cine_pulses.py,75,py,impl,R-TWIN-007,When a cine has its pulses
-python/spectramr_io/compare_geometry.py,191,py,impl,R-TWIN-073,Places and edges of discs and the distortion that follows
-python/spectramr_io/compare_image.py,175,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
+python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges of discs and the distortion that follows
+python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
 python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
@@ -261,7 +261,7 @@ python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behin
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
-python/spectramr_io/vial_phantom.py,118,py,impl,R-TWIN-070,"Discs of given T1, T2, density and ADC as tissue maps, and region labels"
+python/spectramr_io/vial_phantom.py,129,py,impl,R-TWIN-070,"Discs of given T1, T2, density and ADC as tissue maps, and region labels"
 python/spectramr_io/volume_flow.py,549,py,impl,R-TWIN-016,Cells of blood moving through a slab and the excitations they have seen
 python/spectramr_io/wall_history.py,88,py,impl,R-TWIN-016,Way of blood through an artery whose wall moves
 python/spectramr_io/white_matter_course.py,84,py,impl,R-TWIN-015,The white-matter disease of age over the years

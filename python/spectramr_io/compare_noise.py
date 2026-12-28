@@ -72,7 +72,7 @@ def noise_figures(samples: Any, *, lags: int = 3) -> NoiseFigures:
     std = power.mean(1).sqrt()
     balance = (power[:, 0] / power[:, 1]).sqrt()
     cross = (parts[..., 0] * parts[..., 1]).mean(1) / power.prod(1).sqrt()
-    fourth = (parts**4).mean(1) / power.square() - 3.0
+    fourth = parts.square().square().mean(1) / power.square() - 3.0
     total = 2.0 * std.square()
     lag = [
         ((x[..., k:] * x[..., :-k].conj()).mean((1, 2)).abs() / total).mean()

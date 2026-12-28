@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import torch
 from _measured_helpers import FOV, N, replay, spin_echo
+from spectramr_io.scanner_fields import positions
 from spectramr_io.vial_phantom import Vial, disc_labels, vial_phantom
 
 DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
@@ -25,6 +26,16 @@ def test_labels_hold_the_area_and_place_of_a_disc():
     middle = N // 2 * 8 + 3.5  # the isocentre is the middle of pixel N // 2
     assert (y - middle) * FOV[0] / lab.shape[0] == pytest.approx(30.0, abs=1.0)
     assert (x - middle) * FOV[1] / lab.shape[1] == pytest.approx(-20.0, abs=1.0)
+
+
+def test_discs_over_and_beyond_the_edge_match_the_whole_grid():
+    centres, radii = [(0.0, 0.0), (-FOV[0] / 2, 3.0), (7.0, 2 * FOV[1])], [20.0, 15.0, 9.0]
+    lab = disc_labels(centres, radii, matrix=(N, N), fov_mm=FOV, oversample=3)
+    x, y, _ = positions((3 * N, 3 * N), (N, N), FOV)
+    whole = torch.zeros_like(lab)
+    for k, ((cy, cx), r) in enumerate(zip(centres, radii, strict=True), start=1):
+        whole[(y - cy) ** 2 + (x - cx) ** 2 <= r * r] = k
+    assert torch.equal(lab, whole) and set(lab.unique().tolist()) == {0, 1, 2}
 
 
 def test_a_later_vial_covers_an_earlier_one_and_the_maps_hold_its_values():

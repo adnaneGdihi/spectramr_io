@@ -10,9 +10,11 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Any
 
 from spectramr_io.quantiles import percentile
+from spectramr_io.spatial.labels import label_runs, run_median
 
 __all__ = [
     "PhaseFigures",
@@ -40,9 +42,13 @@ def region_medians(image: Any, labels: Any) -> dict[int, float]:
 
     if labels.shape != image.shape or not bool((labels > 0).any()):
         raise ValueError("region_medians: labels must have the image's shape and name a region")
-    size = image.abs().double()
-    ids = [int(v) for v in torch.unique(labels).tolist() if v]
-    return {k: float(percentile(size[labels == k], [50.0])[0]) for k in ids}
+    rows, x = label_runs(labels, image.abs())
+    ends = list(accumulate((n for _, n in rows), initial=0))
+    middles = torch.stack(
+        [run_median(x, start, n) for start, (_, n) in zip(ends, rows, strict=False)]
+    )
+    pairs = zip(rows, middles.tolist(), strict=True)
+    return {int(value): median for (value, _), median in pairs if value}
 
 
 def contrast_deviation(
@@ -120,10 +126,9 @@ def spectrum_bands(
     k = torch.fft.fft2(image.to(torch.complex128), norm="ortho")
     radius = _frequency(image, field_mm)
     top = min(ny / field_mm[0], nx / field_mm[1]) / 2.0
-    ring = (radius / top * bands).long().flatten()
-    inside = ring < bands
+    ring = (radius / top * bands).long().flatten().clamp_max(bands)  # the last holds the corners
     power = k.abs().square().flatten() - (2.0 if image.is_complex() else 1.0) * noise_std**2
-    total = torch.bincount(ring[inside], weights=power[inside], minlength=bands)
+    total = torch.bincount(ring, weights=power, minlength=bands + 1)[:bands]
     share = total / total[1:].sum()
     return [(i + 0.5) * top / bands for i in range(bands)], share.tolist()
 

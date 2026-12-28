@@ -203,6 +203,28 @@ def test_a_disc_is_found_to_a_fraction_of_a_pixel(device, levels):
     assert disc.edge_mm == pytest.approx(2.5631 * 0.8, rel=0.05)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("level", [0.0, 1.0])
+def test_nothing_is_found_in_an_image_without_a_disc(device, level):
+    image = torch.full((100, 100), level, device=device)
+    assert find_discs(image, [(0.0, 0.0), (20.0, 5.0)], 6.0, fov_mm=(100.0, 100.0)) == [None, None]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_place_at_the_edge_leaves_the_other_discs_alone(device):
+    # With noise, or a fit to a part of the pixels would be exact as well.
+    image = _disc(128, (0.3, 0.4), 8.0, 0.8, field=128.0, device=device)
+    image = image + 0.02 * _noise((128, 128), device=device).real
+    kw = {"fov_mm": (128.0, 128.0), "window_mm": 11.0}
+    (alone,) = find_discs(image, [(0.0, 0.0)], 8.0, **kw)
+    beside, _ = find_discs(image, [(0.0, 0.0), (62.0, 62.0)], 8.0, **kw)
+    assert alone is not None and beside is not None
+    assert alone.centre_mm == pytest.approx((0.3, 0.4), abs=0.1)
+    assert (*beside.centre_mm, beside.radius_mm) == pytest.approx(
+        (*alone.centre_mm, alone.radius_mm), abs=1e-6
+    )
+
+
 def test_find_discs_refuses_a_window_without_pixels():
     with pytest.raises(ValueError, match="12 pixels"):
         find_discs(torch.ones(10, 10), [(0.0, 0.0)], 3.0, fov_mm=(100.0, 100.0))

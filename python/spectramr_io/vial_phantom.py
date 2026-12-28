@@ -64,8 +64,19 @@ def disc_labels(
     x, y, _ = positions(cells, matrix, fov_mm, device=device)
     out = torch.zeros(cells, dtype=torch.uint8, device=device)
     for k, ((cy, cx), r) in enumerate(zip(centres_mm, radii, strict=True)):
-        out[(y - cy) ** 2 + (x - cx) ** 2 <= r * r] = k + 1
+        box = tuple(
+            _reach(c, r, f / n, m // 2 * oversample + (oversample - 1) / 2, n)
+            for c, f, n, m in zip((cy, cx), fov_mm, cells, matrix, strict=True)
+        )
+        inside = (y[box] - cy) ** 2 + (x[box] - cx) ** 2 <= r * r
+        out[box] = out[box].masked_fill(inside, k + 1)
     return out
+
+
+def _reach(centre: float, radius: float, cell: float, middle: float, n: int) -> slice:
+    """The cells along one axis that a disc can touch, on the grid of ``n`` whose isocentre is at ``middle``."""
+    low, high = ((centre + s * radius) / cell + middle for s in (-1.0, 1.0))
+    return slice(min(max(math.floor(low), 0), n), min(max(math.ceil(high) + 1, 0), n))
 
 
 def vial_phantom(
