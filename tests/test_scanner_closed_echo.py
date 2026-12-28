@@ -223,7 +223,6 @@ def test_a_second_scan_reads_the_sequence_once_and_is_the_first(monkeypatch):
 def test_what_the_closed_train_leaves_out_is_refused_by_name():
     seq, stack = written(), layers()
     for change, match in (
-        ({"errors": ScannerErrors(gradient_delay_us=(1.0, 0.0, 0.0))}, "gradient_delay_us"),
         ({"errors": ScannerErrors(slice_profile="bloch")}, "slice_profile"),
         ({"concomitant": True}, "concomitant"),
     ):

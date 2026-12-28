@@ -25,7 +25,6 @@ from spectramr_io.scanner_sequence import MAX_B_SPREAD, MAX_SURVIVAL, MAX_TRANSI
 from spectramr_io.tissue_maps import refuse_tensor
 
 __all__ = [
-    "check_scanner",
     "echo_amplitudes",
     "is_echo_train",
     "read_echo_train",
@@ -50,14 +49,6 @@ def _is_echo_train(seq: PulseqSequence) -> bool:
         if count > 1:
             return True
     return False
-
-
-def check_scanner(scanner: Any) -> None:
-    """Raise for what the closed form of a fast spin echo leaves out."""
-    wrong = [] if scanner.errors is None else scanner.errors.beyond_scan()
-    wrong += ["concomitant"] if scanner.concomitant else []
-    if wrong:
-        raise refuse(f"a fast spin echo takes no {', '.join(wrong)}; play_volume does")
 
 
 def read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict:
@@ -129,6 +120,7 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
     order = [r for s in taken for r in s["read"]]
     t_s = np.asarray(readouts[order[0]]["t_s"])
     lines, phases = [], []
+    counted = np.cumsum([p["excitation"] for p in pulses]) - 1
     for s in taken:
         q, exc = np.asarray(of(s["exc"], "q")), of(s["exc"], "phase_rad")
         for r in s["read"]:
@@ -172,6 +164,11 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
         "t_s": np.concatenate([np.asarray(readouts[r]["t_s"]) for r in order]),
         "dwell": float(readouts[order[0]]["dwell_s"]),
         "phase": np.asarray(phases),
+        # Of each line, its readout, its train and the excitation of that; the pulses of every train.
+        "readouts": np.asarray(order),
+        "shot": np.repeat(np.arange(len(taken)), etl),
+        "excitations": np.repeat(counted[[s["exc"] for s in taken]], etl),
+        "pulses": np.asarray([[s["exc"], *s["ref"]] for s in taken]),
         "first": next(i for i, s in enumerate(shots) if s["read"]),
         "b": max(b_echo),
         "b_echo": b_echo,

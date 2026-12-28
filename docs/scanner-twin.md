@@ -497,8 +497,8 @@ It assumes that no transverse magnetisation reaches the next excitation. A seque
 (the way for `scan`, which has no such argument), gives it the perfectly spoiled
 signal, which neither `play` nor a scanner produces. A transient above 1e-3 of the steady state
 (add dummies), preparation pulses (but the inversion of a fast spin echo), several readouts and
-non-Cartesian lines are refused by name. Errors, motion and concomitant fields of a fast spin echo
-are refused too.
+non-Cartesian lines are refused by name. What the closed form of a fast spin echo takes and refuses is under
+[Fast spin echo](#fast-spin-echo).
 
 | Against the engine | Difference (relative L2) |
 |---|---|
@@ -615,9 +615,12 @@ echoes 10 ms apart, T2 100 ms, uniform B1), the relative error of the k-space is
 | 90 degrees | 9e-2 | 2e-2 | 4e-4 | 2e-5 |
 
 `b0_hz`, `b1_scale`, `t2_prime_ms`, coils, `fat_suppression`, the digitiser, `lines` and a
-breathing or beating patient (`scan_moving_volume`) apply. Refused by name: rigid motion, gradient
-delays, eddy currents, gradient nonlinearity, a slab profile and concomitant fields, all of which
-`play_volume` serves. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
+breathing or beating patient (`scan_moving_volume`) apply. So do rigid motion from train to train, gradient delays and
+eddy currents (`scanner_echo_lines`): what a gradient error leaves between two refocusing pulses gives every pathway of a cell
+a phase of its own, and each shot is taken at its own steady state. Against `play_volume` (180 degrees, 4 echoes) the k-space
+is within 1e-3 for each of them and all three together, where leaving them out costs 0.09 to 0.35. Refused by name: gradient nonlinearity,
+a slab profile, concomitant fields, and motion within a train (the `physics=` option), all of which `play_volume` serves, and `eddy_cross`, `eddy_b0` and
+`field_drift`, which no scan serves for a train. `scan` of a 2-D train is not served; use `play` or `scan_volume` with one
 partition.
 
 The default view order of `sequence_library`'s train: lines are ranked by their distance from the centre of

@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `scan_volume` of a fast spin echo takes rigid motion between its trains, gradient delays and eddy currents (`scanner_echo_lines`), which it refused.
 - Fixed: the closed form of a fast spin echo gave the wrong sign to magnetisation that a refocusing pulse makes transverse and a later one stores again, so the
   signal before the next excitation was off. **`scan_volume` of a train changes where a refocusing pulse is not 180
   degrees, by its angle or by B1**: at a TR of a third of T1 by 2 % for 90 degrees, and by 4 to 14 % where B1 is 0.8. It is nearer to `play_volume` in each case; 180 degrees with an even B1 of 1
