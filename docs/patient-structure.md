@@ -1,0 +1,144 @@
+# Structure of a patient: fibres, details, metal, diseased vessels, your own labels
+
+Options of the [patient twin](patient-twin.md). Each is off by default, and a patient without it keeps its bits. All data is
+SIMULATED and supports no diagnostic claim. A number without a source is an assumption.
+
+## Crossing fibres, kurtosis and restriction (`tissue_fibres`)
+
+`fibre_pools(maps, Microstructure(...))` returns the pools of a voxel as a `Slab`, each with a diffusion
+tensor of its own in `maps.diffusion`. `scan` adds the signals of the layers, and a line with the b-tensor `B` loses
+`exp(-B : D)` in each, so every b-value, direction and encoding of a sequence is exact for these pools.
+
+```python
+micro = Microstructure(layout="anatomical", populations=3, seed=0)
+kspace = scan(sequence, fibre_pools(maps, micro), scanner).kspace
+truth = fibre_truth(maps, micro)     # directions, fractions, FA, MD, MK
+```
+
+* **Fibres.** One to three populations to a cell. In each, the water in axons moves along the fibre
+  alone, and the water between them with `d (1 - f)` across it, `f` the share of axons (`AXON_SHARE`). `d` is chosen so that
+  the mean diffusivity is the `adc` of the maps.
+* **Directions.** `layout="anatomical"` lays the corpus callosum (left to right, bending forwards and backwards), the
+  corticospinal tract (up and down) and association fibres (front to back) over the brain, each with a share
+  that varies smoothly. Next to a ventricle a direction loses its part into the wall. This is a drawing, not an
+  atlas or tractography. `layout="synthetic"` is a smooth random field, as `tissue_micro.diffusion_tensor` has.
+* **Kurtosis.** A tissue without fibres is two pools `D (1 +- sqrt(K / 3))` of equal size, whose kurtosis at b = 0 is `K`
+  (`KURTOSIS`).
+* **Restriction.** `axon_radius_um` and `cells={tissue: (share, radius_um)}` put water into cylinders and spheres
+  with walls that nothing passes, at the diffusivity that Gaussian phase gives for the pulse
+  timing `timing=(delta_ms, Delta_ms)` (`restricted_diffusion`). It holds for that timing only and where the phase is Gaussian: small
+  radii or weak gradients.
+* **`play`** takes no tensor and refuses these maps by name. `fibre_adc(maps, b_tensor, micro)` gives the apparent
+  diffusivity at one b-tensor for it, exact at that b-tensor alone.
+
+Not modelled: exchange between the pools, dispersion within a population, T1 and T2 that differ between them. Apply
+`fibre_pools` last: the operations on slices refuse its pools.
+
+## More of the head and the knee (`PatientSpec.details`)
+
+`PatientSpec("brain", "healthy", 3, details=("sinuses", "gyri"))` draws structures that the plain anatomy
+leaves out; `list_details()` lists them. The draws of everything else stay as they were.
+
+| Detail | Anatomy | What it adds |
+|---|---|---|
+| `sinuses` | brain | frontal, ethmoid, sphenoid and maxillary sinuses, ear canals, mastoid air, a face and a neck. A volume then reaches 100 mm from the reference slice instead of 60 |
+| `gyri` | brain | a second, finer set of folds in the cortex |
+| `hippocampus` | brain | two hippocampi with the temporal horns of the ventricles |
+| `ligaments` | knee | both cruciate ligaments in a notch between the condyles, the patellar and the quadriceps tendon. The reference slice is then the notch; the condyle is some slices away |
+| `patellar_cartilage` | knee | cartilage on the back of the patella |
+
+The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the sphenoid and the ear canals as in a
+head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
+There is no nasal septum, no eye and no jaw.
+
+## Diseases of shape
+
+| Pathology | Anatomy | Features | `severity` sets |
+|---|---|---|---|
+| `dementia` | brain | wide ventricles and sulci, thin cortex, small hippocampi (drawn with it) | all of them; at 0.8 the hippocampus has lost 24 percent |
+| `hypertrophic_cardiomyopathy` | heart | a thick wall, thickest at the septum, a small cavity that empties further | thickness |
+| `dilated_cardiomyopathy` | heart | a wide cavity with a thin wall that moves little | width and ejection |
+| `ligament_tear` | knee | the anterior cruciate ligament, `stage` `partial` or `complete` | the gap |
+| `meniscus_tear` | knee | a cleft of fluid, `stage` `horizontal` or `vertical` | its length |
+
+The first three change an organ as a whole: their `lesion` is empty, and the change is in `record`. Pixels for the two
+tears are at most 0.7 mm. All rates and sizes are assumptions, and so are the values of a ligament and a tear.
+Dementia here has one pattern, that of the temporal lobe; white-matter disease, and its course over time, are not drawn.
+
+## Aneurysm and plaque (`vessel_disease`)
+
+Both work on the nets of [`vessel_anatomy`](patient-twin.md#vessels-that-branch-and-join-vessel_net-net_volume-vessel_anatomy).
+
+```python
+net = with_aneurysm(willis_net(axes, seed=1), "communicating", seed=1)
+layers = paint_diseased_net(layers, "circle_of_willis", net)
+
+net = aortic_net(jets=(Jet("aorta", 0.6, length_mm=40.0),))
+layers = paint_diseased_net(layers, "aorta", net, plaques={"aorta": Plaque()}, replaces=("aorta",))
+```
+
+* **Aneurysm**: a ball open to the artery through a neck. Maximum diameter 6.29 +- 4.63 mm and neck 3.66 +- 1.37 mm
+  (446 people with an unruptured one, doi:10.3389/fsurg.2023.1148274); the means, or drawn with `seed`. `SITES` holds
+  the places on the circle of Willis (assumptions). The blood in it takes part in the flow of the net, which has no
+  inertia: it is slow in the sac, and there is no jet and no vortex. `lesion` marks the sac.
+* **Plaque**: what a stenosis (`Jet`) takes from the lumen of a net, and the share `outward` by which the wall has grown out:
+  fibrous tissue, a lipid core under a cap, calcium. The lumen stays round and central. Values are
+  assumptions at 3 T, used at every field. That lipid has a T2 below 42 ms at 3 T is the threshold in doi:10.1186/1532-429X-18-S1-W10.
+  No haemorrhage in the plaque and no ulcer.
+
+`record["vessel_diseases"]` holds sizes and volumes.
+
+## Metal implants (`implant_shapes`, `metal_implant`)
+
+```python
+device = implant("hip", (70.0, 0.0, 0.0), side=1, metal="titanium")
+got = with_implant(maps, device)                    # a slice or a tuple of slices
+scanner = replace(scanner, b0_spread_hz=got.b0_spread_hz)
+kspace = scan(sequence, got.maps, scanner).kspace
+```
+
+An `Implant` is a set of balls, rods and cups (`Ball`, `Rod`, `Cup`), or one of `IMPLANTS`: `hip`, `screw`,
+`aneurysm_clip`, `aneurysm_coil`, `dental_crown`. These have the size of such a device, not the drawing of a product.
+
+* **Susceptibility** (`METALS`): titanium 182 ppm, cobalt-chromium 900 ppm, tissue -9.05 ppm (doi:10.1002/mrm.70163). Others
+  report 1300 ppm for a cobalt-chromium-molybdenum alloy (Smith et al., Proc. ISMRM 2014, 1678). Stainless steel 6000 ppm and platinum 280 ppm are
+  assumptions; steel depends on its grade and on cold work.
+* **Inside** the metal there is no signal.
+* **Outside** the dipole field of `susceptibility_field`, computed on nested grids about the implant, is
+  added to `maps.b0_hz`. Against the closed forms of a ball and of a cylinder along and across the
+  field it is within 8 percent of the field at that distance from 3 mm off the surface on. The readout then shifts the image by itself, by `field / bandwidth
+  per pixel`, with its pile-up and voids.
+* **Within a voxel** `b0_spread_hz` takes signal from gradient echoes. The loss assumes a field that is linear across the voxel.
+* **RF shielding**: `rf_shielding=(share, reach_mm)` lowers `b1_scale` near the metal by one falling exponential. An
+  assumption and off by default. Metal also shields and focuses along its length, which this does not show.
+
+**Not modelled: distortion across the slice.** A slice-selective pulse excites tissue whose field is off by a kHz elsewhere, or not at
+all. The twin excites every cell of the slice whatever its field, so slices neither bend nor split, and view-angle tilting, SEMAC and
+MAVRIC have nothing to correct. Heating, forces and currents are not modelled either: nothing here says that an implant is safe in a scanner.
+
+Cost: one FFT pair of 128^3 per nested grid, 2 to 5 of them, for any number of slices.
+
+## Your own labelled head (`labelled_head`)
+
+**This library ships no atlas and downloads none.** `patient_from_labels` takes a label volume that you have:
+
+```python
+layers = patient_from_labels(labels, {0: "background", 1: "csf", 2: "cortical_grey", 3: "white_matter", 7: "gas"},
+                             spacing_mm=(1.0, 1.0, 1.0), axes="RAS", field_t=3.0)
+layers = carry_b0(layers, maps_b0(layers))
+```
+
+You supply:
+
+* an integer tensor of three axes, and the voxel size along each;
+* `axes`, the side towards which each index runs (`"RAS"` for a volume in that NIfTI orientation; the axes must be along the body, resample an
+  oblique volume first);
+* a name from the twin's labels for every integer in it, `background` for the air outside and `gas` for air inside. Without skull, scalp and
+  sinuses the field of `maps_b0` lacks them;
+* the right to use it. **The licence of an atlas and the consent for a scan are yours to check**, and so is what must be cited with them.
+
+The result is what `render_volume` returns, so scans, lesions, courses, uptake, perfusion, fibres and vessels take
+it. T1, T2, PD and ADC are the table's for each tissue, or yours through `values`; there is no variation between people or
+within a tissue, and the edges are as hard as the labels. `insert_lesion` and the others see the brain centred in the image.
+`maps_b0` is `volume_b0` for maps without a `PatientSpec`; it also serves any stack of slices. The first and the last slice go on
+beyond the volume, so let it reach into the air above the head.

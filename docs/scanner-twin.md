@@ -39,7 +39,8 @@ Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modell
 Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
 refuses them by name. Not modelled by either:
-perfusion, anisotropic diffusion, flow, coil coupling. Magnetisation transfer and exchange are in the
+perfusion, flow, coil coupling. `scan` takes [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
+in `maps.diffusion`, `play` refuses them. Magnetisation transfer and exchange are in the
 saturation scans alone ([saturation-twin.md](saturation-twin.md)).
 
 ## Thick slices
@@ -103,7 +104,8 @@ Limits:
   electromagnetic solver there, or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: perfusion, anisotropic diffusion, coil coupling. Magnetisation transfer and exchange
+* Not modelled: perfusion, anisotropic diffusion (refused by name; `fibre_adc` gives the map at one b-tensor), coil coupling,
+  distortion across the slice next to [metal](patient-structure.md#metal-implants-implant_shapes-metal_implant). Magnetisation transfer and exchange
   are in [saturation-twin.md](saturation-twin.md), not in the pulses of a sequence. Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s

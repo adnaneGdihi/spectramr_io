@@ -51,7 +51,7 @@ assumptions.
   `record["head_height_scale"]` holds the draw.
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
   per surface (1.4 to 2.2 mm), meniscal horns, joint fluid, fat, muscle. The patella carries no
-  cartilage and no tendon or ligament is drawn. No knee ADC is sourced: `adc_known` is false
+  cartilage and no tendon or ligament is drawn unless [asked for](patient-structure.md#more-of-the-head-and-the-knee-patientspecdetails). No knee ADC is sourced: `adc_known` is false
   unless `knee_adc` asks for the assumed values.
 
 * **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
@@ -79,6 +79,9 @@ and that of muscle, an assumption, for the rest.
 | `fatty_liver` | abdomen | fat in the whole liver, with the T1, T2 and chemical shift of fat; a `Slab` of water and fat, which `scan` adds. No volume | fat fraction, 5 to 35 percent |
 | `cancer` [49] | prostate | one ball in the peripheral zone: low T1, T2 and ADC | diameter, 8 to 20 mm |
 
+Dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
+[patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque.
+
 `severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
 0 to 9) and `territory` act on stroke only. `hours` without `stage` is refused when the seed draws
 another stage than acute, so give `stage="acute"` with it. A slice that misses the lesion has an
@@ -86,7 +89,7 @@ empty mask.
 
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
 anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
-strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
+strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` and the tears of the knee, or above 2 mm for
 `multiple_sclerosis`, 3.2 mm for `cancer` or 3.6 mm for `infarct`.
 
 ## Several diseases in one patient
@@ -940,7 +943,7 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 ## Gas (`patient_susceptibility`)
 
 `patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
-in stomach, colon and rectum and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
+in stomach, colon and rectum, the sinuses and ears of a head that [has them](patient-structure.md#more-of-the-head-and-the-knee-patientspecdetails), and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
 coarse stack (5 mm), with a polynomial shim in the slice. Tissue is -9.4 ppm relative to air and lung
 -2.4 ppm (assumptions).
 
@@ -1166,7 +1169,7 @@ cylinder. A coarse slice spacing makes the z direction coarse too.
 `diffusion_tensor(maps, seed)` gives a `(ny, nx, 3, 3)` tensor in the Pulseq axes with trace
 `3 adc`: eigenvalues `adc (1 + 2k, 1 - k, 1 - k)` with `k` per tissue (`ANISOTROPY`, assumptions; white
 matter 0.5, a fractional anisotropy of 0.71). The principal direction is a SYNTHETIC field that varies
-smoothly; it is not anatomy. `adc_along(tensor, b_tensor)` is `tr(B D) / tr(B)`, the map to put in
+smoothly; it is not anatomy ([crossing fibres and an anatomical layout](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)). `adc_along(tensor, b_tensor)` is `tr(B D) / tr(B)`, the map to put in
 `adc` before a scan with that b-tensor. Its mean over three orthogonal directions is the scalar ADC.
 The twins themselves stay scalar.
 
@@ -1198,7 +1201,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain; 100 with `sinuses`), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
@@ -1225,11 +1228,13 @@ brightness at b = 1000 is T2 shine-through.
 
 ## Simplifications
 
-* The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
+* The rendered ADC is a scalar; anisotropy, crossing fibres and kurtosis exist only through `tissue_micro` and
+  [`tissue_fibres`](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres), perfusion only through
   `tissue_flow`. Blood flows only through `blood_flow` (one velocity) and `patient_motion.blood_outflow`.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
-* Enhancement exists only as a change of T1. No haemorrhage or calcium.
+* Enhancement exists only as a change of T1. No haemorrhage; calcium only in a plaque.
+* A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
 * Maps are point samples of the object grid; there is no slice profile.
 
 ## Values
