@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
+  A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
 - Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
   wheels were not affected. CI checks that version now.
 
