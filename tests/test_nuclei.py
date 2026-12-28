@@ -130,7 +130,7 @@ def test_two_pools_decay_as_two_exponentials(device):
                                 adc=maps.adc * 0, r2_prime=None), SCANNER, **PLAY).signal[0]  # fmt: skip
         assert seen.t2_fast_ms is not None
         decay = 0.6 * math.exp(-te / seen.t2_fast_ms) + 0.4 * math.exp(-te / seen.t2_ms)
-        level = seen.mm / na.WATER_PROTONS_MM * SODIUM.strength
+        level = seen.mm / nuclei.WATER_PROTONS_MM * SODIUM.strength
         i = int(one.abs().argmax())
         assert float(got[i].abs() / one[i].abs()) == pytest.approx(
             decay * level * math.exp(te / seen.t1_ms), rel=0.005

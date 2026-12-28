@@ -12,13 +12,12 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from spectramr_io import _native, dispatch
-from spectramr_io.nuclei import PROTON, Nucleus
+from spectramr_io.nuclei import PROTON, WATER_PROTONS_MM, Nucleus
 from spectramr_io.scanner_fields import positions
 from spectramr_io.scanner_twin import ScannerCondition, object_coils
-from spectramr_io.sodium import WATER_PROTONS_MM
 from spectramr_io.tissue_maps import Slab, TissueMaps, fat_cells
 
-__all__ = ["Decays", "Pool", "Readout", "acquire"]
+__all__ = ["Decays", "Pool", "Readout", "acquire", "cell_positions", "layers_of"]
 
 
 class Pool(NamedTuple):
@@ -89,24 +88,27 @@ class Decays(NamedTuple):
     record: dict
 
 
-def _checked(maps: Any, scanner: ScannerCondition, sequence: Readout) -> tuple[TissueMaps, ...]:
-    layers = (
-        maps.layers
-        if isinstance(maps, Slab)
-        else (maps,)
-        if isinstance(maps, TissueMaps)
-        else tuple(maps)
-    )
+def layers_of(maps: Any) -> tuple[TissueMaps, ...]:
+    """The slices of a slice, a Slab or a sequence of slices."""
+    layers = maps.layers if isinstance(maps, Slab) else maps
+    layers = (layers,) if isinstance(layers, TissueMaps) else tuple(layers)
     if not layers or not all(isinstance(m, TissueMaps) and not isinstance(m, Slab) for m in layers):
         raise ValueError(
             "spectroscopy: needs the TissueMaps of a slice, a Slab or a sequence of slices"
         )
-    if any(
-        "pools" in m.record or "nucleus" in m.record
-        for m in (maps, *layers)
-        if isinstance(m, TissueMaps)
-    ):
+    whole = [maps] if isinstance(maps, TissueMaps) else []
+    if any(key in m.record for m in (*whole, *layers) for key in ("pools", "nucleus")):
         raise ValueError("spectroscopy: these maps hold pools of a slice, not the slice")
+    return layers
+
+
+def cell_positions(maps: TissueMaps) -> Any:
+    """``(3, h, w)`` mm of the cells of a slice."""
+    (h, w), os = maps.pd.shape, maps.oversample
+    return positions((h, w), (h // os, w // os), maps.fov_mm, device=maps.pd.device)
+
+
+def _checked(layers: tuple[TissueMaps, ...], scanner: ScannerCondition, sequence: Readout) -> None:
     first = layers[0]
     for m in layers:
         if (m.pd.shape, m.fov_mm, m.label_names) != (
@@ -128,7 +130,6 @@ def _checked(maps: Any, scanner: ScannerCondition, sequence: Readout) -> tuple[T
         raise TypeError(
             f"spectroscopy: sequence must be a Press or PulseAcquire, got {type(sequence).__name__}"
         )
-    return layers
 
 
 def _sums(weight: Any, hz: Any, encode: Any, coils: Any, t: Any) -> Any:
@@ -168,21 +169,21 @@ class _Cells:
     ) -> None:
         import torch
 
-        self.layers, self.first, n = layers, layers[0], len(layers)
+        self.first, n = layers[0], len(layers)
         shape, os, device = self.first.pd.shape, self.first.oversample, self.first.pd.device
         matrix = (shape[0] // os, shape[1] // os)
         b0 = torch.as_tensor(scanner.b0_hz, device=device).double().expand(shape)
         fields = [b0 if m.b0_hz is None else b0 + m.b0_hz for m in layers]
         self.hz = torch.stack(fields).flatten() * sequence.nucleus.ratio
-        self.where = positions(shape, matrix, self.first.fov_mm, device=device)
+        self.where = cell_positions(self.first)
         self.coils = object_coils(scanner, self.first, matrix).flatten(1).repeat(1, n)
         b1 = torch.as_tensor(scanner.b1_scale, device=device).float().expand(shape)
         self.weight = sequence.flip(b1).flatten().repeat(n)
-
-    def of(self, name: str) -> Any:
-        import torch
-
-        return torch.stack([getattr(m, name) for m in self.layers]).flatten()
+        self.t1_ms, self.t2_ms, self.pd, self.ppm, self.labels = (
+            torch.stack([getattr(m, name) for m in layers]).flatten()
+            for name in ("t1_ms", "t2_ms", "pd", "ppm", "labels")
+        )
+        self.fat = fat_cells(self)
 
 
 def acquire(
@@ -193,15 +194,13 @@ def acquire(
     cells ``(3, h, w)`` mm; it adds to 1 over a uniform object. ``volume_mm3`` is the volume that counts 1."""
     import torch
 
-    layers = _checked(maps, scanner, sequence)
-    cells, nucleus, names = (
-        _Cells(layers, scanner, sequence),
-        sequence.nucleus,
-        layers[0].label_names,
-    )
+    layers = layers_of(maps)
+    _checked(layers, scanner, sequence)
+    cells = _Cells(layers, scanner, sequence)
+    nucleus, names = sequence.nucleus, layers[0].label_names
     if lost := sorted(set(concentrations or {}) - set(names)):
         raise ValueError(f"spectroscopy: no tissue {lost}; the maps know {list(names)}")
-    pd, labels = cells.of("pd"), cells.of("labels")
+    pd, labels = cells.pd, cells.labels
     t = (
         torch.arange(sequence.samples, dtype=torch.float64, device=pd.device)
         / sequence.bandwidth_hz
@@ -255,9 +254,8 @@ def _add_water_and_fat(
     """The cells' own water, suppressed, and their fat, which is not. The decay after the echo is that of their mean T2."""
     import torch
 
-    t1, t2, amount, ppm = (cells.of(n)[at] for n in ("t1_ms", "t2_ms", "pd", "ppm"))
-    fat = torch.cat([fat_cells(m).flatten() for m in cells.layers])[at]
-    share = torch.where(fat, 1.0, float(sequence.water_residual))
+    t1, t2, amount, ppm = (x[at] for x in (cells.t1_ms, cells.t2_ms, cells.pd, cells.ppm))
+    share = torch.where(cells.fat[at], 1.0, float(sequence.water_residual))
     if not bool((share > 0).any()):
         return
     level = amount * sequence.left(t1) * torch.exp(-sequence.te_ms / t2) * share

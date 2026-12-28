@@ -17,8 +17,8 @@ from spectramr_io import gpu
 from spectramr_io import metabolites as met
 from spectramr_io import patient_twin as pt
 from spectramr_io import spectroscopy as sp
+from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
-from spectramr_io.sodium import WATER_PROTONS_MM
 from spectramr_io.spin_systems import SPINS, press_lines
 from spectramr_io.tissue_maps import slab
 

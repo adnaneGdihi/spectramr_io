@@ -24,8 +24,16 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.metabolites import tissue_metabolites
+from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
-from spectramr_io.spectroscopy_engine import Decays, Pool, Readout, acquire
+from spectramr_io.spectroscopy_engine import (
+    Decays,
+    Pool,
+    Readout,
+    acquire,
+    cell_positions,
+    layers_of,
+)
 from spectramr_io.spin_systems import SPINS, WATER_PPM, press_lines
 from spectramr_io.tissue_maps import Slab, TissueMaps, whole_thickness
 
@@ -123,14 +131,10 @@ class Spectra:
 
 def _grid(maps: Any) -> tuple[TissueMaps, float]:
     """The first slice, and how thick all of them are together."""
-    if isinstance(maps, TissueMaps):
-        first = maps.layers[0] if isinstance(maps, Slab) else maps
-        return first, whole_thickness(maps, "spectroscopy") if isinstance(
-            maps, Slab
-        ) else maps.slice_mm
-    if not isinstance(maps, (tuple, list)) or not maps:
-        raise TypeError("spectroscopy: needs TissueMaps, a Slab or a sequence of slices")
-    return maps[0], sum(m.slice_mm for m in maps)
+    layers = layers_of(maps)
+    if isinstance(maps, Slab):
+        return layers[0], whole_thickness(maps, "spectroscopy")
+    return layers[0], sum(float(m.slice_mm) for m in layers)
 
 
 def _spectra(d: Decays, sequence: Readout, signal: Any, truth: dict[str, Any]) -> Spectra:
@@ -165,19 +169,9 @@ def single_voxel(
 
     d = acquire(maps, scanner, sequence, box, size_mm[0] * size_mm[1] * thick,
                 noise_seed=noise_seed, concentrations=concentrations)  # fmt: skip
-    from spectramr_io.scanner_fields import positions
-
-    os = first.oversample
-    matrix = (first.pd.shape[0] // os, first.pd.shape[1] // os)
-    share = box(positions(first.pd.shape, matrix, first.fov_mm, device=first.pd.device))[
-        ..., 0
-    ].real
-    return _spectra(
-        d,
-        sequence,
-        d.signal[:, 0],
-        {k: float((v.mean(0) * share).sum()) for k, v in d.held.items()},
-    )
+    share = box(cell_positions(first))[..., 0].real
+    truth = {k: float((v.mean(0) * share).sum()) for k, v in d.held.items()}
+    return _spectra(d, sequence, d.signal[:, 0], truth)
 
 
 def spectroscopic_image(
@@ -231,8 +225,6 @@ def basis(names: tuple[str, ...], sequence: Press, field_t: float, *, width_hz: 
     ``basis`` of the solvers ``quest`` and ``spectrum_basis_fit``. Their amounts are then in mM times what T1 and T2 left."""
     if unknown := sorted(set(names) - set(SPINS)):
         raise ValueError(f"spectroscopy: unknown metabolites {unknown}; known: {sorted(SPINS)}")
-    from spectramr_io.sodium import WATER_PROTONS_MM
-
     t = np.arange(sequence.samples) / sequence.bandwidth_hz
     f0 = sequence.nucleus.gamma_mhz_t * float(field_t)
     out = np.zeros((len(names), len(t)), complex)

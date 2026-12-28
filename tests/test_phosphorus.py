@@ -10,8 +10,8 @@ torch = pytest.importorskip("torch")
 
 from spectramr_io import phosphorus as ph
 from spectramr_io import spectroscopy as sp
+from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
-from spectramr_io.sodium import WATER_PROTONS_MM
 from test_spectroscopy import BOX, DEVICES, uniform
 
 SCANNER = ScannerCondition(7.0, 1, coil_seed=None)

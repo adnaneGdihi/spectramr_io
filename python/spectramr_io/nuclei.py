@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 __all__ = [
-    "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "Nucleus",
+    "GAMMA_CODATA_HZ_T", "GAMMA_HZ_PER_T", "GAMMA_MHZ_T", "NUCLEI", "PHOSPHORUS", "PROTON", "SODIUM", "WATER_PROTONS_MM", "Nucleus",
 ]  # fmt: skip
 
 #: Protons, MHz/T, as the scan engines take it (``kernels::GAMMA_MHZ_T`` of the crate).
@@ -29,6 +29,8 @@ GAMMA_MHZ_T = 42.577
 GAMMA_HZ_PER_T = 42.576e6
 #: Protons, Hz/T, for fields made from susceptibility.
 GAMMA_CODATA_HZ_T = 42.577478518e6
+#: Protons in a litre of water at 37 C, mmol: twice 55.1 mol, rounded. Derived from its density.
+WATER_PROTONS_MM = 110_000.0
 
 
 @dataclass(frozen=True)

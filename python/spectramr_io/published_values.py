@@ -124,12 +124,12 @@ PERMEABILITY: dict[str, tuple[float, float, float]] = _merged("PERMEABILITY", ti
 ANISOTROPY: dict[str, float] = _merged("ANISOTROPY", tissue_micro.ANISOTROPY)
 
 
-def _default(p: Published) -> float:
+def _default(p: Published, table: list[dict]) -> float:
     """What the twin holds; the middle of the range where a lesion draws from one."""
     want = (f"{p.quantity}_ratio", f"{p.quantity}_ratio_low", f"{p.quantity}_ratio_high")
     names = (p.quantity,) if p.host is None else want
     held = [
-        float(r["value"]) for r in tissue_table()
+        float(r["value"]) for r in table
         if r["name"] == (p.row or p.tissue) and r["quantity"] in names and r["field_t"] == FIELD_T
     ]  # fmt: skip
     # The table counts ADC in 1e-3 mm^2/s.
@@ -155,7 +155,7 @@ def with_published(maps: Any) -> Any:
             f"with_published: the values are those of {FIELD_T:g} T, not {volume.field_t:g} T"
         )
     fields = {n: getattr(volume, n) for n in MAP_NAMES}
-    note, factors = [], {}
+    note, factors, table = [], {}, tissue_table()
     # Tissues before lesions, which take the factor of their host along.
     for p in sorted(TISSUE, key=lambda p: p.host is not None):
         at = tissue_mask(volume, p.tissue)
@@ -163,11 +163,10 @@ def with_published(maps: Any) -> Any:
             continue
         if p.quantity == "adc" and not volume.adc_known:
             continue
-        factors[p.tissue, p.quantity] = p.value / _default(p)
+        factor = factors[p.tissue, p.quantity] = p.value / _default(p, table)
         note.append(asdict(p))
-    for (tissue, quantity), factor in factors.items():
-        name = _FIELDS[quantity]
-        fields[name] = torch.where(tissue_mask(volume, tissue), fields[name] * factor, fields[name])
+        name = _FIELDS[p.quantity]
+        fields[name] = torch.where(at, fields[name] * factor, fields[name])
     if ("liver", "adc") in factors:
         lesion = tissue_mask(volume, "liver_lesion")
         fields["adc"] = torch.where(lesion, fields["adc"] * factors["liver", "adc"], fields["adc"])

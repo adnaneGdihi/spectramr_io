@@ -21,21 +21,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
-from spectramr_io.nuclei import SODIUM
+from spectramr_io.nuclei import SODIUM, WATER_PROTONS_MM
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
 __all__ = [
     "EMPTY",
     "FAST_SHARE",
     "VALUES",
-    "WATER_PROTONS_MM",
     "Sodium",
     "acquire_sodium",
     "sodium_pools",
 ]
 
-#: Protons in a litre of water at 37 C: twice 55.1 mol, rounded. Derived from its density.
-WATER_PROTONS_MM = 110_000.0
 #: Share of the signal that decays with the short T2 where there are two.
 FAST_SHARE = 0.6
 #: Tissues without sodium that an echo sees. ASSUMPTION: fat holds 17 mM (10.1002/jmri.20322), left out here.
