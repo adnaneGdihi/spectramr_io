@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from spectramr_io.sequence_blocks import Writer, flip_angle, raster, until
-from spectramr_io.sequence_library import _family
-from spectramr_io.sequence_parts import balanced_train, spoiled_line, whole
+from spectramr_io.sequence_blocks import Writer, until
+from spectramr_io.sequence_options import flip_angle, raster, whole
+from spectramr_io.sequence_parts import balanced_train, inverted, spoiled_line
+from spectramr_io.sequence_registry import family
 
 __all__ = ["molli_inversion_times"]
 
@@ -18,11 +19,10 @@ __all__ = ["molli_inversion_times"]
 def _inverted(w: Writer, centre: int, ti_ms: float) -> None:
     """An inversion of everything whose centre lies ``ti_ms`` before the time ``centre``."""
     until(w, centre, -raster("ti_ms", ti_ms) - w.after_pulse, "trigger_delay_ms")
-    w.pulse(180.0, 0.0, "i", select=False)
-    w.spoiler(2, 2000)
+    inverted(w, 2)
 
 
-@_family(lines=True)
+@family(lines=True)
 def _late_gadolinium(
     w: Writer, *, rr_ms: float, trigger_delay_ms: float, ti_ms: float, segments: int,
     echo_spacing_ms: float, te_ms: float, flip_deg: float, beats: int = 2,
@@ -42,7 +42,7 @@ def _late_gadolinium(
     if reference_flip_deg is not None:
         flips.append(flip_angle("reference_flip_deg", reference_flip_deg, 90.0))
     shots = len(w.rows) // segments
-    before, pulses = w.rows.index(w.g.matrix[0] // 2) // shots, 0
+    before, pulses = w.centre // shots, 0
     for shot in range(-whole("dummies", dummies, 0), shots):
         start = w.time
         _inverted(w, start + delay, ti_ms)
@@ -67,7 +67,7 @@ def molli_inversion_times(
     ]
 
 
-@_family(lines=True)
+@family(lines=True)
 def _molli(
     w: Writer, *, rr_ms: float, trigger_delay_ms: float, tr_ms: float, flip_deg: float = 35.0,
     scheme: Sequence[Sequence[int]] = ((5, 3), (3, 0)), ti_ms: Sequence[float] = (100.0, 180.0),
@@ -89,7 +89,7 @@ def _molli(
     flip, tr = flip_angle("flip_deg", flip_deg), raster("tr_ms", tr_ms)
     lead = whole("catalysts", catalysts, 0)
     # From the start of a train to the centre of the pulse that reads the centre of k-space.
-    middle = tr // 2 + (lead + w.rows.index(w.g.matrix[0] // 2)) * tr + w.after_pulse
+    middle = tr // 2 + (lead + w.centre) * tr + w.after_pulse
     beat = image = 0
     for (images, rest), ti in zip(scheme, ti_ms, strict=True):
         _inverted(w, beat * rr + delay, ti)

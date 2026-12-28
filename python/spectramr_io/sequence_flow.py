@@ -27,8 +27,10 @@ import numpy as np
 
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.pulseq import read_pulseq
-from spectramr_io.sequence_blocks import RASTER, Geometry, Writer, up
-from spectramr_io.sequence_library import _family, _gradient_echo
+from spectramr_io.sequence_blocks import Geometry, Writer
+from spectramr_io.sequence_cartesian import gradient_echo
+from spectramr_io.sequence_options import RASTER, up
+from spectramr_io.sequence_registry import family
 
 __all__: list[str] = []
 
@@ -50,7 +52,7 @@ def _played(g: Geometry, lobe_us: int, timing: dict) -> np.ndarray:
     w = Writer(replace(g, matrix=(2, g.matrix[1]), partial_fourier=1.0, acceleration=1, acs_lines=0))
     w.after_excitation = lambda: w.wait(2 * lobe_us, "venc_cm_s")
     # Of two lines, and of two partitions, the second is the centre.
-    _gradient_echo(w, dummies=0, **timing)
+    gradient_echo(w, dummies=0, **timing)
     return echo_moments(read_pulseq(w.text("trial").encode()), 3.0)[0][-1]
 
 
@@ -104,7 +106,7 @@ def _lobes(g: Geometry, venc: float, axis: int, state: str, reference: str, timi
     return us, areas
 
 
-@_family(lines=True)
+@family(lines=True)
 def _phase_contrast(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, venc_cm_s: float,
     venc_axis: str = "z", venc_state: str = "encoded", venc_reference: str = "compensated",
@@ -142,4 +144,4 @@ def _phase_contrast(
             w.move(us, "venc_cm_s", x=x, y=y, z=z)
 
     w.after_excitation = lobes
-    _gradient_echo(w, dummies=dummies, partitions=partitions, **timing)
+    gradient_echo(w, dummies=dummies, partitions=partitions, **timing)

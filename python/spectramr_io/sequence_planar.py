@@ -5,28 +5,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from spectramr_io.sequence_blocks import Writer, dummy_count, raster, until
+from spectramr_io.sequence_blocks import Writer, until
+from spectramr_io.sequence_options import dummy_count, raster
 
 __all__ = [
-    "RAMP_US", "echo_time", "gradient_planar", "planar_lead", "planar_train", "refocused_planar", "repeated",
+    "RAMP_US", "gradient_planar", "planar_lead", "planar_train", "refocused_planar", "repeated",
 ]  # fmt: skip
 
 _BLIP_US = 300
 RAMP_US = 1500
 
 
-def _centre(w: Writer) -> int:
-    """The echo of the train that reads ky = 0."""
-    if w.g.acs_lines:
-        raise ValueError(
-            "acs_lines: an echo-planar train has steps of one size; read them in a file of their own"
-        )
-    return w.rows.index(w.g.matrix[0] // 2)
-
-
 def planar_lead(w: Writer) -> float:
     """us from the start of the train to the centre of k-space."""
-    return _centre(w) * (w.read_us + _BLIP_US) + w.to_echo
+    return w.centre * (w.read_us + _BLIP_US) + w.to_echo
 
 
 def planar_train(
@@ -72,13 +64,6 @@ def refocused_planar(
     w.move(RAMP_US, "te_ms", z=w.crush + (kz[0] if kz else 0.0))
     lobe()
     planar_train(w, middle + te, sampled=sampled, kz=kz, still_mm=still_mm)
-
-
-def echo_time(te_ms: float, *, refocused: bool) -> int:
-    te = raster("te_ms", te_ms)
-    if refocused and te % 20:
-        raise ValueError(f"te_ms must be a multiple of 0.02 ms, got {te_ms}")
-    return te
 
 
 def repeated(

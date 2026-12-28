@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
 
-from spectramr_io.nuclei import GAMMA_HZ_PER_T
-from spectramr_io.sequence_blocks import _FIRST_SHAPE, RASTER, Writer, up
+from spectramr_io.sequence_blocks import Writer, slot_of
+from spectramr_io.sequence_options import RASTER, up
 
 __all__ = ["block", "hann", "hard_pulse", "pulse_row"]
 
@@ -28,14 +28,9 @@ def _wave(w: Writer, us: int, axis: str, points: Points | None) -> int:
     for (t0, g0), (t1, g1) in pairwise(points):
         if t1 <= t0 or abs(g1 - g0) > w.slew * (t1 - t0) * (1 + 1e-9):
             raise ValueError(f"a gradient on {axis} exceeds max_slew_t_m_s {w.g.max_slew_t_m_s:g}")
-    peak = max(abs(g) for _, g in points)
-    if peak > w.grad * (1 + 1e-9):
-        raise ValueError(
-            f"a gradient of {peak / GAMMA_HZ_PER_T * 1e3:.1f} mT/m on {axis} exceeds max_grad_mt_m "
-            f"{w.g.max_grad_mt_m:g}"
-        )
-    shape = w._id(w._shapes, tuple(float(g / peak) for _, g in points)) + _FIRST_SHAPE
-    at = w._id(w._shapes, tuple(t // RASTER for t in times)) + _FIRST_SHAPE
+    peak = w._limited(axis, max(abs(g) for _, g in points))
+    shape = w.shape(float(g / peak) for _, g in points)
+    at = w.shape(t // RASTER for t in times)
     row = f"{float(peak)!r} {float(points[0][1])!r} {float(points[-1][1])!r} {shape} {at} 0"
     return w._id(w._grads, ("GRADIENTS", row))
 
@@ -45,18 +40,12 @@ def pulse_row(
     centre_us: float | None = None, hz: float = 0.0,
 ) -> int:  # fmt: skip
     """The id of a pulse of one sample per us, whose one rotation stands at ``centre_us`` (its middle).
-    ``phase_deg`` is that at the start of the pulse."""
-    import numpy as np
-
-    size = np.abs(rf_hz)
-    peak = float(size.max())
-    if not (math.isfinite(peak) and peak > 0):
-        raise ValueError("a pulse needs finite samples that are not all 0")
-    turns = np.angle(rf_hz) / (2 * np.pi) % 1.0
-    ids = [w._id(w._shapes, tuple(s.tolist())) + _FIRST_SHAPE for s in (size / peak, turns)]
-    centre = len(size) / 2 if centre_us is None else centre_us
+    ``phase_deg`` is that at the start of the pulse. The samples are read once: do not write to them afterwards."""
+    peak, shape, turns = w.samples(rf_hz)
+    slot_of(use)
+    centre = len(rf_hz) / 2 if centre_us is None else centre_us
     row = (
-        f"{peak!r} {ids[0]} {ids[1]} 0 {centre!r} {delay_us} 0 0 {float(hz)!r} "
+        f"{peak!r} {shape} {turns} 0 {centre!r} {delay_us} 0 0 {float(hz)!r} "
         f"{math.radians(phase_deg % 360)!r} {use}"
     )
     return w._id(w._rf, row)

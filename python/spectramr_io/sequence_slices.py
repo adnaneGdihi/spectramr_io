@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from spectramr_io.sequence_blocks import Writer, raster
-from spectramr_io.sequence_sampling import caipi_steps, whole
+from spectramr_io.sequence_blocks import Writer
+from spectramr_io.sequence_options import choice, raster, whole
+from spectramr_io.sequence_sampling import caipi_steps
 
 __all__ = [
     "SLICE_ORDERS", "groups_of", "partition_moments", "slice_of_readout", "slice_places_mm",
@@ -21,8 +22,7 @@ SLICE_ORDERS = {
 def slice_sequence(slices: int, slice_order: str) -> list[int]:
     """The slices of one repetition in the order of play."""
     whole("slices", slices)
-    if slice_order not in SLICE_ORDERS:
-        raise ValueError(f"unknown slice_order {slice_order!r}; known: {sorted(SLICE_ORDERS)}")
+    choice("slice_order", slice_order, SLICE_ORDERS)
     return SLICE_ORDERS[slice_order](slices)
 
 
@@ -54,8 +54,7 @@ def groups_of(
 ) -> tuple[int, list[tuple[int, float, float]], float]:
     """``(us per group, [(group, its centre, its lowest slice)] in the order of play, distance of its slices)``, in mm:
     ``slices`` in groups of ``bands`` that are excited together, as far from each other as they can be."""
-    slice_sequence(slices, slice_order)
-    if whole("bands", bands) > slices or slices % bands:
+    if whole("bands", bands) > whole("slices", slices) or slices % bands:
         raise ValueError(f"bands {bands} must divide the {slices} slices")
     groups, tr = slices // bands, raster("tr_ms", tr_ms)
     if tr % (10 * groups):
@@ -63,8 +62,6 @@ def groups_of(
     places = slice_places_mm(slices, w.g.slice_mm, gap_mm, w.g.slice_offset_mm)
     order = slice_sequence(groups, slice_order)
     centre = {g: (places[g] + places[g + (bands - 1) * groups]) / 2 for g in order}
-    if bands == 1:
-        centre = dict(enumerate(places))
     return (
         tr // groups,
         [(g, centre[g], places[g]) for g in order],

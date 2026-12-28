@@ -2,23 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 
 from spectramr_io.rf_design import RFPulse, multiband
-from spectramr_io.sequence_blocks import TBW, Writer, raster
-from spectramr_io.sequence_sampling import whole
+from spectramr_io.sequence_blocks import TBW, Writer, windowed_sinc
+from spectramr_io.sequence_options import raster, whole
 
-__all__ = ["balanced_train", "band_pulses", "choice", "partition_count", "spoiled_line", "whole"]
+__all__ = ["balanced_train", "band_pulses", "inverted", "partition_count", "spoiled_line"]
 
 #: Half the transition of a Hamming window over the duration, which bounds the sidelobes of the sinc.
 _EDGE = 1.65
 _SAMPLE_US = 2
-
-
-def choice(name: str, value: str, known: Collection[str]) -> None:
-    """Refuses a ``value`` that is not among ``known``."""
-    if value not in known:
-        raise ValueError(f"unknown {name} {value!r}; known: {sorted(known)}")
 
 
 def partition_count(given: int | None) -> int:
@@ -47,6 +41,14 @@ def spoiled_line(
     w.spoiler(turns, 1500, y=-ky, z=-kz, most=most)
 
 
+def inverted(w: Writer, turns: float) -> int:
+    """An inversion of everything and a spoiler of ``turns``; returns the time of its centre."""
+    middle = w.time + w.after_pulse
+    w.pulse(180.0, 0.0, "i", select=False)
+    w.spoiler(turns, 2000)
+    return middle
+
+
 def balanced_train(w: Writer, tr_ms: float, flip: float, lines: Sequence[int | None]) -> None:
     """A balanced train with its RF phase in turn 0 and 180, after a half-angle pulse half a repetition before the
     first whole one: the rows ``lines``, None for a repetition that is not sampled."""
@@ -72,8 +74,7 @@ def _sinc(w: Writer, flip_deg: float) -> RFPulse:
     import numpy as np
 
     n, dt = w.rf_us // _SAMPLE_US, _SAMPLE_US * 1e-6
-    x = (np.arange(n) + 0.5) / n - 0.5
-    shape = np.sinc(TBW * x) * (0.54 + 0.46 * np.cos(2 * np.pi * x))
+    shape = np.array([windowed_sinc((i + 0.5) / n - 0.5) for i in range(n)])
     width = 1.0 / (w.rf_us * 1e-6)
     edges = (TBW / 2 - _EDGE) * width, (TBW / 2 + _EDGE) * width
     return RFPulse(shape * flip_deg / 360 / (shape.sum() * dt), dt, flip_deg, *edges)

@@ -7,22 +7,29 @@ animal, and a sequence within the limits is not thereby safe. Only the scanner's
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from spectramr_io import _native
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
-from spectramr_io.sequence_parts import choice
-from spectramr_io.sequence_pathway import pulse_blocks
-from spectramr_io.sequence_safety import _MODES, SafeAxis, iec_pns, rf_exposure, safe_pns
+from spectramr_io.sequence_options import choice
+from spectramr_io.sequence_safety import (
+    _MODES,
+    SafeAxis,
+    iec_pns,
+    rf_exposure,
+    safe_pns,
+)
 
 __all__ = ["SequenceLimits", "refuse_beyond", "sequence_report"]
 
-#: Seconds of gradients followed at a time, and of them again before the next part: the memory of the models.
-_PART_S, _AGAIN_S = 2.0, 0.1
 _RASTER_S = 1e-5
+#: Samples of gradients followed at a time, and of them again before the next part: the memory of the models.
+_PART, _AGAIN = 200_000, 10_000
+#: Parts fetched at once: every fetch walks the whole file.
+_FETCHED = 10
 
 
 @dataclass(frozen=True)
@@ -49,63 +56,59 @@ class SequenceLimits:
                 raise ValueError(f"SequenceLimits: {name} must be positive, got {v}")
         choice("mode", self.mode, _MODES)
 
-    @property
-    def record(self) -> dict[str, Any]:
-        """The plain values of the option."""
-        return asdict(self) | {
-            "hardware": self.hardware and {k: asdict(v) for k, v in self.hardware.items()}
-        }
+
+def _parts(seq: PulseqSequence) -> Iterator[Any]:
+    """The gradients (T/m) in parts of ``_PART`` steps that overlap by ``_AGAIN``."""
+    import torch
+
+    step, end = _PART - _AGAIN, int(seq.duration_s / _RASTER_S + 1e-6)
+    for first in range(0, max(end, 1), _FETCHED * step):
+        last = min(first + _FETCHED * step + _AGAIN, end)
+        g = torch.from_numpy(
+            seq.gradients(
+                _RASTER_S, start_s=first * _RASTER_S, duration_s=(last - first) * _RASTER_S
+            )
+        )
+        for at in range(0, min(_FETCHED * step, end - first), step):
+            yield g[at : at + _PART + 1]
 
 
 def _gradients(seq: PulseqSequence, limits: SequenceLimits, device: Any) -> dict[str, float]:
     import torch
 
     most = []
-    start, end = 0.0, seq.duration_s
-    while start < end:
-        length = min(_PART_S, end - start)
-        g = torch.from_numpy(seq.gradients(_RASTER_S, start_s=start, duration_s=length)).to(device)
+    for i, part in enumerate(_parts(seq)):
+        g = part.to(device)
         # A part that begins under a gradient rises to it in one step of its own, before what is kept.
-        kept = 0 if start == 0.0 else round(_AGAIN_S / _RASTER_S / 2)
+        kept = _AGAIN // 2 if i else 0
         g = torch.cat([torch.zeros_like(g[:1]), g])
-        if g.shape[0] > 2:
-            if limits.hardware is None:
-                pns = iec_pns(g, _RASTER_S, reach_m=limits.reach_m, mode=limits.mode)["total"]
-            else:
-                pns = safe_pns(g, _RASTER_S, limits.hardware)["total"]
-            slew = g.diff(dim=0).norm(dim=1) / _RASTER_S
-            most.append(torch.stack([v[kept:].max() for v in (pns, g.norm(dim=1) * 1e3, slew)]))
-        start += _PART_S - _AGAIN_S
+        if g.shape[0] <= max(kept, 2):
+            continue
+        if limits.hardware is None:
+            pns = iec_pns(g, _RASTER_S, reach_m=limits.reach_m, mode=limits.mode)["total"]
+        else:
+            pns = safe_pns(g, _RASTER_S, limits.hardware)["total"]
+        slew = g.diff(dim=0).norm(dim=1) / _RASTER_S
+        most.append(torch.stack([v[kept:].max() for v in (pns, g.norm(dim=1) * 1e3, slew)]))
     names = ("pns_percent", "grad_mt_m", "slew_t_m_s")
     if not most:
         return dict.fromkeys(names, 0.0)
     return dict(zip(names, torch.stack(most).amax(0).tolist(), strict=True))
 
 
-def _pulses(text: str) -> tuple[Any, Any, float]:
+def _pulses(seq: PulseqSequence) -> tuple[Any, Any, float]:
     """``(centres in s, energies in uT^2 s, peak in uT)`` of the RF pulses. Pulses of one shape and size are
     sampled once: a long file holds millions of samples and few different pulses."""
     import numpy as np
     import torch
 
-    played = pulse_blocks(text)
-    if not played:
-        raise ValueError("sequence_report reads the pulses of 1.5 files, and this file holds none")
-    kinds: dict[tuple, int] = {}
-    of = np.array([kinds.setdefault(tuple(rf[1:5]), len(kinds)) for _, _, rf in played])
-    first = [played[int(np.argmax(of == i))][1] for i in range(len(kinds))]
-    head, rest = text.split("[BLOCKS]", 1)
-    tail = rest[rest.index("\n[") :].split("\n[SIGNATURE]", 1)[0]
-    blocks = "\n".join(" ".join([str(i), *row[1:7], "0"]) for i, row in enumerate(first, 1))
-    one = _native.sequence_pulses(
-        read_pulseq(f"{head}[BLOCKS]\n{blocks}\n{tail}\n".encode()).native
-    )
     energy, peak = [], 0.0
-    for p in one:
+    for p in _native.sequence_pulses(seq.native, distinct=True):
         rf, dt = torch.from_numpy(np.hypot(p["re"], p["im"])), float(p["dt_s"][0])
         energy.append(float(rf_exposure(rf, dt, period_s=1.0 + dt * len(rf))["energy_ut2_s"]))
         peak = max(peak, float(rf.max()) * 1e6 / GAMMA_HZ_PER_T)
-    return np.array([t for t, _, _ in played]), np.array(energy)[of], peak
+    played = _native.sequence_pulse_events(seq.native)
+    return played["center_s"], np.array(energy, float)[played["wave"]], peak
 
 
 def sequence_report(
@@ -120,7 +123,7 @@ def sequence_report(
     limits = limits or SequenceLimits()
     data = source.encode() if isinstance(source, str) else source
     sequence = read_pulseq(data)
-    times, energies, peak = _pulses(data.decode())
+    times, energies, peak = _pulses(sequence)
     period, window = max(sequence.duration_s, 1e-9), limits.window_s
     return {
         "status": "research estimate, not a safety check",
@@ -138,7 +141,7 @@ def _worst(times: Any, energies: Any, window_s: float) -> float:
     import numpy as np
 
     total = np.concatenate([[0.0], np.cumsum(energies)])
-    last = np.searchsorted(times, times + window_s, side="left")
+    last = np.searchsorted(times, times + window_s - 1e-9, side="left")
     return float((total[last] - total[:-1]).max(initial=0.0))
 
 

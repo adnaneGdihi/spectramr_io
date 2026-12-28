@@ -1,6 +1,7 @@
 """Small scans of the written sequence families and references for their signals. SIMULATED data."""
 
 import math
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -10,7 +11,7 @@ from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_encoding import encode
 from spectramr_io.sequence_library import write_sequence
-from spectramr_io.sequence_pathway import pulse_blocks
+from spectramr_io.sequence_pathway import pulse_times
 
 N, FOV = 16, (224.0, 224.0)
 GEOMETRY: dict[str, Any] = {"matrix": (N, N), "fov_mm": FOV, "slice_mm": 5.0}
@@ -22,6 +23,10 @@ RASTER = 1e-5
 
 def written(family, **options):
     return write_sequence(family, **{**GEOMETRY, **options})
+
+
+def times_of(text):
+    return pulse_times(read_pulseq(text.encode()))
 
 
 def scan(family, maps=None, *, ideal=False, orders=None, min_amplitude=1e-3, **options):
@@ -37,6 +42,11 @@ def scan(family, maps=None, *, ideal=False, orders=None, min_amplitude=1e-3, **o
 
 def code_matrix(options):
     return options.get("matrix", (N, N))
+
+
+def on_cuda(maps):
+    names = ("t1_ms", "t2_ms", "pd", "adc", "ppm")
+    return replace(maps, **{n: getattr(maps, n).cuda() for n in names})
 
 
 def tissue(**kw):
@@ -74,12 +84,12 @@ def bloch(text, z_m, v_m_s, until_s, *, plane_m=0.0, at=(0.0, 0.0)):
     g = seq.gradients(RASTER, duration_s=until_s) * GAMMA
     moment = np.concatenate([np.zeros((1, 3)), np.cumsum((g[1:] + g[:-1]) / 2 * RASTER, axis=0)])
     b = np.zeros(len(g) - 1, complex)
-    for (t, _, row), p in zip(pulse_blocks(text), _native.sequence_pulses(seq.native), strict=True):
+    for (t, _), p in zip(times_of(text), _native.sequence_pulses(seq.native), strict=True):
         times = t + p["t_s"]
         if times[-1] >= until_s:
             break
         since = p["t_s"] - p["t_s"][0] + p["dt_s"][0] / 2
-        turned = 2 * np.pi * p["offset_hz"] * since + float(row[10])
+        turned = 2 * np.pi * p["offset_hz"] * since + p["phase_rad"]
         turned -= 2 * np.pi * plane_m * np.interp(times / RASTER, np.arange(len(g)), moment[:, 2])
         value = (p["re"] + 1j * p["im"]) * np.exp(1j * turned) * p["dt_s"] / RASTER
         np.add.at(b, (times / RASTER).astype(int), value)

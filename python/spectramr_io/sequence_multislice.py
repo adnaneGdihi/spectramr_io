@@ -10,9 +10,10 @@ and order let them. :func:`slice_of_readout` tells whose line a readout is, :fun
 
 from __future__ import annotations
 
-from spectramr_io.sequence_blocks import Writer, dummy_count, flip_angle, raster, until
-from spectramr_io.sequence_library import _family
+from spectramr_io.sequence_blocks import Writer, until
+from spectramr_io.sequence_options import dummy_count, echo_time, flip_angle, raster
 from spectramr_io.sequence_parts import band_pulses, spoiled_line
+from spectramr_io.sequence_registry import family
 from spectramr_io.sequence_slices import (
     SLICE_ORDERS,
     groups_of,
@@ -28,7 +29,7 @@ __all__ = [
 ]  # fmt: skip
 
 
-@_family(lines=True)
+@family(lines=True)
 def multislice_gradient_echo(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, slices: int, gap_mm: float = 0.0,
     slice_order: str = "interleaved", dummies: int | None = None, rf_spoil_deg: float = 117.0,
@@ -40,20 +41,21 @@ def multislice_gradient_echo(
     each, places, gap = groups_of(w, tr_ms, slices, slice_order, gap_mm, bands)
     kz = partition_moments(w, bands, caipi_shift, gap)
     band_pulses(w, bands, gap, "e")
+    most = max(map(abs, kz))
     te, flip = raster("te_ms", te_ms), flip_angle("flip_deg", flip_deg, 90.0)
-    skip, centre = dummy_count(dummies, tr_ms), w.rows.index(w.g.matrix[0] // 2)
+    skip, centre = dummy_count(dummies, tr_ms), w.centre
     for i in range(skip + len(w.rows)):
         phase, j = rf_spoil_deg * i * (i + 1) / 2, i - skip if i >= skip else centre
         for _, z, low in places:
             start = w.time
             spoiled_line(
-                w, w.rows[j], flip, phase, te, kz=kz[j], most=max(map(abs, kz)), sampled=i >= skip,
+                w, w.rows[j], flip, phase, te, kz=kz[j], most=most, sampled=i >= skip,
                 offset_mm=z, still_mm=low,
             )  # fmt: skip
             until(w, start, each, "tr_ms")
 
 
-@_family(lines=True)
+@family(lines=True)
 def multislice_spin_echo(
     w: Writer, *, tr_ms: float, te_ms: float, slices: int, gap_mm: float = 0.0,
     slice_order: str = "interleaved", dummies: int | None = None, bands: int = 1,
@@ -64,12 +66,11 @@ def multislice_spin_echo(
     each, places, gap = groups_of(w, tr_ms, slices, slice_order, gap_mm, bands)
     kz = partition_moments(w, bands, caipi_shift, gap)
     band_pulses(w, bands, gap, "er")
-    te, skip, centre = raster("te_ms", te_ms), dummy_count(dummies, tr_ms), w.g.matrix[0] // 2
-    if te % 20:
-        raise ValueError(f"te_ms must be a multiple of 0.02 ms, got {te_ms}")
+    most, te = max(map(abs, kz)), echo_time(te_ms, refocused=True)
+    skip = dummy_count(dummies, tr_ms)
     before = int(te // 2 - w.after_pulse - w.to_echo) // 10 * 10
     for i in range(-skip, len(w.rows)):
-        j = i if i >= 0 else w.rows.index(centre)
+        j = i if i >= 0 else w.centre
         ky = w.ky(w.rows[j])
         for _, z, low in places:
             start = w.time
@@ -78,5 +79,5 @@ def multislice_spin_echo(
             w.pulse(180.0, 90.0, "r", offset_mm=z)
             w.move(before, "te_ms", y=ky, z=w.crush + kz[j])
             w.read(phase_deg=0.36 * kz[j] * low, sampled=i >= 0)
-            w.spoiler(5, y=-ky, z=-kz[j], most=max(map(abs, kz)))
+            w.spoiler(5, y=-ky, z=-kz[j], most=most)
             until(w, start, each, "tr_ms")

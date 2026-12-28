@@ -6,12 +6,21 @@ import math
 import numpy as np
 import pytest
 import torch
-from _family_helpers import FOV, SCANNER, N, bloch, scan, tissue, written
+from _family_helpers import (
+    FOV,
+    SCANNER,
+    N,
+    bloch,
+    on_cuda,
+    scan,
+    times_of,
+    tissue,
+    written,
+)
 from spectramr_io.full_pulses import FullPulses
 from spectramr_io.scanner_twin import play
 from spectramr_io.sequence_encoding import encode, played_kspace
 from spectramr_io.sequence_labelling import _CONDITIONS
-from spectramr_io.sequence_pathway import pulse_times
 
 IMAGE = {"te_ms": 25.0, "dwell_us": 8.0, "delay_ms": 50.0}
 PLANE_M, LABEL_MS, SPEEDS = -0.09, 300.0, np.array([0.1, 0.2, 0.3])
@@ -25,13 +34,12 @@ def labelled(family, speeds=SPEEDS, at=(0.0, 0.0), start_m=None, **options):
 
 
 def test_blood_through_the_plane_is_inverted_and_in_the_control_it_is_not():
-    label, control = (
-        labelled("pseudo_continuous_labelling", condition=c) for c in ("label", "control")
-    )
-    assert label.max() < -0.85 and control.min() > 0.98
-    # Blood that has not come to the plane keeps its magnetisation.
-    below = labelled("pseudo_continuous_labelling", condition="label", start_m=np.full(3, -0.17))
-    assert below[0] > 0.95
+    control = labelled("pseudo_continuous_labelling", condition="control")
+    # The last spin has not come to the plane at the end of the label and keeps its magnetisation.
+    speeds = np.append(SPEEDS, 0.1)
+    start = np.append(PLANE_M - SPEEDS * LABEL_MS / 2e3, -0.17)
+    label = labelled("pseudo_continuous_labelling", speeds, start_m=start, condition="label")
+    assert label[:3].max() < -0.85 and control.min() > 0.98 and label[3] > 0.95
 
 
 def test_the_vessel_code_labels_one_place_and_spares_the_other():
@@ -72,8 +80,8 @@ def test_laminar_flow_faster_than_the_cut_off_is_saturated():
 def test_label_and_control_have_the_same_timing_and_delay(family):
     more = {"label_ms": 20.0} if family.startswith("pseudo") else {}
     one, two = (written(family, condition=c, **more, **IMAGE) for c in _CONDITIONS)
-    assert pulse_times(one) == pulse_times(two) and one != two
-    times = pulse_times(one)
+    assert times_of(one) == times_of(two) and one != two
+    times = times_of(one)
     excitation, last = times[-1][0], times[-2][0]
     # The delay starts at the end of the spoiler that follows the last pulse, 3 ms or a little more.
     assert 0.053 < excitation - last < 0.056
@@ -100,7 +108,7 @@ def test_the_velocity_label_costs_tissue_its_t2_decay_alone():
     got = abs(complex(played_kspace(signal, code, (N, N), FOV)[0][0, N // 2, N // 2])) / N
     left = math.exp(-20.0 / 90.0)
     # From the tip-up to the excitation: the delay and the spoiler before it.
-    times = pulse_times(written("velocity_selective_labelling", **options))
+    times = times_of(written("velocity_selective_labelling", **options))
     ready = 1 + (left - 1) * math.exp(-(times[-1][0] - times[-2][0]) * 1e3 / 700.0)
     assert got == pytest.approx(ready * math.exp(-25.0 / 90.0), rel=0.02)
 
@@ -135,11 +143,9 @@ def test_refusals(family, options, match):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
 def test_cuda_plays_the_velocity_label_as_the_cpu_does():
-    maps, moved = tissue(), tissue()
-    for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-        object.__setattr__(moved, name, getattr(moved, name).cuda())
+    maps = tissue()
     want, got = (
         scan("velocity_selective_labelling", m, condition="label", **IMAGE)[1].cpu()
-        for m in (maps, moved)
+        for m in (maps, on_cuda(maps))
     )
     torch.testing.assert_close(got, want, atol=1e-4 * want.abs().max().item(), rtol=0.0)

@@ -5,10 +5,26 @@ from typing import Any
 
 import numpy as np
 import pytest
-from _family_helpers import FOV, GEOMETRY, T2, N, centre, e, scan, spoiled_shots, tissue, written
-from spectramr_io.sequence_encoding import encode, played_images, played_kspace, volume_kspace
+from _family_helpers import (
+    FOV,
+    GEOMETRY,
+    T2,
+    N,
+    centre,
+    e,
+    scan,
+    spoiled_shots,
+    times_of,
+    tissue,
+    written,
+)
+from spectramr_io.sequence_encoding import (
+    encode,
+    played_images,
+    played_kspace,
+    volume_kspace,
+)
 from spectramr_io.sequence_library import write_sequence
-from spectramr_io.sequence_pathway import pulse_times
 
 TRAIN = {"te_ms": 4.0, "echo_spacing_ms": 9.0}
 ONE: dict[str, Any] = {**TRAIN, "tr_ms": 1500.0, "ti_ms": 500.0, "flip_deg": 8.0}
@@ -24,7 +40,7 @@ def events(tis, flips, lines=N, before=N // 2, es=9.0):
 
 
 def test_the_times_of_the_pulses_are_those_asked_for():
-    pulses = pulse_times(written("mp2rage", dummies=1, **TWO))
+    pulses = times_of(written("mp2rage", dummies=1, **TWO))
     inversions = [t for t, use in pulses if use == "i"]
     assert np.diff(inversions) * 1e3 == pytest.approx(2500.0)
     after = np.array([t for t, use in pulses if use == "e" and t > inversions[1]]) - inversions[1]
@@ -61,7 +77,7 @@ def test_the_train_of_a_volume_runs_through_the_partitions():
     k = np.round(code.k * np.array([0.224, 0.224, 0.08])).astype(int)[::N]
     assert np.array_equal(k[:, 2], np.tile(np.arange(-4, 4), N))
     assert np.array_equal(k[:, 1], np.repeat(np.arange(-N // 2, N // 2), 8))
-    pulses = pulse_times(write_sequence("mprage", **THICK))
+    pulses = times_of(write_sequence("mprage", **THICK))
     assert (pulses[1 + 4][0] - pulses[0][0]) * 1e3 == pytest.approx(500.0)  # to partition 4 of 8
     import torch
 

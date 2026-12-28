@@ -6,10 +6,9 @@ import math
 import numpy as np
 import pytest
 import torch
-from _family_helpers import T1, T2, N, scan, tissue, written
+from _family_helpers import T1, T2, N, on_cuda, scan, times_of, tissue, written
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_encoding import encode
-from spectramr_io.sequence_pathway import pulse_times
 from test_sequence_noncartesian import GEOMETRY, error, gridded, phantom, played
 
 FLIPS = (10 + 50 * np.abs(np.sin(np.arange(30) / 9))).tolist()
@@ -98,7 +97,7 @@ def test_every_frame_is_played_as_listed_and_as_many_shots_as_interleaves_fill_i
     flips, trs, tes = [10.0, 40.0, 25.0], [12.0, 14.0, 13.0], [3.0, 3.5, 3.2]
     options = {"flip_deg": flips, "tr_ms": trs, "te_ms": tes, "interleaves": 4, "dwell_us": 4.0}
     text = written("fingerprinting", shots=4, recovery_ms=50.0, **options)
-    times = np.array([t for t, _ in pulse_times(text)]).reshape(4, 3) * 1e3
+    times = np.array([t for t, _ in times_of(text)]).reshape(4, 3) * 1e3
     np.testing.assert_allclose(np.diff(times, axis=1), [trs[:2]] * 4, atol=1e-6)
     np.testing.assert_allclose(np.diff(times[:, 0]), sum(trs) + 50.0, atol=1e-6)
     events = read_pulseq(text.encode()).timeline()
@@ -171,10 +170,7 @@ def test_thinning_costs_accuracy_and_one_is_the_old_spiral():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
 def test_cuda_plays_the_train_as_the_cpu_does():
     maps = tissue()
-    moved = tissue()
-    for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-        object.__setattr__(moved, name, getattr(moved, name).cuda())
     want, got = (
-        scan("fingerprinting", m, tr_ms=12.0, ti_ms=20.0, **TRAIN)[1].cpu() for m in (maps, moved)
+        scan("fingerprinting", m, tr_ms=12.0, ti_ms=20.0, **TRAIN)[1].cpu() for m in (maps, on_cuda(maps))
     )
     torch.testing.assert_close(got, want, atol=1e-4 * want.abs().max().item(), rtol=0.0)

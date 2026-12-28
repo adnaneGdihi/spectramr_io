@@ -15,6 +15,7 @@ from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_encoding import encode, is_cartesian, played_kspace
+from spectramr_io.sequence_events import pulse_row
 from spectramr_io.sequence_library import families, family_options, parsed_sequence, write_sequence
 
 N, FOV = 32, (224.0, 224.0)
@@ -185,6 +186,21 @@ def test_what_a_family_cannot_play_is_refused_by_name():
     ):
         with pytest.raises(ValueError, match=match):
             written(family, **options)
+
+
+def test_a_pulse_of_an_unknown_use_is_refused():
+    w = Writer(Geometry(**GEOMETRY))
+    with pytest.raises(ValueError, match="unknown use 'x' of a pulse"):
+        w.pulse(90.0, 0.0, "x")
+    with pytest.raises(ValueError, match="unknown use 'x' of a pulse"):
+        pulse_row(w, np.ones(10), "x")
+    # Every letter of the format is one the reader takes back.
+    for use in "erispou":
+        w.pulse(20.0, 0.0, use)
+        w.read()
+        w.spoiler(1)
+    pulses = _native.sequence_pulse_events(read_pulseq(w.text("uses").encode()).native)
+    assert "".join(pulses["use"]) == "erispou"
 
 
 def test_a_trajectory_off_the_grid_or_read_twice_is_refused():

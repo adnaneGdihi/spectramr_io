@@ -6,11 +6,10 @@ import math
 import numpy as np
 import pytest
 import torch
-from _family_helpers import GAMMA, written
+from _family_helpers import GAMMA, on_cuda, times_of, written
 from spectramr_io import _native
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_encoding import encode
-from spectramr_io.sequence_pathway import pulse_blocks
 from test_sequence_noncartesian import GEOMETRY, N, error, gridded, phantom, played
 
 UTE = {**GEOMETRY, "tr_ms": 10.0, "te_us": 50.0, "flip_deg": 10.0, "dummies": 3}
@@ -21,13 +20,13 @@ def slice_profile(text, number, z_m):
     """The small-angle slice profile of a pulse: the RF times the phase of the moment still to come."""
     seq, dt = read_pulseq(text.encode()), 1e-6
     p = _native.sequence_pulses(seq.native)[number]
-    start = pulse_blocks(text)[number][0] + p["t_s"][0]
+    start = times_of(text)[number][0] + p["t_s"][0]
     rf = (p["re"] + 1j * p["im"]) * p["dt_s"]
     begin = math.floor(start / 1e-5) * 1e-5
     g = seq.gradients(dt, start_s=begin, duration_s=5e-3)[:, 2] * GAMMA
     k = np.concatenate([[0], np.cumsum((g[1:] + g[:-1]) / 2 * dt)])
     at = np.interp(start + p["t_s"] - p["t_s"][0] - begin, np.arange(len(k)) * dt, k)
-    centre = np.interp(pulse_blocks(text)[number][0] - begin, np.arange(len(k)) * dt, k)
+    centre = np.interp(times_of(text)[number][0] - begin, np.arange(len(k)) * dt, k)
     return 360 * (rf[None] * np.exp(2j * np.pi * z_m[:, None] * (centre - at)[None])).sum(1)
 
 
@@ -106,6 +105,13 @@ def test_refusals(family, options, match):
         written(family, **options)
 
 
+def test_a_zero_echo_plays_no_slice_gradient_and_is_not_refused_over_one():
+    thin = {**ZTE, "slice_mm": 1.0}
+    with pytest.raises(ValueError, match="slice-select"):
+        written("ultrashort_echo", **{**UTE, "slice_mm": 1.0})
+    assert encode(written("zero_echo", **thin)).k.shape == encode(written("zero_echo", **ZTE)).k.shape
+
+
 def test_designed_pulses_are_not_offered():
     with pytest.raises((TypeError, ValueError), match="slice_offset_mm"):
         written("zero_echo", **ZTE, slice_offset_mm=5.0)
@@ -114,7 +120,7 @@ def test_designed_pulses_are_not_offered():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
 def test_cuda_plays_them_as_the_cpu_does():
     maps, _ = phantom(1)
-    moved = type(maps)(*(getattr(maps, n).cuda() for n in ("t1_ms", "t2_ms", "pd", "adc", "ppm")))
+    moved = on_cuda(maps)
     for family, options in (("ultrashort_echo", UTE), ("zero_echo", ZTE)):
         text = written(family, **options)
         want, got = played(text, maps)[1], played(text, moved)[1].cpu()

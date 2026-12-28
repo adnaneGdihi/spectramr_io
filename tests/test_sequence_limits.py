@@ -7,14 +7,18 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import torch
-from _family_helpers import GEOMETRY, written
+from _family_helpers import GEOMETRY, N, times_of, written
 from spectramr_io import _native
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_library import families, write_sequence
 from spectramr_io.sequence_limits import SequenceLimits, refuse_beyond, sequence_report
-from spectramr_io.sequence_pathway import pulse_times
-from spectramr_io.sequence_safety import SafeAxis, iec_pns, safe_pns, sequence_rf_exposure
+from spectramr_io.sequence_safety import (
+    SafeAxis,
+    iec_pns,
+    safe_pns,
+    sequence_rf_exposure,
+)
 from test_sequence_library import OPTIONS
 
 GRE = {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0, "dummies": 0}
@@ -77,7 +81,7 @@ def test_the_worst_window_is_that_of_a_search_over_every_start():
         float(((p["re"] ** 2 + p["im"] ** 2) * p["dt_s"]).sum()) * ut**2
         for p in _native.sequence_pulses(seq.native)
     ])  # fmt: skip
-    times = np.array([t for t, _ in pulse_times(text)])
+    times = np.array([t for t, _ in times_of(text)])
     worst = max(energy[(times >= t) & (times < t + 0.5)].sum() for t in times)
     assert got == pytest.approx(math.sqrt(worst / 0.5), rel=1e-6)
 
@@ -99,6 +103,40 @@ def test_a_file_beyond_its_limits_is_refused_by_name_and_one_within_is_unchanged
         assert refuse_beyond(text, SequenceLimits(**{name: 1.1 * report[key]})) == report
 
 
+def as_1_4(text):
+    """``text`` as a file of version 1.4, whose pulses state neither their centre nor their use."""
+    kept = {"[RF]": (0, 1, 2, 3, 4, 6, 9, 10), "[ADC]": (0, 1, 2, 3, 6, 7)}
+    out, columns = [], None
+    for line in text.split("\n[SIGNATURE]")[0].replace("minor 5", "minor 4").splitlines():
+        if line.startswith("["):
+            columns = kept.get(line)
+        words = line.split()
+        out.append(" ".join(words[i] for i in columns) if columns and len(words) > 1 else line)
+    return "\n".join(out) + "\n"
+
+
+def test_a_file_that_states_no_use_is_reported_alike_and_its_pulses_are_undefined():
+    text = written("gradient_echo", **GRE)
+    old = as_1_4(text)
+    assert sequence_report(old) == pytest.approx(sequence_report(text), rel=1e-9)
+    assert [u for _, u in times_of(old)] == ["u"] * N and {u for _, u in times_of(text)} == {"e"}
+    got, want = ([t for t, _ in times_of(f)] for f in (old, text))
+    np.testing.assert_allclose(got, want, atol=2e-6)
+
+
+def test_every_pulse_names_its_event_its_block_and_its_samples():
+    text = written("late_gadolinium", **OPTIONS["late_gadolinium"])
+    seq = read_pulseq(text.encode()).native
+    events, every = _native.sequence_pulse_events(seq), _native.sequence_pulses(seq)
+    distinct = _native.sequence_pulses(seq, distinct=True)
+    assert 1 < len(distinct) < len(every) == len(events["use"]) and set(events["use"]) == {"i", "e"}
+    for p, wave in zip(every, events["wave"], strict=True):
+        np.testing.assert_array_equal(p["re"], distinct[wave]["re"])
+        np.testing.assert_array_equal(p["im"], distinct[wave]["im"])
+    rows = [r.split() for r in text.split("[BLOCKS]\n")[1].split("\n\n")[0].splitlines()]
+    assert [int(rows[b][2]) for b in events["block"]] == events["event"].tolist()
+
+
 def test_a_lower_slew_rate_is_the_way_out():
     limits = SequenceLimits(pns_percent=50.0)
     with pytest.raises(ValueError, match="max_slew_t_m_s"):
@@ -106,9 +144,7 @@ def test_a_lower_slew_rate_is_the_way_out():
     write_sequence("gradient_echo", limits=limits, max_slew_t_m_s=60.0, **GEOMETRY, **GRE)
 
 
-def test_the_option_is_plain_and_checked():
-    record = SequenceLimits(pns_percent=80.0, hardware=SAFE).record
-    assert json.loads(json.dumps(record))["hardware"]["x"]["g_scale"] == 0.35
+def test_the_option_is_checked():
     for name, value in {
         "pns_percent": 0.0,
         "b1_ut": math.nan,

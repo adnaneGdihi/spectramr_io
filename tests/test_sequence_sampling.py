@@ -7,29 +7,32 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
-from _family_helpers import FOV, SCANNER, N, scan, tissue, written
+from _family_helpers import FOV, SCANNER, N, scan, times_of, tissue, written
 from _pulse_helpers import maps as slice_maps
 from _twin_helpers import image
+from spectramr_io import _native
 from spectramr_io.full_pulses import FullPulses
+from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_encoding import encode, played_kspace
 from spectramr_io.sequence_library import families, family_options, write_sequence
 from spectramr_io.sequence_multislice import slices_of_readout
-from spectramr_io.sequence_pathway import pulse_blocks, pulse_times
 from spectramr_io.sequence_sampling import caipi_steps, sampled_rows
+from test_sequence_library import OPTIONS
 
 THIN = {"partial_fourier": 0.75, "acceleration": 2, "acs_lines": 4}
 ROWS = [4, 6, 7, 8, 9, 10, 12, 14]
+#: Fewer lines than those of the library's tests ask for other timings.
+OTHER = {
+    "fast_spin_echo": {"tr_ms": 800.0, "te_ms": 20.0, "echo_train": 4},
+    "mprage": {"tr_ms": 1500.0, "ti_ms": 500.0},
+}
 SCANS = {
-    "gradient_echo": {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0},
-    "balanced_ssfp": {"tr_ms": 6.0, "flip_deg": 40.0},
-    "fast_spin_echo": {"tr_ms": 800.0, "te_ms": 20.0, "echo_train": 4, "echo_spacing_ms": 10.0},
-    "inversion_recovery": {"tr_ms": 2000.0, "te_ms": 15.0, "ti_ms": 500.0},
-    "phase_contrast": {"tr_ms": 25.0, "te_ms": 8.0, "flip_deg": 25.0, "venc_cm_s": 100.0},
-    "multislice_gradient_echo": {"tr_ms": 20.0, "te_ms": 5.0, "flip_deg": 25.0, "slices": 1},
-    "multislice_spin_echo": {"tr_ms": 500.0, "te_ms": 15.0, "slices": 1},
-    "steam": {"tr_ms": 800.0, "te_ms": 30.0, "tm_ms": 50.0},
-    "mprage": {"tr_ms": 1500.0, "ti_ms": 500.0, "te_ms": 4.0, "echo_spacing_ms": 9.0, "flip_deg": 8.0},
+    family: {**OPTIONS[family], **OTHER.get(family, {})}
+    for family in (
+        "balanced_ssfp", "fast_spin_echo", "gradient_echo", "inversion_recovery", "mprage",
+        "multislice_gradient_echo", "multislice_spin_echo", "phase_contrast", "steam",
+    )
 }  # fmt: skip
 PLANAR = {
     "echo_planar": {"te_ms": 20.0, "dwell_us": 10.0},
@@ -116,10 +119,11 @@ BANDS: dict[str, dict[str, Any]] = {
 def test_one_excitation_serves_several_slices(family):
     options = {"slices": 6, "gap_mm": 5.0, **BANDS[family]}
     one, two = written(family, **options), written(family, bands=2, **options)
-    excitations = [sum(use == "e" for _, use in pulse_times(t)) for t in (one, two)]
+    excitations = [sum(use == "e" for _, use in times_of(t)) for t in (one, two)]
     assert excitations[0] == 2 * excitations[1]
     # 5 mm slices every 10 mm: groups 0 + 3, 2 + 5, 1 + 4 about z = -10, 10, 0, by the frequency of the pulse.
-    hz = [float(row[9]) for _, _, row in pulse_blocks(two) if row[11] == "e"][:3]
+    seq = read_pulseq(two.encode())
+    hz = [p["offset_hz"] for p in _native.sequence_pulses(seq.native) if p["excitation"]][:3]
     np.testing.assert_allclose(
         np.array(hz) / (4 / (2e-3 * 5e-3)) * 1e3, [-10.0, 10.0, 0.0], atol=1e-9
     )

@@ -6,9 +6,10 @@ import math
 from collections.abc import Sequence
 
 from spectramr_io.nuclei import GAMMA_MHZ_T
-from spectramr_io.sequence_blocks import Writer, dummy_count, flip_angle, raster, until
-from spectramr_io.sequence_library import _family
-from spectramr_io.sequence_parts import choice, partition_count
+from spectramr_io.sequence_blocks import Writer, until
+from spectramr_io.sequence_options import choice, dummy_count, flip_angle, raster
+from spectramr_io.sequence_parts import partition_count
+from spectramr_io.sequence_registry import family
 
 __all__ = ["dixon_echo_times"]
 
@@ -30,7 +31,7 @@ def dixon_echo_times(
     return tuple(round((max(first, 1) + i) * half, 2) for i in range(echoes))
 
 
-@_family(lines=True)
+@family(lines=True)
 def _dixon(
     w: Writer, *, tr_ms: float, te_ms: Sequence[float], flip_deg: float, readout: str = "flyback",
     dummies: int | None = None, rf_spoil_deg: float = 117.0, partitions: int | None = None,
@@ -50,8 +51,8 @@ def _dixon(
     end = w.read_post if signs[-1] > 0 else -w.read_pre
     for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
-        k, j = divmod(i - skip, ny) if i >= skip else (nz // 2, w.rows.index(w.g.matrix[0] // 2))
-        ky, kz = w.ky(w.rows[j]), (k - nz // 2) * 1e3 / w.g.slice_mm
+        k, j = divmod(i - skip, ny) if i >= skip else (nz // 2, w.centre)
+        ky, kz = w.ky(w.rows[j]), w.kz(k, nz)
         w.pulse(flip, phase, "e")
         for e, (te, sign) in enumerate(zip(tes, signs, strict=True)):
             begin = start + w.after_pulse + te - late[e]

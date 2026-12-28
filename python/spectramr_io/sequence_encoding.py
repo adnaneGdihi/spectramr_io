@@ -60,7 +60,7 @@ def encode(
     if not events:
         raise ValueError("the sequence reads no sample")
     if orders is not None:
-        ways = pathway(seq, data.decode(), orders)
+        ways = pathway(seq, orders)
         events = [replace(e, k=v["k"], b=v["b"]) for e, v in zip(events, ways, strict=True)]
     k = np.concatenate([e.k for e in events])
     nearest = [float(np.square(e.k).sum(1).min()) for e in events]
@@ -74,7 +74,7 @@ def encode(
         readout=np.repeat(np.arange(len(events)), [len(e.k) for e in events]),
         te_ms=1e3 * float(central.sample_times_s[sample] - central.t_excitation_s),
         tr_ms=1e3 * central.tr_s,
-        ti_ms=_inversion_ms(data.decode(), 1e3 * central.t_excitation_s),
+        ti_ms=_inversion_ms(seq, 1e3 * central.t_excitation_s),
         flip_deg=central.flip_excitation_deg,
         b_value=central.b,
         echo_train=int(shots.max()),
@@ -86,11 +86,11 @@ def encode(
     )
 
 
-def _inversion_ms(text: str, excitation_ms: float) -> float:
+def _inversion_ms(seq: PulseqSequence, excitation_ms: float) -> float:
     """From the last inversion (RF use ``i``) after the previous excitation to the excitation at
     ``excitation_ms``; 0 when there is none. Only 1.5 files state the use of a pulse."""
     inversion = None
-    for t, use in pulse_times(text):
+    for t, use in pulse_times(seq):
         at = t * 1e3
         if use == "i":
             inversion = at

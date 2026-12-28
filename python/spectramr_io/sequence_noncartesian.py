@@ -5,19 +5,20 @@ from __future__ import annotations
 
 import math
 
-from spectramr_io.sequence_blocks import (
+from spectramr_io.sequence_blocks import Writer, until
+from spectramr_io.sequence_options import (
     RASTER,
-    Writer,
     dummy_count,
     flip_angle,
     raster,
-    until,
+    switch,
     up,
+    whole,
 )
-from spectramr_io.sequence_parts import whole
+from spectramr_io.sequence_registry import family
 from spectramr_io.sequence_trajectories import spiral_gradient, spoke_angles
 
-__all__ = ["REWIND_US", "radial", "spiral", "spiral_waves", "square"]
+__all__ = ["REWIND_US", "half_spoke", "radial", "spiral", "spiral_waves", "square"]
 
 REWIND_US = 1500
 
@@ -28,12 +29,15 @@ def square(w: Writer, family: str) -> None:
         raise ValueError(f"{family} needs a square matrix and fov_mm, got {g.matrix}, {g.fov_mm}")
 
 
-def _switch(name: str, v: bool) -> bool:
-    if not isinstance(v, bool):
-        raise ValueError(f"{name} must be a bool, got {v!r}")
-    return v
+def half_spoke(w: Writer) -> tuple[int, int, float]:
+    """``(us of the flat top, samples, moment)`` of a readout from the centre, sampled from the start of its ramp."""
+    long = w.g.matrix[1] * 500.0 / w.g.fov_mm[1] / w.read_amp * 1e6
+    flat = up(max(long - w.read_rise / 2, RASTER))
+    samples = math.floor((w.read_rise / 2 + long) / w.g.dwell_us + 0.5)
+    return flat, samples, w.read_amp * (w.read_rise + flat) * 1e-6
 
 
+@family
 def radial(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, spokes: int | None = None,
     golden_angle: bool = False, half_spokes: bool = False, selective: bool = True,
@@ -46,8 +50,8 @@ def radial(
     centre to k = 0) can be short; ``selective=False`` then drops the slice gradient and its
     rephaser. ``ultrashort_echo`` selects a slice with half pulses."""
     square(w, "radial")
-    golden_angle, half = _switch("golden_angle", golden_angle), _switch("half_spokes", half_spokes)
-    if not _switch("selective", selective) and not half:
+    golden_angle, half = switch("golden_angle", golden_angle), switch("half_spokes", half_spokes)
+    if not switch("selective", selective) and not half:
         raise ValueError("selective=False is for half_spokes")
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     flip, skip = flip_angle("flip_deg", flip_deg, 90.0), dummy_count(dummies, tr_ms)
@@ -57,10 +61,7 @@ def radial(
     angles = spoke_angles(whole("spokes", spokes), golden=golden_angle, half=half).tolist()
     slab = w.half if selective else 0.0
     if half:
-        kmax = nx * 500.0 / w.g.fov_mm[1]
-        flat = up(max(kmax / w.read_amp * 1e6 - w.read_rise / 2, RASTER))
-        samples = math.floor((w.read_rise / 2 + kmax / w.read_amp * 1e6) / w.g.dwell_us + 0.5)
-        reach = w.read_amp * (w.read_rise + flat) * 1e-6
+        flat, samples, reach = half_spoke(w)
     for i in range(skip + spokes):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
         angle = angles[i - skip] if i >= skip else angles[0]
@@ -104,6 +105,7 @@ def spiral_waves(
     return waves, [net * r for r in turns], math.floor(steps * RASTER / w.g.dwell_us + 1e-9)
 
 
+@family
 def spiral(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, interleaves: int,
     rf_spoil_deg: float = 117.0, dummies: int | None = None, edge_undersampling: float = 1.0,

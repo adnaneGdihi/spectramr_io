@@ -14,9 +14,10 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import _native
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 
-__all__ = ["pathway", "pulse_blocks", "pulse_times", "solved_area"]
+__all__ = ["pathway", "pulse_times", "solved_area"]
 
 _STEP_S = 1e-5
 #: Gauss points of a step and their weights: exact for the fourth power that |k|^2 is of the time.
@@ -24,54 +25,31 @@ _AT = np.array([0.5 - 0.15**0.5, 0.5, 0.5 + 0.15**0.5])
 _WEIGHT = np.array([5.0, 8.0, 5.0]) / 18.0
 
 
-def pulse_blocks(text: str) -> list[tuple[float, list[str], list[str]]]:
-    """``(centre in s, words of the block, words of the RF event)`` of every RF pulse in play order. Only 1.5
-    files state the centre and the use of a pulse; of others the list is empty."""
-    rows: dict[str, list[list[str]]] = {}
-    section, unit = "", 1e-5
-    for line in text.splitlines():
-        words = line.split("#")[0].split()
-        if not words:
-            continue
-        if words[0].startswith("["):
-            section = words[0]
-        elif words[0] == "BlockDurationRaster":
-            unit = float(words[1])
-        elif section in ("[BLOCKS]", "[RF]"):
-            rows.setdefault(section, []).append(words)
-    pulses = {r[0]: r for r in rows.get("[RF]", []) if len(r) == 12}
-    out, units = [], 0
-    for row in rows.get("[BLOCKS]", []):
-        if (pulse := pulses.get(row[2])) is not None:
-            out.append((units * unit + (float(pulse[5]) + float(pulse[6])) * 1e-6, row, pulse))
-        units += int(row[1])
-    return out
+def pulse_times(seq: Any) -> list[tuple[float, str]]:
+    """``(centre in s, use)`` of every RF pulse of the parsed ``seq``, by the letters of the file format; 1.4 files
+    state no use, and theirs is ``u``, undefined."""
+    pulses = _native.sequence_pulse_events(seq.native)
+    return list(zip(pulses["center_s"].tolist(), pulses["use"], strict=True))
 
 
-def pulse_times(text: str) -> list[tuple[float, str]]:
-    """``(centre in s, use)`` of :func:`pulse_blocks`."""
-    return [(t, pulse[11]) for t, _, pulse in pulse_blocks(text)]
-
-
-def pathway(seq: Any, text: str, orders: Sequence[int]) -> list[dict[str, Any]]:
-    """``k`` ``(sample, 3)`` in cycles/m and ``b`` in s/mm^2 at the middle sample of every readout of ``seq``, the
-    parsed ``text``, on the pathway that has ``orders`` after the excitation and each pulse that follows it.
+def pathway(seq: Any, orders: Sequence[int]) -> list[dict[str, Any]]:
+    """``k`` ``(sample, 3)`` in cycles/m and ``b`` in s/mm^2 at the middle sample of every readout of ``seq``
+    on the pathway that has ``orders`` after the excitation and each pulse that follows it.
     Gradients must bend, and pulses be centred, on the 10 us raster."""
     orders = [int(p) for p in orders]
     if not orders or orders[-1] != 1 or orders[0] == 0 or not set(orders) <= {-1, 0, 1}:
         raise ValueError(
             f"orders must hold -1, 0 and 1, begin transverse and end with 1, got {orders}"
         )
-    events, pulses = seq.timeline(), pulse_times(text)
-    starts = [t for t, use in pulses if use == "e"]
+    events, pulses = seq.timeline(), [t for t, _ in pulse_times(seq)]
     of: dict[int, list[int]] = {}
     for i, e in enumerate(events):
         of.setdefault(e.repetition, []).append(i)
     out: list[dict[str, Any]] = [{} for _ in events]
-    for repetition, mine in of.items():
-        begin = starts[repetition]
+    for mine in of.values():
+        begin = float(events[mine[0]].t_excitation_s)
         until = max(float(events[i].sample_times_s[-1]) for i in mine)
-        inside = [t - begin for t, _ in pulses if begin <= t < until]
+        inside = [t - begin for t in pulses if begin - 1e-9 <= t < until]
         if len(inside) != len(orders):
             raise ValueError(
                 f"orders {orders} are not one per pulse: {len(inside)} precede the readout"
@@ -83,19 +61,21 @@ def pathway(seq: Any, text: str, orders: Sequence[int]) -> list[dict[str, Any]]:
         low, rise = p * g[:-1], p * np.diff(g, axis=0)
         at = np.concatenate([np.zeros((1, 3)), np.cumsum(low + rise / 2, axis=0) * _STEP_S])
 
-        def moment(i: Any, u: Any, at: Any = at, low: Any = low, rise: Any = rise) -> Any:
-            """k a share ``u`` into step ``i``."""
-            return at[i] + (low[i] * u + rise[i] * u * u / 2) * _STEP_S
+        def moment(at: Any, low: Any, rise: Any, u: Any) -> Any:
+            """k a share ``u`` into steps that begin at ``at``."""
+            return at + (low * u + rise * u * u / 2) * _STEP_S
 
-        each = np.arange(len(low))
-        size = sum(c * (moment(each, u) ** 2).sum(1) for c, u in zip(_WEIGHT, _AT, strict=True))
+        size = 0.0
+        for c, u in zip(_WEIGHT, _AT, strict=True):
+            x, y, z = (moment(at[:-1], low, rise, u) ** 2).T
+            size = size + c * (x + y + z)
         grown = np.concatenate([[0.0], np.cumsum(size) * 4 * np.pi**2 * _STEP_S * 1e-6])
         for i in mine:
             t = (np.asarray(events[i].sample_times_s) - begin) / _STEP_S
             step = np.minimum(t.astype(int), len(low) - 1)
             mid = len(t) // 2
             b = np.interp(t[mid], np.arange(len(grown)), grown)
-            out[i] = {"k": moment(step, (t - step)[:, None]), "b": float(b)}
+            out[i] = {"k": moment(at[step], low[step], rise[step], (t - step)[:, None]), "b": float(b)}
     return out
 
 

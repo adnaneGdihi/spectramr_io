@@ -3,14 +3,9 @@ sampled centre, and the partition steps of a controlled aliasing (CAIPIRINHA) sc
 
 from __future__ import annotations
 
-__all__ = ["caipi_steps", "sampled_rows", "whole"]
+from spectramr_io.sequence_options import whole
 
-
-def whole(name: str, v: object, least: int = 1) -> int:
-    """``v``, refused unless it is a whole number from ``least``."""
-    if isinstance(v, bool) or not isinstance(v, int) or v < least:
-        raise ValueError(f"{name} must be a whole number from {least}, got {v!r}")
-    return v
+__all__ = ["caipi_steps", "sampled_rows"]
 
 
 def sampled_rows(

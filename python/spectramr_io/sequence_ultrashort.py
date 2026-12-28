@@ -9,11 +9,18 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from spectramr_io.sequence_blocks import TBW, Writer, dummy_count, flip_angle, raster, until, up
+from spectramr_io.sequence_blocks import Writer, until, windowed_sinc
 from spectramr_io.sequence_events import block, pulse_row
-from spectramr_io.sequence_library import _family
-from spectramr_io.sequence_noncartesian import REWIND_US, square
-from spectramr_io.sequence_parts import whole
+from spectramr_io.sequence_noncartesian import REWIND_US, half_spoke, square
+from spectramr_io.sequence_options import (
+    dummy_count,
+    flip_angle,
+    raster,
+    switch,
+    up,
+    whole,
+)
+from spectramr_io.sequence_registry import family
 from spectramr_io.sequence_trajectories import sphere_directions, spoke_angles
 
 __all__: list[str] = []
@@ -42,11 +49,11 @@ def _half_pulse(w: Writer, flip_deg: float) -> tuple[Any, int, int, int]:
     speed = np.clip((flat + fall - t) / fall, None, 1.0)
     # The time left on the unslowed pulse: that of a gradient of full size for the moment still to come.
     left = np.where(t < flat, flat - t + fall / 2, speed**2 * fall / 2) / w.rf_us
-    shape = np.sinc(TBW * left) * (0.54 + 0.46 * np.cos(2 * np.pi * left)) * speed
+    shape = np.array([windowed_sinc(v) for v in left.tolist()]) * speed
     return shape * flip_deg / 360 / (shape.sum() * 1e-6), w.rise + flat + fall, w.rise, fall
 
 
-@_family(without=_DESIGNED)
+@family(without=_DESIGNED)
 def _ultrashort_echo(
     w: Writer, *, tr_ms: float, te_us: float, flip_deg: float, switch_us: float = 0.0,
     spokes: int | None = None, golden_angle: bool = False, dummies: int | None = None,
@@ -60,16 +67,12 @@ def _ultrashort_echo(
     te = raster("te_us", te_us * 1e-3)
     if te < _switch(switch_us):
         raise ValueError(f"te_us {te_us:g} is within the switch_us {switch_us:g} of the hardware")
-    if not isinstance(golden_angle, bool):
-        raise ValueError(f"golden_angle must be a bool, got {golden_angle!r}")
+    switch("golden_angle", golden_angle)
     tr, flip = raster("tr_ms", tr_ms), flip_angle("flip_deg", flip_deg, 90.0)
     nx, skip = w.g.matrix[1], dummy_count(dummies, tr_ms)
     count = math.ceil(math.pi * nx) if spokes is None else whole("spokes", spokes)
     angles = spoke_angles(count, golden=golden_angle, half=True).tolist()
-    kmax = nx * 500.0 / w.g.fov_mm[1]
-    flat = up(max(kmax / w.read_amp * 1e6 - w.read_rise / 2, 10))
-    samples = math.floor((w.read_rise / 2 + kmax / w.read_amp * 1e6) / w.g.dwell_us + 0.5)
-    reach = w.read_amp * (w.read_rise + flat) * 1e-6
+    flat, samples, reach = half_spoke(w)
     rf_hz, us, rise, fall = _half_pulse(w, flip)
     shape = [(0, 0.0), (rise, 1.0), (us - fall, 1.0), (us, 0.0)]
     select = w.select * (us - rise / 2 - fall / 2) * 1e-6
@@ -90,7 +93,7 @@ def _ultrashort_echo(
         until(w, start, tr, "tr_ms")
 
 
-@_family(without=(*_DESIGNED, "pulse_ms"))
+@family(without=(*_DESIGNED, "pulse_ms"))
 def _zero_echo(
     w: Writer, *, tr_ms: float, flip_deg: float, pulse_us: int = 8, switch_us: float = 0.0,
     spokes: int | None = None, volume: bool = True, dummies: int = 0, rf_spoil_deg: float = 117.0,
@@ -103,9 +106,7 @@ def _zero_echo(
     ``slice_mm`` equal to ``fov_mm``; without it they turn in the plane, ``pi nx`` of them, for a thin object. The pulse
     must not be longer than two dwells, or the gradient makes it miss the edge of the field of view."""
     square(w, "zero_echo")
-    if not isinstance(volume, bool):
-        raise ValueError(f"volume must be a bool, got {volume!r}")
-    if volume and not math.isclose(w.g.slice_mm, w.g.fov_mm[1]):
+    if switch("volume", volume) and not math.isclose(w.g.slice_mm, w.g.fov_mm[1]):
         raise ValueError(
             f"zero_echo: a volume needs slice_mm {w.g.slice_mm:g} equal to fov_mm {w.g.fov_mm}"
         )

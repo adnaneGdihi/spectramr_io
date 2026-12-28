@@ -12,11 +12,19 @@ import math
 from collections.abc import Sequence
 
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
-from spectramr_io.sequence_blocks import Writer, flip_angle, raster, until, up
+from spectramr_io.sequence_blocks import Writer, until
 from spectramr_io.sequence_events import block, hann, hard_pulse, pulse_row
-from spectramr_io.sequence_library import _family
-from spectramr_io.sequence_parts import choice, whole
-from spectramr_io.sequence_planar import echo_time, gradient_planar
+from spectramr_io.sequence_options import (
+    choice,
+    echo_time,
+    flip_angle,
+    raster,
+    switch,
+    up,
+    whole,
+)
+from spectramr_io.sequence_planar import gradient_planar
+from spectramr_io.sequence_registry import family
 
 __all__: list[str] = []
 
@@ -39,8 +47,7 @@ def _pulse_train(
 ) -> None:  # fmt: skip
     """The Hann pulses of a pseudo-continuous label at ``label_offset_mm`` from the slice. ``turn`` (cycles/m along x and
     y) is played after a pulse and taken back after the next one, whose phase is ``turn_phase`` more."""
-    if not isinstance(balanced, bool):
-        raise ValueError(f"balanced must be a bool, got {balanced!r}")
+    switch("balanced", balanced)
     us, each = (
         whole("label_pulse_us", label_pulse_us, 20),
         raster("label_spacing_us", label_spacing_us * 1e-3),
@@ -96,7 +103,7 @@ def _pulse_train(
     w.spoiler(4)
 
 
-@_family(lines=True)
+@family(lines=True, without=("acs_lines",))
 def _pseudo_continuous_labelling(
     w: Writer, *, condition: str, te_ms: float, label_ms: float = 1800.0, delay_ms: float = 1800.0,
     label_offset_mm: float = -90.0, label_flip_deg: float = 23.0, label_pulse_us: int = 500,
@@ -116,7 +123,7 @@ def _pseudo_continuous_labelling(
     _image(w, te_ms, flip_deg, delay_ms)
 
 
-@_family(lines=True)
+@family(lines=True, without=("acs_lines",))
 def _vessel_encoded_labelling(
     w: Writer, *, labelled_mm: Sequence[float], control_mm: Sequence[float], te_ms: float,
     label_ms: float = 1800.0, delay_ms: float = 1800.0, label_offset_mm: float = -90.0,
@@ -143,7 +150,7 @@ def _vessel_encoded_labelling(
     _image(w, te_ms, flip_deg, delay_ms)
 
 
-@_family(lines=True)
+@family(lines=True, without=("acs_lines",))
 def _velocity_selective_labelling(
     w: Writer, *, condition: str, te_ms: float, cutoff_cm_s: float = 2.0, velocity_axis: str = "z",
     preparation_ms: float = 20.0, delay_ms: float = 1500.0, hard_us: int = 480, flip_deg: float = 90.0,
@@ -172,15 +179,22 @@ def _velocity_selective_labelling(
     # Every 180 turns the sign of what came before.
     signs = (1, -1, 1, -1) if condition == "label" else (1, 1, 1, 1)
     first = w.time + us // 4
-    pulses = [(90.0, 0.0, 0, us // 2), (180.0, 90.0, quarter, us), (180.0, 90.0, 3 * quarter, us)]
-    lobes = iter(enumerate(signs))
-    hard_pulse(w, *pulses[0][:2], "p", us // 2)
-    for flip, phase, at, length in [*pulses[1:], (90.0, 180.0, whole_us, us // 2)]:
-        for _ in range(1 if at in (quarter, whole_us) else 2):
-            i, sign = next(lobes)
-            until(w, first, quarter * i + quarter // 2 - lobe // 2, "preparation_ms")
-            w.move(lobe, "cutoff_cm_s", **{velocity_axis: sign * area})
+
+    def hard(flip: float, phase: float, at: int, length: int) -> None:
         until(w, first, at - length // 2, "preparation_ms")
         hard_pulse(w, flip, phase, "p", length)
+
+    def gradient(i: int) -> None:
+        until(w, first, quarter * i + quarter // 2 - lobe // 2, "preparation_ms")
+        w.move(lobe, "cutoff_cm_s", **{velocity_axis: signs[i] * area})
+
+    hard(90.0, 0.0, 0, us // 2)
+    gradient(0)
+    hard(180.0, 90.0, quarter, us)
+    gradient(1)
+    gradient(2)
+    hard(180.0, 90.0, 3 * quarter, us)
+    gradient(3)
+    hard(90.0, 180.0, whole_us, us // 2)
     w.spoiler(4)
     _image(w, te_ms, flip_deg, delay_ms)

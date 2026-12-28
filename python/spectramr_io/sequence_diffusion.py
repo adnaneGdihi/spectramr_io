@@ -11,10 +11,16 @@ import math
 from collections.abc import Callable, Sequence
 
 from spectramr_io.pulseq import read_pulseq
-from spectramr_io.sequence_blocks import Geometry, Writer, dummy_count, flip_angle, raster, until
-from spectramr_io.sequence_library import _family
+from spectramr_io.sequence_blocks import Geometry, Writer, until
+from spectramr_io.sequence_options import dummy_count, echo_time, flip_angle, raster
 from spectramr_io.sequence_pathway import pathway, solved_area
-from spectramr_io.sequence_planar import RAMP_US, echo_time, planar_lead, refocused_planar, repeated
+from spectramr_io.sequence_planar import (
+    RAMP_US,
+    planar_lead,
+    refocused_planar,
+    repeated,
+)
+from spectramr_io.sequence_registry import family
 
 __all__ = ["STEAM_ORDERS"]
 
@@ -65,7 +71,7 @@ def _pair(w: Writer, us: int, area: float, along: tuple[float, ...]) -> None:
     w.move(us, "b_value", x=x, y=y, z=z)
 
 
-@_family(lines=True)
+@family(lines=True, without=("acs_lines",))
 def _diffusion_echo_planar(
     w: Writer, *, te_ms: float, b_value: float = 0.0, b_direction: Sequence[float] = (1.0, 0.0, 0.0),
     lobe_ms: float | None = None, tr_ms: float | None = None, flip_deg: float = 90.0,
@@ -85,7 +91,7 @@ def _diffusion_echo_planar(
     repeated(w, tr_ms, dummies, lambda on: shot(w, area, on))
 
 
-@_family(lines=True)
+@family(lines=True)
 def _steam(
     w: Writer, *, tr_ms: float, te_ms: float, tm_ms: float, b_value: float = 0.0,
     b_direction: Sequence[float] = (1.0, 0.0, 0.0), lobe_ms: float | None = None,
@@ -123,9 +129,9 @@ def _steam(
 
     area = _area(
         b_value, half + tm, us, shot, w.g,
-        lambda t: pathway(read_pulseq(t.encode()), t, STEAM_ORDERS)[0]["b"],
+        lambda t: pathway(read_pulseq(t.encode()), STEAM_ORDERS)[0]["b"],
     )  # fmt: skip
     for i in range(-dummy_count(dummies, tr_ms), len(w.rows)):
         start = w.time
-        shot(w, area, w.rows[i] if i >= 0 else w.g.matrix[0] // 2, i >= 0)
+        shot(w, area, w.rows[i if i >= 0 else w.centre], i >= 0)
         until(w, start, tr, "tr_ms")

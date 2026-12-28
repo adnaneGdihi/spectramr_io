@@ -5,11 +5,23 @@ import math
 
 import numpy as np
 import pytest
-from _family_helpers import FOV, GAMMA, T1, T2, N, centre, e, scan, tissue, written
+from _family_helpers import (
+    FOV,
+    GAMMA,
+    T1,
+    T2,
+    N,
+    centre,
+    e,
+    scan,
+    times_of,
+    tissue,
+    written,
+)
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_diffusion import STEAM_ORDERS
 from spectramr_io.sequence_encoding import encode, played_kspace
-from spectramr_io.sequence_pathway import pathway, pulse_times
+from spectramr_io.sequence_pathway import pathway
 
 ADC = 1.0e-3
 PLANAR = {"te_ms": 70.0, "dwell_us": 10.0}
@@ -30,7 +42,7 @@ def test_the_files_of_a_series_share_their_timing_and_differ_in_the_lobes_alone(
     none, some, more = (
         written("diffusion_echo_planar", b_value=b, **PLANAR) for b in (0.0, 300.0, 900.0)
     )
-    assert pulse_times(none) == pulse_times(some) == pulse_times(more)
+    assert times_of(none) == times_of(some) == times_of(more)
     k = [encode(t).k for t in (none, some, more)]
     np.testing.assert_allclose(k[0], k[1], atol=1e-6)
     np.testing.assert_allclose(k[0], k[2], atol=1e-6)
@@ -50,10 +62,10 @@ def test_the_planar_signal_decays_with_b():
 def test_a_pathway_that_stays_transverse_is_that_of_the_timeline():
     text = written("diffusion_echo_planar", b_value=500.0, b_direction=(1, 2, 3), **PLANAR)
     seq = read_pulseq(text.encode())
-    for event, way in zip(seq.timeline(), pathway(seq, text, (-1, 1)), strict=True):
+    for event, way in zip(seq.timeline(), pathway(seq, (-1, 1)), strict=True):
         np.testing.assert_allclose(way["k"], event.k, atol=1e-6)
     central = N // 2  # the readout with the spin echo, where the timeline takes b
-    assert pathway(seq, text, (-1, 1))[central]["b"] == pytest.approx(500.0, rel=1e-4)
+    assert pathway(seq, (-1, 1))[central]["b"] == pytest.approx(500.0, rel=1e-4)
 
 
 def test_the_stimulated_echo_has_the_weighting_of_two_lobes_and_a_long_wait():

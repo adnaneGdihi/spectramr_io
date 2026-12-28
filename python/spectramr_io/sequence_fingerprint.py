@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from spectramr_io.sequence_blocks import Writer, flip_angle, raster, until
-from spectramr_io.sequence_library import _family
+from spectramr_io.sequence_blocks import Writer, until
 from spectramr_io.sequence_noncartesian import REWIND_US, spiral_waves, square
-from spectramr_io.sequence_parts import whole
+from spectramr_io.sequence_options import flip_angle, raster, switch, whole
+from spectramr_io.sequence_parts import inverted
+from spectramr_io.sequence_registry import family
 
 __all__: list[str] = []
 
@@ -22,7 +23,7 @@ def _each(name: str, given: float | Sequence[float], frames: int) -> list[float]
     return [float(v) for v in values]
 
 
-@_family
+@family
 def _fingerprinting(
     w: Writer, *, flip_deg: Sequence[float], tr_ms: float | Sequence[float],
     te_ms: float | Sequence[float], interleaves: int, phase_deg: float | Sequence[float] | None = None,
@@ -36,8 +37,7 @@ def _fingerprinting(
     read every frame that many times: with ``shots = interleaves`` in full. ``te_ms`` runs to the start of
     the spiral, which is that of ``spiral``."""
     square(w, "fingerprinting")
-    if not isinstance(balanced, bool):
-        raise ValueError(f"balanced must be a bool, got {balanced!r}")
+    switch("balanced", balanced)
     flips = [flip_angle("flip_deg", a) for a in flip_deg]
     if not flips:
         raise ValueError("flip_deg holds no frame")
@@ -51,9 +51,7 @@ def _fingerprinting(
     rest = raster("recovery_ms", recovery_ms) if recovery_ms else 0
     for shot in range(whole("shots", shots)):
         if ti_ms is not None:
-            middle = w.time + w.after_pulse
-            w.pulse(180.0, 0.0, "i", select=False)
-            w.spoiler(2, 2000)
+            middle = inverted(w, 2)
             until(w, middle, raster("ti_ms", ti_ms) - w.after_pulse, "ti_ms")
         for i, (flip, tr, te, phase) in enumerate(zip(flips, trs, tes, phases, strict=True)):
             start, arm = w.time, (i + shot) % len(waves)

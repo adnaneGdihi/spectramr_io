@@ -5,11 +5,21 @@ import math
 
 import numpy as np
 import pytest
-from _family_helpers import FOV, T2, N, centre, e, scan, spoiled_shots, tissue, written
+from _family_helpers import (
+    FOV,
+    T2,
+    N,
+    centre,
+    e,
+    scan,
+    spoiled_shots,
+    times_of,
+    tissue,
+    written,
+)
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_cardiac import molli_inversion_times
 from spectramr_io.sequence_encoding import encode, played_images, played_kspace
-from spectramr_io.sequence_pathway import pulse_times
 
 LGE = {
     "rr_ms": 800.0, "trigger_delay_ms": 600.0, "ti_ms": 300.0, "segments": 8, "te_ms": 4.0,
@@ -29,7 +39,7 @@ def middles(text):
 
 def test_late_gadolinium_reads_in_one_phase_of_the_heart_after_the_inversion():
     text = written("late_gadolinium", **LGE)
-    inversions = np.array([t for t, use in pulse_times(text) if use == "i"]) * 1e3
+    inversions = np.array([t for t, use in times_of(text) if use == "i"]) * 1e3
     np.testing.assert_allclose(inversions, 300.0 + 1600.0 * np.arange(4), atol=0.011)
     # The excitation of the central line lies at the trigger delay.
     assert (middles(text)[0] - 4.0) % 800.0 == pytest.approx(600.0, abs=0.05)
@@ -68,7 +78,7 @@ def test_the_reference_gives_the_sign_of_the_inverted_image():
 
 def test_molli_reads_every_image_at_its_inversion_time_in_one_phase_of_the_heart():
     text = written("molli", **MOLLI)
-    inversions = [t * 1e3 for t, use in pulse_times(text) if use == "i"]
+    inversions = [t * 1e3 for t, use in times_of(text) if use == "i"]
     at = middles(text) - 2.5  # the pulse half a repetition before the echo
     np.testing.assert_allclose(at % 900.0, 600.0, atol=0.05)
     since = [t - max(i for i in inversions if i < t) for t in at]
@@ -81,7 +91,7 @@ def recursion(t1, t2):
     """The signals of ``molli`` from 3 x 3 rotations and relaxation, pulse by pulse."""
     code = read_pulseq(written("molli", **MOLLI).encode())
     m, last, out = np.array([0.0, 0.0, 1.0]), 0.0, []
-    pulses = pulse_times(written("molli", **MOLLI))
+    pulses = times_of(written("molli", **MOLLI))
     reads = iter(middles(written("molli", **MOLLI)))
     read, train = next(reads), 0
 
