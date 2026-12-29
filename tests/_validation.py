@@ -9,22 +9,17 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
 import numpy as np
 import torch
-from _twin_helpers import image, sequence
+from _twin_helpers import combined, sequence
 from scipy import ndimage
 from spectramr_io import patient_twin as pt
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.scanner_twin import ScannerCondition, scan
-
-__all__ = [
-    "PEOPLE", "Organ", "Person", "cases", "check_disease", "check_organs", "check_scan", "fragments", "measured", "organs",
-    "people", "volume",
-]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -38,17 +33,18 @@ class Organ:
     side: tuple[int, int, int] = (0, 0, 0)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True)
 class Person:
-    """A volume of ``slices`` through an anatomy that holds its organs whole."""
+    """A volume of ``slices`` through an anatomy that holds its organs whole, in ``bodies`` separate parts."""
 
     anatomy: str
     fov_mm: float
     reach_mm: float
-    organs: dict[str, Organ] = field(default_factory=dict)
+    organs: dict[str, Organ] = field(default_factory=dict, compare=False)
     details: tuple[str, ...] = ()
     slices: int = 41
     matrix: int = 128
+    bodies: int = 1
 
     @property
     def slice_mm(self) -> float:
@@ -69,7 +65,7 @@ PEOPLE = (
     }),
     Person("knee", 160, 30, {
         "cartilage": Organ(("cartilage",), (6, 30)), "menisci": Organ(("meniscus",), (2, 8), pieces=2),
-    }),
+    }, bodies=2),
     Person("heart", 400, 150, {
         "lungs": Organ(("lung",), (3000, 6500), pieces=2), "myocardium": Organ(("myocardium",), (90, 260)),
     }),
@@ -106,41 +102,52 @@ def people(*anatomies: str) -> list[Any]:
     return [pytest.param(p, id=p.name) for p in PEOPLE if p.anatomy in anatomies]
 
 
+def patients() -> list[tuple[Person, str, str | None]]:
+    """``(person, pathology, stage)`` of every patient that has a volume."""
+    return [
+        (person, p, s)
+        for person in PEOPLE for a, p, s in pt.list_patients() if a == person.anatomy and p not in NO_VOLUME
+    ]  # fmt: skip
+
+
 def cases(*anatomies: str) -> list[Any]:
-    """The patients of ``anatomies`` as ``(person, pathology, stage)`` parameters."""
+    """The :func:`patients` of ``anatomies`` as parameters."""
     import pytest
 
     return [
-        pytest.param(person, p, s, id="-".join(filter(None, (person.name, p, s))))
-        for person in PEOPLE if person.anatomy in anatomies
-        for a, p, s in pt.list_patients() if a == person.anatomy and p not in NO_VOLUME
+        pytest.param(who, p, s, id="-".join(filter(None, (who.name, p, s))))
+        for who, p, s in patients() if who.anatomy in anatomies
     ]  # fmt: skip
 
 
 @lru_cache(maxsize=4)
-def volume(
-    person: Person, pathology: str = "healthy", stage: str | None = None, seed: int = 1, **kw: Any
-) -> tuple:
-    """The layers of a patient, one label to a voxel."""
-    spec = pt.PatientSpec(
-        person.anatomy, pathology, seed, stage=stage, details=person.details, **kw
-    )
+def _render(person: Person, pathology: str, stage: str | None, seed: int, matrix: int) -> tuple:
+    spec = pt.PatientSpec(person.anatomy, pathology, seed, stage=stage, details=person.details)
     return render_volume(
-        spec, matrix=person.matrix, fov_mm=person.fov_mm, slices=person.slices, slice_mm=person.slice_mm,
-        field_t=3.0, oversample=1,
+        spec, matrix=matrix, fov_mm=person.fov_mm, slices=person.slices, slice_mm=person.slice_mm, field_t=3.0,
+        oversample=1,
     )  # fmt: skip
 
 
-def finest(person: Person, pathology: str, stage: str | None, seed: int = 1) -> tuple:
-    """:func:`volume` on the coarsest grid that the pathology takes, at least that of ``person``."""
+def volume(
+    person: Person, pathology: str = "healthy", stage: str | None = None, seed: int = 1, matrix: int | None = None
+) -> tuple:  # fmt: skip
+    """The layers of a patient, one label to a voxel, on the grid of ``person`` or on ``matrix``; the last few are kept."""
+    return _render(person, pathology, stage, seed, matrix or person.matrix)
+
+
+def drawn(person: Person, pathology: str, stage: str | None) -> tuple:
+    """:func:`volume` on the grid of ``person``, or on the coarsest one that a small lesion takes."""
     try:
-        return volume(person, pathology, stage, seed)
+        return volume(person, pathology, stage)
     except ValueError as refused:
-        needs = re.search(r"at most ([0-9.]+) mm", str(refused))
+        # The limit of a disease is known to the Rust table alone; its refusal is what a user has too.
+        needs = re.search(r"needs a pixel of at most ([0-9.]+) mm", str(refused))
         if needs is None:
             raise
-    matrix = 2 * math.ceil(person.fov_mm / float(needs[1]) / 2)
-    return volume(replace(person, matrix=matrix), pathology, stage, seed)
+    return volume(
+        person, pathology, stage, matrix=2 * math.ceil(person.fov_mm / float(needs[1]) / 2)
+    )
 
 
 def check_organs(person: Person, seed: int) -> None:
@@ -161,18 +168,14 @@ def check_organs(person: Person, seed: int) -> None:
                 f"{name}: centre on the wrong side in {axis}, {at:.1f} cells"
             )
     inside = np.stack([m.labels.numpy() for m in layers]) > 0
-    assert fragments(inside, 1 if person.anatomy != "knee" else 2) < 1e-3, (
-        "parts float beside the body"
-    )
+    assert fragments(inside, person.bodies) < 1e-3, "parts float beside the body"
 
 
 def check_disease(person: Person, pathology: str, stage: str | None) -> None:
     """The maps are physical, the lesion is that of the disease, and the disease changes the patient."""
-    layers = finest(person, pathology, stage)
-    lesion, marked, changed = 0, 0, False
-    healthy = (
-        volume(replace_matrix(person, layers), "healthy") if pathology != "healthy" else layers
-    )
+    layers = drawn(person, pathology, stage)
+    lesion, changed = 0, False
+    healthy = volume(person, matrix=layers[0].labels.shape[0])
     for m, before in zip(layers, healthy, strict=True):
         held = m.pd > 0
         for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
@@ -183,7 +186,6 @@ def check_disease(person: Person, pathology: str, stage: str | None) -> None:
         own = pt.disease_masks(m).get(pathology, m.lesion > 0)
         assert torch.equal(own, m.lesion > 0), "the labels of the disease are not its lesion"
         lesion += int((m.lesion > 0).sum())
-        marked += int((own & held).sum())
         changed |= not torch.equal(m.labels, before.labels) or not torch.equal(
             m.t2_ms, before.t2_ms
         )
@@ -192,18 +194,11 @@ def check_disease(person: Person, pathology: str, stage: str | None) -> None:
     assert changed == (pathology != "healthy")
 
 
-def replace_matrix(person: Person, layers: tuple) -> Person:
-    """The row of :data:`PEOPLE` itself where it has the grid of ``layers``, so that its volume is kept."""
-    n = layers[0].labels.shape[0]
-    return person if n == person.matrix else replace(person, matrix=n)
-
-
 def check_scan(person: Person, pathology: str, stage: str | None) -> None:
     """Smoke and truth: a played pair of spin echoes gives back the T2 that the patient holds."""
-    layers = finest(person, pathology, stage)
+    layers = drawn(person, pathology, stage)
     middle = max(layers[1:-1], key=lambda m: float(m.lesion.sum()))
-    n = middle.labels.shape[0]
-    read = measured(middle, n)
+    read = measured(middle)
     assert read, "no voxel lies within one tissue"
     for tissue, (got, held) in read.items():
         low, high = expected(held)
@@ -225,38 +220,35 @@ def fragments(mask: np.ndarray, pieces: int) -> float:
     return float(sizes[pieces:].sum() / sizes.sum())
 
 
-def measured(maps: Any, n: int = 128) -> dict[str, tuple[float, float]]:
-    """``{tissue: (T2 read, T2 held)}`` in ms: two spin echoes without noise, and the decay between them, in voxels whose
-    neighbours are all of the same tissue."""
+def measured(maps: Any) -> dict[str, tuple[float, float]]:
+    """``{tissue: (T2 read, T2 held)}`` in ms: two spin echoes without noise, and the decay between them, in voxels that lie two
+    voxels deep in one tissue."""
     te = (15.0, 45.0)
-    fov, thick = maps.fov_mm, maps.slice_mm
+    labels, t2 = maps.labels.numpy(), maps.t2_ms.numpy()
+    n = len(labels)
     seen = []
     for echo in te:
         seq = sequence(
-            ny=n, nx=n, te_ms=echo, tr_ms=12000.0, fov_mm=fov, slice_mm=thick, dwell_us=10.0
+            ny=n, nx=n, te_ms=echo, tr_ms=12000.0, fov_mm=maps.fov_mm, slice_mm=maps.slice_mm, dwell_us=10.0
+        )  # fmt: skip
+        seen.append(
+            combined(scan(seq, maps, ScannerCondition(3.0, 1, coil_seed=0), noise_seed=None))
         )
-        out = scan(seq, maps, ScannerCondition(3.0, 1, coil_seed=0), noise_seed=None)
-        k = torch.zeros_like(out.kspace).index_copy_(1, out.line_index, out.kspace)
-        seen.append(abs((out.coil_maps.numpy().conj() * image(k.numpy())).sum(0)))
-    labels = maps.labels.numpy()
-    f = labels.shape[0] // n
-    first = labels[::f, ::f]
-    # A voxel of one tissue, two voxels deep inside it.
-    same = (ndimage.maximum_filter(labels, 5 * f) == ndimage.minimum_filter(labels, 5 * f))[
-        ::f, ::f
-    ]
-    same &= maps.pd.numpy()[::f, ::f] > 0.3
+    same = ndimage.maximum_filter(labels, 5) == ndimage.minimum_filter(labels, 5)
+    same &= maps.pd.numpy() > 0.3
     out = {}
-    for i in np.unique(first[same]):
-        own = same & (first == i)
+    for i in np.unique(labels[same]):
+        own = same & (labels == i)
         if own.sum() >= 12:
             r2 = np.log(seen[0][own] / seen[1][own]) / (te[1] - te[0])
-            held = float(np.median(maps.t2_ms.numpy()[::f, ::f][own]))
-            out[maps.label_names[i]] = (1 / max(float(np.median(r2)), 1e-9), held)
+            out[maps.label_names[i]] = (
+                1 / max(float(np.median(r2)), 1e-9),
+                float(np.median(t2[own])),
+            )
     return out
 
 
-def expected(t2: float, share: float = 0.05) -> tuple[float, float]:
+def expected(t2: float) -> tuple[float, float]:
     """The bounds of a T2 read from echoes 30 ms apart, wider for a long one, which hardly decays between them."""
-    slack = share + 0.02 * t2 / 100
-    return t2 * (1 - min(slack, 0.6)), t2 * (1 + slack) if math.isfinite(t2) else math.inf
+    slack = 0.05 + 0.02 * t2 / 100
+    return t2 * (1 - min(slack, 0.6)), t2 * (1 + slack)

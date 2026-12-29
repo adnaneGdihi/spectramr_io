@@ -15,63 +15,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
-import torch  # noqa: E402
-from _twin_helpers import image, sequence  # noqa: E402
-from _validation import NO_VOLUME, PEOPLE, finest  # noqa: E402
-from scipy import ndimage  # noqa: E402
-from spectramr_io import patient_twin as pt  # noqa: E402
+from _twin_helpers import combined, sequence  # noqa: E402
+from _validation import PEOPLE, drawn, patients  # noqa: E402
+from _views import VIEWS, sections, shown_slice, views  # noqa: E402
 from spectramr_io.scanner_twin import ScannerCondition, scan  # noqa: E402
 
-VIEWS = ROOT / "tests" / "data" / "patient_views.npz"
-SMALL, LARGE = 48, 224
+LARGE = 224
 WEIGHTED = {"T1": (500.0, 20.0), "T2": (4000.0, 90.0)}
-
-
-def sections(layers: tuple, size: int) -> np.ndarray:
-    """The labels ``(3, size, size)`` in an axial, a coronal and a sagittal section, head up, through the middle of the lesion or
-    of the volume; 255 outside the volume. Nearest cells of equal size in mm."""
-    labels = torch.stack([m.labels for m in layers]).numpy()
-    lesion = torch.stack([m.lesion for m in layers]).numpy() > 0
-    middle = [n // 2 for n in labels.shape]
-    if lesion.any():
-        # The slice with most of it, and the middle of it there.
-        z = int(lesion.sum((1, 2)).argmax())
-        middle = [z, *(round(float(v)) for v in ndimage.center_of_mass(lesion[z]))]
-    cell = (
-        layers[0].slice_mm,
-        layers[0].fov_mm[0] / labels.shape[1],
-        layers[0].fov_mm[1] / labels.shape[2],
-    )
-    side = max(n * c for n, c in zip(labels.shape, cell, strict=True))
-    at = (np.arange(size) + 0.5) / size * side - side / 2
-    out = np.full((3, size, size), 255, np.uint8)
-    for k, (fixed, (up, across)) in enumerate(((0, (1, 2)), (1, (0, 2)), (2, (0, 1)))):
-        plane = labels.take(middle[fixed], fixed)
-        steps = [np.floor(at / cell[a] + labels.shape[a] / 2).astype(int) for a in (up, across)]
-        inside = [
-            (s >= 0) & (s < labels.shape[a]) for s, a in zip(steps, (up, across), strict=True)
-        ]
-        rows, cols = (
-            s.clip(0, labels.shape[a] - 1) for s, a in zip(steps, (up, across), strict=True)
-        )
-        view = plane[np.ix_(rows, cols)]
-        view = np.where(inside[0][:, None] & inside[1][None], view, 255)
-        out[k] = view[::-1] if up == 0 else view
-    return out
-
-
-def every() -> list[tuple]:
-    """``(key, person, pathology, stage)`` of all patients with a volume."""
-    return [
-        ("/".join((p.name, d, s or "")), p, d, s)
-        for p in PEOPLE for a, d, s in pt.list_patients() if a == p.anatomy and d not in NO_VOLUME
-    ]  # fmt: skip
-
-
-def views() -> dict[str, np.ndarray]:
-    """The small sections of every patient, as numbers of ``names``."""
-    out = {key: sections(finest(p, d, s), SMALL) for key, p, d, s in every()}
-    return {"names": np.array(finest(PEOPLE[0], "healthy", None)[0].label_names), **out}
 
 
 def weighted(maps: object, tr: float, te: float) -> np.ndarray:
@@ -81,13 +31,13 @@ def weighted(maps: object, tr: float, te: float) -> np.ndarray:
         ny=n, nx=n, te_ms=te, tr_ms=tr, fov_mm=maps.fov_mm, slice_mm=maps.slice_mm, dwell_us=6.0
     )
     out = scan(seq, maps, ScannerCondition(3.0, 4, coil_seed=0, snr0=40.0), noise_seed=0)
-    k = torch.zeros_like(out.kspace).index_copy_(1, out.line_index, out.kspace)
-    seen = abs((out.coil_maps.numpy().conj() * image(k.numpy())).sum(0))
+    seen = combined(out)
     return (seen / max(np.percentile(seen, 99.5), 1e-9)).clip(0, 1)
 
 
-def colours(n: int = 256) -> np.ndarray:
+def colours() -> np.ndarray:
     """A colour for each label, far from that of its neighbours; the background is black, outside is dark grey."""
+    n = 256
     hue = np.arange(n) * 0.61803398875 % 1.0
     value = 0.55 + 0.45 * (np.arange(n) * 0.38 % 1.0)
     rgb = value[:, None] * (
@@ -103,12 +53,10 @@ def sheet(person: object, to: Path) -> None:
     from PIL import Image, ImageDraw
 
     table, rows = colours(), []
-    for _, p, disease, stage in (e for e in every() if e[1] is person):
-        layers = finest(p, disease, stage)
+    for p, disease, stage in (e for e in patients() if e[0] is person):
+        layers = drawn(p, disease, stage)
         cut = [table[v] for v in sections(layers, LARGE)]
-        maps = max(layers, key=lambda m: float(m.lesion.sum()))
-        if not maps.lesion.any():
-            maps = layers[len(layers) // 2]
+        maps = layers[shown_slice(layers)]
         for tr, te in WEIGHTED.values():
             seen = Image.fromarray((255 * weighted(maps, tr, te)).astype(np.uint8)).resize(
                 (LARGE, LARGE)

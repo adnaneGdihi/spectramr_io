@@ -2,12 +2,13 @@
 
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 
-import shard
+shard = import_module("shard")
 
 
 def test_every_file_is_in_one_shard_and_the_work_is_even():
