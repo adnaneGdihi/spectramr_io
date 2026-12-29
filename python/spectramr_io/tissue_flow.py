@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_maps import Slab, TissueMaps, slab
 from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
@@ -36,6 +37,7 @@ PERFUSION = {
     "stroke": 0.01,
     "ms_lesion": 0.02,
     "ms_enhancing": 0.04,
+    **column("fraction"),
 }
 #: Pseudo-diffusion of the blood pool, mm^2/s. Assumption.
 D_STAR = 10e-3
@@ -51,6 +53,7 @@ CBF = {
     "stroke": 12.0,
     "ms_lesion": 18.0,
     "ms_enhancing": 30.0,
+    **column("flow"),
 }
 #: T1 of blood, s, by field: the values Alsop et al. recommend, recalled and not re-read.
 T1_BLOOD = {1.5: 1.35, 3.0: 1.65}

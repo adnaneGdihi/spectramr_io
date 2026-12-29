@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_flow import CBF, _per_tissue
 from spectramr_io.tissue_maps import Slab, TissueMaps
 from spectramr_io.tissue_micro import PERMEABILITY, relaxivity
@@ -37,6 +38,7 @@ CBV = {
     "stroke": 1.5,
     "ms_lesion": 1.7,
     "ms_enhancing": 2.5,
+    **column("volume"),
 }
 #: Seconds after the artery until the bolus is in a tissue; 0 if not listed. Assumption.
 ARRIVAL_S = {"stroke": 4.0, "tumour_core": 1.0, "white_matter": 0.5}

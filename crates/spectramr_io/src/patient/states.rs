@@ -1,6 +1,7 @@
 //! The lesion states: ratios to the normal tissue, and the other lesion constants.
 
 use super::body::{BODY_STATES, N_BODY_STATE};
+use super::late::{LATE_STATES, N_LATE_STATE};
 use super::organs::{N_ORGAN_STATE, ORGAN_STATES};
 use super::structure::{N_STRUCTURE_STATE, STRUCTURE_STATES};
 use super::tissue::{CARTILAGE, FLUID, V, WHITE, a, d, s};
@@ -58,7 +59,8 @@ pub const LOST: u8 = 9;
 pub const N_FIRST_STATE: usize = 10;
 pub(super) const N_BEFORE_VASCULAR: usize =
     N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE + N_ORGAN_STATE;
-pub const N_STATE: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
+pub(super) const N_BEFORE_LATE: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
+pub const N_STATE: usize = N_BEFORE_LATE + N_LATE_STATE;
 
 const UNIT: V = a(1.0);
 const PIRKL: &str = "Pirkl 2021";
@@ -79,6 +81,8 @@ pub const STATES: [State; N_STATE] = {
             STRUCTURE_STATES[i - N_FIRST_STATE - N_BODY_STATE]
         } else if i < N_BEFORE_VASCULAR {
             ORGAN_STATES[i - N_FIRST_STATE - N_BODY_STATE - N_STRUCTURE_STATE]
+        } else if i >= N_BEFORE_LATE {
+            LATE_STATES[i - N_BEFORE_LATE]
         } else {
             VASCULAR_STATES[i - N_BEFORE_VASCULAR]
         };

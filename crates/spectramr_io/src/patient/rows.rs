@@ -1,5 +1,6 @@
 //! The anatomies and pathologies the twin can draw, one row each.
 
+use super::late_rows::MORE;
 use super::*;
 
 pub enum Anat {
@@ -138,7 +139,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 20] = [
+const PATHOLOGIES: [Pathology; 20] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -301,14 +302,16 @@ pub(super) const PATHOLOGIES: [Pathology; 20] = [
     },
 ];
 
+/// Every pathology, those of [`super::late_rows`] last.
+pub(super) fn pathologies() -> impl Iterator<Item = &'static Pathology> {
+    PATHOLOGIES.iter().chain(&MORE)
+}
+
 /// Every valid `(anatomy, pathology, stage)`.
 pub fn list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let mut out = Vec::new();
     for a in &ANATOMIES {
-        for p in PATHOLOGIES
-            .iter()
-            .filter(|p| p.anatomy.is_empty() || p.anatomy == a.name)
-        {
+        for p in pathologies().filter(|p| p.anatomy.is_empty() || p.anatomy == a.name) {
             if p.stages.is_empty() {
                 out.push((a.name, p.name, None));
             }

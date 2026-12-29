@@ -16,6 +16,7 @@ from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
 from spectramr_io.demographics import Demographics, options_of
 from spectramr_io.disease_interaction import check_interaction
 from spectramr_io.heart_function import HeartFunction
+from spectramr_io.late_lesions import DISEASES
 from spectramr_io.lung_breath import LungBreath, check_lungs
 from spectramr_io.tissue_maps import TissueMaps, slab
 
@@ -62,6 +63,7 @@ LESION_LABELS = {
     "cuff_tear": ("cuff_tear",),
     "white_matter_disease": ("white_matter_disease",),
     "haemorrhage": (*(name for _, name in STAGES), HAEMOSIDERIN, "oedema"),
+    **DISEASES,
 }
 
 

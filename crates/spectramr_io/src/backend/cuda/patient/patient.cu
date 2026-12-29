@@ -5,7 +5,7 @@
 #define PT_CON 11
 #define PT_HEAD 5
 #define PT_ROW (PT_HEAD + PT_MAXC * PT_CON)
-#define PT_TISSUES 47
+#define PT_TISSUES 50
 #define PT_COLS 7
 
 // patient/shape.rs::holds_in_space: `d` from the first point of the constraint.
@@ -37,9 +37,51 @@ __device__ bool pt_holds_in_space(const double* k, double d0, double d1, double 
     return pow(fabs(u), k[10]) + pow(fabs(v), k[10]) <= 1.0;
 }
 
+// patient/cleft.rs: the waves and holds.
+#define PT_WAVES 9
+__constant__ double pt_waves[PT_WAVES][4] = {
+    {0.3027, 0.128, 0.9444, 1.0},
+    {-0.5208, 0.1852, 0.8333, 3.7},
+    {0.324, -0.6111, 0.7222, 2.3},
+    {0.199, 0.7661, 0.6111, 5.1},
+    {-0.7267, -0.471, 0.5, 4.4},
+    {0.9085, -0.1527, 0.3889, 7.9},
+    {-0.591, 0.7574, 0.2778, 6.2},
+    {-0.0778, -0.9829, 0.1667, 9.6},
+    {0.7305, 0.6807, 0.0556, 8.3},
+};
+
+__device__ bool pt_holds_cleft(const double* k, double d0, double d1, double d2) {
+    double u0 = d0 / k[4], u1 = d1 / k[5], u2 = d2 / k[6];
+    double r2 = u0 * u0 + u1 * u1 + u2 * u2;
+    if (r2 > 1.0) return false;
+    if (r2 < 1e-6) return true;
+    double r = sqrt(r2);
+    double below = sqrt(d0 * d0 + d1 * d1 + d2 * d2) * (1.0 / r - 1.0);
+    if (below >= k[10]) return true;
+    double n0 = u0 / r, n1 = u1 / r, n2 = u2 / r;
+    double swell = 0.72 + (1.0 - 0.72) * sin(4.0 * n0 + 3.0 * n1 - 5.0 * n2 + k[8]);
+    if (below >= k[10] * swell) return true;
+    double sum = 0.0, g0 = 0.0, g1 = 0.0, g2 = 0.0;
+    for (int i = 0; i < PT_WAVES; ++i) {
+        const double* w = pt_waves[i];
+        double at = k[7] * (n0 * w[0] + n1 * w[1] + n2 * w[2]) + w[3] * k[8], sn, cs;
+        sincos(at, &sn, &cs);
+        sum += cs;
+        g0 -= sn * w[0];
+        g1 -= sn * w[1];
+        g2 -= sn * w[2];
+    }
+    double out = g0 * n0 + g1 * n1 + g2 * n2;
+    double s0 = (g0 - out * n0) / k[4], s1 = (g1 - out * n1) / k[5], s2 = (g2 - out * n2) / k[6];
+    double steep = k[7] / r * sqrt(s0 * s0 + s1 * s1 + s2 * s2);
+    return fabs(sum) >= k[9] * steep;
+}
+
 __device__ bool pt_holds(const double* k, double px, double py, double pz) {
     if (k[0] == 2.0) return k[1] * px + k[2] * py <= k[3];
     if (k[0] == 9.0) return k[1] * px + k[2] * py + k[3] * pz <= k[4];
+    if (k[0] == 10.0) return pt_holds_cleft(k, px - k[1], py - k[2], pz - k[3]);
     if (k[0] >= 6.0) return pt_holds_in_space(k, px - k[1], py - k[2], pz - k[3]);
     double dx = px - k[1], dy = py - k[2], z = (pz - k[3]) / k[6];
     if (k[0] == 3.0) {

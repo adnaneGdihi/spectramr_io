@@ -51,12 +51,15 @@ STAGED = {
     "meniscus_tear": ("horizontal", "vertical"),
     "dementia": ("temporal", "frontal", "posterior"),
     "haemorrhage": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
+    "subdural_haematoma": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
 }
+#: The pathologies that take contrast agent.
+AGENT = ("tumour", "meningioma", "abscess", "metastases")
 
 
 @pytest.mark.parametrize("anatomy,pathology", SICK)
 def test_an_option_the_pathology_does_not_read_is_refused(anatomy, pathology):
-    refused = {"contrast_agent": True} if pathology != "tumour" else {}
+    refused = {"contrast_agent": True} if pathology not in AGENT else {}
     if pathology != "stroke":
         refused |= {"hours": 2.0, "territory": "MCA"}
     if pathology not in STAGED:

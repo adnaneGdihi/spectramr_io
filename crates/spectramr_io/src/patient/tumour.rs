@@ -88,7 +88,7 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         width: (2.0 * radius).min(room - radius),
     };
     ctx.scene.warp = warp;
-    ctx.course.agent = ctx.spec.contrast_agent;
+    ctx.course.agent |= ctx.spec.contrast_agent;
 
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(diameter));

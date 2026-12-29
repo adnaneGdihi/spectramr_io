@@ -1,5 +1,6 @@
 //! The optional structures: off is the plain scene, and what each one paints.
 
+use super::late::{LATE_STATES, N_LATE, N_LATE_STATE};
 use super::organs::{FIBROGLANDULAR, N_ORGAN, N_ORGAN_STATE, ORGAN_STATES, ORGANS};
 use super::parts::N_PART;
 use super::shape::{Con, Scene, mask};
@@ -33,8 +34,11 @@ fn spec(anatomy: &str, details: &[&str]) -> Spec {
 #[test]
 fn the_new_rows_follow_the_old_ones() {
     assert_eq!(TISSUES[usize::from(LIGAMENT)].name, STRUCTURE[0].name);
-    assert_eq!(N_TISSUE, usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART);
-    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE];
+    assert_eq!(
+        N_TISSUE,
+        usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART + N_LATE
+    );
+    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE - N_LATE_STATE];
     assert_eq!(last.name, STRUCTURE_STATES[1].name);
     assert_eq!(LABELS[usize::from(last.label)], "meniscus_tear");
     assert_eq!(LABELS[usize::from(STRUCTURE[0].label)], "ligament");
@@ -44,6 +48,10 @@ fn the_new_rows_follow_the_old_ones() {
     }
     for s in &ORGAN_STATES {
         assert!(s.name.starts_with(LABELS[usize::from(s.label)]));
+    }
+    for s in &LATE_STATES {
+        let of = LABELS[usize::from(s.label)];
+        assert!(s.name.starts_with(of) || of == "modic_change", "{}", s.name);
     }
     for s in &VASCULAR_STATES {
         assert_eq!(LABELS[usize::from(s.label)], s.name);

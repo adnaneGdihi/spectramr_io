@@ -3,6 +3,7 @@
 
 use super::body::{FATTY_LIVER, N_BODY, N_BODY_STATE};
 use super::draw::{Block, Draws};
+use super::late::ENHANCING;
 use super::organs::N_ORGAN;
 use super::refuse;
 use super::relaxation::{from_3t, relaxation};
@@ -66,15 +67,16 @@ fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_S
     let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
     let (body, body_state) = (N_FIRST + N_BODY, N_FIRST_STATE + N_BODY_STATE);
     let (joint, joint_state) = (body + N_STRUCTURE, body_state + N_STRUCTURE_STATE);
-    let organ = joint + N_ORGAN;
+    let (organ, parts) = (joint + N_ORGAN, N_BEFORE_LATE_TISSUE);
     // Tissues and states added later draw later, so an earlier anatomy keeps its values.
     for (tissues, states) in [
         (0..N_FIRST, 0..N_FIRST_STATE),
         (N_FIRST..body, N_FIRST_STATE..body_state),
         (body..joint, body_state..joint_state),
         (joint..organ, joint_state..N_BEFORE_VASCULAR),
-        (organ..N_TISSUE, N_BEFORE_VASCULAR..N_BEFORE_VASCULAR),
-        (N_TISSUE..N_TISSUE, N_BEFORE_VASCULAR..N_STATE),
+        (organ..parts, N_BEFORE_VASCULAR..N_BEFORE_VASCULAR),
+        (parts..parts, N_BEFORE_VASCULAR..N_BEFORE_LATE),
+        (parts..N_TISSUE, N_BEFORE_LATE..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
             std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))
@@ -105,7 +107,7 @@ pub fn table(seed: u64, c: &Course, pool: Pool) -> Vec<f32> {
             if i == usize::from(ACUTE) {
                 t2 += row.acute_slope.0 * c.hours;
             }
-            if i == usize::from(RIM) && c.agent {
+            if c.agent && ENHANCING.contains(&(i as u8)) {
                 t1 = 1000.0 / (1000.0 / t1 + AGENT_R1.0);
             }
             let mut pd = row.v[2].0 * f[h][2] * state.pd.0 * s_pd;

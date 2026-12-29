@@ -88,7 +88,15 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
     let side = ctx.draws.side();
     let radius = 8.0 + 24.0 * severity;
     let [a, b, _] = brain.pial;
-    let centre = [side * territory.centre.0 * a, territory.centre.1 * b, 0.0];
+    let low = brain.low && territory.tissues.contains(&CB_GREY);
+    let centre = match low {
+        true => [
+            side * territory.centre.0 * a,
+            brain.cerebellum.c[1],
+            brain.fossa(),
+        ],
+        false => [side * territory.centre.0 * a, territory.centre.1 * b, 0.0],
+    };
     let phase = ctx.draws.range(0.0, std::f64::consts::TAU);
     let mut cons = vec![
         Con::Folded {

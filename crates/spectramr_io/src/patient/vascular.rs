@@ -52,6 +52,10 @@ pub const STAGES: [&str; 5] = [
     "late_subacute",
     "chronic",
 ];
+/// The lesion state of the blood of a stage.
+pub(super) fn bleeding(stage: usize) -> u8 {
+    STATE + stage as u8
+}
 /// Volume of the oedema over that of the blood by stage, on the curve of `haemorrhage.OEDEMA` at 0.25, 2, 5, 10 and
 /// 60 days.
 const SWOLLEN: [f64; 5] = [0.3, 1.3, 1.6, 2.1, 0.0];

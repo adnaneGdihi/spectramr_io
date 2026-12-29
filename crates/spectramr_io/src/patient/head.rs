@@ -4,7 +4,7 @@
 
 use super::Spec;
 use super::body::{GAS, solid};
-use super::brain::{INTRACRANIAL, ell};
+use super::brain::{Ell, INTRACRANIAL, ell};
 use super::detail::{self, HIPPOCAMPUS, SINUSES};
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Scene, mask};
@@ -30,8 +30,8 @@ const AIR: [(&str, [f64; 3], [f64; 3]); 6] = [
     ("mastoid", [52.0, 22.0, -58.0], [8.0, 11.0, 13.0]),
 ];
 
-/// The face, the neck and the bone under the brain, then the air in them.
-pub(super) fn skull_base(scene: &mut Scene, record: &mut Record, seed: u64, [sx, sy]: [f64; 2]) {
+/// The face, the neck and the bone under the brain.
+pub(super) fn face(scene: &mut Scene, [sx, sy]: [f64; 2]) {
     let at = |c: [f64; 3]| [c[0] * sx, c[1] * sy, c[2]];
     let outside = mask(&[BACKGROUND]);
     let brain = mask(&INTRACRANIAL);
@@ -52,7 +52,12 @@ pub(super) fn skull_base(scene: &mut Scene, record: &mut Record, seed: u64, [sx,
         mask(&[BONE]),
         vec![solid(at(face), [43.0, 41.0, 41.0])],
     );
+}
 
+/// The air of the skull base, in a head that has its [`face`].
+pub(super) fn air(scene: &mut Scene, record: &mut Record, seed: u64, [sx, sy]: [f64; 2]) {
+    let at = |c: [f64; 3]| [c[0] * sx, c[1] * sy, c[2]];
+    let brain = mask(&INTRACRANIAL);
     let mut draws = Draws::own(seed, detail::DRAWS);
     let mut total = Record::new();
     let solid_tissue = brain | mask(&[FAT, MUSCLE, BONE]);
@@ -77,13 +82,13 @@ pub(super) fn hippocampi(
     scene: &mut Scene,
     record: &mut Record,
     spec: &Spec,
-    ([sx, sy], vent, left, g): ([f64; 2], f64, f64, f64),
-) {
+    ([sx, sy], vent, left, g): ([f64; 2], f64, [f64; 2], f64),
+) -> [Ell; 2] {
     let mut draws = Draws::own(spec.seed, detail::DRAWS + 1);
     let size = draws.range(0.93, 1.07);
     let healthy = [6.0 * g, 19.0 * g, 7.0].map(|v| v * size);
-    let a = healthy.map(|v| v * left.cbrt());
-    for side in [-1.0, 1.0] {
+    let bodies = [(-1.0, left[0]), (1.0, left[1])].map(|(side, left): (f64, f64)| {
+        let a = healthy.map(|v| v * left.cbrt());
         let c = [side * 27.0 * sx, 0.0, HIPPOCAMPUS_Z];
         let horn = ell(
             c[0] + side * 4.0 * g,
@@ -95,20 +100,23 @@ pub(super) fn hippocampi(
         scene.paint(VENTRICLE, mask(&[WHITE, CORTEX]), vec![horn.inside()]);
         let body = ell(c[0], c[1], c[2], a, side * 8.0);
         scene.paint(DEEP, mask(&[WHITE, CORTEX, VENTRICLE]), vec![body.inside()]);
-    }
+        body
+    });
     put(
         record,
         "hippocampus_centre_mm",
         floats(&[27.0 * sx, 0.0, HIPPOCAMPUS_Z]),
     );
-    let volume = 4.0 / 3.0 * PI * a[0] * a[1] * a[2];
-    put(record, "hippocampus_mm3", Rec::F(volume));
-    put(record, "hippocampus_left", Rec::F(left));
+    let volume = |b: &Ell| 4.0 / 3.0 * PI * b.a[0] * b.a[1] * b.a[2];
+    let small = bodies.iter().map(volume).fold(f64::INFINITY, f64::min);
+    put(record, "hippocampus_mm3", Rec::F(small));
+    put(record, "hippocampus_left", Rec::F(left[0].min(left[1])));
+    bodies
 }
 
 /// How far the slices of `spec` go from the reference one; `plain` without a skull base.
 pub(super) fn reach(spec: &Spec, plain: f64) -> f64 {
-    match wants_air(spec) {
+    match wants_air(spec) || detail::has(spec, detail::TRUE_SHAPE) {
         true => REACH,
         false => plain,
     }

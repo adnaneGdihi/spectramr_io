@@ -4,6 +4,7 @@
 //! `docs/patient-twin.md`.
 
 use super::body::{BODY, N_BODY};
+use super::late::{LATE, LATE_LABELS, N_LATE};
 use super::organs::{N_ORGAN, ORGANS};
 use super::parts::{N_PART, PARTS};
 pub use super::states::*;
@@ -44,7 +45,21 @@ pub(super) const fn a(v: f64) -> V {
 }
 
 /// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 69] = [
+pub const LABELS: [&str; EARLY_LABELS.len() + LATE_LABELS.len()] = {
+    let mut all = [""; EARLY_LABELS.len() + LATE_LABELS.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = if i < EARLY_LABELS.len() {
+            EARLY_LABELS[i]
+        } else {
+            LATE_LABELS[i - EARLY_LABELS.len()]
+        };
+        i += 1;
+    }
+    all
+};
+
+const EARLY_LABELS: [&str; 69] = [
     "background",
     "fat",
     "bone",
@@ -145,7 +160,8 @@ pub const MENISCUS: u8 = 13;
 pub const FLUID: u8 = 14;
 /// The tissues of the brain and the knee, whose draws come first.
 pub const N_FIRST: usize = 15;
-pub const N_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART;
+pub const N_TISSUE: usize = N_BEFORE_LATE_TISSUE + N_LATE;
+pub(super) const N_BEFORE_LATE_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART;
 
 /// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
 const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
@@ -211,6 +227,8 @@ pub const TISSUES: [Tissue; N_TISSUE] = {
             STRUCTURE[i - N_FIRST - N_BODY]
         } else if i < N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN {
             ORGANS[i - N_FIRST - N_BODY - N_STRUCTURE]
+        } else if i >= N_BEFORE_LATE_TISSUE {
+            LATE[i - N_BEFORE_LATE_TISSUE]
         } else {
             PARTS[i - N_FIRST - N_BODY - N_STRUCTURE - N_ORGAN]
         };

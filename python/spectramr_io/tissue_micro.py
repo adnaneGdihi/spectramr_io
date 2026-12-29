@@ -15,6 +15,7 @@ from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
 
@@ -44,6 +45,7 @@ ANISOTROPY = {
     "ms_enhancing": 0.25,
     "stroke": 0.3,
     "muscle": 0.25,
+    **column("k"),
 }
 
 #: ``(K^trans 1/min, v_e, v_p)``; a tissue not listed takes up nothing. All assumptions.
@@ -59,6 +61,7 @@ PERMEABILITY = {
     "deep_grey": (0.0, 0.2, 0.035),
     "cerebellum_brainstem": (0.0, 0.2, 0.035),
     "muscle": (0.01, 0.1, 0.03),
+    **column("uptake"),
 }
 
 #: ``field T: (r1, r2)`` in 1/(mM s) of gadoterate in plasma at 37 C, of the order of Rohrer et al.

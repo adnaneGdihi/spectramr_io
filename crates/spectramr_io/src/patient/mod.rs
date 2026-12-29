@@ -11,16 +11,21 @@ pub mod brain;
 pub mod breast;
 mod cardiomyopathy;
 mod cartilage;
+mod cleft;
 pub mod detail;
 mod diseases;
 pub mod draw;
+mod extra_axial;
 mod fetal_organs;
 pub mod fetus;
+mod focal;
 mod head;
 pub mod heart;
 mod heart_parts;
 mod height;
 pub mod knee;
+mod late;
+mod late_rows;
 mod ligament;
 pub mod lumbar;
 mod ms;
@@ -41,6 +46,7 @@ pub mod states;
 mod stroke;
 mod structure;
 pub mod tissue;
+mod true_brain;
 mod tumour;
 pub mod values;
 mod vascular;
@@ -52,7 +58,7 @@ pub use before::Before;
 pub use diseases::Disease;
 use draw::{Block, Draws, Rec, Record, put};
 use render::Grid;
-use rows::{ANATOMIES, Anatomy, PATHOLOGIES, Pathology};
+use rows::{ANATOMIES, Anatomy, Pathology, pathologies};
 pub use rows::{Anat, list};
 use shape::Scene;
 use values::Pool;
@@ -155,8 +161,10 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
             spec.anatomy
         ));
     };
-    let Some(p) = PATHOLOGIES.iter().find(|p| p.name == spec.pathology) else {
-        let known: Vec<&str> = PATHOLOGIES.iter().map(|p| p.name).collect();
+    // Two joints may have a disease of one name.
+    let named = || pathologies().filter(|p| p.name == spec.pathology);
+    let Some(p) = named().find(|p| p.anatomy == a.name).or(named().next()) else {
+        let known: Vec<&str> = pathologies().map(|p| p.name).collect();
         return refuse(format!(
             "unknown pathology '{}'; known {known:?}",
             spec.pathology
@@ -188,9 +196,10 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
             ));
         }
     }
-    if spec.contrast_agent && p.name != "tumour" {
+    if spec.contrast_agent && !late::TAKES_AGENT.contains(&p.name) {
         return refuse(format!(
-            "contrast_agent is a tumour option; pathology is '{}'",
+            "contrast_agent is a tumour option, or one of {:?}; pathology is '{}'",
+            &late::TAKES_AGENT[1..],
             p.name
         ));
     }
