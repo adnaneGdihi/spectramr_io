@@ -37,6 +37,9 @@ pub struct Plan {
     pub reps: Vec<[f64; 4]>,
     /// `[repetition, b s/mm^2]` per acquired line, in play order.
     pub lines: Vec<[f64; 2]>,
+    /// `xx, yy, zz, 2 xy, 2 xz, 2 yz` of the b-tensor of each line, s/mm^2: its product with a
+    /// diffusion tensor's `xx, yy, zz, xy, xz, yz` is the exponent of the decay.
+    pub b_lines: Vec<[f64; 6]>,
     /// The phase-encode row of each line, and how often that row was already acquired.
     pub rows: Vec<i64>,
     pub passes: Vec<i64>,
@@ -143,6 +146,7 @@ pub fn plan(t: &Timeline, g: Geometry) -> Result<Plan> {
 
     let (te, dwell) = (first.te_s, first.dwell_s);
     let (mut lines, mut rows, mut passes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut b_lines = Vec::with_capacity(t.adcs.len());
     let mut seen = vec![0i64; ny];
     let mut reference = 0;
     for (l, a) in t.adcs.iter().enumerate() {
@@ -177,6 +181,15 @@ pub fn plan(t: &Timeline, g: Geometry) -> Result<Plan> {
             )));
         }
         lines.push([a.excitation as f64, a.b]);
+        let b = &a.b_tensor;
+        b_lines.push([
+            b[0][0],
+            b[1][1],
+            b[2][2],
+            b[0][1] + b[1][0],
+            b[0][2] + b[2][0],
+            b[1][2] + b[2][1],
+        ]);
         rows.push(row);
         passes.push(seen[row as usize]);
         seen[row as usize] += 1;
@@ -206,6 +219,7 @@ pub fn plan(t: &Timeline, g: Geometry) -> Result<Plan> {
         noise_std,
         reps,
         lines,
+        b_lines,
         rows,
         passes,
         reference,

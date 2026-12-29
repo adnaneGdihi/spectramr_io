@@ -125,6 +125,7 @@ were combined, degraded and reconstructed with this library.
 | [planespec](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/planespec.md) | the plan specification |
 | [MKL and CUDA](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mkl-and-cuda.md) | the opt-in `mkl` and `cuda` features |
 | [releasing](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md) | the release steps: tag, Zenodo, PyPI |
+| [CI](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/ci.md) | the checks of a pull request, security scans, Dependabot |
 | [responsibility map](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/responsibility) | every source file mapped to a responsibility ID |
 
 ## Status

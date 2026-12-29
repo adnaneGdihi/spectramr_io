@@ -54,3 +54,20 @@ pub fn render(
         &mut args,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::patient::{shape, tissue, values};
+
+    #[test]
+    fn the_kernel_counts_tissues_columns_and_constraints_as_the_host_does() {
+        for (name, value) in [
+            ("PT_TISSUES", tissue::N_TISSUE),
+            ("PT_COLS", values::COLS),
+            ("PT_MAXC", shape::MAXC),
+        ] {
+            let line = format!("#define {name} {value}\n");
+            assert!(super::MODULE.source.contains(&line), "{line}");
+        }
+    }
+}

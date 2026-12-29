@@ -5,7 +5,10 @@ part of the beat (``cine.acquire_cine(inflow=True)``). SIMULATED.
 the cells of the blood in the images that a cine is made of, by either method. ASSUMPTIONS: blood takes the field
 and the flip angle of the cell it is seen in on its whole way; it is excited in the slice alone; its velocity adds no
 phase; a sequence that is neither balanced nor RF-spoiled leaves no transverse magnetisation; blood outside the ventricles, that of the
-aorta, is at rest."""
+aorta, is at rest.
+
+Muscle that the shortening of the ventricle moves through the slice (``wall_history=True``) goes the same way, with the
+relaxation times of the tissue it is seen as: a column of the wall is of one tissue."""
 
 from __future__ import annotations
 
@@ -17,17 +20,20 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from spectramr_io.balanced_history import over_rest
-from spectramr_io.chamber_flow import chambers
+from spectramr_io.chamber_flow import chambers, muscle
 from spectramr_io.cine_pulses import Train, beat, earlier, nearest, pulses_of
 from spectramr_io.dispatch import exact_products
 from spectramr_io.heart_rhythm import Heartbeat, heart_state
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.patient_motion import Physiology, breathing_state
+from spectramr_io.patient_twin import LESION_LABELS
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.repetition_errors import Waveform
 from spectramr_io.running_slice import SliceStates
 from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_steady import balanced, coherences
 from spectramr_io.tissue_maps import total_ppm
+from spectramr_io.tissue_ops import tissue_mask
 
 __all__ = ["Inflow"]
 
@@ -80,8 +86,18 @@ class Blood(NamedTuple):
             return size @ self.painted(state, cells)
 
 
+class _Moving(NamedTuple):
+    """What moves through the slice together: its ``labels``, its ``chambers`` by name, from the maps at rest and at
+    end-systole and the strongest contraction, and its ``cells`` in some maps by the same names."""
+
+    labels: tuple[str, ...]
+    chambers: Callable[[Any, Any, float], dict[str, Any]]
+    cells: Callable[[Any], dict[str, Any]]
+
+
 class Inflow:
-    """The blood of one cine whose readouts and then frames are ``of`` the ``states`` ``(breath, contraction)``.
+    """The ``blood`` and the muscle of the ``wall`` of one cine whose readouts and then frames are ``of`` the ``states``
+    ``(breath, contraction)``.
     ``rows`` ``(row, 2)`` are the states and pulses that the frames show, and ``truth`` the row of each frame. The
     gain of a cell at a pulse is 1 and the sum over a few modes of their size at the pulse times their value in
     the cell."""
@@ -90,21 +106,24 @@ class Inflow:
         self, seq: Any, scanner: Any, render: Callable[..., Sequence[Any]], physiology: Physiology,
         clock: Heartbeat | None, *, matrix: tuple[int, int], tr_s: float, offset_mm: float,
         times_s: Any, frames_s: Any, share: Any, gate_s: float, states: Any, of: Any, threads: int | None,
+        blood: bool = True, wall: bool = False,
     ) -> None:  # fmt: skip
+        what, stuff = ("inflow", "blood") if blood else ("wall_history", "muscle")
+        moving = [_BLOOD] * blood + [_MUSCLE] * wall
         if clock is None:
-            raise ValueError("inflow: a heart that does not beat moves no blood")
+            raise ValueError(f"{what}: a heart that does not beat moves no {stuff}")
         self._render, self._maps = render, {}
         rest, full, low = self.render([(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)])
         if "right" not in rest.record.get("heart", {}):
             raise ValueError(
-                "inflow: the volume of the ventricles moves the blood; render a heart with "
+                f"{what}: the volume of the ventricles moves the {stuff}; render a heart with "
                 "PatientSpec(heart=HeartFunction(...))"
             )
         s = SliceStates(seq, [rest], scanner, matrix, threads, ordered=True, offset_mm=offset_mm)
         self._flat = s.flat and s.rep.step == 0 and not s.rep.spoiled
         if self._flat and s.spread is not None:
             raise ValueError(
-                "inflow: a spread of the field within a voxel of a balanced sequence is not in it"
+                f"{what}: a spread of the field within a voxel of a balanced sequence is not in it"
             )
         #: RF-spoiled: what is transverse is followed, and every cell has the phase its place gives it.
         self._cycled = not self._flat and s.rep.step != 0 and not s.rep.spoiled
@@ -112,13 +131,14 @@ class Inflow:
         turns = abs(float(s.rep.q[2])) * float(rest.slice_mm) * 1e-3
         self._phases = _PHASES[turns < _SPREAD]
         if self._cycled:
-            self._one_coherence()
+            self._one_coherence(what)
         high = [m.record["lv_centre_mm"][2] - m.record["slice_z_mm"] for m in (rest, low)]
-        blood = rest.labels == rest.label_names.index("blood")
-        self._t1, self._t2 = (float(getattr(rest, n)[blood][0]) * 1e-3 for n in ("t1_ms", "t2_ms"))
+        labels = [name for one in moving for name in one.labels]
+        held = [m.t1_ms[tissue_mask(m, *labels)] for m in (rest, full, low)]
+        longest = max((float(v.max()) for v in held if len(v)), default=1e3) * 1e-3
 
         height = (high[0], high[1] - high[0])
-        before = math.ceil(_BEFORE * self._t1 / tr_s)
+        before = math.ceil(_BEFORE * longest / tr_s)
         rr = clock.rr_ms * 1e-3
         moves = physiology.breathing is not None and abs(height[1]) > 1e-6
         # A pulse on the R wave is one of the beat that begins.
@@ -156,22 +176,25 @@ class Inflow:
                 self._trains.append(train)
                 true = len(kept) + row
         most = max(float(t.beat.max()) for t in self._trains)
-        self._chambers = chambers(rest, full, most)
+        self._groups = [one.chambers(rest, full, most) for one in moving]
         self.states = [(float(b), float(c)) for b, c in states]
         self._of, self._read = of[: len(read)], read
         self.rows, self.truth = np.unique(np.stack([of[len(read) :], true], 1), axis=0, return_inverse=True)  # fmt: skip
         self.truth = self.truth.reshape(-1)
-        self._cells = [_blood(m) for m in self.render(self.states)]
+        self._cells = [
+            {name: at for one in moving for name, at in one.cells(m).items()}
+            for m in self.render(self.states)
+        ]
         self._follow()
 
-    def _one_coherence(self) -> None:
+    def _one_coherence(self, what: str) -> None:
         """Refuses a sequence whose samples see more than the first coherence: the gain is that of the first."""
         s, orders = self._s, np.array([-1, 1])
         tips = np.sin(s.rep.flip * s.flips[:, -1])
         size = [abs(complex((s.share(int(n)) * tips).sum())) for n in (0, *orders)]
         if (s.seen(orders) & (np.asarray(size[1:]) > _OTHER * size[0])).any():
             raise ValueError(
-                "inflow: the spoiler of this RF-spoiled sequence is too weak: the readout sees more than one coherence. "
+                f"{what}: the spoiler of this RF-spoiled sequence is too weak: the readout sees more than one coherence. "
                 "Give it one turn, or two and more, across the slice, or two or more cycles per pixel along the readout"
             )
 
@@ -183,47 +206,53 @@ class Inflow:
         return [self._maps[p] for p in phases]
 
     def _follow(self) -> None:
-        """The modes of all cells that the ventricles hold in one of the states."""
+        """The modes of all cells that the ventricles or their wall hold in one of the states."""
         import torch
 
-        place = torch.unique(torch.cat([v for c in self._cells for v in c]))
-        if not len(place):  # a slice beyond the ventricles, as the last of a stack: nothing changes
-            many = sum(len(t.wanted) for t in self._trains)
-            self._size = torch.zeros((many, 1), dtype=torch.complex64, device=place.device)
+        some, seen, first = next(iter(self._cells[0].values())), [], 0
+        #: Of each state, which column of the modes a cell of the grid has: all that does not move has the last, nothing.
+        self._which = some.new_full((len(self.states), math.prod(self._s.shape)), -1)
+        for group in self._groups:
+            # Each cell of each state has its own: the field of the tissue moves with the body.
+            held = [torch.cat([cells[name] for name in group]) for cells in self._cells]
+            place = torch.unique(torch.cat(held))
+            if not len(place):  # a slice beyond the ventricles, as the last of a stack
+                continue
+            maps = list(zip(self.render(self.states), held, strict=True))
+            ppm = torch.cat([total_ppm(m).flatten()[c] for m, c in maps])
+            times = [
+                torch.cat([getattr(m, n).flatten()[c] for m, c in maps]) for n in ("t1_ms", "t2_ms")
+            ]
+            gain, of = self._followed(
+                group, place, torch.searchsorted(place, torch.cat(held)), ppm, times
+            )
+            seen.append(gain.flatten(1))
+            many = gain.shape[2] // self._phases * _FINE if self._cycled else gain.shape[2]
+            kinds = iter(of.split([len(cells[name]) for cells in self._cells for name in group]))
+            for which, cells in zip(self._which, self._cells, strict=True):
+                for i, name in enumerate(group):
+                    which[cells[name]] = first + i * many + next(kinds)
+            first += len(group) * many
+        if not seen:  # nothing changes
+            pulses = sum(len(t.wanted) for t in self._trains)
+            self._size = torch.zeros((pulses, 1), dtype=torch.complex64, device=some.device)
             self._modes = self._size[:1]
-            self._which = place.new_zeros((len(self.states), math.prod(self._s.shape)))
             return
-        # Each cell of each state has its own: the field of the tissue moves with the body.
-        held = [torch.cat(cells) for cells in self._cells]
-        ppm = [
-            total_ppm(self._maps[p]).flatten()[c] for p, c in zip(self.states, held, strict=True)
-        ]
-        seen, of = self._followed(place, torch.searchsorted(place, torch.cat(held)), torch.cat(ppm))
-        of = iter(of.split([len(v) for cells in self._cells for v in cells]))
-        self._size, modes = _modes(seen.flatten(1) - 1)
-        many = seen.shape[2]
+        self._size, modes = _modes(torch.cat(seen, 1) - 1)
         if self._cycled:
-            many = many // self._phases * _FINE
-            modes = self._over_cells(
-                modes.view(len(modes), seen.shape[1], -1, self._phases)
-            ).flatten(1)
-        #: What every mode makes of a kind in either ventricle, and of all else, nothing; of each state, which of
-        #: these a cell of the grid is.
+            modes = self._over_cells(modes.unflatten(1, (-1, self._phases))).flatten(1)
+        #: What every mode makes of a kind in its chamber, and of all else, nothing.
         self._modes = torch.cat([modes, modes.new_zeros((len(modes), 1))], 1)
-        self._which = place.new_full((len(self.states), math.prod(self._s.shape)), modes.shape[1])
-        for which, held in zip(self._which, self._cells, strict=True):
-            for i, mine in enumerate(held):
-                which[mine] = i * many + next(of)
 
     def _painted(self, state: int, cells: Any = slice(None)) -> Any:
         """``(mode, cell)`` complex64: what every mode makes of ``cells`` of the grid."""
         return self._modes[:, self._which[state, cells]]
 
     def _alone(self, state: int) -> Any:
-        """The maps of a state with nothing but the blood of the ventricles."""
+        """The maps of a state with nothing but what moves through the slice."""
         whole = self._maps[self.states[state]]
         keep = whole.pd.new_zeros(whole.pd.numel())
-        for mine in self._cells[state]:
+        for mine in self._cells[state].values():
             keep[mine] = 1
         return replace(whole, pd=whole.pd * keep.view_as(whole.pd))
 
@@ -243,9 +272,9 @@ class Inflow:
         with exact_products(modes):
             return torch.fft.fft(modes) @ back.to(modes)
 
-    def _followed(self, place: Any, cell: Any, ppm: Any) -> Any:
-        """The gain ``(pulse, ventricle, kind)`` complex64 and the kind of each blood ``cell``,
-        one of ``place``, with the shift ``ppm``."""
+    def _followed(self, group: dict[str, Any], place: Any, cell: Any, ppm: Any, times: Any) -> Any:
+        """The gain ``(pulse, chamber, kind)`` complex64 in the chambers of a ``group`` and the kind of each ``cell``,
+        one of ``place``, with the shift ``ppm`` and the relaxation ``times`` T1 and T2 in ms."""
         import torch
 
         s, tr = self._s, self._s.rep.tr_s
@@ -259,7 +288,7 @@ class Inflow:
             terms = [(a, tau * 1e-3) for a, tau in errors.eddy if a]
             axis = "xyz".index(self._scanner.b0_axis)
             turns = turns + waves.concomitant(where, larmor, axis, terms)[0].mean(0)
-        turns = turns[cell] + ppm.double() * 42.577 * float(self._scanner.field_t) * tr
+        turns = turns[cell] + ppm.double() * GAMMA_MHZ_T * float(self._scanner.field_t) * tr
         place = place[cell]
         if self._cycled:
             q = s.rep.q
@@ -267,17 +296,22 @@ class Inflow:
         elif not self._flat:
             turns = torch.zeros_like(turns)
         flip = (s.fields[1][place].double() / _FLIP).round() * _FLIP
+        times = [v.double() for v in times]
         if self._cycled:
-            own, of = torch.unique(flip, return_inverse=True)
+            own, of = torch.unique(torch.stack([flip, *times]), dim=1, return_inverse=True)
             of = of * _FINE + (turns * _FINE).round().long() % _FINE
             phase = torch.arange(self._phases, dtype=own.dtype, device=own.device) / self._phases
-            rows = torch.stack([phase.repeat(len(own)), own.repeat_interleave(self._phases)])
+            many = own.shape[1]
+            rows = torch.cat([phase.repeat(many)[None], own.repeat_interleave(self._phases, 1)])
         else:
             rows, of = torch.unique(
-                torch.stack([(turns / _TURN).round() * _TURN, flip]), dim=1, return_inverse=True
+                torch.stack([(turns / _TURN).round() * _TURN, flip, *times]),
+                dim=1,
+                return_inverse=True,
             )
-        t1 = rows.new_full((rows.shape[1],), self._t1)
-        t2 = torch.full_like(t1, self._t2 if self._flat or self._cycled else 1e-9)
+        t1, t2 = rows[2:] * 1e-3
+        if not (self._flat or self._cycled):
+            t2 = torch.full_like(t1, 1e-9)
         # The slice drops bins without a flip; blood goes through them all the same.
         at = np.round((s.z - s.z[0]) / s.layer).astype(int)
         profile = np.zeros(at[-1] + 1)
@@ -285,8 +319,7 @@ class Inflow:
         flips = s.rep.flip * s.on(profile)[:, None] * rows[1]
         if self._cycled:
             one = flips[:, :: self._phases]
-            n = one.numel()
-            same = t1[:1].expand(n), t2[:1].expand(n)
+            same = (v[:: self._phases].repeat(len(one)) for v in (t1, t2))
             still = coherences(s.rep, *same, one.flatten(), lambda order: order == 0)[1][0]
             still = still.view_as(one).repeat_interleave(self._phases, 1)
         else:
@@ -295,14 +328,12 @@ class Inflow:
         slab = (float(s.z[0]) * 1e3 - 0.5 * width, float(s.z[-1]) * 1e3 + 0.5 * width)
         out = []
         for train in self._trains:
-            found = [
-                c.track(train.beat, train.lift, slab, _PARCELS) for c in self._chambers.values()
-            ]
+            found = [c.track(train.beat, train.lift, slab, _PARCELS) for c in group.values()]
             gain = torch.ones(
                 (len(train.wanted), len(found), len(t1)), dtype=torch.complex64, device=t1.device
             )
             if some := [i for i, t in enumerate(found) if t is not None]:
-                level = next(iter(self._chambers.values())).level(train.beat)
+                level = next(iter(group.values())).level(train.beat)
                 gain[:, some] = over_rest(
                     [found[i] for i in some], level, train.lift, train.wanted, flips=flips,
                     e1=torch.exp(-tr / t1), e2=torch.exp(-tr / t2), turns=rows[0], still=still,
@@ -354,14 +385,17 @@ class Inflow:
                     lines[on(mine)] += torch.einsum("rm,mcrx->rcx", size, more[:, :, on(row[mine])])
         return out, lines
 
-    def mean(self) -> list[float]:
-        """The size of the gain in the cavity of the left ventricle in every frame, its mean."""
+    def mean(self, chamber: str) -> list[float] | None:
+        """The size of the gain in the cells of a ``chamber`` (``left``, ``right``, ``wall``) in every frame, its mean;
+        None if it is not followed."""
         import torch
 
+        if chamber not in self._cells[0]:
+            return None
         out = []
         for state, pulse in self.rows.tolist():
             with exact_products(self._size):
-                gain = 1 + self._size[pulse] @ self._painted(state, self._cells[state][0])
+                gain = 1 + self._size[pulse] @ self._painted(state, self._cells[state][chamber])
             out.append(gain.abs().mean() if len(gain) else gain.abs().sum() + 1)
         found = torch.stack(out).tolist()
         return [found[k] for k in self.truth]
@@ -394,14 +428,14 @@ def _modes(change: Any) -> tuple[Any, Any]:
         return (span @ u[:, :keep]) * s[:keep], v[:keep]
 
 
-def _blood(maps: Any) -> list[Any]:
+def _blood(maps: Any) -> dict[str, Any]:
     """The cells with blood of the left and of the right ventricle."""
     import torch
 
     from spectramr_io.heart_function import wall_radii
     from spectramr_io.lesion_carry import cell_positions
 
-    cells = torch.nonzero((maps.labels == maps.label_names.index("blood")).flatten())[:, 0]
+    cells = torch.nonzero(tissue_mask(maps, "blood").flatten())[:, 0]
     h, w = maps.pd.shape
     x = cell_positions(w, maps.fov_mm[1], maps.oversample, maps.pd)[cells % w]
     y = cell_positions(h, maps.fov_mm[0], maps.oversample, maps.pd)[cells // w]
@@ -411,4 +445,15 @@ def _blood(maps: Any) -> list[Any]:
     left = torch.hypot(x - cx, y - cy) <= inner
     (cx, cy, cz), (a, b, long) = heart["right"]["centre_mm"], heart["right"]["now_mm"]
     beside = ~left & (((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1 - ((slice_z - cz) / long) ** 2)
-    return [cells[left], cells[beside]]
+    return {"left": cells[left], "right": cells[beside]}
+
+
+def _wall(maps: Any) -> dict[str, Any]:
+    """The cells of the wall."""
+    return {"wall": tissue_mask(maps, *_MUSCLE.labels).flatten().nonzero()[:, 0]}
+
+
+_BLOOD = _Moving(("blood",), chambers, _blood)
+_MUSCLE = _Moving(
+    ("myocardium", *LESION_LABELS["infarct"]), lambda *at: {"wall": muscle(*at)}, _wall
+)

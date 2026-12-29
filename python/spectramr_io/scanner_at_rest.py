@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.dispatch import exact_products
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.scanner_sequence import echo_amplitude, refuse_unsteady
 
 __all__ = ["Encodings", "at_rest"]
@@ -92,7 +93,7 @@ def at_rest(
         rate = t.float() / t2[..., None]
         if t2_prime is not None:
             rate = rate + dephasing.float().abs() / (t2_prime[i][..., None] * 1e-3)
-        f = b0[i] + maps.ppm * (42.577 * float(maps.field_t))
+        f = b0[i] + maps.ppm * (GAMMA_MHZ_T * float(maps.field_t))
         # exp(-rate - 2 pi i f tau) ex: a few hundred turns at most, which float32 holds to 1e-5.
         angle = (-2.0 * math.pi) * (f[..., None] * dephasing.float())
         time = torch.polar(torch.exp(-rate), angle) * ex

@@ -3,9 +3,11 @@
 //! The articular surfaces are circles, so each cartilage has one thickness.
 
 use super::body::column as oval;
+use super::detail::{self, LIGAMENTS, PATELLAR_CARTILAGE};
 use super::draw::{Draws, Rec, Record, floats, put};
-use super::shape::{Con, Scene, mask};
+use super::shape::{ANY, Con, Scene, mask};
 use super::tissue::*;
+use super::{Spec, ligament};
 
 pub struct Knee {
     /// Centre and radius of the femoral bone surface.
@@ -16,6 +18,15 @@ pub struct Knee {
     pub tibia: [f64; 2],
     pub tibia_radius: f64,
     pub tibia_cartilage: f64,
+    /// Centre of the kneecap.
+    pub patella: [f64; 2],
+    pub meniscus: f64,
+    /// Height of the slice through the middle of the first condyle, and that of this one from the nearer
+    /// condyle's.
+    pub condyle_z: f64,
+    pub from_condyle: f64,
+    /// The slice lies between the condyles.
+    pub notch: bool,
 }
 
 pub fn disc(c: [f64; 2], r: f64) -> Con {
@@ -58,7 +69,22 @@ fn between(lo: f64, hi: f64) -> [Con; 2] {
     ]
 }
 
-pub fn build(d: &mut Draws, scene: &mut Scene, record: &mut Record, z: f64) -> Knee {
+/// With [`LIGAMENTS`] the reference slice is the one between the condyles, else the one through the first.
+pub fn build(
+    d: &mut Draws,
+    scene: &mut Scene,
+    record: &mut Record,
+    slice_z: f64,
+    spec: &Spec,
+) -> Knee {
+    let whole = detail::has(spec, LIGAMENTS);
+    let condyle_z = if whole { -ligament::CONDYLE } else { 0.0 };
+    let z = if whole {
+        slice_z.abs() + condyle_z
+    } else {
+        slice_z
+    };
+    let notch = whole && slice_z.abs() < ligament::NOTCH;
     let size = d.range(0.92, 1.08);
     let radius = 19.5 * size * d.range(0.95, 1.05) * (1.0 - (z / 40.0).powi(2)).sqrt();
     let c = [
@@ -72,7 +98,7 @@ pub fn build(d: &mut Draws, scene: &mut Scene, record: &mut Record, z: f64) -> K
     let joint = mask(&[FAT, MUSCLE, FLUID]);
 
     // Limb: subcutaneous and infrapatellar fat, muscle behind the bones, patella in front.
-    scene.paint(FAT, u32::MAX, vec![oval(0.0, 0.0, 39.0, 300.0)]);
+    scene.paint(FAT, ANY, vec![oval(0.0, 0.0, 39.0, 300.0)]);
     for (x, y, ax, ay) in [(20.0, -38.0, 15.0, 36.0), (21.0, 40.0, 13.0, 34.0)] {
         scene.paint(MUSCLE, mask(&[FAT]), vec![oval(x, y, ax, ay)]);
     }
@@ -144,7 +170,8 @@ pub fn build(d: &mut Draws, scene: &mut Scene, record: &mut Record, z: f64) -> K
     );
 
     // Meniscal horns: the wedge between the two cartilages, wider towards the rim.
-    for (lo, hi) in [(-21.0, -11.0), (10.0, 21.0)] {
+    let horns = [(-21.0, -11.0), (10.0, 21.0)];
+    for (lo, hi) in horns.into_iter().filter(|_| !notch) {
         let [l, r] = between(c[0] + lo * meniscus.min(1.0), c[0] + hi * meniscus.min(1.0));
         let cons = vec![
             hole(c, radius + tf + 0.2),
@@ -165,12 +192,24 @@ pub fn build(d: &mut Draws, scene: &mut Scene, record: &mut Record, z: f64) -> K
     put(record, "tibia_cartilage_mm", Rec::F(tt));
     put(record, "meniscus_scale", Rec::F(meniscus));
     put(record, "fluid_scale", Rec::F(fluid));
-    Knee {
+    let knee = Knee {
         femur: c,
         femur_radius: radius,
         femur_cartilage: tf,
         tibia: t,
         tibia_radius: rt,
         tibia_cartilage: tt,
+        patella: [patella, c[1] - 5.0],
+        meniscus,
+        condyle_z,
+        from_condyle: z,
+        notch,
+    };
+    if whole {
+        ligament::notch(scene, record, &knee);
     }
+    if detail::has(spec, PATELLAR_CARTILAGE) {
+        ligament::patellar_cartilage(scene, record, spec.seed, &knee);
+    }
+    knee
 }

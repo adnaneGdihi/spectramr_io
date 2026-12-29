@@ -77,6 +77,10 @@ VESSELS = {
     "sagittal_sinus": Vessel(20.0, 15.0, (0, 0, -1)),
     "circle_of_willis": Vessel(79.0, 38.6, (0, 0, 1)),
     "common_carotid": Vessel(124.0, 38.0, (0, 0, 1)),
+    "carotid_left": Vessel(124.0, 38.0, (0, 0, 1)),
+    "carotid_right": Vessel(124.0, 38.0, (0, 0, 1)),
+    "jugular_left": Vessel(30.0, 20.0, (0, 0, -1)),
+    "jugular_right": Vessel(30.0, 20.0, (0, 0, -1)),
 }
 
 
@@ -243,8 +247,7 @@ def _name(maps: Any, region: Any, y: Any, x: Any) -> str:
         if near(9.0, 18.0) < 8.0:
             return "aorta"
         return "vena_cava" if near(-15.0, 20.0) < 8.0 else "liver_vein"
-    if anatomy == "brain" and "cerebral_vessels" in record:
-        placed = record["cerebral_vessels"]
+    if placed := record.get("vessels") or record.get("cerebral_vessels"):
         return min(placed, key=lambda n: near(placed[n][0], placed[n][1]))
     raise ValueError(
         f"vessel_velocity: no named vessels in anatomy {anatomy!r}; a brain needs "

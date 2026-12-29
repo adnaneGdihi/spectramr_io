@@ -1,0 +1,29 @@
+name: stale
+
+# Marks quiet issues and PRs. It never closes anything.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93  # v11.0.0
+        with:
+          days-before-issue-stale: 90
+          days-before-pr-stale: 45
+          days-before-close: -1
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: security,pinned
+          exempt-pr-labels: security,pinned
+          exempt-draft-pr: true

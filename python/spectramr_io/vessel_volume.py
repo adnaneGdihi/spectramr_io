@@ -45,7 +45,6 @@ from spectramr_io.vessel_flow import (
     _regions,
     _wall_share,
     speed_table,
-    top_speed,
     turning,
     waveform,
 )  # fmt: skip
@@ -58,10 +57,12 @@ from spectramr_io.vessel_path import (
     near_path,
     profile_gain,
 )
+from spectramr_io.vessel_swirl import Swirl, with_swirl
 from spectramr_io.vessel_wall import Walls, with_walls
+from spectramr_io.vessel_waves import split
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
-__all__ = ["THROUGH", "Path", "add_cerebral_paths", "paint_vessels", "slice_flow", "vessel_flow"]
+__all__ = ["THROUGH", "Path", "add_cerebral_paths", "as_blood", "paint_vessels", "slice_flow", "vessel_flow"]
 
 #: Cells per diameter below which a painted vessel loses too much of its flow in a bend.
 _CELLS = 2.0
@@ -103,7 +104,6 @@ def paint_vessels(layers: Any, paths: Mapping[str, Path]) -> tuple[Any, ...]:
     drawn = first.record.get("vessel_paths", {})
     if again := sorted(set(drawn) & set(paths)):
         raise ValueError(f"paint_vessels: {again} are in the layers already")
-    values = _blood_values(first.field_t)
     y, x = _positions(first)
     taken = torch.stack([m.labels == code for m in layers])
     mask = torch.zeros_like(taken)
@@ -115,6 +115,14 @@ def paint_vessels(layers: Any, paths: Mapping[str, Path]) -> tuple[Any, ...]:
             raise ValueError(f"paint_vessels: the path of {name!r} runs into another vessel")
         taken.view(-1)[cells] = mask.view(-1)[cells] = True
     record = {"vessel_paths": {**drawn, **paths}, "vessel_paths_status": "assumption"}
+    return as_blood(layers, mask, record)
+
+
+def as_blood(layers: Sequence[Any], mask: Any, record: Mapping[str, Any]) -> tuple[Any, ...]:
+    """``layers`` whose cells ``mask`` ``(layer, h, w)`` hold blood, with ``record`` added to theirs."""
+    import torch
+
+    values, code = _blood_values(layers[0].field_t), layers[0].label_names.index("blood")
     out = []
     for m, own in zip(layers, mask, strict=True):
         new = {n: torch.where(own, values[n], getattr(m, n)) for n in _BLOOD_MAPS}
@@ -264,11 +272,13 @@ def vessel_flow(
     inflow: bool = True,
     turbulence: Turbulence | None = None,
     walls: Walls | None = None,
+    swirl: Swirl | None = None,
 ) -> VolumeFlow:
     """The moving blood of ``layers`` (inferior first, as ``render_volume`` gives them), ``frames``
     frames over a beat, on their device. The options are those of ``vessel_flow.vessel_velocity``.
     ``turbulence`` spreads the velocities behind every stenosis; ``record["pressure_drop_mmhg"]`` is the drop
-    over each in every frame. ``walls`` makes the arteries widen with every beat (``vessel_wall``)."""
+    over each in every frame. ``walls`` makes the arteries widen with every beat (``vessel_wall``).
+    ``swirl`` turns the blood of one vessel about its axis (``vessel_swirl``)."""
     import torch
 
     if profile not in ("laminar", "plug"):
@@ -296,23 +306,27 @@ def vessel_flow(
         raise ValueError(f"vessel_flow: no {jet.vessel!r} here; found {sorted(tubes)}")
     if jet is not None and jet.vessel in nets:
         raise ValueError("vessel_flow: a stenosis of a net is one of its jets, VesselNet(jets=)")
+    if swirl is not None and (swirl.vessel not in tubes or swirl.vessel in nets):
+        raise ValueError(
+            f"vessel_flow: swirl is of one vessel without branches, {sorted(set(tubes) - set(nets))}, "
+            f"got {swirl.vessel!r}"
+        )
     if jet is not None and jet.peak_cm_s is not None:
         raise ValueError(
             "vessel_flow: the flow through a slab sets the speed of a jet, not peak_cm_s"
         )
     found, waves, carries = [], [], {}
-    turns = any(waveform(table[n], (i + 0.5) / frames) < 0 for n in tubes for i in range(frames))
+    turns = _turn(table, tubes, nets, frames)
     for name, path in tubes.items():
         vessel, own = table[name], jet if jet is not None and jet.vessel == name else None
         waves.append([waveform(vessel, (i + 0.5) / frames) for i in range(frames)])
         if name in nets:
-            from spectramr_io.net_volume import net_tube, part_speeds
+            from spectramr_io.net_volume import net_tube
 
             tube, carries[name] = net_tube(
-                path, layers, name, profile=profile, onward=turns, walls=walls is not None
-            )
-            fastest = part_speeds(path, carries[name]["carries"], top_speed(vessel))
-            carries[name]["systolic_cm_s"] = fastest
+                path, layers, name, profile=profile, onward=turns, walls=walls is not None,
+                vessel=vessel, frames=frames,
+            )  # fmt: skip
             found.append(tube)
         elif path is not None:
             faces = (z[0] - _cell(ref)[2] / 2, z[-1] + _cell(ref)[2] / 2)
@@ -345,11 +359,21 @@ def vessel_flow(
         torch.cat([t.travel_mm for t in found], 1),
         heartbeat=heartbeat, inflow=inflow, record=record, onward_mm=_onward(found),
     )  # fmt: skip
+    if swirl is not None:
+        number = list(tubes).index(swirl.vessel)
+        flow = with_swirl(flow, layers, swirl, number, tubes[swirl.vessel], profile)
     flow = behind_stenoses(flow, found, turbulence, "vessel_flow")
-    if walls is None:
-        return flow
-    lumen = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
-    return with_walls(flow, found, list(tubes), lumen, walls, profile == "plug")
+    if walls is not None:
+        lumen = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
+        flow = with_walls(flow, found, list(tubes), lumen, walls, profile == "plug")
+    return split(flow, found)
+
+
+def _turn(table: Mapping[str, Vessel], names: Any, nets: Mapping[str, Any], frames: int) -> bool:
+    """Whether some blood may run back: in a vessel that does, and at the forks of a net whose branches have waveforms."""
+    if any(n in nets and nets[n].waves for n in names):
+        return True
+    return any(waveform(table[n], (i + 0.5) / frames) < 0 for n in names for i in range(frames))
 
 
 def _onward(tubes: Sequence[Tube]) -> Any:
@@ -372,9 +396,7 @@ def slice_flow(
     (y, x), z, size = _positions(maps), _heights([maps]), _cell(maps)
     found, waves = [], []
     paths, nets = (maps.record.get(k, {}) for k in ("vessel_paths", "vessel_nets"))
-    turns = any(
-        waveform(table[n], (i + 0.5) / frames) < 0 for n in (*paths, *nets) for i in range(frames)
-    )
+    turns = _turn(table, (*paths, *nets), nets, frames)
     if jet is not None and jet.vessel in nets:
         raise ValueError(
             "vessel_velocity: a stenosis of a net is one of its jets, VesselNet(jets=)"
@@ -382,7 +404,8 @@ def slice_flow(
     for name, net in nets.items():
         from spectramr_io.net_volume import net_tube
 
-        found.append(net_tube(net, [maps], name, profile=profile, onward=turns)[0])
+        found.append(net_tube(net, [maps], name, profile=profile, onward=turns, vessel=table[name],
+                              frames=frames)[0])  # fmt: skip
         waves.append([waveform(table[name], (i + 0.5) / frames) for i in range(frames)])
     for name, path in paths.items():
         if name in VESSELS and tuple(table[name].direction) != tuple(VESSELS[name].direction):
@@ -407,7 +430,7 @@ def slice_flow(
         torch.cat([torch.full_like(t.cells, i) for i, t in enumerate(found)]), waves,
         torch.cat([t.travel_mm for t in found], 1), heartbeat=heartbeat, onward_mm=_onward(found),
     )  # fmt: skip
-    return behind_stenoses(flow, found, turbulence, "vessel_velocity")
+    return split(behind_stenoses(flow, found, turbulence, "vessel_velocity"), found)
 
 
 def _blood(layers: list, paths: Mapping[str, Path], z: np.ndarray) -> list[Any]:

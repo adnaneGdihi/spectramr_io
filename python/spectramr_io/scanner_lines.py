@@ -17,12 +17,15 @@ from spectramr_io import _native, scanner_errors
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.dispatch import exact_products
 from spectramr_io.eddy_order import carried_gradients, carried_k
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.nufft_3d import points_of
+from spectramr_io.scanner_echo_lines import Trains
 from spectramr_io.scanner_factor import Cells, Factor, skeleton
+from spectramr_io.scanner_line_terms import active_terms, line_terms
 from spectramr_io.scanner_sequence import echo_amplitude, refuse, refuse_unsteady
 from spectramr_io.sequence_blocks import GAMMA_HZ_PER_T
 
-__all__ = ["kept_lines", "played_kspace"]
+__all__ = ["played_kspace"]
 
 #: Relative error the expansion may leave on the cells it is chosen on, and the transforms it may
 #: take: a scan that needs more is refused.
@@ -36,23 +39,6 @@ _VOLUMES = 16
 _PLAYED = Kept(4)
 
 
-def kept_lines(a: dict, lines: Sequence[int] | None) -> dict:
-    """What ``read_cartesian`` found, of the readouts ``lines`` (in play order) alone."""
-    import numpy as np
-
-    if lines is None:
-        return a
-    pick, count, nx = np.asarray(lines, dtype=np.int64), len(a["ky"]), len(a["kx"])
-    if pick.ndim != 1 or not pick.size or pick.min() < 0 or pick.max() >= count:
-        raise ValueError(f"scan_volume: lines must be indices of the {count} readouts")
-    per_line = ("ky", "kz", "phase", "readouts", "excitations", "echo")
-    out = {**a, **{n: a[n][pick] for n in per_line if n in a}}
-    for name in ("k", "t_s"):
-        rows = a[name].reshape(count, nx, *a[name].shape[1:])[pick]
-        out[name] = rows.reshape(-1, *a[name].shape[1:])
-    return out
-
-
 def _played(seq: Any, a: dict, errors: Any, scanner: Any, on: Any) -> tuple[Any, dict | None]:
     """``k`` ``(line, sample, 3)`` in cycles/m and, with concomitant fields, their gradients."""
     import torch
@@ -60,7 +46,7 @@ def _played(seq: Any, a: dict, errors: Any, scanner: Any, on: Any) -> tuple[Any,
     lines, bent = a["readouts"], bool(scanner.concomitant)
     delay = [v * 1e-6 for v in errors.gradient_delay_us]
     eddy = [(v, t * 1e-3) for v, t in errors.eddy if v]
-    if not (any(delay) or eddy or bent):
+    if not (any(delay) or eddy or bent or {"eddy_cross", "eddy_b0"} & {*active_terms(errors)}):
         ky, kz, kx = on(a["ky"])[:, None], on(a["kz"])[:, None], on(a["kx"])[None]
         return torch.stack(torch.broadcast_tensors(kx, ky, kz), -1), None
     if a["spin_echo"]:
@@ -191,10 +177,11 @@ def _moved(
 def cells_at(
     a: dict, layers: Sequence[Any], index: Any, fields: tuple[Any, Any], *, matrix: tuple[int, int],
     z_mm: Sequence[float], scales: Any, t2_prime: Any, adc_known: bool, ideal_spoiling: bool,
-    checks: list,
+    checks: list, train: bool = False,
 ) -> tuple[Cells, Any]:  # fmt: skip
     """The occupied cells at the flat ``index`` of the stack, and what gives their echo amplitude of
-    ``(tissue, B1 scale)``. ``fields`` is ``(b0, b1)`` over the layers."""
+    ``(tissue, B1 scale)``: that scale itself for a ``train``, whose echoes differ from line to line. ``fields`` is
+    ``(b0, b1)`` over the layers."""
     import numpy as np
     import torch
 
@@ -216,6 +203,8 @@ def cells_at(
     flips = [on(np.asarray([row[i] for row in scales], dtype=np.float64)) for i in (0, 1)]
 
     def magnetised(values: Any, scale_b1: Any) -> Any:
+        if train:
+            return scale_b1.double()
         t1, t2, density, adc, *factors = values
         maps = SimpleNamespace(t1_ms=t1, t2_ms=t2, pd=density, adc=adc)
         return echo_amplitude(a, maps, scale_b1, factors, adc_known, ideal_spoiling, checks)
@@ -224,7 +213,7 @@ def cells_at(
     cells = Cells(
         where=flat.flatten(1)[:, index] * 1e-3,
         t2_s=occupied("t2_ms").double() * 1e-3,
-        ppm_hz=occupied("ppm").double() * (42.577 * float(first.field_t)),
+        ppm_hz=occupied("ppm").double() * (GAMMA_MHZ_T * float(first.field_t)),
         t2_prime_s=None if t2_prime is None else t2_prime.flatten()[index].double() * 1e-3,
         amplitude=magnetised(tissue, b1.flatten()[index]),
         b0_hz=b0.flatten()[index].double(),
@@ -257,9 +246,10 @@ def played_kspace(
     t2_prime: Any,
     adc_known: bool,
     ideal_spoiling: bool,
+    amplitude: Any = None,
 ) -> tuple[Any, int, float]:
     """``((coil, line, nx) k-space, transforms, relative error of the expansion)``; the arguments are
-    those of ``scanner_at_rest.at_rest``."""
+    those of ``scanner_at_rest.at_rest``, ``amplitude`` the echoes of a fast spin echo."""
     import numpy as np
     import torch
 
@@ -283,11 +273,23 @@ def played_kspace(
     checks: list = []
     cells, magnetised = cells_at(
         a, layers, index, (b0, b1), matrix=matrix, z_mm=z_mm, scales=scales, t2_prime=t2_prime,
-        adc_known=adc_known, ideal_spoiling=ideal_spoiling, checks=checks,
+        adc_known=adc_known, ideal_spoiling=ideal_spoiling, checks=checks, train=amplitude is not None,
     )  # fmt: skip
-    k, maxwell = _played(seq, a, errors, scanner, on)
+    trains = None
+    if amplitude is None:
+        k, maxwell = _played(seq, a, errors, scanner, on)
+        shift, common = line_terms(seq, a, errors, scanner)
+    else:
+        for i, m in enumerate(layers):  # the checks of the scan at rest
+            amplitude(i, m, b1[i])
+        trains = Trains(seq, a, errors, scanner.field_t, adc_known, on)
+        k, maxwell, shift, common = trains.k, None, None, None
+    if shift is not None:
+        if maxwell is not None:
+            raise refuse("eddy_cross with concomitant fields is not in it")
+        k = k + on(shift)
     bend = errors.gradient_nonlinearity
-    if bend is not None and a["spin_echo"]:
+    if bend is not None and a.get("spin_echo"):
         raise refuse("the gradient nonlinearity of a spin echo, which changes its b, is not in it")
     bent = None
     if bend is not None and not bend.linear():
@@ -298,11 +300,16 @@ def played_kspace(
 
     grid = (os, matrix, first.fov_mm, 1, count, layer_mm, z_mm[0] + layer_mm * (count // 2))
     moved = _moved(a, scanner, errors, seq, fields, grid, magnetised, on)
-    factor = Factor(k, on(a["t"]), on(a["dephasing"]), poses=moved, bend=bent, maxwell=maxwell)
+    factor = Factor(k, on(a["t"]), on(a["dephasing"]), poses=moved, bend=bent, maxwell=maxwell, trains=trains)
     at_line, at_sample, weights, error = _expansion(factor, cells)
+    if trains is not None:  # by shot, whose echoes are kept
+        order = torch.argsort(at_line, stable=True)
+        at_line, at_sample, weights = at_line[order], at_sample[order], weights[:, order]
 
     seen = k
     turns = -on(a["phase"])[:, None] / (2.0 * math.pi)
+    if common is not None:
+        turns = turns + on(common)
     if moved is not None:
         rot, shift, pose = moved[0], moved[1], moved[2]
         seen = k @ rot[pose]  # R^T k
@@ -322,7 +329,8 @@ def played_kspace(
         terms = points.forward(volume.flatten(0, 1).view(-1, *shape)).unflatten(0, (len(some), -1))
         with exact_products(terms):
             out += torch.einsum("ncm,mn->cm", terms, weights[:, some.to(device)])
-    refuse_unsteady(checks)
+    if checks:
+        refuse_unsteady(checks)
     # Cells turn with the object, so in its frame.
     size = returned(seen, on(cell_m[:0:-1]), cell_m[0], weight / (os * os * math.sqrt(ny * nx)))
     angle = -2.0 * math.pi * (turns - turns.round())

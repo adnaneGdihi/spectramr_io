@@ -18,6 +18,7 @@ from spectramr_io import _native
 from spectramr_io._kept import Kept
 from spectramr_io.fat_pulse import FatPulse
 from spectramr_io.scanner_gradients import GradientNonlinearity
+from spectramr_io.scanner_line_terms import FieldDrift, active_terms, checked_terms
 from spectramr_io.tissue_maps import fat_cells, total_ppm
 
 __all__ = [
@@ -54,7 +55,8 @@ class ScannerErrors:
     thicknesses. ``fat_suppression`` is the share of the fat signal removed, or a ``FatPulse``. With eddy currents
     each repetition leaves a slightly different gradient moment; coherences closer than
     ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
-    encoding of each gradient axis (``scanner_gradients``)."""
+    encoding of each gradient axis (``scanner_gradients``). ``eddy_cross``, ``eddy_b0`` and ``field_drift``
+    are those of ``scanner_line_terms``, which ``scan_volume`` serves."""
 
     gradient_delay_us: tuple[float, float, float] = (0.0, 0.0, 0.0)
     eddy: tuple[tuple[float, float], ...] = ()
@@ -65,6 +67,9 @@ class ScannerErrors:
     slice_extent: float = 3.0
     eddy_merge_per_m: float = 0.05
     gradient_nonlinearity: GradientNonlinearity | None = None
+    eddy_cross: tuple[tuple[str, str, float, float], ...] = ()
+    eddy_b0: tuple[tuple[str, float, float], ...] = ()
+    field_drift: FieldDrift | None = None
 
     def __post_init__(self) -> None:
         delay = tuple(float(v) for v in self.gradient_delay_us)
@@ -93,6 +98,8 @@ class ScannerErrors:
             raise ValueError(f"eddy_merge_per_m must be in [0.001, 1], got {self.eddy_merge_per_m}")
         object.__setattr__(self, "gradient_delay_us", delay)
         object.__setattr__(self, "eddy", eddy)
+        for name, terms in checked_terms(self).items():
+            object.__setattr__(self, name, terms)
 
     def beyond_scan(self) -> list[str]:
         """The errors a closed-form scan cannot show, by name."""
@@ -108,7 +115,12 @@ class ScannerErrors:
         g = self.gradient_nonlinearity
         if g is not None and not g.linear():
             out.append("gradient_nonlinearity")
-        return out
+        return out + active_terms(self)
+
+    def refuse_line_terms(self) -> None:
+        """Raises on terms that the scan at hand would leave out."""
+        if names := active_terms(self):
+            raise ValueError(f"{', '.join(names)}: served by scan_volume, not by this scan")
 
     def active(self) -> bool:
         """False for an error object that changes nothing."""
@@ -151,6 +163,20 @@ def rotation(rotation_deg: Any) -> Any:
         r[i, i], r[i, j], r[j, i], r[j, j] = c, -s, s, c
         out = r @ out
     return out
+
+
+def rotations(rotation_deg: Any) -> Any:
+    """:func:`rotation` of every row of ``(n, 3)`` degrees at once, to the rounding of cos and sin."""
+    import numpy as np
+
+    a = np.radians(np.asarray(rotation_deg, dtype=np.float64))
+    (cx, cy, cz), (sx, sy, sz) = np.cos(a).T, np.sin(a).T
+    rows = (
+        (cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx),
+        (sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx),
+        (-sy, cy * sx, cy * cx),
+    )
+    return np.stack([np.stack(row, -1) for row in rows], -2)
 
 
 def poses(motion: Motion | None, seq: Any) -> tuple[list[tuple[Any, Any]], list[int]]:

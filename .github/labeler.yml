@@ -1,0 +1,41 @@
+# Label -> changed files or branch name. The kinds (bug, enhancement, ...) sort the release notes
+# (.github/release.yml).
+
+bug:
+  - head-branch: ["^fix/"]
+enhancement:
+  - head-branch: ["^feat/"]
+performance:
+  - head-branch: ["^perf/"]
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "ci/**", "deny.toml"]
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ["Cargo.lock", "ci/requirements-*.txt"]
+
+cuda:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/spectramr_io/src/backend/cuda/**", "python/spectramr_io/gpu*.py"]
+solvers:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/spectramr_io/src/solvers/**", "python/spectramr_io/solvers/**"]
+transforms:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/spectramr_io/src/{coils,degrade,masks,transforms}/**"
+          - "python/spectramr_io/{cleanup,masks,spatial}/**"
+data-loading:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/spectramr_io/src/{batch,collate,core,datasets,manifest,plan,sample,sampling,splits}/**"
+simulation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/spectramr_io/src/{patient,pulseq}/**"
+          - "crates/spectramr_io/src/kernels/{scanner_twin,sequence}/**"
+          - "python/spectramr_io/{patient,scanner,sequence}_*.py"

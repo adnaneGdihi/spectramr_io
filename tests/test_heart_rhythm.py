@@ -212,3 +212,15 @@ def test_no_drawn_rhythm_reaches_the_strongest_contraction_and_beyond_it_is_refu
 def test_impossible_rhythms_are_refused(build, message):
     with pytest.raises(ValueError, match=message):
         build()
+
+
+@pytest.mark.parametrize("listed", [{}, {"triggers_s": tuple(np.arange(20) * 0.9)}])
+def test_the_echoes_of_a_train_are_one_shot_of_the_gate(listed):
+    """Every readout gives the time of its excitation, so a train of 4 gives each time 4 times."""
+    beat = pm.Heartbeat(900.0, gate_ms=30.0, shots_per_beat=2, **listed)
+    shots = np.arange(6) * 0.05
+    alone, train = (pm.heart_state(t, beat, 0.05) for t in (shots, np.repeat(shots, 4)))
+    np.testing.assert_array_equal(train.cycle, np.repeat(alone.cycle, 4))
+    np.testing.assert_array_equal(train.beat, np.repeat(alone.beat, 4))
+    real = pm.real_times(np.repeat(shots, 4), beat, 0.05)
+    np.testing.assert_array_equal(real, np.repeat(pm.real_times(shots, beat, 0.05), 4))

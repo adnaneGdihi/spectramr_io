@@ -90,6 +90,10 @@ def test_a_configuration_is_judged_without_a_patient(monkeypatch):
         ({"field_t": 0.3, "scanner": replace(SCANNER, field_t=0.3)}, "extrapolate=True"),
         ({"field_t": None}, "needs maps, or field_t"),
         ({"solutes": ["water"]}, "unknown solutes"),
+        (
+            {"patient": pt.PatientSpec("breast", "breast_cancer", 0)},
+            "no exchange values are known for .*breast_cancer",
+        ),
         ({"lineshape": "box"}, "unknown lineshape"),
         ({"values": {"white_matter": {"size": 1.0}}}, "unknown quantities"),
         (

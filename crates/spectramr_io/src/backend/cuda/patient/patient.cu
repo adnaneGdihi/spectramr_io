@@ -4,7 +4,7 @@
 #define PT_MAXC 5
 #define PT_CON 11
 #define PT_ROW (4 + PT_MAXC * PT_CON)
-#define PT_TISSUES 27
+#define PT_TISSUES 47
 #define PT_COLS 7
 
 __device__ bool pt_holds(const double* k, double px, double py, double pz) {
@@ -16,6 +16,17 @@ __device__ bool pt_holds(const double* k, double px, double py, double pz) {
         double w = cos(k[8] * th + k[9] + 0.8 * sin(3.0 * th + k[9]));
         double fold = pow(0.5 * (1.0 + w), k[10]);
         double edge = 1.0 - k[7] * fold;
+        return u * u + v * v + z * z <= edge * edge;
+    }
+    if (k[0] == 5.0) {
+        double u = dx / k[4], v = dy / k[5];
+        double th = atan2(v, u);
+        double bend = 1.6 * sin(2.0 * th + k[9] + 4.0 * z) + 1.1 * sin(5.0 * th - k[9] + 7.0 * z);
+        double along = k[8] * th + k[9] + bend;
+        double fold = pow(0.5 * (1.0 + cos(along)), k[10]);
+        double small = pow(0.5 * (1.0 + cos(2.0 * along + 2.0 * z)), k[10]);
+        double deep = 0.7 + 0.3 * sin(3.0 * th + 5.0 * z - k[9]);
+        double edge = 1.0 - k[7] * fmax(deep * fold, 0.45 * small);
         return u * u + v * v + z * z <= edge * edge;
     }
     if (k[0] == 4.0) {
@@ -73,7 +84,7 @@ extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const do
     unsigned tissue = 0, state = 0;
     for (unsigned k = 0; k < nrow; ++k) {
         const double* row = rows + (unsigned long long)k * PT_ROW;
-        if (((unsigned)row[2] & (1u << tissue)) == 0) continue;
+        if (((unsigned long long)row[2] & (1ull << tissue)) == 0) continue;
         const double* at = row[1] < 0.0 ? q : p;
         unsigned nc = (unsigned)row[3];
         bool in = true;

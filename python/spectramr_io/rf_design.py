@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ["RFPulse", "multiband", "schroeder_phases", "slr_pulse"]
+__all__ = ["RFPulse", "adiabatic_pulse", "caipi_phases", "multiband", "schroeder_phases", "slr_pulse"]
 
 #: Kind to its flip angle in degrees; None: the caller's.
 _KINDS = {"small_tip": None, "excitation": 90.0, "inversion": 180.0, "refocusing": 180.0}
@@ -268,9 +268,46 @@ def schroeder_phases(bands: int) -> np.ndarray:
     return -np.pi * k * (k - 1) / bands
 
 
-def multiband(pulse: RFPulse, offsets_hz: object, phases: str = "schroeder") -> RFPulse:
+def caipi_phases(bands: int, shift: int, shot: int) -> np.ndarray:
+    """``2 pi k shot / shift`` radians for band ``k = 0..bands - 1``: played on the excitation of line ``shot``
+    they move band ``k`` by ``k / shift`` of the field of view along the phase-encode axis."""
+    if not all(isinstance(v, int) for v in (bands, shift, shot)) or bands < 1 or shift < 1:
+        raise ValueError(f"bands and shift must be whole numbers from 1, got {bands}, {shift}")
+    return 2 * np.pi * (np.arange(bands) * shot % shift) / shift
+
+
+def adiabatic_pulse(
+    kind: str, *, samples: int, duration_ms: float, bandwidth_hz: float, peak_hz: float,
+    cutoff: float = 0.01,
+) -> RFPulse:  # fmt: skip
+    """A hyperbolic secant ``peak sech(beta t)^(1 + i mu)`` of ``kind`` ``inversion`` or ``refocusing``. Its frequency
+    sweeps ``-mu beta tanh(beta t)`` over ``bandwidth_hz``; ``cutoff`` is the amplitude at its ends over
+    the peak, which sets ``beta``. Above a B1 of about ``sqrt(mu) beta / 2 pi`` Hz (``peak_hz`` below that is
+    refused) the flip angle no longer follows B1. A single one refocuses with a phase that varies through the slice."""
+    if kind not in ("inversion", "refocusing"):
+        raise ValueError(f"unknown adiabatic kind {kind!r}; known: ['inversion', 'refocusing']")
+    if not (isinstance(samples, int) and 16 <= samples <= 65536):
+        raise ValueError(f"samples must be a whole number from 16 to 65536, got {samples!r}")
+    if not (duration_ms > 0 and bandwidth_hz > 0 and peak_hz > 0 and 0 < cutoff < 0.5):
+        raise ValueError("duration_ms, bandwidth_hz and peak_hz must be positive, cutoff in (0, 0.5)")
+    span = duration_ms * 1e-3
+    beta = 2 * math.acosh(1 / cutoff) / span
+    mu = math.pi * bandwidth_hz / beta
+    least = math.sqrt(mu) * beta / (2 * math.pi)
+    if peak_hz < least:
+        raise ValueError(f"peak_hz {peak_hz:g} is not adiabatic; this pulse needs {least:.0f} Hz")
+    if bandwidth_hz * span / samples > 0.5:
+        raise ValueError("the samples are too long for bandwidth_hz; raise samples")
+    shape = 1 / np.cosh(beta * ((np.arange(samples) + 0.5) / samples - 0.5) * span)
+    rf = peak_hz * shape * np.exp(1j * mu * np.log(shape))
+    half, edge = bandwidth_hz / 2, beta / math.pi  # edge: how fast the profile falls from 1 to 0
+    return RFPulse(rf, span / samples, 180.0, max(0.0, half - edge), half + edge)
+
+
+def multiband(pulse: RFPulse, offsets_hz: object, phases: object = "schroeder") -> RFPulse:
     """The sum of ``pulse`` shifted to each of ``offsets_hz`` (slices at ``offset / (gamma G)``),
-    with band phases ``schroeder`` or ``zero`` about the pulse's centre.
+    with band phases ``schroeder`` or ``zero`` about the pulse's centre, or one phase in radians per
+    band, such as ``schroeder_phases(n) + caipi_phases(n, shift, shot)``.
 
     The sum of pulses is exact only in the small-tip limit: at large flip angles neighbouring bands
     disturb each other, so simulate the result. Peak B1 grows with the number of bands."""
@@ -282,10 +319,13 @@ def multiband(pulse: RFPulse, offsets_hz: object, phases: str = "schroeder") -> 
     if np.abs(offsets).max() + pulse.stopband_hz > 0.5 / pulse.dt_s:
         raise ValueError("a band lies beyond what the samples of the pulse can play")
     table = {"schroeder": schroeder_phases(len(offsets)), "zero": np.zeros(len(offsets))}
-    if phases not in table:
+    if isinstance(phases, str) and phases not in table:
         raise ValueError(f"unknown phases {phases!r}; known: {sorted(table)}")
+    phase = table[phases] if isinstance(phases, str) else np.asarray(phases, dtype=float)
+    if phase.shape != offsets.shape or not np.isfinite(phase).all():
+        raise ValueError(f"phases needs one finite angle per band, {len(offsets)}")
     t = (np.arange(len(pulse.rf_hz)) + 0.5) * pulse.dt_s - pulse.duration_s / 2
-    tones = np.exp(1j * (2 * np.pi * np.outer(t, offsets) + table[phases])).sum(1)
+    tones = np.exp(1j * (2 * np.pi * np.outer(t, offsets) + phase)).sum(1)
     return RFPulse(
         pulse.rf_hz * tones, pulse.dt_s, pulse.flip_deg, pulse.passband_hz, pulse.stopband_hz
     )

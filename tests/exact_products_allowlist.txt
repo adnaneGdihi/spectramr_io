@@ -14,6 +14,7 @@ diffusion/table.py::log_tensor 1 no single precision seen in the tests
 diffusion/table.py::lps_to_fsl 1 NumPy
 flow_edge.py::Edges.lost 2 double precision
 flow_edge.py::beyond_columns 3 NumPy
+flow_import.py::FlowField.__post_init__ 1 NumPy
 flow_pose.py::Poses.placed 2 double precision
 flow_pose.py::Poses.turned 1 NumPy
 flow_pose.py::line_changes 4 double precision
@@ -30,6 +31,8 @@ fmri/group.py::_weighted 3 no single precision seen in the tests
 fmri/motion.py::motion_parameters 2 NumPy
 fmri/permutation.py::sign_flip_test.statistic 1 double precision
 fmri/quality.py::seed_correlation 3 double precision
+full_pulses.py::PulseStack._check_relaxation 1 NumPy
+full_pulses.py::PulseStack.flips 1 NumPy
 functional_components.py::voxel_truth 1 double precision
 functional_motion.py::_wander 1 NumPy
 functional_noise.py::_course 1 NumPy
@@ -45,7 +48,9 @@ measures/organ.py::_one.widths 2 no single precision seen in the tests
 measures/organ.py::_weights 2 NumPy
 measures/wall.py::wall_thickness 3 no single precision seen in the tests
 measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
-patient_susceptibility.py::volume_b0 3 no single precision seen in the tests
+patient_susceptibility.py::shim_fit 3 no single precision seen in the tests
+pulse_rotation.py::Rotation.of 1 double precision
+pulse_rotation.py::relaxation_error 2 NumPy
 repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
 running_order.py::_eddies 1 NumPy
 running_slice.py::nodes 1 double precision
@@ -73,6 +78,8 @@ spatial/register.py::_climb 4 double precision
 spatial/register.py::blurred 1 NumPy
 spatial/register.py::register_run 2 NumPy
 spatial/sampling.py::to_index 2 NumPy
+spectroscopy.py::basis 1 NumPy
+spectroscopy_engine.py::pools_decay 1 double precision
 velocity_field.py::_factors 1 double precision
 vessel_net.py::_field 1 double precision
 vessel_net.py::_pressure 4 double precision
@@ -83,3 +90,5 @@ vessel_path.py::_carried 2 no single precision seen in the tests
 vessel_path.py::_frame 1 NumPy
 vessel_path.py::_held 1 no single precision seen in the tests
 vessel_path.py::cells_across 1 no single precision seen in the tests
+vessel_waves.py::rows 1 NumPy
+volume_flow.py::VolumeFlow.through_cm_s 1 double precision

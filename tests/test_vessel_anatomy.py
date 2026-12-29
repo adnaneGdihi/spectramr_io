@@ -30,6 +30,7 @@ from spectramr_io.vessel_net import (
     lumen,
     solve,
 )
+from spectramr_io.vessel_waves import groups_of, wave_of_groups
 
 DEVICES = ["cpu"] + (["cuda"] if gpu.available() and torch.cuda.is_available() else [])
 
@@ -42,9 +43,17 @@ def stack(anatomy, device="cpu", *, n=64, fov=None, slices=16, dz=3.0):
     )  # fmt: skip
 
 
-def through(flow, layers, vessel=0):
-    """The volume flow up through every layer over the speed on the axis, mm^2."""
-    own = flow.vessel == vessel
+def cells_of(flow, name):
+    """Which cells of ``flow`` lie in the vessel or net ``name``."""
+    vessel = list(flow.record["vessels"]).index(name)
+    if flow.group is None:
+        return flow.vessel == vessel
+    return torch.as_tensor(flow.group, device=flow.vessel.device)[flow.vessel] == vessel
+
+
+def through(flow, layers, name):
+    """The mean volume flow up through every layer over the speed on the axis, mm^2."""
+    own = cells_of(flow, name)
     layer = flow.cells[own] // math.prod(flow.shape[1:])
     out = torch.zeros(flow.shape[0], dtype=torch.float64, device=layer.device)
     size = stack_grid(layers).size_mm
@@ -53,21 +62,24 @@ def through(flow, layers, vessel=0):
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_aorta_gives_the_kidneys_and_the_legs_their_shares(device):
-    layers = va.add_aortic_branches(stack("abdomen", device, slices=44))
+    layers = va.add_aortic_branches(stack("abdomen", device, slices=60))
     flow = vv.vessel_flow(layers, frames=4)
     names = [n for n in ("aorta", "vena_cava") if n in flow.record["vessels"]]
     assert names == ["aorta", "vena_cava"]
-    got = through(flow, layers, list(flow.record["vessels"]).index("aorta"))
+    got = through(flow, layers, "aorta")
     z = np.array(flow.record["stack"]["z_mm"])
     full = math.pi * 81 / 2
-    assert np.allclose(got[z > 25], -full, rtol=1e-5)
-    # Below the renal arteries and above the fork, and below the fork, 13 of 36 parts.
-    assert np.allclose(got[z < -5], -full * 13 / 36, rtol=1e-5)
-    assert flow.record["nets"]["aorta"]["carries"]["renal_left"] == pytest.approx(11.5 / 36)
-    # On the axes: 100 cm/s in 18 mm, and what a share of that flow makes in 5.5 and 11.9 mm.
+    assert np.allclose(got[z > 50], -full, rtol=1e-5)
+    # Below the coeliac trunk, below the renal arteries, below the end of the mesenteric one and below the fork.
+    assert np.allclose(got[(z > 28) & (z < 32)], -full * 52 / 66, rtol=2e-3)
+    assert np.allclose(got[(z > -30) & (z < -5)], -full * 29 / 66, rtol=1e-5)
+    assert np.allclose(got[z < -45], -full * 13 / 66, rtol=1e-5)
+    assert flow.record["nets"]["aorta"]["carries"]["renal_left"] == pytest.approx(11.5 / 66)
+    # Peaks on the axes, inside the ranges measured by Doppler: renal 49 to 150 cm/s, coeliac 90 to 237.
     top = flow.record["nets"]["aorta"]["systolic_cm_s"]
-    assert top["aorta"] == 100.0 and top["iliac_left"] == pytest.approx(41.3, abs=0.1)
-    assert top["renal_left"] == pytest.approx(100 * (18 / 5.5) ** 2 * 11.5 / 36)
+    assert top["aorta"] == pytest.approx(100.0)
+    assert 49 < top["renal_left"] == top["renal_right"] < 150
+    assert 90 < top["coeliac"] < 237 and 80 < top["mesenteric"] < 218
     assert flow.record["at_rest"] == ["liver_vein"]
 
 
@@ -124,10 +136,18 @@ def test_the_daughters_carry_what_the_parent_brings_at_every_junction_and_phase(
              for m in brain]  # fmt: skip
     neck = paint_nets(empty, {"common_carotid": va.carotid_net((0.0, 0.0, -10.0))})
     willis = va.add_circle_of_willis(brain)
+    aorta = va.add_aortic_branches(body)
+    net, vessel = aorta[0].record["vessel_nets"]["aorta"], vf.VESSELS["aorta"]
+    kinds = groups_of(net)
+    renal = [ends for _, ends in kinds].index(("renal_left", "renal_right"))
+    waves = wave_of_groups(net, vessel, 5)
+    rest = np.array([vf.waveform(vessel, (i + 0.5) / 5) for i in range(5)])
+    organs = np.array([sum(net.outflow[n] for n in ends) for _, ends in kinds]) * waves.T
+    above_kidneys = rest - organs[:, [e for _, e in kinds].index(("coeliac",))]
     # Heights of the parent, of the daughters, and what splits them: a sign of x for each daughter.
     cases = (
-        ("aorta", va.add_aortic_branches(body), 30.0, -20.0, 23 / 36),
-        ("aorta", va.add_aortic_branches(body), -20.0, -110.0, 0.0),
+        ("aorta", aorta, 18.0, -20.0, organs[:, renal] / above_kidneys),
+        ("aorta", aorta, -50.0, -110.0, 0.0),
         ("common_carotid", neck, -20.0, 8.0, 0.0),
         ("circle_of_willis", willis, -20.0, None, 0.0),
     )
@@ -135,7 +155,7 @@ def test_the_daughters_carry_what_the_parent_brings_at_every_junction_and_phase(
     for name, layers, parent, daughters, left in cases:
         flow = vv.vessel_flow(layers, frames=5, heartbeat=Heartbeat(900.0))
         assert len(torch.unique(flow.cells)) == len(flow.cells), "no cell twice"
-        own = flow.vessel == list(flow.record["vessels"]).index(name)
+        own = cells_of(flow, name)
         assert int(own.sum()) == len(flow.cells[own])
         layer, z = flow.cells // math.prod(flow.shape[1:]), vv._heights(layers)
         x = vf._positions(layers[0])[1].flatten()[flow.cells % math.prod(flow.shape[1:])]
@@ -160,8 +180,9 @@ def test_the_daughters_carry_what_the_parent_brings_at_every_junction_and_phase(
                 centre = float(x[own & (layer == at(parent))].double().mean())
                 here = own & (layer == at(daughters))
                 parts = [float(v[here & side].sum()) for side in (x > centre, x <= centre)]
-                assert sum(parts) == pytest.approx(above * (1 - left), rel=1e-5)
-                if not left:
+                gone = np.broadcast_to(left, 5)[frame]
+                assert sum(parts) == pytest.approx(above * (1 - gone), rel=1e-2 if gone else 1e-5)
+                if not gone:
                     assert min(abs(p) for p in parts) > 0.4 * abs(above), "two daughters"
             ran += 1
     assert ran == 20
@@ -297,7 +318,8 @@ def test_a_scan_decodes_the_velocity_in_every_branch(device):
 def test_the_history_follows_the_net():
     layers = va.add_aortic_branches(stack("abdomen"))
     flow = vv.vessel_flow(layers, frames=4, heartbeat=Heartbeat(900.0))
-    own = flow.vessel == list(flow.record["vessels"]).index("aorta")
+    y, x = (v.flatten()[flow.cells % math.prod(flow.shape[1:])] for v in vf._positions(layers[0]))
+    own = cells_of(flow, "aorta") & ((x - 9) ** 2 + (y - 18) ** 2 < 81)
     layer = (flow.cells // math.prod(flow.shape[1:]))[own]
     way = flow.travel_mm.mean(0)[own]
     # The blood came in from above: the lower, the longer its way.

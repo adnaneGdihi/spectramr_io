@@ -4,6 +4,150 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.2]
+
+- Fixed: a volume scan refused the flow of `csf_slab`, because its cells are not blood. Both methods scan it now.
+- Fixed: `phosphorus.PulseAcquire` sampled at 2000 Hz by default, so ATP-beta, 1948 Hz from PCr at 7 T, folded to the other side of the spectrum. The default is 6000 Hz now:
+  **phosphorus decays without a `bandwidth_hz` change** (their samples lie closer). `spectroscopy` refuses any line outside its bandwidth by name, for protons too.
+- `nuclei`: carbon-13, xenon-129, fluorine-19 and deuterium.
+- `Press(macromolecules=True)` (`macromolecules`), GABA by MEGA-PRESS with its fit (`edited_spectra`), metabolites of breast, shoulder, spine, neck and fetus (`body_metabolites`; muscle was
+  refused before), and phosphorus of muscle, liver and heart at 7 T (`phosphorus.BODY`). The default spectra of a brain keep their bits.
+- Elastography forward: `elastic_wave` (a shear wave through the moduli of `tissue_stiffness`, its scan and its stiffness map) and `many_fields.play_factors`, which plays scans that differ by a
+  factor per cell at once.
+- Heating: `tissue_heating` (Pennes' equation, thermal dose, damage, and the maps of heated tissue) and `ablation` (a needle, its thermometry and its temperature map).
+- `hyperpolarised_carbon`: pyruvate that is used up and turns into lactate, and `fit_kpl`.
+- Lungs: gas exchange by xenon-129 (`lung_xenon`), ventilation from protons (`lung_ventilation`), regions that work less well (`lung_regions`).
+- `deuterium` (spectra after labelled glucose, 7 T) and `fluorine` (labelled cells counted against a tube).
+- `eeg_fmri`: EEG of the task of a functional series, with gradient and pulse artefacts, their removal and the rhythm that is left.
+- `rodent`: brain and trunk of a mouse or a rat at 7 to 11.75 T, with T1 and T2 from spin echoes.
+- `sequence_encoding.cartesian`: samples to a full Cartesian k-space by their place, whatever order the lines are played in; what does not fill the grid is refused by name. The new branches use it.
+- `slice_layout`: one check of the maps for `sodium` and the new nuclei, and one lookup of slices, heights and cell positions. `Nucleus.pool` and `Nucleus.polarised_share`.
+- Fixed: a gated `Heartbeat` counted every readout of a train as a shot of its own, so the heart, its blood and the breath moved on within one train.
+  **Gated scans with several readouts per excitation change** (`heart_state`, `real_times` and what plays with them); others keep their bits.
+- `play` and `play_volume` take `physics=SpinPhysics(...)` for any sequence ([docs](docs/spin-physics.md)): magnetisation transfer and CEST, compartments with diffusion
+  tensors, exchange, dispersion and relaxation times of their own, IVIM, labelled blood, blood followed through every pulse, and motion within a
+  readout and out of the slice. Without it every play keeps its bits. Maps with a `diffusion` tensor, which `play` refused, are played with it.
+- `scan_volume` of a fast spin echo takes rigid motion between its trains, gradient delays and eddy currents (`scanner_echo_lines`), which it refused.
+- Fixed: the closed form of a fast spin echo gave the wrong sign to magnetisation that a refocusing pulse makes transverse and a later one stores again, so the
+  signal before the next excitation was off. **`scan_volume` of a train changes where a refocusing pulse is not 180
+  degrees, by its angle or by B1**: at a TR of a third of T1 by 2 % for 90 degrees, and by 4 to 14 % where B1 is 0.8. It is nearer to `play_volume` in each case; 180 degrees with an even B1 of 1
+  keep their bits.
+- Fixed: hard pulses, the default of `play` and `play_volume`, took the phases of RF pulses and of the receiver with the opposite sign to that of a precessing
+  proton; full pulses had it right. **Every play with RF spoiling changes** (`gradient_echo`, `phase_contrast`, `radial` and `spiral` as they are written by default): one
+  tissue in one field keeps its magnitude at the centre of a line and takes another phase, but tissues and lines of different phases add up differently. Measured on a head of 64 x 64 at 1.5 T
+  with patient B0, flip 10 to 60 degrees, TR 10 and 60 ms, TE 4 ms, as rms over the scan and as the largest change over the peak: in the steady state image magnitudes move by
+  0.6 to 3.4 % rms and up to 10 %, k-space magnitudes by 1.1 to 10.3 % rms and up to 8 %. Before it they move far more: with 4 dummies images by up to 42 % rms and 79 % (flip 60, TR 10 ms), k-space by
+  up to 36 % rms (flip 25, TR 10 ms), and 100 dummies of 10 ms are still 33 % rms off at flip 60. **Scans whose phases do not step from line to line keep their magnitudes bit for bit** (spin echo, fast spin echo, inversion recovery, echo planar, balanced, no RF spoiling);
+  numbers that are zero but for rounding may differ in it. The `fingerprint` of a frozen contrast changes with the phases of its sequence.
+- `sequence_library` writes MPRAGE and MP2RAGE (`mprage`, `mp2rage`), Dixon with two or three echoes (`dixon`), diffusion-weighted echo planar and stimulated echoes
+  (`diffusion_echo_planar`, `steam`), half-pulse ultrashort and zero echo time (`ultrashort_echo`, `zero_echo`), fingerprinting trains (`fingerprinting`), pseudo-continuous,
+  vessel-encoded and velocity-selective labelling (`*_labelling`), late gadolinium and MOLLI (`late_gadolinium`, `molli`) and several slices of echo planar (`multislice_echo_planar`).
+- Options of the sequence writers, off by default: `partial_fourier`, `acceleration` and `acs_lines` of the Cartesian families, `bands` and `caipi_shift` of the multislice ones,
+  `edge_undersampling` of `spiral`. The files of the older families keep their bytes.
+- `sequence_encoding.played_images` sorts the readouts by a label of the file, `encode(orders=)` follows a stimulated echo, and `sequence_pathway.pathway` any coherence pathway.
+- `sequence_limits`: `sequence_report` estimates nerve stimulation and RF exposure of any file, and `write_sequence(limits=SequenceLimits(...))` refuses one beyond them.
+  Research estimates, not a safety check.
+- `vial_phantom` (a phantom of round vials with your values) and `compare_noise`, `compare_image`, `compare_geometry`, `compare_table`:
+  the same figures of a real scan and of its simulation, and one table per scanner of what agrees, what is off and what was not tested. See `docs/scan-comparison.md`.
+- `full_pulses.FullPulses`, given as `pulses=` to `play` and `play_volume`: RF pulses played from their samples at the field, B1 and
+  place of every cell. Serves frequency offsets of pulses and readouts, multiband, adiabatic pulses, any gradient under a pulse, several transmit
+  channels (`TransmitArray`), cross-talk between slices and distortion across the slice. Without it every play keeps its bits.
+- `rf_design.adiabatic_pulse` and `caipi_phases`; `multiband` takes one phase per band. The sequence writers take `excitation`, `refocusing`,
+  `inversion`, `slice_offset_mm` and `read_offset_mm`, and `multislice_gradient_echo` and `multislice_spin_echo` are new families.
+- Fixed: the severity of a `tumour` moved its centre. The place now has room for the largest one. **Tumours whose first place was near the skull
+  move**; the others keep their bits.
+- Fixed: `hypertrophic_cardiomyopathy` ejected less than a healthy heart (0.59 to 0.63); it is 0.67 to 0.73 now. **Every such heart changes.**
+- Fixed: `flow_import.place_flow` ran for minutes on a field in wrong units; a speed above `FASTEST_CM_S` (1000 cm/s) is refused.
+- Pathologies `haemorrhage` (five stages, oedema, mass effect) and `white_matter_disease`, three patterns of `dementia` (`stage`), and an `infarct` in a dilated heart.
+- `course(also=[CourseDisease(...)])`: several diseases in one course. `course(options=StrokeCourse(...))`: a reopened artery, territories and
+  a ventricle that widens. Course kind `white_matter_disease`; `dementia_course`: a dementia over the years.
+- `insert_haemorrhage(mass_effect=True)`. `csf_slab`: moving CSF of a slab, a fourth ventricle and breathing (`CsfBreath`).
+- `cine_navigator.navigated`: a gated scan that reads while the breath is out.
+  `Veins(spin_echo=)`: draining veins in a spin echo; `Veins(vessels=)`: painted vessels as the veins of the regions near them.
+- `vessel_separation.with_exchange`: separation behind a fork (`Separation`), the jet through the neck of an aneurysm (`NeckJet`) and blood that turns in it (`vessel_vortex.SacVortex`), reduced
+  models that keep the flow through every section.
+- `interaction="combined"` for a spine: the herniation of a degenerated disc loses T2 as its nucleus.
+- Docs: the post-stimulus undershoot of a `Balloon` comes from the flow of the `HRF`; the balloon alone gives nearly none.
+- Fixed: the simulated skulls held a third more than those of the study they cite, since they reached 92 mm above the reference slice; it is 72.1 mm now and a skull holds
+  1503 ml in men and 1326 ml in women. **Every brain changes but for its reference slice**, which keeps its bits; the paths of
+  the cerebral vessels move with the height of the head.
+- Fixed: the hippocampi of `details=("hippocampus",)` and of `dementia` lay 24 to 39 mm below the reference slice, where no `slice_index` reached. They lie at 21 mm now, and `slice_index` goes as
+  far as a volume with details that lie outside -2 to 2. **Volumes with them change**; `brain_iron` follows the lower head.
+- `demographics.Demographics` takes children from birth on (a head by the WHO growth standards, T1 and T2 that mature), the rise of T1 and T2 after 60 as an option (`ageing=`), and gives hearts of 20 to 70
+  years and prostates their size. `PatientSpec(tissue_scale=...)` puts your own factors on tissue values.
+  `demographics.sizes_of` is gone: `demographics.options_of(spec)` returns all that an age hands the renderer, the sizes among them, and `Demographics.sizes()` has a fourth number, for what lies in a child's brain.
+- Details `atria`, `valves` and `coronary_arteries` of a heart and `fetal_organs` of a fetus.
+- `PatientSpec(lungs=LungBreath(...))`: the density of the lungs falls as they fill.
+- `connected_body`: one body from pelvis to head in one frame, in axial, coronal and sagittal planes, built from the single anatomies.
+- `published_values`: ADC of the placenta and of fetal white matter.
+- Fixed: `scanner_twin.object_coils`, and every play that draws coils from `coil_seed`, returned non-finite or misplaced maps for a matrix that is not
+  the object grid over one whole oversampling, such as one larger than the grid. It raises now.
+- `ScannerCondition(noise_covariance=, coil_coupling=)`: noise that is correlated between the coils and coils that see each other, in `scan`, `play`, `play_volume`
+  and `scan_volume` (`reception`). `snr_exponent=` lets the SNR rise faster than the field above 3 T. All are off by default.
+- `ScannerErrors(eddy_cross=, eddy_b0=, field_drift=)`: eddy currents from one gradient axis on another and in the static field, and a
+  drift of the static field, in `scan_volume` (`scanner_line_terms`).
+- `Digitiser(gain="per_coil", coil_gain=, cubic=, clock_jitter_ps=)`: a gain per coil, a nonlinear converter and an unsteady clock.
+- `halbach_magnet`: the field map of a Halbach magnet and its change with temperature. `solver_maps`: coil maps of an electromagnetic
+  solver from a checked file. `prescan`: shims up to the second order, flip-angle and gain calibration, each with its own error.
+- `demographics.Demographics(age, sex)`: the size of the head, brain and ventricles of an adult of 21 to 85 years
+  (`PatientSpec(demographics=...)`) and the filling of the heart at that age. Without it every patient keeps its bits.
+- Functional series: `functional_series(balloon=Balloon(...))` makes the fall of R2* follow blood flow, volume and
+  deoxyhaemoglobin, with the effect of flow on T1; `family="spin_echo_planar"` (new in `sequence_library`) gives spin-echo BOLD, and
+  `functional_echoes.multi_echo_series` several echoes. The default series keeps its bits.
+- `csf_flow`: cerebrospinal fluid that moves to and fro with the heartbeat (`csf_velocity`), and the aqueduct of a brain
+  (`add_aqueduct`), for phase contrast and any play of one slice.
+- `perfusion_kinetics.asl_series`: pulsed and pseudo-continuous ASL at several delays with a transit time per tissue (general kinetic
+  model). `first_pass.first_pass`: a contrast bolus through the brain with an arterial input, residue functions and optional
+  leakage, as a series of objects for any sequence. Both return the true maps of flow, volume and times.
+- `fat_spectrum`: fat with the six lines of its spectrum, for `scan` (`fat_lines`) and for `play` and `play_volume` (`play_lines`).
+  A `FatPulse` acts on each line, so the fat beside water survives it. Without a call fat stays one line.
+- Changed: `add_aortic_branches` has coeliac and superior mesenteric arteries, and its side branches have flatter waveforms of their own, from
+  measured resistive indices. The peak speed in the renal arteries is 141 cm/s instead of 340 (measured: 49 to 150) and their flow
+  450 ml/min each instead of 830. **Scans of `add_aortic_branches` change**; other nets keep their bits.
+- `VesselNet(waves=)` gives the free ends of a net waveforms of their own; the flow adds up at every fork in every frame.
+- `flow_import`: a velocity field of the user's, from a flow simulation or a 4-D flow scan, in the layers of a patient, with its divergence reported.
+- `vessel_flow(swirl=Swirl(vessel, share))`: helical flow without divergence, off by default.
+- `nuclei` and `sodium`: sodium-23 images of a patient through `scan` and `play`, with its concentration and two T2 per tissue; the gyromagnetic ratio has one owner per
+  language. Scans of protons keep their bits.
+- `spectroscopy`, `metabolites`, `spin_systems`: PRESS spectra of one voxel or an image, with J coupling, residual water, scalp fat and the field of the patient; `phosphorus`: 31P spectra of the brain at 7 T.
+- `t1rho`: spin-lock contrast in closed form with errors of B0 and B1+.
+- `published_values`: measured T1, T2, density and ADC in the place of assumptions with `with_published(maps)`, and published tables for `ivim`, `asl_pair(cbf=)`, `uptake(permeability=)` and
+  `diffusion_tensor(anisotropy=)`. Defaults keep their bits.
+- Fixed: a tumour that the maps hold shrank for two weeks in an untreated `course`, and small ones lost their necrotic core, since
+  the course started from a density with a step at the edge. It starts now from one that agrees with the labels, and no
+  compartment recedes unless a treatment kills it. **Every course of a held tumour changes**; one from a seed keeps its bits
+  without radiotherapy.
+- Changed: tissue killed by radiotherapy is cleared with a time constant of 60 days (`Radiotherapy(clearance_days=)`, an assumption)
+  and looks necrotic meanwhile; before, 6 % of a tumour or less was left at the end of the treatment. 0 clears it at once.
+- Changed: the infarct of a `course` grows and swells in the first days and contracts afterwards, by the measured volumes of
+  Gaudinski 2008, and CSF takes the room; its size was constant. **Every stroke course changes** after its first moment.
+- Fixed: a `course` of multiple sclerosis had no new lesion after a year. They come at 3 to 8 a year now for as long as it runs. The first year
+  keeps its bits.
+- Haemorrhage as a lesion (`haemorrhage.insert_haemorrhage`, `insert_microbleeds`), as a `course` and as bleeding into an infarct or a tumour
+  (`Bleeding`); calcification (`insert_lesion(kind="calcification")`); the iron of the deep nuclei (`brain_iron.with_iron`).
+  `with_r2_prime` gives them their T2* and `tissue_susceptibility.carry_susceptibility` their field.
+  A named nucleus keeps the perfusion, permeability, anisotropy and physiological noise of deep grey matter, and a functional series takes the T2* of its iron.
+- `PatientSpec(interaction="combined")`: a tumour displaces the lesions of the other diseases and its oedema adds to them, where the later disease
+  hides the earlier without it.
+- The patient twin has five more anatomies: `breast` (with `breast_cancer`), `lumbar_spine` (with `disc_degeneration` and
+  `disc_herniation`), `neck`, `shoulder` (with `cuff_tear`) and `fetus`, a pregnancy at 24 to 36 weeks; and
+  `PatientSpec(details=("pancreas",))` draws the pancreas of an abdomen. On the CPU and CUDA, in slices and volumes, with field maps and
+  T2*. Patients of the earlier anatomies keep their bits.
+- `vessel_anatomy.add_carotid_bifurcations` puts forking carotid arteries into a neck; `carotid_net` takes `turn_deg`.
+- `check_saturation(patient=)` refuses a disease whose lesion has no exchange values, as the scan does.
+- Fixed: the crate did not compile on Rust 1.92, the oldest version it declares, so an install from source failed there. The
+  wheels were not affected. CI checks that version now.
+- Added: crossing fibres, kurtosis and restricted diffusion as pools of a voxel (`tissue_fibres`, `fibre_layout`,
+  `restricted_diffusion`). `TissueMaps.diffusion` holds a diffusion tensor to a cell; `scan` weighs every line with its b-tensor, on the CPU
+  and on CUDA, and `play` refuses it.
+- Added: `PatientSpec.details`: sinuses, ears and a face, finer gyri, hippocampi, the ligaments of the knee, patellar cartilage and the pancreas.
+- Added: the pathologies `dementia`, `hypertrophic_cardiomyopathy`, `dilated_cardiomyopathy`, `ligament_tear` and
+  `meniscus_tear`; aneurysms and plaques in nets of vessels (`vessel_disease`).
+- Added: metal implants (`implant_shapes`, `metal_implant`): the void, the dipole field, the loss within a voxel and an optional RF
+  shielding. Distortion across the slice is not modelled.
+- Added: `labelled_head.patient_from_labels` makes a patient of a labelled head volume that you supply, and `maps_b0` the field of its
+  air. No atlas is shipped.
+
 ## [0.1.1]
 
 - Fixed: the root-sum-of-squares coil maps (`csm_calibrated.estimate_smaps_calibrated(method="rss")`) were the central 28 pixels

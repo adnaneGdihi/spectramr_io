@@ -18,10 +18,12 @@ from typing import Any
 
 from spectramr_io import _native, dispatch, scanner_errors
 from spectramr_io._kept import Kept, frozen
+from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.scanner_tissue_check import refuse
 from spectramr_io.scanner_tissue_fit import Cells, Seen
 from spectramr_io.scanner_tissue_sum import add
 from spectramr_io.sequence_entries import noise_levels
+from spectramr_io.tissue_maps import refuse_tensor
 
 __all__ = ["MAX_TISSUES", "play_stack_tissues"]
 
@@ -35,6 +37,8 @@ def _tissues(layers: Sequence[Any], b1: Any) -> tuple[Any, Any, Any, Any]:
     """``(index of the occupied cells, tissue of each, (5, T) table on the host, occupied values)``."""
     import torch
 
+    for m in layers:
+        refuse_tensor(m, "play")
     flat = {n: torch.stack([getattr(m, n) for m in layers]).flatten() for n in
             ("t1_ms", "t2_ms", "pd", "adc", "ppm")}  # fmt: skip
     if not bool(
@@ -184,7 +188,7 @@ def play_stack_tissues(
             spread = spread.flatten(1)[:, index].double()
         cells = Cells(
             where.flatten(1)[:, index], maps["pd"], maps["t2_ms"].double() * 1e-3,
-            maps["ppm"].double() * (42.577 * float(first.field_t)),
+            maps["ppm"].double() * (GAMMA_MHZ_T * float(first.field_t)),
             None if prime is None else prime.flatten()[index].double() * 1e-3, spread, kind, index,
         )  # fmt: skip
         poses = None

@@ -4,31 +4,51 @@
 //! [`render`] or the CUDA kernel samples it on a slice grid.
 
 pub mod abdomen;
+mod atrophy;
+mod before;
 pub mod body;
 pub mod brain;
+pub mod breast;
+mod cardiomyopathy;
 mod cartilage;
+pub mod detail;
 mod diseases;
 pub mod draw;
+mod fetal_organs;
+pub mod fetus;
+mod head;
 pub mod heart;
+mod heart_parts;
 mod height;
 pub mod knee;
+mod ligament;
+pub mod lumbar;
 mod ms;
+pub mod neck;
+pub mod organs;
+mod pancreas;
+pub mod parts;
 pub mod prostate;
 mod relaxation;
 pub mod render;
 pub mod right;
 mod rows;
 pub mod shape;
+pub mod shoulder;
+pub mod sizes;
 mod spread;
 pub mod states;
 mod stroke;
+mod structure;
 pub mod tissue;
 mod tumour;
 pub mod values;
+mod vascular;
 pub mod ventricle;
 mod wall;
 
 use crate::core::error::{Error, Result};
+pub use before::Before;
 pub use diseases::Disease;
 use draw::{Block, Draws, Rec, Record, put};
 use render::Grid;
@@ -55,10 +75,18 @@ pub struct Spec {
     pub tissue_cv: Option<[f64; 4]>,
     /// Between-patient coefficient of variation of the height of a head; `None` is one height for all.
     pub head_height_cv: Option<f64>,
+    /// Factors on the drawn size of a head, its brain and its ventricles; `None` leaves them.
+    pub sizes: Option<sizes::Sizes>,
+    /// A factor on the lengths of a prostate; `None` leaves the drawn one.
+    pub gland: Option<f64>,
+    /// Factors on T1, T2, PD and ADC of tissues by name.
+    pub tissue_scale: Vec<(String, [f64; 4])>,
     /// How a heart works; `None` is a healthy one whose infarct moves like the rest.
     pub heart: Option<ventricle::Function>,
     /// Further diseases of the same patient.
     pub also: Vec<Disease>,
+    /// Structures to draw beyond the plain anatomy, of [`detail`].
+    pub details: Vec<String>,
 }
 
 /// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
@@ -186,7 +214,10 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, parts) = diseases::parts(spec)?;
     let cv = spread::check(spec.tissue_cv)?;
-    let taller = height::drawn(spec)?;
+    sizes::check_gland(spec, a.name)?;
+    let (own, larger) = (height::drawn(spec)?, sizes::of(spec)?.head);
+    let taller = own * larger;
+    let (spec, before) = &before::prepare(spec, a.name, &parts)?;
     if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
             "{} has no cited values at {} T; it has {} to {} T",
@@ -220,7 +251,12 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             p.name, p.max_pixel_mm
         ));
     }
-    let z = render::slice_z(req, a.slice_mm, a.z_limit)?;
+    let z = render::slice_z(
+        req,
+        a.slice_mm,
+        head::reach(spec, a.z_limit),
+        detail::far(spec),
+    )?;
     let mut record = Record::new();
     put(&mut record, "simulated", Rec::S("SIMULATED".into()));
     put(&mut record, "anatomy", Rec::S(a.name.into()));
@@ -239,17 +275,16 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         let status = tissue::Status::Assumption.name();
         put(&mut record, "tissue_cv_status", Rec::S(status.into()));
     }
+    let scale = values::scales(&spec.tissue_scale)?;
     let mut scene = Scene::default();
-    let hit = parts.iter().find(|p| p.row.name == "infarct");
-    ventricle::belongs(spec, a.name, hit.is_some())?;
-    let hit = hit.map(|p| heart::region(&p.spec, &mut p.draws()));
+    detail::note(spec, &mut record);
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
         &mut scene,
         &mut record,
         z,
         req.phase,
-        (spec, hit),
+        (spec, *before),
     )?;
     let mut ctx = Ctx {
         spec,
@@ -266,6 +301,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             fat_fraction: None,
             no_adc: knee && !spec.knee_adc,
             cv,
+            scale,
         },
         volume: req.z_mm.is_some(),
     };
@@ -291,7 +327,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         }
     }
     let course = ctx.course;
-    if spec.tissue_cv.is_some() {
+    if spec.tissue_cv.is_some() || !spec.tissue_scale.is_empty() {
         spread::physical(&scene, &course)?;
     }
     let of = |pool| values::table(spec.seed, &course, pool);
@@ -299,8 +335,11 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),
         None => (of(Pool::Whole), None),
     };
+    if spec.sizes.is_some() {
+        height::points(&mut record, larger);
+    }
     if let Some(cv) = spec.head_height_cv {
-        height::stretch(&mut record, cv, taller);
+        height::stretch(&mut record, cv, own);
     }
     let grid = Grid::new(req, z / taller);
     Ok(Patient {
@@ -314,5 +353,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     })
 }
 
+#[cfg(test)]
+mod detail_tests;
 #[cfg(test)]
 mod tests;

@@ -10,7 +10,7 @@ that part are known in closed form.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from itertools import accumulate
 from typing import Any
 
@@ -18,9 +18,12 @@ import numpy as np
 
 from spectramr_io import _native
 from spectramr_io.scanner_errors import ScannerErrors
+from spectramr_io.scanner_line_terms import active_terms
 from spectramr_io.sequence_read import read_roles
 
-__all__ = ["CarriedErrors", "carried_gradients", "carried_k", "carried_moments", "in_turn", "with_carried"]
+__all__ = [
+    "CarriedErrors", "LineErrors", "carried_gradients", "carried_k", "carried_moments", "for_lines", "in_turn", "with_carried",
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,22 @@ class CarriedErrors(ScannerErrors):
     eddy current at their excitation than the file alone gives them."""
 
     carried: Any = None
+
+
+@dataclass(frozen=True)
+class LineErrors(ScannerErrors):
+    """``ScannerErrors`` in the hands of ``scanner_lines``, which plays the terms of ``scanner_line_terms``."""
+
+    def refuse_line_terms(self) -> None:
+        """Nothing: they are served."""
+
+
+def for_lines(scanner: Any) -> Any:
+    """``scanner`` for ``scan_volume``, which serves the terms of ``scanner_line_terms``."""
+    errors = scanner.errors
+    if errors is None or not active_terms(errors):
+        return scanner
+    return replace(scanner, errors=LineErrors(**{f.name: getattr(errors, f.name) for f in fields(errors)}))
 
 
 def with_carried(errors: ScannerErrors, carried: np.ndarray) -> CarriedErrors:

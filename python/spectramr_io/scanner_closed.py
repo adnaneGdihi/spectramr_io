@@ -16,11 +16,21 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
-from spectramr_io import _native, dispatch, scanner_closed_echo, scanner_errors, scanner_lines
+from spectramr_io import (
+    _native,
+    dispatch,
+    scanner_closed_echo,
+    scanner_echo_lines,
+    scanner_errors,
+    scanner_lines,
+)  # fmt: skip
+from spectramr_io.eddy_order import for_lines
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.reception import with_reception
 from spectramr_io.scanner_at_rest import at_rest
-from spectramr_io.scanner_sequence import read_cartesian, refuse
+from spectramr_io.scanner_line_terms import active_terms
+from spectramr_io.scanner_sequence import kept_lines, read_cartesian, refuse
 from spectramr_io.tissue_maps import t2_prime_of
 
 __all__ = ["noisy", "scan_flows", "scan_volume"]
@@ -74,12 +84,12 @@ def _run(
         t2_prime_ms = _layered("t2_prime_ms", t2_prime_ms, shape, pd.device)
     known = bool(first.adc_known)
     if scanner_closed_echo.is_echo_train(seq):
-        scanner_closed_echo.check_scanner(scanner)
+        scanner_echo_lines.check_train_errors(scanner)
         a = scanner_closed_echo.read_echo_train(seq, first.field_t, voxel_mm)
         amplitude = scanner_closed_echo.echo_amplitudes(a, known, ideal_spoiling)
     else:
         a, amplitude = read_cartesian(seq, first.field_t, voxel_mm), None
-    a = scanner_lines.kept_lines(a, lines)
+    a = kept_lines(a, lines)
     b_max = a["b"]
     if b_max > 100.0 and not known:
         raise ValueError(
@@ -104,9 +114,10 @@ def _run(
     if _per_line(scanner):
         if spread is not None:
             raise refuse("b0_spread_hz with gradient errors, motion or concomitant fields")
-        kspace, *found = scanner_lines.played_kspace(
-            seq, a, layers, (coils, b0, b1), scanner, **given
+        kspace, terms, error = scanner_lines.played_kspace(
+            seq, a, layers, (coils, b0, b1), scanner, **given, amplitude=amplitude
         )
+        found = (terms, error)
     else:
 
         def scan(reads: list[dict]) -> list[Any]:
@@ -115,7 +126,7 @@ def _run(
             )
 
         def read(s: Any, some: Any) -> dict:
-            return scanner_lines.kept_lines(read_cartesian(s, first.field_t, voxel_mm), some)
+            return kept_lines(read_cartesian(s, first.field_t, voxel_mm), some)
 
         if encodings is None or amplitude is not None:
             kspace = scan([a])[0]
@@ -134,7 +145,7 @@ def _run(
     gain = 1.0 / (level * math.sqrt(size * a["dwell"]))
     if noise_seed is not None:
         kspace = noisy(kspace.flatten(1), gain, noise_seed, threads).reshape(kspace.shape)
-    return kspace if moved is None else moved, a, gain, tuple(found)
+    return kspace if moved is None else moved, a, gain, found
 
 
 def _per_line(scanner: Any) -> bool:
@@ -155,6 +166,7 @@ def noisy(signal: Any, std: float, seed: int, threads: int | None) -> Any:
     )
 
 
+@with_reception("signal")
 @with_fat_pulse("signal")
 def scan_volume(
     seq: PulseqSequence,
@@ -179,7 +191,8 @@ def scan_volume(
     error; otherwise both are 0.
     A sequence whose transverse magnetisation survives its TR is refused (a short-TR gradient echo);
     ``ideal_spoiling=True``, here or in ``read_pulseq``, gives it the signal of a perfectly spoiled one, which is not what a
-    played or measured sequence does. ``flow`` is that of ``play_volume``, of a gradient echo.
+    played or measured sequence does. A fast spin echo drops the longitudinal orders between its repetitions: up to 9 %
+    of k-space at 90 degree refocusing and TR = T1 / 3, below 0.1 % from TR = 3 T1; use ``play_volume`` there. ``flow`` is that of ``play_volume``, of a gradient echo.
     """
     return _volumes(
         seq, layers, scanner, [flow], [noise_seed], matrix=matrix, slab_mm=slab_mm,
@@ -214,6 +227,7 @@ def _volumes(
         raise TypeError(f"scan_volume: ideal_spoiling must be a bool, got {ideal_spoiling!r}")
     if lines is not None and any(seed is not None for seed in noise_seeds):
         raise ValueError("scan_volume: the noise is that of a whole scan; add it after the lines")
+    scanner = for_lines(scanner)
     nz, ny, nx = matrix = tuple(int(n) for n in matrix)
     layers, _, voxel, z, scales = slab_layout(seq, layers, scanner, matrix, slab_mm, offset_mm)
     t2_prime_ms = t2_prime_of(layers, t2_prime_ms)
@@ -222,6 +236,9 @@ def _volumes(
     flowing = [f for f in flows if f is not None]
     if flowing:
         from spectramr_io.scanner_flow import check_flow
+
+        if scanner.errors is not None and (names := active_terms(scanner.errors)):
+            raise ValueError(f"scan_volume: {', '.join(names)} with flowing blood is not modelled")
 
         if len(flowing) != len(flows) or len(flows) != len(noise_seeds):
             raise ValueError("scan_flows: give a flow and a noise seed (or None) for every scan")

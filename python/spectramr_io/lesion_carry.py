@@ -3,10 +3,10 @@ phase: the inverse of the displacement that moves the organ the lesion lies in.
 
 The patient twin paints a moving organ from scratch at each phase, so it has no displacement field.
 Each anatomy states here where a point of a phase was at rest, from the geometry its record holds at
-rest (end-expiration, end-diastole) and at the phase: the liver and its contents move rigidly, the
+rest (end-expiration, end-diastole) and at the phase: the liver and a womb move rigidly with their contents, the
 wall of the left ventricle moves with its centre and keeps each point's share between the two walls
 and its angle (the change of the walls' section towards the ventricle's ends is left out), and the
-prostate and the brain do not move. SIMULATED. Runs on the device of its tensors.
+other anatomies do not move. SIMULATED. Runs on the device of its tensors.
 """
 
 from __future__ import annotations
@@ -66,8 +66,13 @@ def _ventricle(rest: Mapping, phase: Mapping, x: Any, y: Any, z: Any) -> tuple[A
 REST_POINTS: dict[str, Callable] = {
     "abdomen": _rigid("liver_centre_mm"),
     "brain": _still,
+    "breast": _still,
+    "fetus": _rigid("uterus_centre_mm"),
     "heart": _ventricle,
+    "lumbar_spine": _still,
+    "neck": _still,
     "prostate": _still,
+    "shoulder": _still,
 }
 
 

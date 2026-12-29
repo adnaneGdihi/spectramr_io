@@ -170,6 +170,58 @@ patients. In the mean of a region the cycles of breath and heart are negligible,
 had 25 mm before, which `cycle_length_mm=25.0` brings back.
 Slices sample it at their own time, so breath and heart alias as in a scan. `noise_ratio` is its true map.
 
+## Blood flow and volume (`functional_balloon`)
+
+```python
+from spectramr_io.functional_balloon import Balloon
+
+run = functional_series(maps, scanner, protocol, spec, noise_seed=1, balloon=Balloon(flow_change=0.5))
+run.blood["flow"], run.blood["volume"], run.blood["deoxyhaemoglobin"]   # (volume, slice, region), over rest
+```
+
+With a `Balloon` the response of a region is that of its blood flow, and the balloon model gives the venous volume and the
+deoxyhaemoglobin (equations of 10.1016/j.neuroimage.2007.07.040), integrated in steps of 0.05 s from rest. The fall of R2* is in
+proportion to the deoxyhaemoglobin lost. Sustained activity still reaches `amplitude_per_s`; `record["balloon"]["rest_volume"]`
+holds the venous volume at rest that this size implies, 0.036 for the default at 3 T. The signal lags the flow by about
+`transit_s`. It undershoots after activity because the `HRF` makes the flow undershoot: with `HRF(undershoot_ratio=0)` the balloon
+alone leaves 0.03 percent of the peak, as the volume returns with the flow (`alpha`), so do not use it for a post-stimulus undershoot. `design` holds the response of the flow.
+
+Flow also brings fresh water: a T1 of `1 / (1/T1 + (f - 1) F0 / lambda)`, with the flow at rest of cortical grey matter and the
+partition coefficient of `tissue_flow`, changes the steady state of the sequence. It is taken at the flow of each readout, for the
+mean T1 of a region, which is right when the flow changes slowly against T1. By default it adds 0.3 percent to the signal
+of grey matter at a TR of 2 s and 90 degrees, and 0.5 percent at 1 s. `Balloon(flow_t1=False)` leaves it out. `percent_change` contains it, `courses` does not. Draining veins follow the blood of their region late, without it.
+
+ASSUMPTIONS: `flow_change` 0.5, `transit_s` 2, `alpha` 0.38, which leaves out the slower return of the volume (viscoelasticity), and that
+a region that deactivates loses flow in the same way. A flow below 0.2 of rest is refused; for `Rest`, whose fluctuations are normal, use a
+`flow_change` of about 0.1.
+
+## Spin-echo BOLD
+
+`FunctionalProtocol(100, family="spin_echo_planar", te_ms=80, flip_deg=90, tr_s=3.0)` refocuses the field around veins and
+capillaries. The fall of R2 is 1/3.52 of that of R2*, the ratio at 1.5 T (10.1002/nbm.1940070104, abstract read), an ASSUMPTION at other
+fields. It acts from the excitation; the reversible rest acts with the distance from the echo, so the centre of k-space sees the first
+alone and the edges some of the second. The off-resonance turns the phase from the echo as well. R2' and `percent_change` follow the
+same rule. `FunctionalSpec(veins=...)` is refused here: no R2 of the blood of a vein is given.
+
+Draining veins need `Veins(spin_echo=...)` there, the fall of their R2 over that of the tissue in a spin echo. No published value is
+in the library, so it must be given; without it veins with a spin echo are refused.
+
+`Veins(vessels=("sagittal_sinus",), reach_mm=15)` takes painted vessels or nets as the veins, in the place of drawn cells: every cell of theirs within the
+reach follows its nearest region, late and with the ratio of the vein (`functional_drains`). That one region owns a cell, and the reach, are assumptions.
+
+## Several echoes (`functional_echoes`)
+
+```python
+from spectramr_io.functional_echoes import multi_echo_series
+
+run = multi_echo_series(maps, scanner, protocol, spec, te_ms=(16, 44, 72), noise_seed=1)
+run.kspace    # (echo, volume, slice, coil, ny, nx)
+```
+
+A gradient echo leaves nothing behind that changes a later one, so each echo is a series with that echo time alone: the same brain,
+motion and physiology, and thermal noise of its own. Readouts that would overlap are refused, with the times; a full matrix of 64 needs
+about 58 ms with the default limits and one of 32 about 25 ms. `echoes[i]` holds the truth at each echo time. It costs one series per echo.
+
 ## Networks along the cortex
 
 ```python
@@ -337,8 +389,9 @@ conclusion rests on it.
 
 ## Limits
 
-- R2* only: no change of blood flow or volume and its T1 effect, no spin-echo BOLD.
-- Single echo. 2-D slices, so head motion is in the plane only, constant within a volume, without
+- By default R2* alone changes; blood flow, volume and their T1 effect are [an option](#blood-flow-and-volume-functional_balloon). The
+  vessels are not drawn: no inflow of labelled or unsaturated blood, no change of the signal of the blood itself.
+- 2-D slices, so head motion is in the plane only, constant within a volume, without
   spin history. The coils stay with the scanner, and the whole map `b0_hz` moves with the head, its shim included.
 - One R2* per region and readout. No `Slab`, flowing blood or digitiser.
 - The sequences sample the full matrix: no partial Fourier or parallel-imaging acceleration.

@@ -3,6 +3,7 @@
 //! constant myocardial volume; breathing carries the heart towards the feet, which in this oblique
 //! plane is partly down and mostly through the slice. Blood does not flow.
 
+use super::before::Before;
 use super::body::*;
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::right::{HUB, RADII, Right, STAYS};
@@ -10,7 +11,7 @@ use super::shape::{Con, Scene, mask};
 use super::tissue::*;
 use super::ventricle::{Beating, Region};
 use super::wall::Ventricle;
-use super::{Anat, Ctx, Phase, Spec};
+use super::{Anat, Ctx, Phase, Spec, heart_parts};
 use crate::core::error::{Error, Result};
 
 pub struct Heart {
@@ -44,7 +45,7 @@ pub fn outer(endo: f64, diastole: (f64, f64), contraction: f64) -> f64 {
     (endo * endo + wall * (1.0 + SHORTENING * contraction)).sqrt()
 }
 
-/// `slice_z` is the height of the slice and `infarct` the region of one, both read only by a patient
+/// `slice_z` is the height of the slice and `before` what a disease of the wall changes, both read only by a patient
 /// whose [`Spec::heart`] is given.
 pub fn build(
     dr: &mut Draws,
@@ -52,7 +53,7 @@ pub fn build(
     record: &mut Record,
     slice_z: f64,
     phase: Phase,
-    (spec, infarct): (&Spec, Option<Region>),
+    (spec, before): (&Spec, Before),
 ) -> Result<Heart> {
     let size = dr.range(0.94, 1.06);
     let rest = dr.range(22.0, 27.0);
@@ -104,7 +105,7 @@ pub fn build(
         None => None,
         Some(f) => {
             let share = Draws::own(spec.seed, FUNCTION).unit();
-            let b = Beating::new(f, (rest, wall), infarct, share)?;
+            let b = Beating::new(f, (rest, wall), before.region, share)?;
             Some((b, b.at(phase.beat)))
         }
     };
@@ -146,11 +147,22 @@ pub fn build(
     // Descending aorta, spine and canal.
     scene.paint(BLOOD, chest, vec![column(24.0, 56.0, 11.0, 11.0)]);
     spine(scene, 72.0 * size);
+    let [short, long] = ventricle.map_or([LENGTH, LENGTH + wall], |(_, v)| v.healthy.half_lengths);
+    let frame = heart_parts::Frame {
+        left: c,
+        right: hub,
+        cavity: [endo, endo, short],
+        wall: [epi, epi, long],
+        right_cavity: rv,
+        right_wall: shell,
+        beat: phase.beat,
+    };
 
     put(record, "body_size", Rec::F(size));
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "lv_centre_mm", floats(&c));
     put(record, "lv_radii_mm", floats(&[endo, epi]));
+    heart_parts::draw(scene, record, spec, &frame);
     let mut region = [endo, epi];
     if let (Some((b, v)), Some((_, r))) = (&ventricle, &beside) {
         region = v.radii(true);
@@ -253,6 +265,7 @@ pub fn region(spec: &Spec, draws: &mut Draws) -> Region {
         half: i.half + rim,
         depth: i.depth(),
         chronic,
+        thick: None,
     }
 }
 

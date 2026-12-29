@@ -10,6 +10,10 @@ use super::{Anat, Ctx};
 use crate::core::error::{Error, Result};
 use std::f64::consts::TAU;
 
+/// Radius of the largest tumour, and the least room between a tumour and the skull, mm.
+const LARGEST: f64 = 25.0;
+const MARGIN: f64 = 8.0;
+
 pub fn apply(ctx: &mut Ctx) -> Result<()> {
     let Anat::Brain(brain) = ctx.anat else {
         return Err(Error::Runtime("patient_twin: tumour needs a brain".into()));
@@ -22,6 +26,9 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
     let radius = diameter / 2.0;
     let side = ctx.draws.side();
     let skull = brain.inner_skull;
+    let narrow = skull[0].min(skull[1]);
+    // A place has room for the largest tumour, so that severity does not choose it; a small head has less.
+    let need = (LARGEST + MARGIN).min(0.6 * narrow);
     let mut found = None;
     for _ in 0..2000 {
         let c = [
@@ -31,14 +38,14 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         ];
         // A lower bound of the distance to the inner skull.
         let q = (c[0] / skull[0]).hypot(c[1] / skull[1]);
-        let room = (1.0 - q) * skull[0].min(skull[1]);
+        let room = (1.0 - q) * narrow;
         let tissue = ctx.scene.eval(c).0;
-        if room >= radius + 8.0 && (tissue == WHITE || tissue == DEEP) {
+        if room >= need && (tissue == WHITE || tissue == DEEP) {
             found = Some((c, room));
             break;
         }
     }
-    let Some((centre, room)) = found else {
+    let Some((centre, room)) = found.filter(|f| f.1 >= radius + MARGIN) else {
         return Err(Error::Runtime(format!(
             "patient_twin: no room for a {diameter:.0} mm tumour"
         )));

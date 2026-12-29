@@ -1,10 +1,14 @@
 //! A patient's material table: one row per (lesion state, tissue) of `t1_ms, t2_ms, pd,
 //! adc mm^2/s, ppm, label, lesion`, and the flat listing of the values behind it.
 
-use super::body::FATTY_LIVER;
+use super::body::{FATTY_LIVER, N_BODY, N_BODY_STATE};
 use super::draw::{Block, Draws};
+use super::organs::N_ORGAN;
+use super::refuse;
 use super::relaxation::{from_3t, relaxation};
+use super::structure::{N_STRUCTURE, N_STRUCTURE_STATE};
 use super::tissue::*;
+use crate::core::error::Result;
 
 /// float32 per material.
 pub const COLS: usize = 7;
@@ -24,6 +28,27 @@ pub struct Course {
     pub fat_fraction: Option<f64>,
     /// Coefficient of variation of `t1, t2, pd, adc` between patients.
     pub cv: [f64; 4],
+    /// Factors on T1, T2, PD and ADC of each tissue, as `PatientSpec` gives them.
+    pub scale: Vec<[f64; 4]>,
+}
+
+/// The factors of every tissue from those `given` by name.
+pub(super) fn scales(given: &[(String, [f64; 4])]) -> Result<Vec<[f64; 4]>> {
+    let mut all = vec![[1.0; 4]; N_TISSUE];
+    for (name, factors) in given {
+        let Some(i) = TISSUES.iter().position(|t| t.name == name) else {
+            return refuse(format!("tissue_scale: unknown tissue '{name}'"));
+        };
+        if !factors.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return refuse(format!(
+                "tissue_scale: the factors of '{name}' must be positive, got {factors:?}"
+            ));
+        }
+        for (old, new) in all[i].iter_mut().zip(factors) {
+            *old *= new;
+        }
+    }
+    Ok(all)
 }
 
 /// What the cells of a table hold: everything, or, of a patient whose liver mixes the two in one cell,
@@ -39,10 +64,17 @@ pub enum Pool {
 fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
     let mut dr = Draws::new(seed, Block::Values);
     let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
-    // Tissues and states added later draw later, so a brain or knee keeps its values.
+    let (body, body_state) = (N_FIRST + N_BODY, N_FIRST_STATE + N_BODY_STATE);
+    let (joint, joint_state) = (body + N_STRUCTURE, body_state + N_STRUCTURE_STATE);
+    let organ = joint + N_ORGAN;
+    // Tissues and states added later draw later, so an earlier anatomy keeps its values.
     for (tissues, states) in [
         (0..N_FIRST, 0..N_FIRST_STATE),
-        (N_FIRST..N_TISSUE, N_FIRST_STATE..N_STATE),
+        (N_FIRST..body, N_FIRST_STATE..body_state),
+        (body..joint, body_state..joint_state),
+        (joint..organ, joint_state..N_BEFORE_VASCULAR),
+        (organ..N_TISSUE, N_BEFORE_VASCULAR..N_BEFORE_VASCULAR),
+        (N_TISSUE..N_TISSUE, N_BEFORE_VASCULAR..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
             std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))
@@ -67,19 +99,20 @@ pub fn table(seed: u64, c: &Course, pool: Pool) -> Vec<f32> {
             let h = state.host.map_or(tissue, usize::from);
             let row = &TISSUES[h];
             let [V(mut t1, ..), V(mut t2, ..)] = normal[h];
-            t1 *= f[h][0] * r1[i];
-            t2 *= f[h][1] * r2[i];
+            let [s1, s2, s_pd, s_adc] = c.scale[h];
+            t1 *= f[h][0] * r1[i] * s1;
+            t2 *= f[h][1] * r2[i] * s2;
             if i == usize::from(ACUTE) {
                 t2 += row.acute_slope.0 * c.hours;
             }
             if i == usize::from(RIM) && c.agent {
                 t1 = 1000.0 / (1000.0 / t1 + AGENT_R1.0);
             }
-            let mut pd = row.v[2].0 * f[h][2] * state.pd.0;
+            let mut pd = row.v[2].0 * f[h][2] * state.pd.0 * s_pd;
             let mut ppm = row.v[4].0;
             let mut adc = match c.no_adc {
                 true => 0.0,
-                false => row.v[3].0 * f[h][3] * state.adc.0 * 1e-3,
+                false => row.v[3].0 * f[h][3] * state.adc.0 * 1e-3 * s_adc,
             };
             let fat = match i == usize::from(FATTY_LIVER) {
                 true => c.fat_fraction.unwrap_or(0.0),

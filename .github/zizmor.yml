@@ -1,0 +1,10 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  cache-poisoning:
+    ignore:
+      # Triggered by the `release/**` branches; ci.yml publishes nothing, and release.yml and
+      # dev-publish.yml build without a cache.
+      - ci.yml

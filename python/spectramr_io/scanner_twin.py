@@ -9,8 +9,9 @@ k-space is ``(coil, line, nx)`` centred, sign ``exp(-2 pi i k.r)``. Noise per co
 component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an assumption and ``g``
 the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
 Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
-fields; ``play`` has them. Not modelled: perfusion, anisotropic diffusion, flow, coil coupling;
-magnetisation transfer and exchange are ``saturation_scan``'s. Flowing blood (``maps.flow``, ``blood_flow``) is added to
+fields; ``play`` has them. ``maps.diffusion`` replaces ``b ADC`` by
+``B : D`` with the b-tensor of each line. Perfusion, magnetisation transfer, exchange and motion within a readout are
+``play(physics=)``'s (``spin_physics``). Flowing blood (``maps.flow``, ``blood_flow``) is added to
 both ``scan`` and ``play`` by running the blood alone a second time.
 
 ``play`` takes any sequence instead of that spin echo, from an extended phase graph: every pulse,
@@ -28,9 +29,12 @@ from spectramr_io import _native, dispatch
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.fat_pulse import with_fat_pulse
+from spectramr_io.full_pulses import FullPulses, refuse_beside
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.reception import coil_matrix, coupled, with_reception
+from spectramr_io.reception import refuse as refuse_reception
 from spectramr_io.scanner_errors import ScannerErrors, as_played
-from spectramr_io.tissue_maps import Slab, t2_prime_of, total_ppm, whole_thickness
+from spectramr_io.tissue_maps import Slab, refuse_tensor, t2_prime_of, total_ppm, whole_thickness
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
@@ -56,6 +60,10 @@ class ScannerCondition:
     off-resonance changes across a voxel along x, y and z (``patient_susceptibility.
     intravoxel_spread``). A sample at net dephasing time ``tau`` keeps the share
     ``prod sinc(spread tau)``: T2* loss, none at the centre of a spin echo.
+
+    ``noise_covariance`` and ``coil_coupling`` are square, one row a coil (``reception``); None is
+    independent noise of equal size and coils that do not see each other. ``snr_exponent`` lets
+    the SNR go as ``B^snr_exponent`` above 3 T, where ``noise_crossover_t`` alone gives about ``B``.
     """
 
     field_t: float
@@ -72,23 +80,48 @@ class ScannerCondition:
     errors: ScannerErrors | None = None
     snr0_field_t: float = 3.0
     b0_spread_hz: Any = None
+    noise_covariance: Any = None
+    coil_coupling: Any = None
+    snr_exponent: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("noise_covariance", "coil_coupling"):
+            object.__setattr__(self, name, coil_matrix(name, getattr(self, name)))
+        p = self.snr_exponent
+        if p is not None and (isinstance(p, bool) or not 1.0 <= p <= 2.0):
+            raise ValueError(f"snr_exponent must be in [1, 2] or None, got {p!r}")
+
+    def _steeper(self, field_t: float) -> float:
+        """The SNR at ``field_t`` with ``snr_exponent`` over that without."""
+        if self.snr_exponent is None or field_t <= 3.0:
+            return 1.0
+        gain = _native.scanner_snr_gain(float(field_t), float(self.noise_crossover_t))
+        return (float(field_t) / 3.0) ** self.snr_exponent / gain
 
     @property
     def snr0_at_3t(self) -> float:
-        """``snr0`` on the scale the kernels take."""
-        if self.snr0_field_t == 3.0:
-            return float(self.snr0)
-        if not (math.isfinite(self.snr0_field_t) and self.snr0_field_t > 0):
-            raise ValueError(f"snr0_field_t must be positive, got {self.snr0_field_t}")
-        crossover = float(self.noise_crossover_t)
-        return float(self.snr0) / _native.scanner_snr_gain(float(self.snr0_field_t), crossover)
+        """``snr0`` on the scale the kernels take. Every scan reads it, so it refuses what the scan
+        at hand would leave out."""
+        refuse_reception(self)
+        if self.errors is not None:
+            self.errors.refuse_line_terms()
+        out = float(self.snr0)
+        if self.snr0_field_t != 3.0:
+            if not (math.isfinite(self.snr0_field_t) and self.snr0_field_t > 0):
+                raise ValueError(f"snr0_field_t must be positive, got {self.snr0_field_t}")
+            crossover = float(self.noise_crossover_t)
+            out /= _native.scanner_snr_gain(float(self.snr0_field_t), crossover)
+        if self.snr_exponent is None:
+            return out
+        return out * self._steeper(float(self.field_t)) / self._steeper(float(self.snr0_field_t))
 
 
 @dataclass(frozen=True)
 class Scan:
     """``kspace`` ``(coil, n_lines, nx)`` complex64, ``line_index`` ``(n_lines,)`` int64,
     ``coil_maps`` ``(coil, ny, nx)`` complex64, all on the maps' device. ``b_value`` (s/mm^2),
-    ``b_tensor`` and ``tr_ms`` are those of the line nearest ky = 0."""
+    ``b_tensor`` and ``tr_ms`` are those of the line nearest ky = 0. ``coil_maps`` have the coupling
+    of the coils in them and ``reception`` holds its matrices; ``noise_std`` is that before both."""
 
     kspace: Any
     line_index: Any
@@ -101,6 +134,7 @@ class Scan:
     method: str
     digitised: Digitised | None = None
     simulated: bool = True
+    reception: dict[str, Any] | None = None
 
 
 def _seed(name: str, v: int | None) -> int | None:
@@ -124,10 +158,12 @@ def _map(name: str, t: Any, shape: Any) -> Any:
     return t
 
 
-def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
-    """The seven maps both ops read, checked."""
+def _object(maps: Any, scanner: ScannerCondition, tensor: bool = False) -> list[Any]:
+    """The seven maps both ops read, checked. Only an op with ``tensor`` takes a diffusion tensor."""
     import torch
 
+    if not tensor:
+        refuse_tensor(maps, "play")
     if float(scanner.field_t) != float(maps.field_t):
         raise ValueError(
             f"scan: scanner.field_t {scanner.field_t} differs from maps.field_t {maps.field_t}"
@@ -146,6 +182,23 @@ def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
         else:
             raise TypeError(f"scan: {name} must be a number or a tensor, got {value!r}")
     return tensors
+
+
+def _tensor(maps: Any) -> Any:
+    """``maps.diffusion`` checked against the grid of ``pd``, or None."""
+    import torch
+
+    d = getattr(maps, "diffusion", None)
+    if d is None:
+        return None
+    if not maps.adc_known:
+        raise ValueError("scan: maps with a diffusion tensor and adc_known false")
+    want = (6, *maps.pd.shape)
+    if not isinstance(d, torch.Tensor) or d.dtype != torch.float32 or tuple(d.shape) != want:
+        raise ValueError(f"scan: maps.diffusion must be a float32 tensor of shape {want}")
+    if d.device != maps.pd.device:
+        raise ValueError(f"scan: maps.diffusion is on {d.device}, the maps on {maps.pd.device}")
+    return d.contiguous()
 
 
 def _spread(scanner: ScannerCondition, pd: Any, layers: int | None = None) -> Any:
@@ -187,19 +240,27 @@ def object_coils(
 ) -> Any:
     """The coils of ``scanner`` on the object grid of ``maps``. Those of ``coil_seed`` are placed for
     an image of ``matrix``: to scan one patient at two matrices, draw them here once and pass them
-    as ``coil_maps``, or they move by half the difference of the voxels."""
+    as ``coil_maps``, or they move by half the difference of the voxels. The maps have the
+    ``coil_coupling`` of ``scanner`` in them, as its samples do."""
     import torch
 
     given = _given_coils(scanner, maps.pd)
     if given is not None:
-        return given
+        return coupled(scanner, given)
     seed, ny, nx = _seed("coil_seed", scanner.coil_seed), int(matrix[0]), int(matrix[1])
+    h, w = maps.pd.shape
+    if seed is not None and (min(ny, nx) < 1 or h % ny or w % nx or h // ny != w // nx):
+        raise ValueError(
+            f"object_coils: the object grid {h} x {w} is not the matrix {ny} x {nx} times one whole "
+            "oversampling, so the seeded coils have no place on it; render the maps for that matrix"
+        )
     host = _native.scanner_coil_maps(
         (ny, nx), tuple(maps.pd.shape), int(scanner.n_coils), seed, True, threads
     )
-    return torch.from_numpy(host).to(maps.pd.device)
+    return coupled(scanner, torch.from_numpy(host).to(maps.pd.device))
 
 
+@with_reception("kspace")
 @with_fat_pulse("kspace")
 def scan(
     seq: PulseqSequence,
@@ -228,6 +289,8 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
+    if scanner.errors is not None:
+        scanner.errors.refuse_line_terms()
     beyond = [] if scanner.errors is None else scanner.errors.beyond_scan()
     if beyond == ["slice_profile"] or (not beyond and getattr(maps, "r2_prime", None) is not None):
         if method != "auto":
@@ -241,7 +304,7 @@ def scan(
         if names := scanner.errors.beyond_scan():
             raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")
         maps = as_played(maps, scanner.errors.fat_suppression)
-    tensors = _object(maps, scanner)
+    tensors = _object(maps, scanner, tensor=True)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(
         SCAN,
@@ -260,6 +323,7 @@ def scan(
         method=method,
         threads=threads,
         spread=_spread(scanner, tensors[2]),
+        tensor=_tensor(maps),
     )
     return _convert(Scan(**out), scanner)
 
@@ -277,12 +341,17 @@ def _scan_slab(
     return replace(scans[0], kspace=total)
 
 
-def _convert(out: Any, scanner: ScannerCondition) -> Any:
-    """``out`` with its samples through the scanner's converter, if it has one."""
+def _convert(out: Any, scanner: ScannerCondition, coil_level: Any = None) -> Any:
+    """``out`` with its samples through the scanner's converter, if it has one. ``coil_level`` is the
+    noise of each coil over that of ``out``."""
+    refuse_reception(scanner)
     if scanner.digitiser is None:
         return out
     name = "kspace" if isinstance(out, Scan) else "signal"
-    samples, info = digitise(getattr(out, name), scanner.digitiser, _sample_noise(out))
+    level = _sample_noise(out)
+    if coil_level is not None:
+        level = level * coil_level.reshape(-1, *(1,) * (getattr(out, name).ndim - 1))
+    samples, info = digitise(getattr(out, name), scanner.digitiser, level)
     return replace(out, **{name: samples}, digitised=info)
 
 
@@ -324,8 +393,10 @@ class Played:
     k_played: Any = None
     merged: float | None = None
     fit_error: float | None = None
+    reception: dict[str, Any] | None = None
 
 
+@with_reception("signal")
 @with_fat_pulse("signal")
 def play(
     seq: PulseqSequence,
@@ -340,6 +411,8 @@ def play(
     readouts: list[bool] | None = None,
     method: str = "cells",
     threads: int | None = None,
+    pulses: FullPulses | None = None,
+    physics: Any = None,
 ) -> Played:
     """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
 
@@ -353,6 +426,12 @@ def play(
     ``method="cells"`` follows the states in every cell. ``"tissues"`` follows them once per distinct
     tissue and sums the cells by a non-uniform transform (``scanner_tissue``): far cheaper for a
     patient of a few tissues, equal up to the errors stated there, and refused where it does not serve.
+
+    ``pulses`` plays the RF pulses from their samples (``full_pulses``) and serves frequency offsets, which the hard
+    pulses of the default refuse. ``maps`` then lie at ``offset_mm``, which is where an off-centre slice is.
+
+    ``physics``, a ``spin_physics.SpinPhysics``, adds pools that exchange, diffusion tensors, labelled blood, motion
+    while the sequence plays and blood with its history of pulses (``spin_play``).
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
@@ -360,6 +439,21 @@ def play(
         raise ValueError("play: a Slab is served by scan() or play_volume()")
     require_contrast(maps, seq)
     t2_prime_ms = t2_prime_of(maps, t2_prime_ms)
+    if physics is None and getattr(maps, "diffusion", None) is not None:
+        from spectramr_io.spin_compartments import tensor_physics
+
+        physics = tensor_physics([maps])
+    if physics is not None:
+        from spectramr_io.spin_play import refuse, spin_slice
+
+        if refuse(physics, scanner, method, pulses, [maps]).active():
+            return spin_slice(
+                seq, maps, scanner, physics, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
+                t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm), min_amplitude=float(min_amplitude),
+                readouts=readouts, threads=threads, pulses=pulses,
+            )  # fmt: skip
+    if pulses is not None:
+        refuse_beside(scanner, method, getattr(maps, "flow", None))
     if getattr(maps, "flow", None) is not None:
         from spectramr_io.blood_flow import flowing
 
@@ -368,13 +462,14 @@ def play(
             min_amplitude=min_amplitude, readouts=readouts, method=method, threads=threads,
         )  # fmt: skip
         return flowing(run, seq, maps, scanner, noise_seed, "signal")
-    if method != "cells" or (scanner.errors is not None and scanner.errors.active()):
+    if pulses is not None or method != "cells" or (scanner.errors is not None and scanner.errors.active()):
         from spectramr_io.scanner_volume import play_slice
 
         return play_slice(
             seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
             t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
             min_amplitude=float(min_amplitude), readouts=readouts, threads=threads, method=method,
+            pulses=pulses,
         )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]

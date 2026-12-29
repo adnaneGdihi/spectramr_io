@@ -4,27 +4,35 @@ spacing, stacking, blurring, painting and the displacement of a growing mass."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
 from spectramr_io.measured_maps import table_value
-from spectramr_io.tissue_maps import Slab, TissueMaps, slab, whole_thickness
+from spectramr_io.tissue_maps import Slab, TissueMaps, refuse_tensor, slab, whole_thickness
 
 __all__ = [
     "MAP_NAMES",
     "blur",
+    "by_depth",
+    "checked_amounts",
+    "deepest_first",
     "displace",
     "fill",
+    "present",
+    "refuse_unknown",
     "spacing",
     "stack",
     "tissue_mask",
     "values_of",
+    "with_nuclei",
     "without_lesion",
 ]
 
 #: The fields of ``TissueMaps`` that are tensors.
 MAP_NAMES = ("t1_ms", "t2_ms", "pd", "adc", "ppm", "labels", "lesion")
+#: What ``brain_iron.with_iron`` calls the parts of the deep grey matter.
+NUCLEI = ("globus_pallidus", "putamen", "caudate", "thalamus")
 
 
 def spacing(maps: TissueMaps) -> tuple[float, ...]:
@@ -45,6 +53,8 @@ def stack(maps: Any, op: str) -> tuple[TissueMaps, Callable]:
     """
     import torch
 
+    for m in maps if isinstance(maps, (tuple, list)) else (maps,):
+        refuse_tensor(m, op)
     if isinstance(maps, TissueMaps) and not isinstance(maps, Slab):
         return maps, lambda out, record_of: replace(out, record=record_of(maps.record))
     thick = isinstance(maps, Slab)
@@ -82,6 +92,38 @@ def refuse_several(maps: TissueMaps, op: str) -> None:
         raise ValueError(f"{op}: the maps hold several diseases ({names}); give one disease")
 
 
+def present(maps: TissueMaps, where: Any = None) -> list[str]:
+    """The tissues of the cells ``where`` (by default those with signal), in the order of ``label_names``."""
+    import torch
+
+    cells = maps.labels[maps.pd > 0 if where is None else where]
+    return [maps.label_names[i] for i in torch.unique(cells).tolist()]
+
+
+def refuse_unknown(maps: TissueMaps, given: Mapping[str, Any] | None, op: str) -> None:
+    """A ``ValueError`` in the name of ``op`` for a tissue of ``given`` that the maps do not know."""
+    if lost := sorted(set(given or {}) - set(maps.label_names)):
+        raise ValueError(f"{op}: no tissue {lost}; the maps know {list(maps.label_names)}")
+
+
+def checked_amounts(
+    tissue: str, concentrations: Mapping[str, Mapping[str, float]] | None, known: Mapping[str, Any], op: str, *, held: bool,
+) -> dict[str, float]:  # fmt: skip
+    """The mM that ``concentrations`` ``{tissue: {name: mM}}`` gives ``tissue``, whose names are those of ``known``. A tissue that is neither given nor
+    ``held``, an unknown name and an amount below 0 are refused in the name of ``op``."""
+    given = (concentrations or {}).get(tissue)
+    if given is None and not held:
+        raise ValueError(
+            f"{op}: no metabolites are held for {tissue!r}; give {{{tissue!r}: {{name: mM}}}} with concentrations="
+        )
+    for name, mm in (given or {}).items():
+        if name not in known:
+            raise ValueError(f"{op}: unknown metabolite {name!r}; known: {sorted(known)}")
+        if not (math.isfinite(mm) and mm >= 0):
+            raise ValueError(f"{op}: {name} in {tissue} must be at least 0 mM, got {mm}")
+    return {name: float(mm) for name, mm in (given or {}).items()}
+
+
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:
     """Bool cells whose label is one of ``names``."""
     mask = maps.labels != maps.labels
@@ -109,6 +151,31 @@ def blur(mask: Any, sigma: Sequence[float]) -> Any:
         )
         out = smooth.reshape(lines.shape).movedim(-1, axis)
     return out
+
+
+def by_depth(maps: TissueMaps, region: Any, around: Any) -> Any:
+    """The order in which a lesion takes cells: 2 to 3 inside the bool ``region``, rising to its depth, 0 to 1 in
+    the cells ``around`` it, nearest first, and -1 elsewhere."""
+    import torch
+
+    steps = spacing(maps)
+    size = int(region.sum()) * math.prod(steps)
+    # The radius of the disc or ball as large as the region.
+    radius_mm = math.sqrt(size / math.pi) if len(steps) == 2 else (0.75 * size / math.pi) ** (1 / 3)
+    deep = blur(region, [0.35 * radius_mm / h for h in steps])
+    return torch.where(region, 2 + deep, torch.where(around & (deep > 0), deep, -1.0))
+
+
+def deepest_first(order: Any) -> Any:
+    """The flat indices of the cells that a lesion of :func:`by_depth` ``order`` can take, in that order."""
+    return order.flatten().argsort(descending=True, stable=True)[: int((order > 0).sum())]
+
+
+def with_nuclei[V](table: Mapping[str, V]) -> dict[str, V]:
+    """``table`` with its row of ``deep_grey`` for each nucleus that ``brain_iron.with_iron`` names and that has none."""
+    if "deep_grey" not in table:
+        return dict(table)
+    return {**dict.fromkeys(NUCLEI, table["deep_grey"]), **table}
 
 
 def fill(maps: TissueMaps, mask: Any, values: dict, label: str) -> TissueMaps:
@@ -146,10 +213,11 @@ def without_lesion(maps: TissueMaps) -> TissueMaps:
 
 def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueMaps:
     """The radial incompressible displacement that adds ``added`` at ``centre`` (cells): an area in
-    mm^2 on a slice, a volume in mm^3 on a stack.
+    mm^2 on a slice, a volume in mm^3 on a stack. Below 0 it is tissue lost there: what lies around closes in.
 
     Outside the added disc or ball its Jacobian is 1, so tissue keeps its area or volume. Skull and
-    scalp stay; what is pushed into them is lost, the outer CSF first.
+    scalp stay; what is pushed into them is lost, the outer CSF first, and what is pulled away from them
+    leaves CSF behind.
     """
     import torch
 
@@ -179,4 +247,8 @@ def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueM
     for name in MAP_NAMES:
         value = getattr(maps, name)
         changes[name] = torch.where(moves, value[index], value)
-    return replace(maps, **changes)
+    out = replace(maps, **changes)
+    if added > 0:
+        return out
+    fluid = values_of(maps, ("csf", "ventricle"), "csf")
+    return fill(out, movable & ~movable[index], fluid, "csf")

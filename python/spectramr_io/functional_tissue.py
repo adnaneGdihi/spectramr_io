@@ -11,10 +11,11 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from spectramr_io.blood_products import MAGNETIC
 from spectramr_io.functional_values import FIELDS_T
 from spectramr_io.tissue_dephasing import OTHER_3T, R2_PRIME_3T, tissue_rates
 from spectramr_io.tissue_maps import NONE_MS, t2_prime_of
-from spectramr_io.tissue_ops import tissue_mask
+from spectramr_io.tissue_ops import tissue_mask, with_nuclei
 
 __all__ = [
     "OTHER_3T", "R2_PRIME_3T", "check_r2_prime", "chosen_t2_prime", "published_record", "t2_prime_map",
@@ -24,11 +25,15 @@ __all__ = [
 MEASURED = ("cortical_grey", "deep_grey", "white_matter")
 
 
+def _measured(name: str, says: dict) -> bool:
+    return name in MEASURED and "value" in says
+
+
 def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -> Any:
     """``t2_prime_ms`` float32 on the object grid of ``maps``. R2' is that of ``table`` (1/s at
     3 T, :data:`R2_PRIME_3T` without one) times ``maps.field_t / 3``: linear in the field, an
-    ASSUMPTION. ``table="published"`` takes ``tissue_dephasing.tissue_rates`` for :data:`MEASURED`, and
-    the default for the others."""
+    ASSUMPTION. ``table="published"`` takes ``tissue_dephasing.tissue_rates`` for :data:`MEASURED` and
+    for blood, calcium and named nuclei, and the default for the others."""
     import torch
 
     if isinstance(table, str) and table != "published":
@@ -36,9 +41,11 @@ def t2_prime_map(maps: Any, *, table: Mapping[str, float] | str | None = None) -
     scale = float(maps.field_t) / 3.0
     if table == "published":
         rates, note = tissue_rates([maps], "published")
-        known = {n: rates[n] / scale for n in MEASURED if "value" in note.get(n, ())}
+        known = {n: rates[n] / scale for n in note if n in MAGNETIC or _measured(n, note[n])}
         table = {**R2_PRIME_3T, **known}
-    table = R2_PRIME_3T if table is None else table
+    if table is None:
+        own = with_nuclei(R2_PRIME_3T)
+        table = {n: v for n, v in own.items() if n in R2_PRIME_3T or n in maps.label_names}
     if unknown := sorted(set(table) - set(maps.label_names)):
         raise ValueError(f"t2_prime_map: unknown tissues {unknown}; known: {maps.label_names}")
     if not all(math.isfinite(v) and v >= 0 for v in table.values()):
@@ -80,7 +87,7 @@ def published_record(maps: Sequence[Any]) -> list[dict]:
         {
             n: v
             for n, v in tissue_rates([m], "published")[1].items()
-            if n in MEASURED and "value" in v
+            if n in MAGNETIC or _measured(n, v)
         }
         if given is None
         else given["tissues"]

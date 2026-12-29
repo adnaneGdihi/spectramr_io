@@ -22,6 +22,13 @@ pub(crate) fn check(o: &Object<'_>, i: usize) -> Result<bool> {
             "scan: cell {i} has pd > 0 but t1_ms or t2_ms <= 0"
         )));
     }
+    if let Some(d) = o.tensor
+        && (0..6).any(|q| !d[q * o.pd.len() + i].is_finite())
+    {
+        return Err(Error::Value(format!(
+            "scan: cell {i} holds a non-finite diffusion tensor"
+        )));
+    }
     Ok(o.pd[i] > 0.0)
 }
 
@@ -44,7 +51,10 @@ fn cell(p: &Plan, o: &Object<'_>, i: usize, out: &mut [f32]) {
         }
         while line < p.lines.len() && p.lines[line][0] as usize == rep {
             let half = (0.5 * r).sin();
-            let b = if p.g.adc_known {
+            let b = if let Some(d) = o.tensor {
+                let along = |q: usize| p.b_lines[line][q] * f64::from(d[q * o.pd.len() + i]);
+                (0..6).map(along).sum()
+            } else if p.g.adc_known {
                 p.lines[line][1] * f64::from(o.adc[i])
             } else {
                 0.0

@@ -3,7 +3,10 @@
 The apex of a ventricle is closed and blood keeps its volume. So the plane of blood that has a given volume below
 it keeps that volume, whatever the wall does: it goes down as the ventricle fills and up as it empties. What is
 more than the ventricle holds has left it, and blood at equilibrium comes in its place. ASSUMPTIONS: one speed over
-each section (no jet, no vortex, no mixing); the base is towards the head, +z; papillary muscle moves as blood does."""
+each section (no jet, no vortex, no mixing); the base is towards the head, +z; papillary muscle moves as blood does.
+
+Muscle keeps its volume too (:func:`muscle`): its section grows by what the ventricle shortens. ASSUMPTIONS: the apex
+is at rest, every height over it shrinks as the ventricle does, and the wall goes on above the base."""
 
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ import numpy as np
 
 from spectramr_io import _native
 
-__all__ = ["Chamber", "Track", "chambers"]
+__all__ = ["Chamber", "Track", "chambers", "muscle"]
 
 #: Heights and contractions of the table of volumes, and rays around the ventricle.
 _HEIGHTS, _BEATS, _RAYS = 513, 33, 96
@@ -77,18 +80,27 @@ class Chamber:
         return below[first:last], self.z[first:last]
 
 
-def _between(rest: Any, full: Any, beat: float) -> Any:
+def _beats(strongest: float) -> Any:
+    """The contractions of a table."""
+    return np.linspace(0.0, max(1.0, strongest), _BEATS)
+
+
+def _between(rest: Any, full: Any, beat: Any) -> Any:
     rest, full = np.asarray(rest, float), np.asarray(full, float)
     return rest + (full - rest) * beat
 
 
+def _length(rest: Any, full: Any, beat: Any) -> Any:
+    """The length of a ventricle at a contraction, from those at 0 and at 1: one over it is linear."""
+    return 1 / _between(1 / np.asarray(rest, float), 1 / np.asarray(full, float), beat)
+
+
 def _heart_at(rest: Mapping, full: Mapping, beat: float) -> dict[str, Any]:
-    """The ventricle's record at a contraction, from those at 0 and at 1: radii and sections are linear in it, and
-    so is one over the length."""
+    """The ventricle's record at a contraction, from those at 0 and at 1: radii and sections are linear in it."""
     a, b = rest["now"], full["now"]
     now = {n: _between(a[n], b[n], beat).tolist() for n in ("inner_mm", "section_mm2")}
-    ends = [1 / np.asarray(v["half_lengths_mm"]) for v in (a, b)]
-    return {**full, "now": now | {"half_lengths_mm": (1 / _between(*ends, beat)).tolist()}}
+    length = _length(a["half_lengths_mm"], b["half_lengths_mm"], beat)
+    return {**full, "now": now | {"half_lengths_mm": length.tolist()}}
 
 
 def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
@@ -99,7 +111,7 @@ def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
     from spectramr_io.heart_function import wall_radii
 
     heart, end = rest.record["heart"], full.record["heart"]
-    beats = np.linspace(0.0, max(1.0, strongest), _BEATS)
+    beats = _beats(strongest)
     angle = (torch.arange(_RAYS, dtype=torch.float64) + 0.5) * 2 * math.pi / _RAYS
     right = heart["right"]
     high = 1.01 * max(float(v) for v in (*heart["now"]["half_lengths_mm"], right["rest_mm"][2]))
@@ -122,3 +134,15 @@ def chambers(rest: Any, full: Any, strongest: float) -> dict[str, Chamber]:
         for h, one, held in zip(states, long.tolist(), want.tolist(), strict=True)
     ]  # fmt: skip
     return {"left": left, "right": Chamber(z, beats, np.stack(area))}
+
+
+def muscle(rest: Any, full: Any, strongest: float) -> Chamber:
+    """The wall of the ventricles of the same maps, as a chamber that nothing enters or leaves. The renderer shortens
+    the ventricle about its centre and draws no motion through the middle slice; that shape stays as it is."""
+    beats = _beats(strongest)
+    (length, long), (end, _) = (m.record["heart"]["now"]["half_lengths_mm"] for m in (rest, full))
+    grown = length / _length(length, end, beats)
+    # Long enough that no layer which the slice can see is above the end.
+    z = np.linspace(-long, 2 * long, _HEIGHTS)
+    # Any section at rest gives the same heights: of 100 mm2, 10 mm hold 1 ml.
+    return Chamber(z, beats, np.repeat(100.0 * grown[:, None], _HEIGHTS, 1))

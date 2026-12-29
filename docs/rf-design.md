@@ -1,7 +1,9 @@
 # RF pulse design
 
 `spectramr_io.rf_design` designs slice-selective pulses by the Shinnar-Le Roux transform and sums
-them into multiband pulses. It is design on the host: it returns samples and plays nothing.
+them into multiband pulses, and designs adiabatic pulses. It is design on the host: it returns samples and plays nothing.
+The [sequence writers](scanner-twin.md#writing-sequences) take the pulses as `excitation`, `refocusing` and `inversion`, and the
+scanner twin plays them with [`pulses=FullPulses()`](scanner-twin.md#rf-pulses-in-full-pulsesfullpulses).
 
 ```python
 from spectramr_io.rf_design import multiband, slr_pulse
@@ -34,7 +36,13 @@ until the filter keeps the ripple asked: `passband_hz` and `stopband_hz` report 
 
 `multiband` adds copies of a pulse at the band offsets with Schroeder's phases (IEEE Trans. Inf.
 Theory 16:85, 1970), `phi_k = -pi k (k - 1) / N`, which lower the peak of equal, equally spaced tones.
-The optimised phase tables published for multiband imaging are not reproduced.
+The optimised phase tables published for multiband imaging are not reproduced. `phases` also takes one angle per band:
+`caipi_phases(bands, shift, shot)` are those that move band `k` by `k / shift` of the field of view.
+
+`adiabatic_pulse(kind, samples=, duration_ms=, bandwidth_hz=, peak_hz=)` is the hyperbolic secant
+`peak sech(beta t)^(1 + i mu)`: `beta` follows from the amplitude at the ends (`cutoff`, 1 % of the peak), `mu` from the bandwidth
+`mu beta / pi`. A `peak_hz` under `sqrt(mu) beta / 2 pi` is refused as not adiabatic. That is a rule of thumb, not a
+guarantee: with 1200 Hz over 10 ms and a peak of 1200 Hz the inversion stayed under `Mz = -0.98` from 0.7 to 1.4 of the nominal B1.
 
 ## Checked
 
@@ -48,6 +56,7 @@ slice. Stopbands were simulated to four times their edge.
   with `minimum` or `maximum` phase) with `tbw` of 4 or less.
 * Multiband sums are exact only for small flip angles; at 90 and 180 degrees the bands disturb each
   other. Simulate the sum. Peak B1 is bounded by nothing here.
-* No VERSE, no adiabatic pulses, no saturation kind, no SAR.
-* The sequence families and the scanner twin do not use these pulses: the twin takes a pulse as one
-  rotation (`play`) and has its own profile integration (`slice_profile`).
+* No VERSE, no saturation kind, no SAR. The one adiabatic shape is the hyperbolic secant, and a single one
+  refocuses with a phase that varies through the slice.
+* The writers put the centre of every pulse in its middle, so a `minimum` or `maximum` phase excitation keeps the phase that
+  its true centre would have refocused.

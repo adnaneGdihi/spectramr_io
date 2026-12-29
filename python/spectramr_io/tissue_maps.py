@@ -8,7 +8,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-__all__ = ["NONE_MS", "Slab", "TissueMaps", "slab", "t2_prime_of", "whole_thickness"]
+from spectramr_io.nuclei import GAMMA_MHZ_T
+
+__all__ = [
+    "NONE_MS",
+    "Slab",
+    "TissueMaps",
+    "decay_exponent",
+    "refuse_tensor",
+    "slab",
+    "t2_prime_of",
+    "whole_thickness",
+]
 
 #: T2' of a cell without reversible dephasing, ms: ``play`` wants a positive number everywhere.
 NONE_MS = 1e12
@@ -25,6 +36,8 @@ class TissueMaps:
     ``r2_prime`` ``{tissue: 1/s}`` is the reversible dephasing (``tissue_dephasing``); None: none.
     ``b0_hz`` ``(h, w)`` is the off-resonance that the tissue makes, which moves with it
     (``patient_field.carry_b0``); None: none. It is no part of ``ppm``, which says what is fat.
+    ``diffusion`` float32 ``(6, h, w)`` is a diffusion tensor ``xx, yy, zz, xy, xz, yz`` in mm^2/s, x the
+    column, y the row and z the slice axis, that ``scan`` uses in place of ``adc`` (``tissue_fibres``).
     """
 
     t1_ms: Any
@@ -45,6 +58,7 @@ class TissueMaps:
     flow: Any = None
     r2_prime: Any = None
     b0_hz: Any = None
+    diffusion: Any = None
 
 
 @dataclass(frozen=True)
@@ -57,10 +71,15 @@ class Slab(TissueMaps):
 
 #: Cells with a chemical shift below this, in ppm from water, are fat.
 FAT_PPM = -1.0
+#: The record key of a layer that holds one line of fat alone (``fat_spectrum``), which may lie beside water.
+FAT_LINE = "fat_line"
 
 
 def fat_cells(maps: Any) -> Any:
-    """Which cells are fat: the one place that says so, by their chemical shift alone."""
+    """Which cells are fat: the one place that says so, by their chemical shift, or all that a layer of
+    one line of fat holds."""
+    if FAT_LINE in getattr(maps, "record", {}):
+        return maps.pd > 0
     return maps.ppm < FAT_PPM
 
 
@@ -68,7 +87,26 @@ def total_ppm(maps: Any) -> Any:
     """The chemical shift and the field of the tissue together, for the phase of a signal."""
     if getattr(maps, "b0_hz", None) is None:
         return maps.ppm
-    return (maps.ppm + maps.b0_hz.double() / (42.577 * float(maps.field_t))).to(maps.ppm)
+    return (maps.ppm + maps.b0_hz.double() / (GAMMA_MHZ_T * float(maps.field_t))).to(maps.ppm)
+
+
+def decay_exponent(maps: Any, b: float, b_tensor: Any) -> Any:
+    """``b ADC`` of every cell in float64, or ``B : D`` where ``maps`` hold a diffusion tensor."""
+    tensor = getattr(maps, "diffusion", None)
+    if tensor is None:
+        return b * maps.adc.double()
+    m = [[float(v) for v in row] for row in b_tensor]
+    weight = [m[0][0], m[1][1], m[2][2], 2 * m[0][1], 2 * m[0][2], 2 * m[1][2]]
+    return (tensor.new_tensor(weight).double()[:, None, None] * tensor.double()).sum(0)
+
+
+def refuse_tensor(maps: Any, op: str) -> None:
+    """``op`` reads the scalar ADC: maps with a diffusion tensor are refused."""
+    if getattr(maps, "diffusion", None) is not None:
+        raise ValueError(
+            f"{op}: takes no diffusion tensor, which scan() and scan_volume() of single echoes do; "
+            "give the apparent map (tissue_fibres.fibre_adc)"
+        )
 
 
 def slab(layers: Sequence[TissueMaps]) -> Slab:
@@ -105,6 +143,7 @@ def slab(layers: Sequence[TissueMaps]) -> Slab:
     carried = () if first.b0_hz is None else ("b0_hz",)
     given |= {name: mean(name) for name in ("t1_ms", "t2_ms", "adc", "ppm", *carried)}
     given |= {
+        "diffusion": None,
         "pd": total / len(layers),
         "labels": layers[len(layers) // 2].labels,
         "lesion": torch.stack([m.lesion for m in layers]).mean(0),

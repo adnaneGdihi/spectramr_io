@@ -51,7 +51,8 @@ impl Grid {
 }
 
 /// The height of the slice `req` asks for, mm.
-pub fn slice_z(req: &Request, slice_mm: f64, limit: f64) -> Result<f64> {
+/// `far` lets `slice_index` go as far as a volume, for a structure that lies outside the usual five slices.
+pub fn slice_z(req: &Request, slice_mm: f64, limit: f64, far: bool) -> Result<f64> {
     if let Some(z) = req.z_mm {
         if !(z.is_finite() && z.abs() <= limit) || req.slice_index != 0 {
             return Err(Error::Value(format!(
@@ -60,9 +61,10 @@ pub fn slice_z(req: &Request, slice_mm: f64, limit: f64) -> Result<f64> {
         }
         return Ok(z);
     }
-    if !(-2..=2).contains(&req.slice_index) {
+    let most = if far { (limit / slice_mm) as i32 } else { 2 };
+    if !(-most..=most).contains(&req.slice_index) {
         return Err(Error::Value(format!(
-            "patient_twin: slice_index must be in -2..=2, got {}",
+            "patient_twin: slice_index must be in -{most}..={most}, got {}",
             req.slice_index
         )));
     }

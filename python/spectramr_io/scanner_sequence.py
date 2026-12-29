@@ -10,8 +10,9 @@ from typing import Any
 from spectramr_io._kept import Kept
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.sequence_read import read_periods
+from spectramr_io.tissue_maps import decay_exponent
 
-__all__ = ["echo_amplitude", "read_cartesian", "refuse", "refuse_unsteady", "steady_mz"]
+__all__ = ["echo_amplitude", "kept_lines", "read_cartesian", "refuse", "refuse_unsteady", "steady_mz"]
 
 #: Fewest turns across a voxel of the slice axis that the net moment of a repetition must make.
 MIN_TURNS = 1.5
@@ -188,7 +189,7 @@ def echo_amplitude(
     if a["spin_echo"]:
         s = s * 0.5 * (1.0 - turn)
     if adc_known and a["b"] > 0:
-        s = s * torch.exp(-a["b"] * maps.adc.double())
+        s = s * torch.exp(-decay_exponent(maps, a["b"], a["b_tensor"]))
     return torch.where(occupied, s, torch.zeros_like(s)).float()
 
 
@@ -210,3 +211,20 @@ def refuse_unsteady(checks: list) -> None:
             f"most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True (read_pulseq) takes the signal as "
             "if none did"
         )
+
+
+def kept_lines(a: dict, lines: Sequence[int] | None) -> dict:
+    """What ``read_cartesian`` found, of the readouts ``lines`` (in play order) alone."""
+    import numpy as np
+
+    if lines is None:
+        return a
+    pick, count, nx = np.asarray(lines, dtype=np.int64), len(a["ky"]), len(a["kx"])
+    if pick.ndim != 1 or not pick.size or pick.min() < 0 or pick.max() >= count:
+        raise ValueError(f"scan_volume: lines must be indices of the {count} readouts")
+    per_line = ("ky", "kz", "phase", "readouts", "excitations", "echo", "shot")
+    out = {**a, **{n: a[n][pick] for n in per_line if n in a}}
+    for name in ("k", "t_s"):
+        rows = a[name].reshape(count, nx, *a[name].shape[1:])[pick]
+        out[name] = rows.reshape(-1, *a[name].shape[1:])
+    return out
