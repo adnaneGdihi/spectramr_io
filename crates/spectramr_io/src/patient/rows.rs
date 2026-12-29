@@ -120,7 +120,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         name: "fetus",
         fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
         slice_mm: 4.0,
-        z_limit: 160.0,
+        z_limit: 260.0,
         adc_known: true,
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),

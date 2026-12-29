@@ -13,37 +13,37 @@ use std::f64::consts::PI;
 const LUNGS_ML: [(f64, f64); 2] = [(23.0, 21.0), (40.0, 94.0)];
 
 /// `(name, tissue, centre, shape, volume over that of both lungs, how many)`. Centre and shape are shares of the semi-axes
-/// of the trunk: to the front, to the left and to the feet. One of a pair is mirrored.
+/// of the trunk: to the front, to the left and to the feet. One of a pair is mirrored. At no week does one cut another or the trunk.
 type Organ = (&'static str, u8, [f64; 3], [f64; 3], f64, usize);
 const ORGANS: [Organ; 6] = [
     (
         "lungs",
         FETAL_LUNG,
-        [0.0, 0.45, -0.42],
-        [0.55, 0.33, 0.33],
+        [-0.1, 0.47, -0.4],
+        [0.46, 0.3, 0.4],
         1.0,
         2,
     ),
     (
         "heart",
         MYOCARDIUM,
-        [0.33, 0.1, -0.36],
-        [0.33, 0.33, 0.25],
+        [0.36, 0.05, -0.44],
+        [0.33, 0.33, 0.27],
         0.27,
         1,
     ),
     (
         "liver",
         FETAL_LIVER,
-        [0.18, -0.12, 0.1],
-        [0.62, 0.66, 0.26],
+        [0.22, -0.1, 0.16],
+        [0.62, 0.7, 0.26],
         1.35,
         1,
     ),
     (
         "stomach",
         AMNIOTIC,
-        [0.0, 0.52, 0.2],
+        [-0.15, 0.52, 0.22],
         [0.2, 0.2, 0.16],
         0.05,
         1,
@@ -51,15 +51,15 @@ const ORGANS: [Organ; 6] = [
     (
         "kidneys",
         FETAL_KIDNEY,
-        [-0.5, 0.36, 0.38],
-        [0.22, 0.2, 0.2],
+        [-0.52, 0.34, 0.42],
+        [0.22, 0.2, 0.24],
         0.27,
         2,
     ),
     (
         "bladder",
         AMNIOTIC,
-        [0.4, 0.0, 0.74],
+        [0.42, 0.0, 0.7],
         [0.2, 0.2, 0.14],
         0.08,
         1,
@@ -103,9 +103,7 @@ pub(super) fn draw(
         let whole = 4.0 / 3.0 * PI * own.iter().product::<f64>() * 1e-3 * count as f64;
         let axes = own.map(|v| v * (ml / whole).cbrt());
         for side in [1.0, -1.0].into_iter().take(count) {
-            // Later organs displace the earlier ones.
-            let over = body | mask(&[FETAL_LUNG, FETAL_LIVER]);
-            scene.paint(tissue, over, vec![solid(place(at, side), axes)]);
+            scene.paint(tissue, body, vec![solid(place(at, side), axes)]);
         }
         if tissue == MYOCARDIUM {
             for side in [1.0, -1.0] {
