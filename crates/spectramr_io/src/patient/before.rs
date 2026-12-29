@@ -3,8 +3,8 @@
 
 use super::atrophy::{self, Loss};
 use super::diseases::Part;
-use super::torso::change::{self, Change};
 use super::draw::{Draws, Rec, put};
+use super::torso::change::{self, Change};
 use super::ventricle::{self, Region};
 use super::{Ctx, Spec, cardiomyopathy, detail, heart, refuse};
 use crate::core::error::Result;

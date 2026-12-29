@@ -3,7 +3,7 @@
 use super::abdomen::Organs;
 use super::kidney::{self, FOLLOWS, Kidney};
 use super::tissues::*;
-use super::{P, grow, moved, place};
+use super::{P, SIDES, grow, note, place};
 use crate::core::error::{Error, Result};
 use crate::patient::body::*;
 use crate::patient::draw::{Rec, floats, put};
@@ -16,7 +16,15 @@ const KIDNEY: [u8; 2] = [RENAL_CORTEX, RENAL_MEDULLA];
 const ABOUT: [u8; 4] = [RENAL_CORTEX, RENAL_MEDULLA, FAT, URINE];
 /// A mass also takes the place of its neighbours, which give way to it in a body.
 const GIVING: [u8; 9] = [
-    RENAL_CORTEX, RENAL_MEDULLA, FAT, URINE, BLOOD, LIVER, SPLEEN, BOWEL, MUSCLE,
+    RENAL_CORTEX,
+    RENAL_MEDULLA,
+    FAT,
+    URINE,
+    BLOOD,
+    LIVER,
+    SPLEEN,
+    BOWEL,
+    MUSCLE,
 ];
 
 pub(super) fn organs<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Organs> {
@@ -34,8 +42,6 @@ pub(super) fn organs<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Organs> {
 fn side(ctx: &mut Ctx) -> usize {
     ctx.draws.below(2)
 }
-
-const SIDES: [&str; 2] = ["right", "left"];
 
 /// The centre of a ball that bulges out of the outer border of kidney `k`.
 fn border(ctx: &mut Ctx, k: &Kidney, radius: f64, depth: f64) -> P {
@@ -56,11 +62,15 @@ pub fn cyst(ctx: &mut Ctx) -> Result<()> {
     let i = side(ctx);
     let c = border(ctx, &o.kidneys[i], radius, 0.35);
     let ball = solid(c, [radius; 3]);
-    grow(ctx.scene, URINE, RENAL_CYST, &GIVING, vec![o.build.cavity(), ball]);
-    put(ctx.record, "severity", Rec::F(severity));
+    grow(
+        ctx.scene,
+        URINE,
+        RENAL_CYST,
+        &GIVING,
+        vec![o.build.cavity(), ball],
+    );
+    note(ctx.record, severity, radius, c);
     put(ctx.record, "side", Rec::S(SIDES[i].into()));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
-    put(ctx.record, "centre_mm", floats(&c));
     Ok(())
 }
 
@@ -88,11 +98,9 @@ pub fn cancer(ctx: &mut Ctx) -> Result<()> {
         let dead = solid(c, [core, 0.8 * core, core]);
         mark(ctx.scene, RENAL_NECROSIS, &[RENAL_CORTEX], vec![mass, dead]);
     }
-    put(ctx.record, "severity", Rec::F(severity));
+    note(ctx.record, severity, radius, c);
     put(ctx.record, "side", Rec::S(SIDES[i].into()));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
     put(ctx.record, "necrosis_mm", Rec::F(2.0 * core));
-    put(ctx.record, "centre_mm", floats(&c));
     Ok(())
 }
 
@@ -111,7 +119,13 @@ pub fn hydronephrosis(ctx: &mut Ctx) -> Result<()> {
     let grown = 0.55 + 0.45 * severity;
     let pelvis = [0.42 * ax, 0.45 * ay, 0.42 * az].map(|v| v * grown);
     let own = k.own([-0.35 * ax, 0.0, 0.0]);
-    grow(ctx.scene, URINE, HYDRONEPHROSIS, &over, vec![k.pose.solid(own, pelvis)]);
+    grow(
+        ctx.scene,
+        URINE,
+        HYDRONEPHROSIS,
+        &over,
+        vec![k.pose.solid(own, pelvis)],
+    );
     // The calyces are clubs that reach into the pyramids.
     for h in [-0.6, -0.3, 0.0, 0.3, 0.6] {
         let from = k.at([-0.2 * ax, 0.0, 0.55 * h * az]);
@@ -122,7 +136,11 @@ pub fn hydronephrosis(ctx: &mut Ctx) -> Result<()> {
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "side", Rec::S(SIDES[i].into()));
     put(ctx.record, "ureter_mm", Rec::F(2.0 * 2.0 * wide));
-    put(ctx.record, "centre_mm", floats(&k.at([-0.35 * ax, 0.0, 0.0])));
+    put(
+        ctx.record,
+        "centre_mm",
+        floats(&k.at([-0.35 * ax, 0.0, 0.0])),
+    );
     Ok(())
 }
 
@@ -143,12 +161,25 @@ pub fn polycystic(ctx: &mut Ctx) -> Result<()> {
             let radius = (3.0 + 15.0 * share * share) * (0.6 + 0.4 * severity);
             let reach = k.axes[2];
             let boxed = [0.85 * reach, 0.6 * reach, reach];
-            let found = place(&mut ctx.draws, &o.rest, &KIDNEY, (k.pose.c, boxed), (radius, 0.6), &taken);
+            let found = place(
+                &mut ctx.draws,
+                &o.rest,
+                &KIDNEY,
+                (k.pose.c, boxed),
+                (radius, 0.6),
+                &taken,
+            );
             taken.extend(found.map(|p| (p, radius)));
         }
         for &(p, radius) in &taken {
-            let ball = solid(moved(&o.breath, p, FOLLOWS), [radius; 3]);
-            grow(ctx.scene, URINE, RENAL_CYST, &ABOUT, vec![o.build.cavity(), ball]);
+            let ball = solid(o.breath.carry(p, FOLLOWS), [radius; 3]);
+            grow(
+                ctx.scene,
+                URINE,
+                RENAL_CYST,
+                &ABOUT,
+                vec![o.build.cavity(), ball],
+            );
         }
         sizes.push(taken.len());
     }

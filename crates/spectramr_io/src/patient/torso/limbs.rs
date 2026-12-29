@@ -21,7 +21,10 @@ pub fn outline(scene: &mut Scene, f: &Frame) {
         scene.paint(MUSCLE, mask(&[FAT]), vec![form(side, 0.55 * f.fat)]);
     }
     // The fat of the perineum and behind the pubis.
-    let perineum = solid(f.at(1.0, [0.0, 16.0, -10.0]), [46.0 * f.size, 66.0 * f.size, 60.0]);
+    let perineum = solid(
+        f.at(1.0, [0.0, 16.0, -10.0]),
+        [46.0 * f.size, 66.0 * f.size, 60.0],
+    );
     scene.paint(FAT, mask(&[MUSCLE]), vec![perineum]);
 }
 
@@ -30,7 +33,11 @@ pub fn femur(scene: &mut Scene, f: &Frame, side: f64) {
     let at = |p| f.at(side, p);
     let head = at(HIP);
     let around = mask(&[FAT, MUSCLE, BONE, MARROW, CARTILAGE, FLUID]);
-    scene.paint(CARTILAGE, mask(&[BONE, MARROW]), vec![solid(head, [27.5; 3])]);
+    scene.paint(
+        CARTILAGE,
+        mask(&[BONE, MARROW]),
+        vec![solid(head, [27.5; 3])],
+    );
     scene.paint(FLUID, mask(&[FAT, MUSCLE]), vec![solid(head, [26.2; 3])]);
     let trochanter = at([140.0, 14.0, -4.0]);
     let bend = at([134.0, 8.0, -34.0]);

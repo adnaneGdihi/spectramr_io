@@ -5,7 +5,7 @@ use super::pancreas::{self, course};
 use super::renal::organs;
 use super::tissues::*;
 use super::wall::domes;
-use super::{P, add, between, grow, moved, place, rod};
+use super::{P, add, between, grow, note, place, rod};
 use crate::core::error::{Error, Result};
 use crate::patient::body::*;
 use crate::patient::draw::{Rec, floats, put};
@@ -31,7 +31,14 @@ pub fn metastases(ctx: &mut Ctx) -> Result<()> {
     let mut taken: Vec<(P, f64)> = Vec::new();
     for _ in 0..count {
         let radius = ctx.draws.range(4.0, 7.0 + 13.0 * severity);
-        let found = place(&mut ctx.draws, &o.rest, &[LIVER, BLOOD], LIVER_BOX, (radius, 0.85), &taken);
+        let found = place(
+            &mut ctx.draws,
+            &o.rest,
+            &[LIVER, BLOOD],
+            LIVER_BOX,
+            (radius, 0.85),
+            &taken,
+        );
         taken.extend(found.map(|p| (p, radius)));
     }
     if taken.is_empty() {
@@ -39,7 +46,7 @@ pub fn metastases(ctx: &mut Ctx) -> Result<()> {
     }
     let mut listed = Vec::new();
     for &(p, radius) in &taken {
-        let c = moved(&o.breath, p, 1.0);
+        let c = o.breath.carry(p, 1.0);
         let ball = solid(c, [radius; 3]);
         mark(ctx.scene, METASTASIS, &[LIVER, BLOOD], vec![ball]);
         listed.push(floats(&[c[0], c[1], c[2], radius]));
@@ -56,9 +63,16 @@ pub fn haemangioma(ctx: &mut Ctx) -> Result<()> {
     let severity = ctx.severity(0.1, 1.0);
     let radius = 5.0 + 23.0 * severity;
     let phase = ctx.draws.range(0.0, std::f64::consts::TAU);
-    let found = place(&mut ctx.draws, &o.rest, &[LIVER, BLOOD], LIVER_BOX, (radius, 0.85), &[]);
+    let found = place(
+        &mut ctx.draws,
+        &o.rest,
+        &[LIVER, BLOOD],
+        LIVER_BOX,
+        (radius, 0.85),
+        &[],
+    );
     let p = found.ok_or_else(|| no_room("haemangioma", radius))?;
-    let c = moved(&o.breath, p, 1.0);
+    let c = o.breath.carry(p, 1.0);
     let mass = Con::Folded {
         c,
         a: [radius; 3],
@@ -68,9 +82,7 @@ pub fn haemangioma(ctx: &mut Ctx) -> Result<()> {
         sharp: 1.0,
     };
     mark(ctx.scene, HAEMANGIOMA, &[LIVER, BLOOD], vec![mass]);
-    put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
-    put(ctx.record, "centre_mm", floats(&c));
+    note(ctx.record, severity, radius, c);
     Ok(())
 }
 
@@ -109,12 +121,19 @@ pub fn cirrhosis(ctx: &mut Ctx) -> Result<()> {
     let mut taken: Vec<(P, f64)> = Vec::new();
     for n in 0..NODULES {
         let radius = 4.0 + 9.0 * (1.0 - n as f64 / NODULES as f64) * (0.4 + 0.6 * severity);
-        let found = place(&mut ctx.draws, &o.rest, &[LIVER], LIVER_BOX, (radius, 0.5), &taken);
+        let found = place(
+            &mut ctx.draws,
+            &o.rest,
+            &[LIVER],
+            LIVER_BOX,
+            (radius, 0.5),
+            &taken,
+        );
         taken.extend(found.map(|p| (p, radius - 0.8)));
     }
     let [right, left] = domes(b, &o.breath, 3.5);
     for &(p, radius) in &taken {
-        let ball = solid(moved(&o.breath, p, 1.0), [radius; 3]);
+        let ball = solid(o.breath.carry(p, 1.0), [radius; 3]);
         // A nodule at the surface lifts the capsule, under the diaphragm of its side.
         let dome = if p[0] < 0.0 { right } else { left };
         let cons = vec![b.cavity(), dome, ball];
@@ -122,7 +141,11 @@ pub fn cirrhosis(ctx: &mut Ctx) -> Result<()> {
     }
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "nodules", Rec::I(taken.len() as i64));
-    put(ctx.record, "ascites", Rec::S(if severity >= 0.4 { "yes" } else { "no" }.into()));
+    put(
+        ctx.record,
+        "ascites",
+        Rec::S(if severity >= 0.4 { "yes" } else { "no" }.into()),
+    );
     Ok(())
 }
 
@@ -138,7 +161,11 @@ pub fn gallstones(ctx: &mut Ctx) -> Result<()> {
     // The lowest end is the one at the back; the stones lie one after the other from there to the front.
     let mut along = 0.55 * az;
     for n in 0..count {
-        let r = if n == 0 { largest } else { largest * ctx.draws.range(0.5, 0.9) };
+        let r = if n == 0 {
+            largest
+        } else {
+            largest * ctx.draws.range(0.5, 0.9)
+        };
         let wide = (1.0 - (along / az).powi(2)).max(0.0).sqrt();
         let c = bag.at([0.2 * ax * wide, (ay * wide - r).max(0.0), along]);
         let stone = Con::Folded {
@@ -180,30 +207,50 @@ pub fn pancreatic_cancer(ctx: &mut Ctx) -> Result<()> {
     let duct = [PANCREAS, FLUID];
     let mut from = c;
     for &to in rest {
-        grow(ctx.scene, BILE, DILATED_DUCT, &duct, vec![rod(from, to, [wide, 0.8 * wide])]);
+        grow(
+            ctx.scene,
+            BILE,
+            DILATED_DUCT,
+            &duct,
+            vec![rod(from, to, [wide, 0.8 * wide])],
+        );
         from = to;
     }
     if head {
-        let [x, y] = [o.build.size, o.build.size];
-        let porta = o.breath.carry([PORTA[0] * x, PORTA[1] * y, PORTA[2]], 1.0);
+        let s = o.build.size;
+        let porta = o.breath.carry([PORTA[0] * s, PORTA[1] * s, PORTA[2]], 1.0);
         let over = [BILE, LIVER, BLOOD, FAT, PANCREAS, FLUID];
         let bile = 3.5 + 3.5 * severity;
-        grow(ctx.scene, BILE, DILATED_DUCT, &over, vec![rod(porta, c, [bile, bile])]);
+        grow(
+            ctx.scene,
+            BILE,
+            DILATED_DUCT,
+            &over,
+            vec![rod(porta, c, [bile, bile])],
+        );
         for to in [[-78.0, -4.0, 40.0], [-20.0, -40.0, 50.0]] {
-            let to = o.breath.carry([to[0] * x, to[1] * y, to[2]], 1.0);
+            let to = o.breath.carry([to[0] * s, to[1] * s, to[2]], 1.0);
             let branch = rod(porta, to, [0.7 * bile, 1.5]);
-            grow(ctx.scene, BILE, DILATED_DUCT, &[LIVER, FAT, BILE], vec![branch]);
+            grow(
+                ctx.scene,
+                BILE,
+                DILATED_DUCT,
+                &[LIVER, FAT, BILE],
+                vec![branch],
+            );
         }
     }
     let ball = solid(c, [radius, 0.9 * radius, radius]);
     let near = [PANCREAS, FLUID, FAT, BILE];
     grow(ctx.scene, PANCREAS, PANCREATIC_CANCER, &near, vec![ball]);
-    put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "part", Rec::S(if head { "head" } else { "body" }.into()));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
+    note(ctx.record, severity, radius, c);
+    put(
+        ctx.record,
+        "part",
+        Rec::S(if head { "head" } else { "body" }.into()),
+    );
     put(ctx.record, "duct_mm", Rec::F(2.0 * wide));
     put(ctx.record, "follows_liver", Rec::F(pancreas::FOLLOWS));
-    put(ctx.record, "centre_mm", floats(&c));
     Ok(())
 }
 

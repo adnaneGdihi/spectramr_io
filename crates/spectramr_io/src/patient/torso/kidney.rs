@@ -50,17 +50,32 @@ pub fn draw(scene: &mut Scene, size: f64, organ: f64, grown: f64, breath: &Breat
             for turn in [-1.0f64, 1.0] {
                 let angle = turn * (0.75 + 0.12 * (i % 2) as f64);
                 let out = 0.6 * wide;
-                let to = [out * ax * angle.cos(), out * ay * angle.sin(), 1.05 * h * az];
+                let to = [
+                    out * ax * angle.cos(),
+                    out * ay * angle.sin(),
+                    1.05 * h * az,
+                ];
                 cone(to, [0.0, 0.0, 0.7 * h * az], 0.19 * az);
             }
         }
         for end in [-1.0, 1.0] {
-            cone([0.05 * ax, 0.0, end * 0.74 * az], [0.0, 0.0, end * 0.42 * az], 0.18 * az);
+            cone(
+                [0.05 * ax, 0.0, end * 0.74 * az],
+                [0.0, 0.0, end * 0.42 * az],
+                0.18 * az,
+            );
         }
         let kidney = mask(&[RENAL_CORTEX, RENAL_MEDULLA]);
-        let sinus = pose.solid(k.own([-0.2 * ax, 0.0, 0.0]), [0.4 * ax, 0.33 * ay, 0.5 * az]);
+        let sinus = pose.solid(
+            k.own([-0.2 * ax, 0.0, 0.0]),
+            [0.4 * ax, 0.33 * ay, 0.5 * az],
+        );
         scene.paint(FAT, kidney, vec![sinus]);
-        let hilum = pose.rod(k.own([-0.3 * ax, 0.0, 0.0]), k.own([-1.2 * ax, 0.0, 0.0]), [9.0, 9.0]);
+        let hilum = pose.rod(
+            k.own([-0.3 * ax, 0.0, 0.0]),
+            k.own([-1.2 * ax, 0.0, 0.0]),
+            [9.0, 9.0],
+        );
         scene.paint(FAT, kidney, vec![hilum]);
         k
     })
@@ -75,9 +90,21 @@ pub fn drain(k: &Kidney, size: f64, wide: f64) -> Vec<crate::patient::shape::Con
     let turn = [40.0 * x, 26.0 * y, -80.0];
     let calyx = 1.0 + 0.55 * (wide - 1.0);
     vec![
-        rod_of([-0.25 * ax, 0.0, 0.0], [-0.95 * ax, 0.0, -6.0], [5.0 * wide, 2.6 * wide]),
-        rod_of([-0.1 * ax, 0.0, -0.34 * az], [-0.25 * ax, 0.0, 0.0], [2.6 * calyx, 2.4 * calyx]),
-        rod_of([-0.1 * ax, 0.0, 0.34 * az], [-0.25 * ax, 0.0, 0.0], [2.6 * calyx, 2.4 * calyx]),
+        rod_of(
+            [-0.25 * ax, 0.0, 0.0],
+            [-0.95 * ax, 0.0, -6.0],
+            [5.0 * wide, 2.6 * wide],
+        ),
+        rod_of(
+            [-0.1 * ax, 0.0, -0.34 * az],
+            [-0.25 * ax, 0.0, 0.0],
+            [2.6 * calyx, 2.4 * calyx],
+        ),
+        rod_of(
+            [-0.1 * ax, 0.0, 0.34 * az],
+            [-0.25 * ax, 0.0, 0.0],
+            [2.6 * calyx, 2.4 * calyx],
+        ),
         rod(hilum, turn, [2.2 * wide, 1.8 * wide]),
         rod(turn, [30.0 * x, 14.0 * y, -170.0], [1.8 * wide, 1.8 * wide]),
     ]

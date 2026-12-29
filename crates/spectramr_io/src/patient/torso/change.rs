@@ -1,8 +1,8 @@
 //! What the diseases of an abdomen or a pelvis change before its organs are drawn, and which of them no one patient
 //! has together here.
 
-use crate::patient::refuse;
 use crate::core::error::Result;
+use crate::patient::refuse;
 
 /// Factors on the lengths of the organs; 1 leaves them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,10 +59,26 @@ pub fn changes(name: &str) -> bool {
 
 /// Pairs that one patient cannot have here, and why.
 const APART: [(&str, &str, &str); 4] = [
-    ("renal_cyst", "polycystic_kidneys", "the cysts of both have one label"),
-    ("hydronephrosis", "polycystic_kidneys", "the cysts take the place of the renal pelvis"),
-    ("cirrhosis", "splenomegaly", "a cirrhosis enlarges the spleen already"),
-    ("cirrhosis", "fatty_liver", "both change the tissue of the whole liver, and a cell holds one state"),
+    (
+        "renal_cyst",
+        "polycystic_kidneys",
+        "the cysts of both have one label",
+    ),
+    (
+        "hydronephrosis",
+        "polycystic_kidneys",
+        "the cysts take the place of the renal pelvis",
+    ),
+    (
+        "cirrhosis",
+        "splenomegaly",
+        "a cirrhosis enlarges the spleen already",
+    ),
+    (
+        "cirrhosis",
+        "fatty_liver",
+        "both change the tissue of the whole liver, and a cell holds one state",
+    ),
 ];
 
 /// Refuse a pair of [`APART`].

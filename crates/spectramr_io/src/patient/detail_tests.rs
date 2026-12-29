@@ -34,7 +34,10 @@ fn spec(anatomy: &str, details: &[&str]) -> Spec {
 #[test]
 fn the_new_rows_follow_the_old_ones() {
     assert_eq!(TISSUES[usize::from(LIGAMENT)].name, STRUCTURE[0].name);
-    assert_eq!(N_TISSUE, usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART + N_TORSO);
+    assert_eq!(
+        N_TISSUE,
+        usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART + N_TORSO
+    );
     let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE - N_TORSO_STATE];
     assert_eq!(last.name, STRUCTURE_STATES[1].name);
     assert_eq!(LABELS[usize::from(last.label)], "meniscus_tear");

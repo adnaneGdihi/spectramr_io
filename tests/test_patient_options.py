@@ -13,15 +13,25 @@ SICK = [(a, p) for a, p, s in pt.list_patients() if p != "healthy"]
 SICK = list(dict.fromkeys(SICK))
 
 
+#: Lesions that need not touch the reference slice.
+ANYWHERE = ("gallstones", "haemangioma", "fibroid", "endometrial_cancer")
+
+
 @pytest.mark.parametrize("anatomy,pathology", SICK)
 def test_severity_acts(anatomy, pathology):
     def of(severity):
-        return render(pt.PatientSpec(anatomy, pathology, 6, severity=severity))
+        spec = pt.PatientSpec(anatomy, pathology, 6, severity=severity)
+        if pathology not in ANYWHERE:
+            return (render(spec),)
+        return render_volume(spec, **GRIDS[anatomy], slices=15, slice_mm=12.0, field_t=3.0)
 
     low, high = of(0.3), of(0.9)
     names = ("t1_ms", "t2_ms", "pd", "labels")
-    assert any(not torch.equal(getattr(low, n), getattr(high, n)) for n in names)
-    assert low.record["severity"] == 0.3
+    assert any(
+        not torch.equal(getattr(a, n), getattr(b, n))
+        for a, b in zip(low, high, strict=True) for n in names
+    )  # fmt: skip
+    assert low[0].record["severity"] == 0.3
 
 
 def test_hours_change_the_acute_t2():

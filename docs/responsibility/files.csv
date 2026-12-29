@@ -1256,6 +1256,23 @@ crates/spectramr_io/src/patient/stroke.rs,155,cpu,impl,R-TWIN-003,Ischaemic stro
 crates/spectramr_io/src/patient/structure.rs,47,cpu,impl,R-TWIN-003,Values of ligaments and tears
 crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit tests
 crates/spectramr_io/src/patient/tissue.rs,286,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
+crates/spectramr_io/src/patient/torso/abdomen.rs,182,cpu,impl,R-TWIN-003,"The abdomen of true shape, organ by organ"
+crates/spectramr_io/src/patient/torso/change.rs,92,cpu,impl,R-TWIN-003,"What a disease changes in the size of an organ, and pairs that are refused"
+crates/spectramr_io/src/patient/torso/female.rs,162,cpu,impl,R-TWIN-003,The female pelvis
+crates/spectramr_io/src/patient/torso/gut.rs,134,cpu,impl,R-TWIN-003,"Stomach, duodenum, small bowel and colon"
+crates/spectramr_io/src/patient/torso/hepatic.rs,260,cpu,impl,R-TWIN-003,"Diseases of the liver, bile, pancreas and spleen"
+crates/spectramr_io/src/patient/torso/kidney.rs,123,cpu,impl,R-TWIN-003,"Kidneys, ureters and adrenals"
+crates/spectramr_io/src/patient/torso/limbs.rs,62,cpu,impl,R-TWIN-003,"Hips, thighs and their muscles"
+crates/spectramr_io/src/patient/torso/liver.rs,122,cpu,impl,R-TWIN-003,"Liver, its veins, gallbladder and duct"
+crates/spectramr_io/src/patient/torso/male.rs,194,cpu,impl,R-TWIN-003,The male pelvis and benign hyperplasia
+crates/spectramr_io/src/patient/torso/mod.rs,193,cpu,impl,R-TWIN-003,Shared helpers of the trunk of true shape
+crates/spectramr_io/src/patient/torso/pancreas.rs,56,cpu,impl,R-TWIN-003,Pancreas and its duct
+crates/spectramr_io/src/patient/torso/pelvis.rs,257,cpu,impl,R-TWIN-003,"Bones, muscles and bladder that both pelves share"
+crates/spectramr_io/src/patient/torso/renal.rs,190,cpu,impl,R-TWIN-003,Diseases of the kidney
+crates/spectramr_io/src/patient/torso/spine.rs,87,cpu,impl,R-TWIN-003,"Vertebrae, discs and processes"
+crates/spectramr_io/src/patient/torso/tissues.rs,247,cpu,impl,R-TWIN-003,Tissues and lesion states of the trunk of true shape
+crates/spectramr_io/src/patient/torso/uterine.rs,138,cpu,impl,R-TWIN-003,Diseases of the uterus and the ovaries
+crates/spectramr_io/src/patient/torso/wall.rs,174,cpu,impl,R-TWIN-003,"Outline, ribs and muscles of the abdominal wall"
 crates/spectramr_io/src/patient/tumour.rs,109,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,218,cpu,impl,R-TWIN-003,A patient's material table
 crates/spectramr_io/src/patient/vascular.rs,205,cpu,impl,R-TWIN-003,A haemorrhage and the white-matter disease of a patient
@@ -2281,6 +2298,7 @@ python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood ov
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,118,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
+python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
 python/spectramr_io/chamber_flow.py,148,py,impl,R-TWIN-007,Blood of the ventricles and muscle of their wall moved by their volume
 python/spectramr_io/cine.py,310,py,impl,R-TWIN-007,Real-time and gated cine with the truth of every line
@@ -2568,6 +2586,11 @@ python/spectramr_io/write.py,122,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``wri
 tests/_krylov_problems.py,26,py,test-support,R-SOLVERS-007,Dense total-variation operators of the Krylov tests
 tests/_spectro_problems.py,131,py,test-support,R-SOLVERS-007,Simulated proton spectra from a density-matrix simulation.
 tests/_spectro_reference.py,171,py,test-support,R-SOLVERS-007,SciPy references of the metabolite basis fits.
+tests/_torso.py,50,py,test-support,R-TWIN-003,Volumes of a trunk of true shape
+tests/test_body_perfusion.py,62,py,test-support,R-TWIN-013,Order of the enhancement curves
+tests/test_patient_torso.py,127,py,test-support,R-TWIN-003,Organs of true shape
+tests/test_patient_torso_changes.py,79,py,test-support,R-TWIN-003,What diseases of the trunk change in the organs
+tests/test_patient_torso_lesions.py,67,py,test-support,R-TWIN-003,Diseases of the abdomen and the pelvis
 tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_basis.py,318,py,test-support,R-SOLVERS-007,"The metabolite basis fits against SciPy, planted spectra and CUDA against host."
@@ -2581,3 +2604,5 @@ tests/test_solvers_krylov_cuda.py,138,py,test-support,R-SOLVERS-007,CUDA against
 tests/test_solvers_krylov_stops.py,115,py,test-support,R-SOLVERS-007,the residual the relaxed and split ADMM and spdhg_tv_sense report and a diverging vdamp against float64
 tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
+tests/test_validate_abdomen.py,18,py,test-support,R-TWIN-003,Validation of abdomens
+tests/test_validate_pelvis.py,18,py,test-support,R-TWIN-003,Validation of pelves

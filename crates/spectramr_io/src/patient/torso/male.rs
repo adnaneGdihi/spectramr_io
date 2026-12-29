@@ -59,7 +59,13 @@ pub fn build(
     let soft = mask(&[FAT, MUSCLE]);
     let bladder = [40.0, 30.0, 27.0].map(|v| v * full);
     let c = [0.0, -24.0, top + 0.8 * bladder[2]];
-    let loops = [(112.0, -30.0), (124.0, 0.0), (138.0, -40.0), (152.0, -14.0), (168.0, -44.0)];
+    let loops = [
+        (112.0, -30.0),
+        (124.0, 0.0),
+        (138.0, -40.0),
+        (152.0, -14.0),
+        (168.0, -44.0),
+    ];
     gut::loops(scene, size, f.cavity(), 0.0, &loops);
     let about = soft | mask(&[BOWEL, FLUID]);
     let wall = 3.0;
@@ -73,7 +79,11 @@ pub fn build(
         let c = [side * 23.0, centre[1] + 0.75 * axes[1], top + 5.0];
         let bag = Pose::new(c, [side, 0.1, tilt], 0.0).solid([0.0; 3], [7.5, 6.5, 20.0]);
         scene.paint(SEMINAL, soft | mask(&[URINE]), vec![bag]);
-        let duct = rod([side * 26.0, c[1] - 6.0, top + 24.0], [side * 4.0, c[1], top - 1.0], [2.5, 3.0]);
+        let duct = rod(
+            [side * 26.0, c[1] - 6.0, top + 24.0],
+            [side * 4.0, c[1], top - 1.0],
+            [2.5, 3.0],
+        );
         scene.paint(SEMINAL, soft, vec![duct]);
     }
     let organ = soft | mask(&[URINE, SEMINAL]);
@@ -88,9 +98,16 @@ pub fn build(
     let [_, y, z] = centre;
     let base = [0.0, y + 0.38 * axes[1], z + 0.75 * axes[2]];
     let mouth = [0.0, y + 0.1 * axes[1], z];
-    scene.paint(TRANSITION, outer, vec![rod(base, mouth, [0.42 * axes[0], 2.0])]);
+    scene.paint(
+        TRANSITION,
+        outer,
+        vec![rod(base, mouth, [0.42 * axes[0], 2.0])],
+    );
     let gland_all = mask(&[PERIPHERAL, TRANSITION]);
-    let front = solid([0.0, y - 0.95 * axes[1], z], [0.45 * axes[0], 0.28 * axes[1], 0.8 * axes[2]]);
+    let front = solid(
+        [0.0, y - 0.95 * axes[1], z],
+        [0.45 * axes[0], 0.28 * axes[1], 0.8 * axes[2]],
+    );
     scene.paint(MUSCLE, gland_all, vec![front]);
     let neck = [0.0, y - 0.35 * axes[1], top];
     let apex = [0.0, y - 0.05 * axes[1], z - axes[2]];
@@ -135,9 +152,17 @@ pub fn hyperplasia(ctx: &mut Ctx) -> Result<()> {
         return Err(Error::Runtime(why.into()));
     };
     let severity = ctx.severity(0.2, 1.0);
-    let lobe = if severity >= 0.5 { 6.0 + 8.0 * severity } else { 0.0 };
+    let lobe = if severity >= 0.5 {
+        6.0 + 8.0 * severity
+    } else {
+        0.0
+    };
     if lobe > 0.0 {
-        let c = [0.0, p.centre[1] - 0.1 * p.gland[1], p.centre[2] + p.gland[2] + 0.2 * lobe];
+        let c = [
+            0.0,
+            p.centre[1] - 0.1 * p.gland[1],
+            p.centre[2] + p.gland[2] + 0.2 * lobe,
+        ];
         let over = [URINE, MUSCLE, FAT, PERIPHERAL, LIGAMENT];
         let ball = solid(c, [1.1 * lobe, lobe, lobe]);
         ctx.scene.paint(TRANSITION, mask(&over), vec![ball]);
@@ -148,7 +173,14 @@ pub fn hyperplasia(ctx: &mut Ctx) -> Result<()> {
         let share = 1.0 - n as f64 / count as f64;
         let radius = 2.0 + (2.5 + 5.5 * severity) * share;
         let boxed = (p.inner_centre, p.inner);
-        let found = place(&mut ctx.draws, ctx.scene, &[TRANSITION], boxed, (radius, 0.7), &taken);
+        let found = place(
+            &mut ctx.draws,
+            ctx.scene,
+            &[TRANSITION],
+            boxed,
+            (radius, 0.7),
+            &taken,
+        );
         taken.extend(found.map(|c| (c, radius)));
     }
     for (n, &(c, radius)) in taken.iter().enumerate() {

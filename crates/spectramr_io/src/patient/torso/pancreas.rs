@@ -33,7 +33,11 @@ pub fn draw(scene: &mut Scene, size: f64, organ: f64, breath: &Breath) {
         (joint, bend, [4.2, 3.8]),
         (bend, at([84.0, 24.0, 32.0]), [3.8, 3.0]),
         ([9.0, 8.0, 2.0], [7.0, -12.0 * size, -32.0], [3.2, 3.2]),
-        ([7.0, -12.0 * size, -32.0], [5.0, -20.0 * size, -120.0], [3.2, 2.2]),
+        (
+            [7.0, -12.0 * size, -32.0],
+            [5.0, -20.0 * size, -120.0],
+            [3.2, 2.2],
+        ),
     ] {
         scene.paint(BLOOD, free, vec![rod(from, to, radii)]);
     }

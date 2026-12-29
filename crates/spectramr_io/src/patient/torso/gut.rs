@@ -111,7 +111,10 @@ fn colon(scene: &mut Scene, size: f64, cavity: Con, breath: &Breath, gas: f64) {
     ];
     let free = mask(&[FAT]);
     for (from, to, r) in course {
-        let long = (0..3).map(|i| (to[i] - from[i]).powi(2)).sum::<f64>().sqrt();
+        let long = (0..3)
+            .map(|i| (to[i] - from[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
         let count = (long / (1.35 * r[0])).round().max(1.0);
         for i in 0..count as usize {
             let t = i as f64 / count;

@@ -78,7 +78,11 @@ fn sacrum(scene: &mut Scene, f: &Frame) {
     let over = mask(&[FAT, MUSCLE]);
     let at = |p: P| f.at(1.0, p);
     for side in [-1.0, 1.0] {
-        let back = rod(f.at(side, [24.0, 82.0, 175.0]), f.at(side, [14.0, 92.0, 70.0]), [19.0, 6.0]);
+        let back = rod(
+            f.at(side, [24.0, 82.0, 175.0]),
+            f.at(side, [14.0, 92.0, 70.0]),
+            [19.0, 6.0],
+        );
         scene.paint(MUSCLE, over, vec![back]);
     }
     let parts: [(P, P, f64); 3] = [
@@ -114,7 +118,11 @@ fn muscles(scene: &mut Scene, f: &Frame, side: f64) {
     let free = mask(&[FAT]);
     let at = |p: P| f.at(side, p);
     let inside = f.shell(f.fat * 0.75);
-    let large = Pose::new(at([80.0, 66.0, 22.0]), [0.45 * side, -0.25, 1.0], 0.25 * side);
+    let large = Pose::new(
+        at([80.0, 66.0, 22.0]),
+        [0.45 * side, -0.25, 1.0],
+        0.25 * side,
+    );
     let body = large.solid([0.0; 3], [58.0 * f.size, 25.0 * f.size, 100.0]);
     scene.paint(MUSCLE, free, vec![inside, body]);
     let middle = Pose::new(at([124.0, 6.0, 80.0]), [-0.12 * side, 0.1, 1.0], 0.2 * side);
@@ -147,14 +155,23 @@ pub fn wing(scene: &mut Scene, c: P, side: f64, size: f64, within: Con) {
     let lining = plate.solid([0.0, 0.0, 6.0], [semi[0], semi[1], 13.0]);
     scene.paint(MUSCLE, mask(&[FAT]), vec![within, lining]);
     bone(scene, mask(&[FAT, MUSCLE]), 1.5, |d| {
-        vec![within, plate.solid([0.0; 3], [semi[0] - d, semi[1] - d, 7.0 - d])]
+        vec![
+            within,
+            plate.solid([0.0; 3], [semi[0] - d, semi[1] - d, 7.0 - d]),
+        ]
     });
 }
 
 /// Ilium, socket, pubis and ischium of one side, one bone inside one rind.
 fn hip(scene: &mut Scene, f: &Frame, side: f64) {
     let at = |p: P| f.at(side, p);
-    wing(scene, at([98.0, 24.0, 92.0]), side, f.size, f.shell(f.fat + 2.0));
+    wing(
+        scene,
+        at([98.0, 24.0, 92.0]),
+        side,
+        f.size,
+        f.shell(f.fat + 2.0),
+    );
     let head = at(HIP);
     // The socket is open to the side, to the front and below.
     let n = [0.8 * side, -0.25, -0.55];
@@ -195,10 +212,18 @@ fn vessels(scene: &mut Scene, f: &Frame, side: f64) {
         let artery = rod(f.at(side, from), f.at(side, to), [r, r]);
         scene.paint(BLOOD, free, vec![artery]);
         let beside = [-11.0, 5.0, 0.0];
-        let vein = rod(f.at(side, add(from, beside)), f.at(side, add(to, beside)), [r + 1.0; 2]);
+        let vein = rod(
+            f.at(side, add(from, beside)),
+            f.at(side, add(to, beside)),
+            [r + 1.0; 2],
+        );
         scene.paint(BLOOD, free, vec![vein]);
     }
-    let deep = rod(f.at(side, [38.0, 14.0, 110.0]), f.at(side, [48.0, 40.0, 62.0]), [4.0, 3.0]);
+    let deep = rod(
+        f.at(side, [38.0, 14.0, 110.0]),
+        f.at(side, [48.0, 40.0, 62.0]),
+        [4.0, 3.0],
+    );
     scene.paint(BLOOD, free, vec![deep]);
 }
 

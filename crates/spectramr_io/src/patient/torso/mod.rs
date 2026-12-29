@@ -19,13 +19,14 @@ pub mod tissues;
 mod uterine;
 mod wall;
 
-pub use hepatic::{cirrhosis, gallstones, haemangioma, metastases, pancreatic_cancer, splenomegaly};
+pub use hepatic::{
+    cirrhosis, gallstones, haemangioma, metastases, pancreatic_cancer, splenomegaly,
+};
 pub use male::hyperplasia;
 pub use renal::{cancer as renal_cancer, cyst, hydronephrosis, polycystic};
 pub use uterine::{endometrial_cancer, fibroid, ovarian_cyst};
 
-use super::body::Breath;
-use super::draw::Draws;
+use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Con, Prim, Scene, mask};
 use super::tissue::{BONE, MARROW};
 
@@ -181,8 +182,12 @@ fn place(
     None
 }
 
-/// `p` carried from rest to the phase of `breath` by `share` of the excursion of the liver.
-fn moved(breath: &Breath, p: P, share: f64) -> P {
-    breath.carry(p, share)
-}
+/// The names of the two sides, that of negative x first.
+const SIDES: [&str; 2] = ["right", "left"];
 
+/// The record of one round lesion.
+fn note(record: &mut Record, severity: f64, radius: f64, c: P) {
+    put(record, "severity", Rec::F(severity));
+    put(record, "diameter_mm", Rec::F(2.0 * radius));
+    put(record, "centre_mm", floats(&c));
+}

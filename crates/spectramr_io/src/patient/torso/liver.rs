@@ -2,12 +2,12 @@
 //! to the left, its portal and hepatic veins, and a spleen curved about the stomach.
 
 use super::change::Change;
+use super::tissues::BILE;
 use super::wall::{Build, domes};
 use super::{P, Pose, rod};
 use crate::patient::body::*;
 use crate::patient::shape::{Con, Scene, mask};
 use crate::patient::tissue::FAT;
-use super::tissues::BILE;
 
 /// How large the liver and the spleen of a person are, as factors on their lengths.
 pub struct Size {
@@ -64,7 +64,11 @@ pub fn draw(scene: &mut Scene, b: &Build, breath: &Breath, size: &Size, change: 
     scene.paint(LIVER, free, vec![caudate]);
     // The fissure of the round ligament, from the front edge.
     let cleft = Pose::new(at([-14.0, -58.0, 6.0]), [0.12, 0.3, 1.0], 0.0);
-    scene.paint(FAT, mask(&[LIVER]), vec![cleft.solid([0.0; 3], [2.2, 26.0, 34.0])]);
+    scene.paint(
+        FAT,
+        mask(&[LIVER]),
+        vec![cleft.solid([0.0; 3], [2.2, 26.0, 34.0])],
+    );
 
     let own = mask(&[LIVER, FAT]);
     let fork = at(FORK);
@@ -72,10 +76,22 @@ pub fn draw(scene: &mut Scene, b: &Build, breath: &Breath, size: &Size, change: 
     for (from, to, radii) in [
         (breath.carry(CONFLUENCE, 0.6), fork, [6.0, 6.0]),
         (fork, at([-72.0, -2.0, 34.0]), [5.0, 3.6]),
-        (at([-72.0, -2.0, 34.0]), at([-112.0, 16.0, 44.0]), [3.4, 1.6]),
-        (at([-72.0, -2.0, 34.0]), at([-100.0, -36.0, 22.0]), [3.2, 1.6]),
+        (
+            at([-72.0, -2.0, 34.0]),
+            at([-112.0, 16.0, 44.0]),
+            [3.4, 1.6],
+        ),
+        (
+            at([-72.0, -2.0, 34.0]),
+            at([-100.0, -36.0, 22.0]),
+            [3.2, 1.6],
+        ),
         (fork, at([-16.0, -40.0, 46.0]), [4.5, 3.4]),
-        (at([-16.0, -40.0, 46.0]), at([36.0, -52.0, 58.0]), [3.0, 1.5]),
+        (
+            at([-16.0, -40.0, 46.0]),
+            at([36.0, -52.0, 58.0]),
+            [3.0, 1.5],
+        ),
         (at([-112.0, 20.0, 6.0]), cava, [1.8, 5.0]),
         (at([-62.0, -50.0, 26.0]), cava, [1.8, 4.8]),
         (at([30.0, -40.0, 66.0]), cava, [1.6, 4.4]),

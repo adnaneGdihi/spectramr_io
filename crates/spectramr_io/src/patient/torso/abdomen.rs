@@ -76,7 +76,11 @@ pub fn build(
     put(record, "breathing_mm", Rec::F(breath.amplitude));
     put(record, "liver_centre_mm", floats(&liver));
     put(record, "pancreas_centre_mm", floats(&middle));
-    put(record, "gallbladder_centre_mm", floats(&upper.gallbladder.c));
+    put(
+        record,
+        "gallbladder_centre_mm",
+        floats(&upper.gallbladder.c),
+    );
     for (k, name) in kidneys.iter().zip(["right", "left"]) {
         let key = format!("kidney_{name}_centre_mm");
         put(record, &key, floats(&k.pose.c));
@@ -99,7 +103,12 @@ pub fn build(
 
 /// Everything from the skin inwards. What is painted first keeps its place, but for the kidneys, which press into
 /// the liver and the spleen.
-fn paint(scene: &mut Scene, d: &Drawn, breath: &Breath, change: &Change) -> ([Kidney; 2], Upper, Build) {
+fn paint(
+    scene: &mut Scene,
+    d: &Drawn,
+    breath: &Breath,
+    change: &Change,
+) -> ([Kidney; 2], Upper, Build) {
     let s = d.size;
     let b = Build {
         size: s,
@@ -131,7 +140,11 @@ fn paint(scene: &mut Scene, d: &Drawn, breath: &Breath, change: &Change) -> ([Ki
             false => ([15.0, 20.0, -4.0], [24.0, 5.0 * s, -6.0]),
         };
         scene.paint(BLOOD, free, vec![rod(artery, hilum, [2.6, 2.4])]);
-        scene.paint(BLOOD, free, vec![rod(vein, k.at([-0.95 * k.axes[0], -7.0, 0.0]), [3.8, 3.4])]);
+        scene.paint(
+            BLOOD,
+            free,
+            vec![rod(vein, k.at([-0.95 * k.axes[0], -7.0, 0.0]), [3.8, 3.4])],
+        );
     }
     let front = rod([24.0, 5.0 * s, -6.0], [-13.0, 5.0 * s, -8.0], [2.6, 2.6]);
     scene.paint(BLOOD, free, vec![front]);

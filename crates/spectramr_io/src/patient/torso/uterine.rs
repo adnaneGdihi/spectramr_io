@@ -2,7 +2,7 @@
 
 use super::female::Female;
 use super::tissues::*;
-use super::{add, grow};
+use super::{SIDES, add, grow, note};
 use crate::core::error::{Error, Result};
 use crate::patient::body::*;
 use crate::patient::draw::{Rec, floats, put};
@@ -14,7 +14,18 @@ use std::f64::consts::TAU;
 
 /// The soft tissue that gives way to a mass.
 const AROUND: [u8; 12] = [
-    FAT, MUSCLE, URINE, BOWEL, GAS, FLUID, BLOOD, MYOMETRIUM, JUNCTIONAL, ENDOMETRIUM, CERVIX, OVARY,
+    FAT,
+    MUSCLE,
+    URINE,
+    BOWEL,
+    GAS,
+    FLUID,
+    BLOOD,
+    MYOMETRIUM,
+    JUNCTIONAL,
+    ENDOMETRIUM,
+    CERVIX,
+    OVARY,
 ];
 
 fn organs<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Female> {
@@ -69,10 +80,8 @@ pub fn fibroid(ctx: &mut Ctx) -> Result<()> {
     let kept = |t: &u8| seat == "submucosal" || *t != ENDOMETRIUM;
     let over: Vec<u8> = AROUND.into_iter().filter(kept).collect();
     grow(ctx.scene, MYOMETRIUM, FIBROID, &over, vec![mass]);
-    put(ctx.record, "severity", Rec::F(severity));
+    note(ctx.record, severity, radius, c);
     put(ctx.record, "seat", Rec::S(seat.into()));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
-    put(ctx.record, "centre_mm", floats(&c));
     Ok(())
 }
 
@@ -88,13 +97,12 @@ pub fn ovarian_cyst(ctx: &mut Ctx) -> Result<()> {
     let lean = ctx.draws.range(-0.3, 0.3);
     let out = radius - 0.4 * f.ovary_axes[0];
     let c = add(ovary.c, [0.15 * side * out, (lean - 0.55) * out, 0.8 * out]);
-    ctx.scene.paint(OVARY, mask(&AROUND), vec![solid(c, [radius; 3])]);
+    ctx.scene
+        .paint(OVARY, mask(&AROUND), vec![solid(c, [radius; 3])]);
     let inner = solid(c, [radius - 1.5; 3]);
     grow(ctx.scene, FLUID, OVARIAN_CYST, &[OVARY], vec![inner]);
-    put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "side", Rec::S(["right", "left"][i].into()));
-    put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
-    put(ctx.record, "centre_mm", floats(&c));
+    note(ctx.record, severity, radius, c);
+    put(ctx.record, "side", Rec::S(SIDES[i].into()));
     Ok(())
 }
 
@@ -116,7 +124,13 @@ pub fn endometrial_cancer(ctx: &mut Ctx) -> Result<()> {
     let at = [0.0, front * 0.3 * reach, high];
     let over = [ENDOMETRIUM, JUNCTIONAL, MYOMETRIUM, FLUID];
     let mass = f.uterus.solid(at, a);
-    grow(ctx.scene, ENDOMETRIUM, ENDOMETRIAL_CANCER, &over, vec![mass]);
+    grow(
+        ctx.scene,
+        ENDOMETRIUM,
+        ENDOMETRIAL_CANCER,
+        &over,
+        vec![mass],
+    );
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "wall_share", Rec::F(depth));
     put(ctx.record, "centre_mm", floats(&f.uterus.at(at)));

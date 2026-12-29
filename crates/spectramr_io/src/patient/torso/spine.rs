@@ -60,7 +60,11 @@ pub fn draw(scene: &mut Scene, size: f64, y: f64) {
     let canal = [0.0, y + 24.0 * size];
     let inside = near | mask(&[BONE]);
     scene.paint(FAT, inside, vec![column(canal[0], canal[1], 9.5, 7.8)]);
-    scene.paint(CSF, mask(&[FAT]), vec![column(canal[0], canal[1], 8.0, 6.6)]);
+    scene.paint(
+        CSF,
+        mask(&[FAT]),
+        vec![column(canal[0], canal[1], 8.0, 6.6)],
+    );
     let cord = vec![column(canal[0], canal[1], 4.8, 3.6), above(12.0)];
     scene.paint(crate::patient::organs::CORD_WHITE, mask(&[CSF]), cord);
 }

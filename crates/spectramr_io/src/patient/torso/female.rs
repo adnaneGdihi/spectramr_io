@@ -97,7 +97,11 @@ pub fn build(
     let zone = lining.map(|v| v + 5.0 * organ);
     scene.paint(JUNCTIONAL, mask(&[MYOMETRIUM]), body(zone));
     scene.paint(ENDOMETRIUM, mask(&[MYOMETRIUM, JUNCTIONAL]), body(lining));
-    scene.paint(JUNCTIONAL, mask(&[CERVIX, MYOMETRIUM]), vec![neck([6.5, 6.5])]);
+    scene.paint(
+        JUNCTIONAL,
+        mask(&[CERVIX, MYOMETRIUM]),
+        vec![neck([6.5, 6.5])],
+    );
     let canal = mask(&[JUNCTIONAL, CERVIX]);
     scene.paint(ENDOMETRIUM, canal, vec![neck([3.2, 3.5])]);
     scene.paint(FLUID, mask(&[ENDOMETRIUM]), vec![neck([0.8, 1.2])]);
@@ -124,7 +128,11 @@ pub fn build(
         let count = 5 + own.below(3);
         let start = own.range(0.0, TAU);
         for i in 0..count {
-            let r = if i == 0 { own.range(3.0, 7.0) } else { own.range(1.6, 3.2) };
+            let r = if i == 0 {
+                own.range(3.0, 7.0)
+            } else {
+                own.range(1.6, 3.2)
+            };
             let (sn, cs) = (start + TAU * i as f64 / count as f64).sin_cos();
             let keep = |a: f64| 0.9 * (a - r - 0.8).max(0.0);
             let across = 0.27 * ovary_axes[0] * own.range(-1.0, 1.0);

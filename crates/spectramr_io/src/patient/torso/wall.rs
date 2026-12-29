@@ -152,10 +152,22 @@ pub fn chest(scene: &mut Scene, b: &Build, breath: &Breath) {
     scene.paint(FAT, air, vec![cavity, solid(heart, [68.0, 47.0, 54.0])]);
     let sac = mask(&[FAT, LUNG]);
     let above_dome = above(low + 55.0);
-    scene.paint(MYOCARDIUM, sac, vec![solid(heart, [62.0, 41.0, 47.0]), above_dome]);
+    scene.paint(
+        MYOCARDIUM,
+        sac,
+        vec![solid(heart, [62.0, 41.0, 47.0]), above_dome],
+    );
     let [x, y, z] = heart;
-    let left = rod([x + 30.0, y - 6.0, z - 18.0], [x + 8.0, y + 12.0, z + 30.0], [14.0, 21.0]);
-    let right = rod([x - 6.0, y - 24.0, z - 24.0], [x - 34.0, y + 4.0, z + 20.0], [13.0, 21.0]);
+    let left = rod(
+        [x + 30.0, y - 6.0, z - 18.0],
+        [x + 8.0, y + 12.0, z + 30.0],
+        [14.0, 21.0],
+    );
+    let right = rod(
+        [x - 6.0, y - 24.0, z - 24.0],
+        [x - 34.0, y + 4.0, z + 20.0],
+        [13.0, 21.0],
+    );
     for room in [left, right] {
         scene.paint(BLOOD, mask(&[MYOCARDIUM]), vec![room]);
     }
