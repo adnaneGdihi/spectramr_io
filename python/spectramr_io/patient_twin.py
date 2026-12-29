@@ -63,6 +63,20 @@ LESION_LABELS = {
     "cuff_tear": ("cuff_tear",),
     "white_matter_disease": ("white_matter_disease",),
     "haemorrhage": (*(name for _, name in STAGES), HAEMOSIDERIN, "oedema"),
+    "renal_cyst": ("renal_cyst",),
+    "renal_cancer": ("renal_cancer",),
+    "hydronephrosis": ("hydronephrosis",),
+    "polycystic_kidneys": ("renal_cyst",),
+    "cirrhosis": ("cirrhotic_liver", "ascites"),
+    "gallstones": ("gallstone",),
+    "pancreatic_cancer": ("pancreatic_cancer", "dilated_duct"),
+    "liver_metastases": ("liver_metastasis",),
+    "haemangioma": ("haemangioma",),
+    "splenomegaly": (),
+    "benign_hyperplasia": ("prostate_hyperplasia",),
+    "fibroid": ("fibroid",),
+    "ovarian_cyst": ("ovarian_cyst",),
+    "endometrial_cancer": ("endometrial_cancer",),
     **DISEASES,
 }
 
@@ -206,7 +220,7 @@ def render_patient(
     """The maps of slice ``slice_index`` of the patient ``spec`` on ``device``.
 
     Slices are 5 mm (brain, abdomen), 3 mm (knee, prostate, shoulder), 4 mm (breast, lumbar spine,
-    neck, fetus) or 8 mm (heart) from the reference slice, in -2 to 2, or as far as a volume with a detail that lies
+    neck, fetus, female pelvis) or 8 mm (heart) from the reference slice, in -2 to 2, or as far as a volume with a detail that lies
     outside them (the record gives its height, such as ``hippocampus_centre_mm``). ``matrix`` and ``fov_mm`` are a number or ``(y, x)``. ``phase`` is
     ``(breath, beat)``: 0 to 1 from end-expiration to end-inspiration, and from end-diastole to
     end-systole. A fatty liver is a ``Slab`` of its water and its fat, which ``scan`` adds.

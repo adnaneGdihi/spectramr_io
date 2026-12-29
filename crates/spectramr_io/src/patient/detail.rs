@@ -6,7 +6,6 @@ use super::draw::{Rec, Record, put};
 use super::{Spec, refuse};
 use crate::core::error::Result;
 
-pub const TRUE_SHAPE: &str = "true_shape";
 pub const SINUSES: &str = "sinuses";
 pub const GYRI: &str = "gyri";
 pub const HIPPOCAMPUS: &str = "hippocampus";
@@ -17,9 +16,10 @@ pub const ATRIA: &str = "atria";
 pub const VALVES: &str = "valves";
 pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
+pub const TRUE_SHAPE: &str = "true_shape";
 
-/// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 13] = [
+/// The name of each structure and an anatomy that has it.
+const DETAILS: [(&str, &str); 15] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -30,15 +30,28 @@ const DETAILS: [(&str, &str); 13] = [
     (VALVES, "heart"),
     (CORONARIES, "heart"),
     (FETAL_ORGANS, "fetus"),
+    (TRUE_SHAPE, "abdomen"),
+    (TRUE_SHAPE, "prostate"),
     (TRUE_SHAPE, "brain"),
     (TRUE_SHAPE, "lumbar_spine"),
     (TRUE_SHAPE, "neck"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
-const HOLDS: [(&str, &str); 3] = [
+const HOLDS: [(&str, &str); 14] = [
     ("dementia", HIPPOCAMPUS),
     ("ligament_tear", LIGAMENTS),
+    ("renal_cyst", TRUE_SHAPE),
+    ("renal_cancer", TRUE_SHAPE),
+    ("hydronephrosis", TRUE_SHAPE),
+    ("polycystic_kidneys", TRUE_SHAPE),
+    ("cirrhosis", TRUE_SHAPE),
+    ("gallstones", TRUE_SHAPE),
+    ("pancreatic_cancer", TRUE_SHAPE),
+    ("liver_metastases", TRUE_SHAPE),
+    ("haemangioma", TRUE_SHAPE),
+    ("splenomegaly", TRUE_SHAPE),
+    ("benign_hyperplasia", TRUE_SHAPE),
     ("epilepsy_sclerosis", HIPPOCAMPUS),
 ];
 
@@ -76,13 +89,11 @@ pub(super) fn note(spec: &Spec, record: &mut Record) {
 /// The structures of `spec`, those of its diseases included.
 pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<String>> {
     for name in &spec.details {
-        let of: Vec<&str> = DETAILS
-            .iter()
-            .filter(|d| d.0 == name)
-            .map(|d| d.1)
-            .collect();
+        let own = DETAILS.iter().filter(|(d, _)| d == name);
+        let of: Vec<&str> = own.map(|d| d.1).collect();
         if of.is_empty() {
-            let known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+            let mut known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+            known.dedup();
             return refuse(format!("unknown detail '{name}'; known {known:?}"));
         }
         if !of.contains(&anatomy) {

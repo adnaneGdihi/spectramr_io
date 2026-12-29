@@ -40,6 +40,7 @@ mod pancreas;
 pub mod parts;
 mod pelvis;
 pub mod prostate;
+mod reach;
 mod relaxation;
 pub mod render;
 pub mod right;
@@ -53,6 +54,7 @@ pub mod states;
 mod stroke;
 mod structure;
 pub mod tissue;
+mod torso;
 mod true_arch;
 mod true_base;
 mod true_brain;
@@ -363,7 +365,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     }
     let grid = Grid::new(req, z / taller);
     Ok(Patient {
-        scene,
+        scene: reach::slice(scene, grid.z),
         table,
         fat_table,
         grid,

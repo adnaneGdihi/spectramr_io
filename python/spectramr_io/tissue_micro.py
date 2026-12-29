@@ -15,6 +15,7 @@ from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
+from spectramr_io import body_perfusion
 from spectramr_io.late_lesions import column
 from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import stack, tissue_mask, with_nuclei
@@ -61,6 +62,7 @@ PERMEABILITY = {
     "deep_grey": (0.0, 0.2, 0.035),
     "cerebellum_brainstem": (0.0, 0.2, 0.035),
     "muscle": (0.01, 0.1, 0.03),
+    **body_perfusion.permeability(body_perfusion.LESIONS),
     **column("uptake"),
 }
 

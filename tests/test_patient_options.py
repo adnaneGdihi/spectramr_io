@@ -13,6 +13,8 @@ SICK = [(a, p) for a, p, s in pt.list_patients() if p != "healthy"]
 SICK = list(dict.fromkeys(SICK))
 
 
+#: Lesions that need not touch the reference slice.
+ANYWHERE = ("gallstones", "haemangioma", "fibroid", "endometrial_cancer")
 #: The slice that shows what the reference slice does not.
 LOWER = {"epilepsy_sclerosis": -4}
 
@@ -21,12 +23,18 @@ LOWER = {"epilepsy_sclerosis": -4}
 def test_severity_acts(anatomy, pathology):
     def of(severity):
         spec = pt.PatientSpec(anatomy, pathology, 6, severity=severity)
-        return render(spec, slice_index=LOWER.get(pathology, 0))
+        if pathology not in ANYWHERE:
+            return (render(spec, slice_index=LOWER.get(pathology, 0)),)
+        n, fov = GRIDS[anatomy]["matrix"], GRIDS[anatomy]["fov_mm"]
+        return render_volume(spec, matrix=n, fov_mm=fov, slices=15, slice_mm=12.0, field_t=3.0)
 
     low, high = of(0.3), of(0.9)
     names = ("t1_ms", "t2_ms", "pd", "labels")
-    assert any(not torch.equal(getattr(low, n), getattr(high, n)) for n in names)
-    assert low.record["severity"] == 0.3
+    assert any(
+        not torch.equal(getattr(a, n), getattr(b, n))
+        for a, b in zip(low, high, strict=True) for n in names
+    )  # fmt: skip
+    assert low[0].record["severity"] == 0.3
 
 
 def test_hours_change_the_acute_t2():
@@ -90,12 +98,10 @@ def test_a_healthy_patient_takes_no_severity():
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
 FAR = {
     "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
-    "lumbar_spine": 60.0, "shoulder": 40.0, "neck": 60.0, "hip": 60.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0, "neck": 60.0, "female_pelvis": 100.0, "hip": 60.0,
 }  # fmt: skip
-
-
-#: These cover a whole organ, joint or hemisphere, up to the ends of a volume.
-WHOLE = {"fatty_liver", "subdural_haematoma", "osteoarthritis"}
+#: These cover a whole organ, joint or hemisphere, or go from the chest to the pelvis.
+WHOLE = ("fatty_liver", "cirrhosis", "hydronephrosis", "subdural_haematoma", "osteoarthritis")
 
 
 @pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] not in WHOLE])

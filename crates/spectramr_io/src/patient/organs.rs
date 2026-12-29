@@ -6,6 +6,7 @@ use super::parts::FETAL_LUNG;
 use super::states::{N_FIRST_STATE, State};
 use super::structure::{N_STRUCTURE, N_STRUCTURE_STATE};
 use super::tissue::*;
+use super::torso::tissues::BILE;
 
 const AT: u8 = (N_FIRST + N_BODY + N_STRUCTURE) as u8;
 pub const FIBROGLANDULAR: u8 = AT;
@@ -135,7 +136,7 @@ pub(super) fn exponent(tissue: u8) -> (f64, Status, &'static str) {
     let n = match tissue {
         VERTEBRAL => 0.1743,
         CORD_WHITE | CORD_GREY | FETAL_WHITE | FETAL_GREY => 0.3477,
-        AMNIOTIC => 0.0,
+        AMNIOTIC | BILE => 0.0,
         FETAL_LUNG => 0.0,
         _ => 0.4203,
     };

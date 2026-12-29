@@ -8,10 +8,10 @@ use std::f64::consts::{PI, TAU};
 /// Constraints a primitive can AND together.
 pub const MAXC: usize = 5;
 /// float64 per constraint: its kind and ten parameters.
-const CON: usize = 11;
+pub(super) const CON: usize = 11;
 /// Where the constraints of a primitive begin: after its tissue, its state, the low and the high 32 bits of the
 /// set of tissues it paints over, and its constraint count.
-const HEAD: usize = 5;
+pub(super) const HEAD: usize = 5;
 /// float64 per primitive.
 pub const ROW: usize = HEAD + MAXC * CON;
 

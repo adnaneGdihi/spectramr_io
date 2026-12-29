@@ -51,6 +51,6 @@ one array of coils (`many_fields.play_factors`), so a scan costs one play. `stif
 | a head of measured moduli, 2.3 mm voxels | white matter 4 to 9 % low; a tumour 0 to 10 % below the truth averaged over the 5 voxels of the inversion, and up to 26 % below the value of its own tissue; the median of all brain tissue 14 % low, for much of the cortex lies beside fluid |
 
 Moduli (`tissue_stiffness`): grey and white matter at 40 to 90 Hz and glioblastoma at 50 Hz (doi:10.1063/5.0277950), spleen (doi:10.1007/s00247-024-06107-z), breast (doi:10.12659/msm.952112). **Liver, muscle,
-kidney, pancreas, stroke, breast cancer, fluid and bone are assumptions**, as is the growth with the square root of the frequency outside the brain. `stiffness={"liver": (2100, 500)}` replaces one.
+kidney, adrenal, pancreas, stroke, breast cancer, the lesions of an abdomen, discs, fluid and bone are assumptions**, as is the growth with the square root of the frequency outside the brain. `stiffness={"liver": (2100, 500)}` replaces one.
 A tissue without a modulus, a brain outside 40 to 90 Hz, a grid too coarse for the wave and an echo time too short for the gradients are refused.
 Not modelled: motion in the slice, compression waves, waves across the slice, slip between tissues, fibres, loss of signal within a cell.

@@ -16,6 +16,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- An abdomen and a pelvis as true volumes: `details=("true_shape",)` for `abdomen` and `prostate`, and the new anatomy `female_pelvis`. Organs begin, end, bend and join, with volumes near published means;
+  ribs, hip bones, ducts and vessels are drawn. Without the detail an abdomen and a prostate keep their bits.
+- New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,
+  `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
+- `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
+- A line of a patient is drawn from the solids that reach it alone: 9 ms instead of 21 for an abdomen of 352 x 352 cells on one CPU core, with the same bits.
 - Scanner effects, all off by default ([docs](docs/scanner-twin.md)): `ScannerCondition(receive_band=, interference=, echo=)` for coloured noise and a shaded readout, tones, mains harmonics
   and spikes, an echo beside the centre of k-space and a random phase per scan or repeat; `ScannerErrors.gradient_scale_error`; `scanner_session` for the field and the gradient
   gain from scan to scan. `scan`, `play`, `play_volume` and `scan_volume` serve them.

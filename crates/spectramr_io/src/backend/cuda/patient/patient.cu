@@ -5,7 +5,7 @@
 #define PT_CON 11
 #define PT_HEAD 5
 #define PT_ROW (PT_HEAD + PT_MAXC * PT_CON)
-#define PT_TISSUES 50
+#define PT_TISSUES 57
 #define PT_COLS 7
 
 // patient/shape.rs::holds_in_space: `d` from the first point of the constraint.

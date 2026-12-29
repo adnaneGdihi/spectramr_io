@@ -67,16 +67,17 @@ fn factors(seed: u64, cv: [f64; 4]) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_S
     let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
     let (body, body_state) = (N_FIRST + N_BODY, N_FIRST_STATE + N_BODY_STATE);
     let (joint, joint_state) = (body + N_STRUCTURE, body_state + N_STRUCTURE_STATE);
-    let (organ, parts) = (joint + N_ORGAN, N_BEFORE_LATE_TISSUE);
+    let (organ, late) = (joint + N_ORGAN, N_BEFORE_LATE_TISSUE);
     // Tissues and states added later draw later, so an earlier anatomy keeps its values.
     for (tissues, states) in [
         (0..N_FIRST, 0..N_FIRST_STATE),
         (N_FIRST..body, N_FIRST_STATE..body_state),
         (body..joint, body_state..joint_state),
         (joint..organ, joint_state..N_BEFORE_VASCULAR),
-        (organ..parts, N_BEFORE_VASCULAR..N_BEFORE_VASCULAR),
-        (parts..parts, N_BEFORE_VASCULAR..N_BEFORE_LATE),
-        (parts..N_TISSUE, N_BEFORE_LATE..N_STATE),
+        (organ..N_BEFORE_TORSO, N_BEFORE_VASCULAR..N_BEFORE_VASCULAR),
+        (0..0, N_BEFORE_VASCULAR..N_STATE_BEFORE_TORSO),
+        (N_BEFORE_TORSO..late, N_STATE_BEFORE_TORSO..N_BEFORE_LATE),
+        (late..N_TISSUE, N_BEFORE_LATE..N_STATE),
     ] {
         f.extend(tissues.map(|_| -> [f64; 4] {
             std::array::from_fn(|q| 1.0 + cv[q] * dr.normal().clamp(-CLIP, CLIP))

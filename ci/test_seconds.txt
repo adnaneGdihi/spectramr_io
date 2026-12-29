@@ -49,6 +49,9 @@
 9 tests/test_patient_organ_lesions.py
 9 tests/test_patient_organs.py
 14 tests/test_patient_sheets.py
+25 tests/test_patient_torso.py
+50 tests/test_patient_torso_changes.py
+45 tests/test_patient_torso_lesions.py
 14 tests/test_patient_true_brain.py
 11 tests/test_patient_true_shapes.py
 21 tests/test_phase_contrast.py
@@ -124,8 +127,10 @@
 10 tests/test_tissue_susceptibility.py
 35 tests/test_turbulence.py
 24 tests/test_twix_reads.py
+65 tests/test_validate_abdomen.py
 35 tests/test_validate_head.py
 110 tests/test_validate_joints.py
+30 tests/test_validate_pelvis.py
 110 tests/test_validate_spine.py
 9 tests/test_validate_trunk.py
 5 tests/test_velocity_field.py
