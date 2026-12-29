@@ -94,3 +94,18 @@ def test_the_field_of_a_true_brain_holds_the_neck_below_it(monkeypatch):
     # Cut at 60 mm, the head would end in air 20 mm under this slice.
     monkeypatch.delitem(patient_susceptibility.DETAIL_REACH_MM, ("brain", "true_shape"))
     assert float((whole - field()).abs().max()) > 10.0
+
+
+@pytest.mark.parametrize("anatomy", [a for d, a in pt.list_details() if d == "true_shape"])
+def test_a_true_shape_goes_as_far_as_its_anatomy(anatomy):
+    def reaches(mm, *details):
+        spec = pt.PatientSpec(anatomy, "healthy", 1, details=details)
+        try:
+            render_volume(spec, matrix=32, fov_mm=300, slices=3, slice_mm=mm, field_t=3.0)
+        except ValueError as refused:
+            assert "reaches" in str(refused)
+            return False
+        return True
+
+    assert reaches(100.0, "true_shape") == (anatomy == "brain" or reaches(100.0))
+    assert reaches(150.0, "true_shape") == reaches(150.0)

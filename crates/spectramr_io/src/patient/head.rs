@@ -114,9 +114,9 @@ pub(super) fn hippocampi(
     bodies
 }
 
-/// How far the slices of `spec` go from the reference one; `plain` without a skull base.
-pub(super) fn reach(spec: &Spec, plain: f64) -> f64 {
-    match wants_air(spec) || detail::has(spec, detail::TRUE_SHAPE) {
+/// How far the slices of `spec` go from the reference one; `plain` without a skull base. Other anatomies share a detail's name.
+pub(super) fn reach(spec: &Spec, anatomy: &str, plain: f64) -> f64 {
+    match anatomy == "brain" && (wants_air(spec) || detail::has(spec, detail::TRUE_SHAPE)) {
         true => REACH,
         false => plain,
     }

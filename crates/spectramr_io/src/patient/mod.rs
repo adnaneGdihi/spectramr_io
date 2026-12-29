@@ -276,7 +276,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let z = render::slice_z(
         req,
         a.slice_mm,
-        head::reach(spec, a.z_limit),
+        head::reach(spec, a.name, a.z_limit),
         detail::far(spec),
     )?;
     let mut record = Record::new();

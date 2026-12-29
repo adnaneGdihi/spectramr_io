@@ -1688,7 +1688,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain, neck, shoulder; 100 for a brain with `sinuses`), 30 mm (knee), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 120 mm (female pelvis), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
