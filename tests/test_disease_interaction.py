@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import combinations
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from _patient import render
 torch = pytest.importorskip("torch")
 
 from spectramr_io import patient_twin as pt
+from spectramr_io.disease_interaction import _PUSHING, named_rank
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.tissue_ops import tissue_mask
 
@@ -114,3 +116,50 @@ def test_cuda_matches_the_cpu():
     assert b.t2_ms.is_cuda and float((a.labels != b.labels.cpu()).float().mean()) < 1e-3
     same = a.labels == b.labels.cpu()
     torch.testing.assert_close(a.t2_ms[same], b.t2_ms.cpu()[same], rtol=1e-4, atol=1e-3)
+
+
+def pairs(anatomy):
+    names = sorted({p for a, p, _ in pt.list_patients() if a == anatomy and p != "healthy"})
+    return [(anatomy, a, b) for a, b in combinations(names, 2)]
+
+
+#: Of these a patient has one.
+MASSES = {"meningioma", "subdural_haematoma", "abscess", "metastases", "tumour", "haemorrhage"}
+
+
+@pytest.mark.parametrize(("anatomy", "a", "b"), [*pairs("brain"), *pairs("lumbar_spine")])
+def test_every_pair_is_drawn_by_the_rule_or_refused_by_name(anatomy, a, b):
+    spec = pt.PatientSpec(anatomy, a, 2, severity=0.8, also=(pt.Disease(b, severity=0.8),))
+    grid: dict[str, Any] = {"matrix": 112, "fov_mm": 160.0, "field_t": 3.0}
+    acting = replace(spec, interaction="combined")
+    lesions = [bool(pt.LESION_LABELS[n]) for n in (a, b)]
+    if anatomy == "lumbar_spine":
+        served = {a, b} == {"disc_degeneration", "disc_herniation"}
+    else:
+        served = all(lesions) and not {a, b} <= MASSES
+    if not served:
+        with pytest.raises(ValueError, match=f"{a}|{b}"):
+            pt.render_patient(acting, **grid)
+        return
+    plain, maps = pt.render_patient(spec, **grid), pt.render_patient(acting, **grid)
+    assert maps.record["overlap_rule"] != plain.record["overlap_rule"]
+    assert torch.isfinite(maps.t2_ms).all()
+    if not {a, b} & set(_PUSHING):
+        assert torch.equal(maps.lesion > 0, plain.lesion > 0)
+
+
+def test_six_diseases_of_one_brain_find_a_place_and_a_name():
+    also = [pt.Disease(n, severity=0.9) for n in ("multiple_sclerosis", "white_matter_disease", "cavernoma", "epilepsy_sclerosis")]
+    spec = pt.PatientSpec("brain", "tumour", 2, severity=0.6, also=(*also, STROKE), interaction="combined",
+                          details=("true_shape", "sinuses", "hippocampus"))  # fmt: skip
+    masks = pt.disease_masks(pt.render_patient(spec, matrix=160, fov_mm=224, field_t=3.0))
+    assert len(masks) == 6 and sum(bool(m.any()) for m in masks.values()) >= 4
+    brain = {p for a, p, _ in pt.list_patients() if a == "brain" and p != "healthy"}
+    assert all(named_rank(label) for p in brain for label in pt.LESION_LABELS[p])
+
+
+def test_a_slab_that_begins_beside_the_discs_is_drawn():
+    spec = pt.PatientSpec("lumbar_spine", "disc_degeneration", 1, severity=1.0, interaction="combined",
+                          also=(pt.Disease("disc_herniation", severity=1.0),))  # fmt: skip
+    stack = render_volume(spec, matrix=160, fov_mm=200, slices=21, slice_mm=5.0, field_t=3.0)
+    assert torch.equal(stack[10].t2_ms, pt.render_patient(spec, matrix=160, fov_mm=200, field_t=3.0).t2_ms)
