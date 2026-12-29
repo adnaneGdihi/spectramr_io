@@ -22,6 +22,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
 - `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
 - A line of a patient is drawn from the solids that reach it alone: 9 ms instead of 21 for an abdomen of 352 x 352 cells on one CPU core, with the same bits.
+- Scanner effects, all off by default ([docs](docs/scanner-twin.md)): `ScannerCondition(receive_band=, interference=, echo=)` for coloured noise and a shaded readout, tones, mains harmonics
+  and spikes, an echo beside the centre of k-space and a random phase per scan or repeat; `ScannerErrors.gradient_scale_error`; `scanner_session` for the field and the gradient
+  gain from scan to scan. `scan`, `play`, `play_volume` and `scan_volume` serve them.
+- `scan` serves `field_drift`, which it refused.
+- `HalbachMagnet(shim=PassiveShim())` and the preset `SHIMMED_HEAD`, `snr_presets` (`snr0` of four scanners) and `sphere_fields` (B1 and loops of a water sphere, whose rim keeps its signal).
+- `PulseqSeq.scaled` and `sequence_periods(full=True)` in the native module.
 - `phosphorus.BODY_3T`: muscle, liver and heart at 3 T, the highest field at which a body is drawn; the field of the maps chooses. At 7 T nothing changes.
 - `patient_b0`, `patient_b0_spread` and `volume_b0` take `b0=`, the direction of the static field, for an open or upright magnet (`field_direction`). The default keeps its bits.
 - `tissue_ops.opened`: the cells of the room that `displace` opens.
@@ -32,7 +38,6 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.
 
 ### Tests
-
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.

@@ -6,6 +6,7 @@ use super::super::pulseq::{
 use super::plane::err;
 use numpy::ndarray::Array2;
 use numpy::{IntoPyArray, PyArray1, PyArray2};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 
@@ -60,6 +61,21 @@ impl PySeq {
             .map_err(err)?;
         let flat = Array2::from_shape_vec((n, 3), g.into_flattened());
         Ok(flat.expect("three values per sample").into_pyarray(py))
+    }
+
+    /// The sequence with the gradients of the x, y and z axis times `gain`.
+    fn scaled(&self, py: Python<'_>, gain: [f64; 3]) -> PyResult<PySeq> {
+        if gain.iter().any(|g| !(g.is_finite() && *g > 0.0)) {
+            return Err(PyValueError::new_err(format!(
+                "a gain of the gradients must be positive, got {gain:?}"
+            )));
+        }
+        py.detach(|| {
+            let seq = self.seq.scaled(gain);
+            let timeline = timeline(&seq)?;
+            Ok(PySeq { seq, timeline })
+        })
+        .map_err(err)
     }
 
     /// One dict per ADC event in play order.
