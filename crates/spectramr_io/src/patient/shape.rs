@@ -8,10 +8,10 @@ use std::f64::consts::{PI, TAU};
 /// Constraints a primitive can AND together.
 pub const MAXC: usize = 5;
 /// float64 per constraint: its kind and ten parameters.
-const CON: usize = 11;
+pub(super) const CON: usize = 11;
 /// Where the constraints of a primitive begin: after its tissue, its state, the low and the high 32 bits of the
 /// set of tissues it paints over, and its constraint count.
-const HEAD: usize = 5;
+pub(super) const HEAD: usize = 5;
 /// float64 per primitive.
 pub const ROW: usize = HEAD + MAXC * CON;
 
@@ -271,24 +271,6 @@ fn holds_in_space(k: &[f64], d: [f64; 3]) -> bool {
     u.abs().powf(k[10]) + v.abs().powf(k[10]) <= 1.0
 }
 
-/// Whether the constraint `k` may hold somewhere at the height `z`; it says so when in doubt.
-fn reaches(k: &[f64; CON], z: f64) -> bool {
-    let within = |low: f64, high: f64| z >= low - 1e-6 && z <= high + 1e-6;
-    let about = |half: f64| within(k[3] - half, k[3] + half);
-    match k[0] as u8 {
-        0 | 4 => about(k[6].abs()),
-        // A negative depth folds outwards.
-        3 | 5 => about(k[6].abs() * (1.0 - k[7]).max(1.0)),
-        6 if k[10] == 0.0 => about(k[4].max(k[5]).max(k[6])),
-        7 => {
-            let r = k[7].max(k[8]);
-            within(k[3].min(k[6]) - r, k[3].max(k[6]) + r)
-        }
-        9 if k[1] == 0.0 && k[2] == 0.0 => k[3] * z <= k[4] + 1e-6,
-        _ => true,
-    }
-}
-
 /// A primitive: where every constraint holds and the tissue there is in `over`, set the tissue
 /// and/or the lesion state.
 #[derive(Clone, Debug)]
@@ -386,19 +368,6 @@ impl Scene {
             over,
             cons,
         });
-    }
-
-    /// The rows that can paint the plane at `z`, in their order; a warp moves points along z, so it keeps all.
-    pub fn at(mut self, z: f64) -> Self {
-        if self.warp.amp == 0.0 {
-            let rows = self.rows.as_chunks::<ROW>().0;
-            let near = |row: &&[f64; ROW]| {
-                let cons = &row[HEAD..HEAD + row[4] as usize * CON];
-                cons.as_chunks::<CON>().0.iter().all(|k| reaches(k, z))
-            };
-            self.rows = rows.iter().filter(near).flatten().copied().collect();
-        }
-        self
     }
 
     /// `(tissue, state)` at `p`.

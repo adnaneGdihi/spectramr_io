@@ -163,7 +163,7 @@ fn place(
             let d: f64 = (0..3).map(|i| (p[i] - q.0[i]).powi(2)).sum();
             d.sqrt() > radius + q.1
         };
-        if !own(p) || !taken.iter().all(far) {
+        if !taken.iter().all(far) || !own(p) {
             continue;
         }
         let inside = (0..AROUND)

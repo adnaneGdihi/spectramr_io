@@ -9,7 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,
   `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
 - `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
-- A patient is drawn from the solids that reach its slice alone, which is faster and changes no bit.
+- A line of a patient is drawn from the solids that reach it alone: 9 ms instead of 21 for an abdomen of 352 x 352 cells on one CPU core, with the same bits.
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.
