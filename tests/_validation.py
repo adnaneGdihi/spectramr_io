@@ -180,8 +180,10 @@ def check_disease(person: Person, pathology: str, stage: str | None) -> None:
         held = m.pd > 0
         for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
             assert torch.isfinite(getattr(m, name)).all(), name
-        assert (m.t1_ms[held] >= m.t2_ms[held]).all() and (m.t2_ms[held] > 0).all()
-        assert (m.pd <= 1.2).all() and (m.adc >= 0).all() and (m.adc < 4e-3).all()
+        assert (m.t2_ms[held] > 0).all(), "a T2 that is not positive"
+        assert (m.t1_ms[held] >= m.t2_ms[held]).all(), "a T2 above its T1"
+        assert (m.pd <= 1.2).all(), "more protons than water"
+        assert (m.adc >= 0).all() and (m.adc < 4e-3).all(), "water diffuses slower than this"
         assert m.simulated and m.record["simulated"] == "SIMULATED"
         own = pt.disease_masks(m).get(pathology, m.lesion > 0)
         assert torch.equal(own, m.lesion > 0), "the labels of the disease are not its lesion"
@@ -191,7 +193,7 @@ def check_disease(person: Person, pathology: str, stage: str | None) -> None:
         )
     whole = not pt.LESION_LABELS.get(pathology)
     assert (lesion == 0) == whole, f"{lesion} cells of lesion"
-    assert changed == (pathology != "healthy")
+    assert changed == (pathology != "healthy"), "the disease leaves the patient as it was"
 
 
 def check_scan(person: Person, pathology: str, stage: str | None) -> None:
