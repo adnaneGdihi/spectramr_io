@@ -54,14 +54,16 @@ B0 = {
     "fetus": (0.0, 0.0, 1.0),
     "female_pelvis": (0.0, 0.0, 1.0),
     "thorax": (0.0, 0.0, 1.0),
+    "hip": (0.0, 1.0, 0.0),
 }
 #: How far the stack reaches on either side of the slice, mm.
 REACH_MM = {
     "brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0, "breast": 160.0,
     "lumbar_spine": 160.0, "neck": 60.0, "shoulder": 60.0, "fetus": 160.0, "female_pelvis": 120.0, "thorax": 160.0,
+    "hip": 60.0,
 }  # fmt: skip
 #: That of a patient with a detail of the scene that goes further.
-DETAIL_REACH_MM = {"sinuses": 100.0}
+DETAIL_REACH_MM = {("brain", "sinuses"): 100.0, ("brain", "true_shape"): 100.0}
 #: Hz per tesla.
 GAMMA = GAMMA_CODATA_HZ_T
 
@@ -317,7 +319,7 @@ def _coarse_shift(
         raise ValueError(f"shim must be 0, 1 or 2, got {shim!r}")
     n = 2 * max(8, round(fov_mm / cell_mm / 2))
     step = fov_mm / n
-    further = [DETAIL_REACH_MM[d] for d in spec.details if d in DETAIL_REACH_MM]
+    further = [mm for (a, d), mm in DETAIL_REACH_MM.items() if a == spec.anatomy and d in spec.details]
     count = 2 * int(max([REACH_MM[spec.anatomy], *further]) / step)
     stack = render_volume(
         spec, matrix=n, fov_mm=fov_mm, slices=count, slice_mm=step, field_t=field_t,

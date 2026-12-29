@@ -19,6 +19,7 @@ GRIDS = {
     "fetus": {"matrix": 128, "fov_mm": 420},
     "female_pelvis": {"matrix": 144, "fov_mm": 420},
     "thorax": {"matrix": 128, "fov_mm": 420},
+    "hip": {"matrix": 512, "fov_mm": 400},
 }
 
 

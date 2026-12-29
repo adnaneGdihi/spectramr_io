@@ -52,6 +52,10 @@ pub const STAGES: [&str; 5] = [
     "late_subacute",
     "chronic",
 ];
+/// The lesion state of the blood of a stage.
+pub(super) fn bleeding(stage: usize) -> u8 {
+    STATE + stage as u8
+}
 /// Volume of the oedema over that of the blood by stage, on the curve of `haemorrhage.OEDEMA` at 0.25, 2, 5, 10 and
 /// 60 days.
 const SWOLLEN: [f64; 5] = [0.3, 1.3, 1.6, 2.1, 0.0];
@@ -76,11 +80,7 @@ pub fn haemorrhage(ctx: &mut Ctx) -> Result<()> {
         );
     }
     let severity = ctx.severity(0.1, 0.9);
-    let drawn = ctx.draws.below(STAGES.len());
-    let stage = match &ctx.spec.stage {
-        Some(name) => STAGES.iter().position(|s| s == name).unwrap_or(drawn),
-        None => drawn,
-    };
+    let stage = ctx.stage(&STAGES);
     let side = ctx.draws.side();
     let phase = ctx.draws.range(0.0, TAU);
     let skull = brain.inner_skull;

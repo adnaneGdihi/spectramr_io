@@ -26,6 +26,7 @@ PLACES = {
     "neck": (18.0, -26.0, 0.0),
     "shoulder": (12.0, -4.0, 0.0),
     "fetus": (0.0, 78.0, 0.0),
+    "hip": (89.0, 0.0, 0.0),
 }
 
 
@@ -35,10 +36,13 @@ def spec(anatomy, **kw):
 
 @pytest.mark.parametrize("anatomy", PLACES)
 def test_a_detail_of_another_anatomy_is_refused_by_name(anatomy):
+    owners: dict[str, list[str]] = {}
     for detail, of in pt.list_details():
-        if (detail, anatomy) in pt.list_details():
+        owners.setdefault(detail, []).append(of)
+    for detail, of in owners.items():
+        if anatomy in of:
             continue
-        with pytest.raises(ValueError, match=f"'{detail}' belongs to anatomy .*'{of}'.*, not"):
+        with pytest.raises(ValueError, match=f"'{detail}' belongs to anatomy .*'{of[-1]}'"):
             render(spec(anatomy, details=(detail,)))
 
 

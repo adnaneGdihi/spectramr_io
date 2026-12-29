@@ -105,7 +105,7 @@ fn lesion(
         let short = (long * d.range(0.45, 0.7)).max(2.0);
         let z = match (k, site) {
             (0, _) => 0.0,
-            (_, Site::Infratentorial) => -5.0 * d.below(3) as f64,
+            (_, Site::Infratentorial) => b.fossa() - 5.0 * d.below(3) as f64,
             _ => 5.0 * d.below(5) as f64 - 10.0,
         };
         let Some((c, angle)) = place(d, scene, b, site, long, short, z) else {

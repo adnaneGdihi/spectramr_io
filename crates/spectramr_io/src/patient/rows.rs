@@ -1,5 +1,6 @@
 //! The anatomies and pathologies the twin can draw, one row each.
 
+use super::late_rows::MORE;
 use super::*;
 
 pub enum Anat {
@@ -10,11 +11,12 @@ pub enum Anat {
     Prostate(prostate::Prostate),
     Breast(breast::Breast),
     Lumbar(lumbar::Lumbar),
-    Neck,
+    Neck(neck::Neck),
     Shoulder(shoulder::Shoulder),
     Fetus,
     Female(torso::female::Female),
     Thorax(thorax::Thorax),
+    Hip(hip::Hip),
 }
 
 /// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
@@ -33,7 +35,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 12] = [
+pub(super) const ANATOMIES: [Anatomy; 13] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -98,7 +100,7 @@ pub(super) const ANATOMIES: [Anatomy; 12] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(Anat::Lumbar(lumbar::build(d, s, r))),
+        build: |d, s, r, _, _, h| Ok(Anat::Lumbar(lumbar::build(d, s, r, h))),
     },
     Anatomy {
         name: "neck",
@@ -107,7 +109,7 @@ pub(super) const ANATOMIES: [Anatomy; 12] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(neck::build(d, s, r)),
+        build: |d, s, r, _, _, h| Ok(neck::build(d, s, r, h.0)),
     },
     Anatomy {
         name: "shoulder",
@@ -137,6 +139,7 @@ pub(super) const ANATOMIES: [Anatomy; 12] = [
         build: |d, s, r, _, p, h| Ok(Anat::Female(torso::female::build(d, s, r, p, h.0))),
     },
     thorax::ANATOMY,
+    super::late_rows::HIP,
 ];
 
 #[derive(Clone, Copy)]
@@ -278,7 +281,7 @@ pub(super) const PATHOLOGIES: [Pathology; 41] = [
         stages: &[],
         max_pixel_mm: 2.5,
         whole_organ: false,
-        apply: lumbar::degeneration,
+        apply: spine_disease::degeneration,
     },
     Pathology {
         name: "disc_herniation",
@@ -286,7 +289,7 @@ pub(super) const PATHOLOGIES: [Pathology; 41] = [
         stages: &[],
         max_pixel_mm: 1.5,
         whole_organ: false,
-        apply: lumbar::herniation,
+        apply: spine_disease::herniation,
     },
     Pathology {
         name: "cuff_tear",
@@ -433,14 +436,16 @@ pub(super) const PATHOLOGIES: [Pathology; 41] = [
     chest_disease::ROWS[6],
 ];
 
+/// Every pathology, those of [`super::late_rows`] last.
+pub(super) fn pathologies() -> impl Iterator<Item = &'static Pathology> {
+    PATHOLOGIES.iter().chain(&MORE)
+}
+
 /// Every valid `(anatomy, pathology, stage)`.
 pub fn list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let mut out = Vec::new();
     for a in &ANATOMIES {
-        for p in PATHOLOGIES
-            .iter()
-            .filter(|p| p.anatomy.is_empty() || p.anatomy == a.name)
-        {
+        for p in pathologies().filter(|p| p.anatomy.is_empty() || p.anatomy == a.name) {
             if p.stages.is_empty() {
                 out.push((a.name, p.name, None));
             }

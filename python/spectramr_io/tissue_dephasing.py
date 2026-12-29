@@ -15,6 +15,7 @@ from typing import Any
 
 from spectramr_io.blood_products import MAGNETIC, R2_PER_PPM, r2_prime_per_s
 from spectramr_io.functional_values import FIELDS_T, Value, value
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
 __all__ = [
@@ -111,6 +112,7 @@ LESIONS = {
     "lung_fibrosis": Lesion("lung", 0.7),
     "pleural_effusion": Lesion("fluid"),
     "pericardial_effusion": Lesion("fluid"),
+    **{name: Lesion(host) for name, host in column("grew_in").items()},
 }
 
 

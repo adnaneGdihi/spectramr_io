@@ -3,8 +3,8 @@
 //! wins: the whole-organ change first, then the order of the pathology table (an assumption).
 
 use super::draw::{Block, Draws};
-use super::rows::{Anatomy, PATHOLOGIES, Pathology};
-use super::{Spec, refuse, rows};
+use super::rows::{Anatomy, Pathology, pathologies};
+use super::{Spec, late, refuse, rows};
 use crate::core::error::Result;
 
 /// A further disease of a [`Spec`], with the options of its own pathology.
@@ -29,7 +29,7 @@ pub(super) struct Part {
 
 impl Part {
     fn new(spec: Spec, row: &'static Pathology, primary: bool) -> Self {
-        let index = PATHOLOGIES.iter().position(|p| p.name == row.name);
+        let index = pathologies().position(|p| p.name == row.name && p.anatomy == row.anatomy);
         Part {
             spec,
             row,
@@ -46,6 +46,18 @@ impl Part {
             false => Draws::further(self.spec.seed, self.index),
         }
     }
+}
+
+/// Refuse two diseases whose lesions could not be told apart: they share the labels of oedema or blood.
+fn apart(parts: &[Part]) -> Result<()> {
+    let of = |names: &[&str]| parts.iter().filter(|p| names.contains(&p.row.name)).count();
+    if of(&late::MASSES) > 0 && of(&late::MASSES) + of(&["tumour", "haemorrhage"]) > 1 {
+        return refuse(format!(
+            "a patient has one of tumour, haemorrhage, {}",
+            late::MASSES.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 /// The diseases of `spec` in the order they are painted.
@@ -72,6 +84,7 @@ pub(super) fn parts(spec: &Spec) -> Result<(&'static Anatomy, Vec<Part>)> {
         }
         parts.push(Part::new(own, row, false));
     }
+    apart(&parts)?;
     parts.sort_by_key(|p| (!p.row.whole_organ, p.index));
     Ok((anatomy, parts))
 }

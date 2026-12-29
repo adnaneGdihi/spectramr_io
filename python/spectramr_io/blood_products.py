@@ -60,6 +60,8 @@ MAGNETIC = {
     "haemorrhage_chronic": Magnetic(0.0, 3.0, 5.0, 1.3, 3.0),
     HAEMOSIDERIN: Magnetic(0.71, 1.1, 0.5, 0.9, 1.0, doi=_ICH),
     "microbleed": Magnetic(0.71, 1.1, 0.5, 0.9, 1.0),
+    "cavernoma": Magnetic(0.4, clumped=0.5),
+    "cavernoma_rim": Magnetic(0.71),
     "calcification": Magnetic(-0.208, 1.0, 0.6, 0.35, 0.8, doi=_CALCIUM),
     "globus_pallidus": Magnetic(0.155, doi=_IRON),
     "putamen": Magnetic(0.129, doi=_IRON),

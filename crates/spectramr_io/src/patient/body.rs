@@ -170,6 +170,15 @@ pub fn outside(c: [f64; 3], a: [f64; 3]) -> Con {
     Con::Out { c, a, rot: 0.0 }
 }
 
+pub fn ball(c: [f64; 3], r: f64) -> Con {
+    solid(c, [r; 3])
+}
+
+/// Not in a ball.
+pub fn beyond(c: [f64; 3], r: f64) -> Con {
+    outside(c, [r; 3])
+}
+
 /// The part anterior to `y`, where gas collects in a patient lying on the back.
 pub fn anterior(y: f64) -> Con {
     Con::Half {

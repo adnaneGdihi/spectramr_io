@@ -1,6 +1,7 @@
 //! A patient's draws and the record of what was drawn. Every draw is a position in the seed's own
 //! stream, in one of three blocks, so the anatomy of a seed does not depend on its pathology.
 
+use super::Ctx;
 use crate::rng::Stream;
 
 #[derive(Clone, Copy)]
@@ -95,4 +96,37 @@ pub fn floats(v: &[f64]) -> Rec {
 
 pub fn get<'a>(r: &'a Record, key: &str) -> Option<&'a Rec> {
     r.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+pub(super) fn yes(v: bool) -> Rec {
+    Rec::S(if v { "yes" } else { "no" }.into())
+}
+
+/// The side of the body where x has the sign of `side`.
+pub(super) fn sided(side: f64) -> Rec {
+    Rec::S(
+        if side > 0.0 {
+            "positive_x"
+        } else {
+            "negative_x"
+        }
+        .into(),
+    )
+}
+
+impl Ctx<'_> {
+    /// The index in `known` of the stage asked for, or a drawn one.
+    pub(super) fn stage(&mut self, known: &[&str]) -> usize {
+        let drawn = self.draws.below(known.len());
+        let asked = self.spec.stage.as_ref();
+        asked
+            .and_then(|s| known.iter().position(|k| k == s))
+            .unwrap_or(drawn)
+    }
+
+    /// Let the lesion take up agent when the patient has been given some, and record it.
+    pub(super) fn take_agent(&mut self) {
+        self.course.agent |= self.spec.contrast_agent;
+        put(self.record, "contrast_agent", yes(self.spec.contrast_agent));
+    }
 }

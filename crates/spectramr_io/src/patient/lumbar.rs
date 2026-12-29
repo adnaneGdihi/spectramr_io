@@ -2,24 +2,26 @@
 //! posterior, y from superior (negative) to inferior and z to the side. The vertebrae follow one
 //! curve; T11 to S2 are drawn.
 
+use super::before::Before;
 use super::body::*;
+use super::detail::{self, TRUE_SHAPE};
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::organs::*;
 use super::shape::{ANY, Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx};
+use super::{Anat, Ctx, Spec, true_spine};
 use crate::core::error::{Error, Result};
 
 /// A place on the curve of the spine: its centre and the angle of the plane of the endplates.
 #[derive(Clone, Copy)]
-struct Place {
-    at: [f64; 2],
-    rot: f64,
+pub(super) struct Place {
+    pub at: [f64; 2],
+    pub rot: f64,
 }
 
 impl Place {
     /// `along` mm towards posterior and `down` mm towards inferior from here.
-    fn step(&self, along: f64, down: f64) -> [f64; 2] {
+    pub fn step(&self, along: f64, down: f64) -> [f64; 2] {
         let (sn, cs) = self.rot.sin_cos();
         [
             self.at[0] + along * cs - down * sn,
@@ -28,7 +30,7 @@ impl Place {
     }
 
     /// The slab of `half` mm above and below.
-    fn slab(&self, half: f64) -> [Con; 2] {
+    pub fn slab(&self, half: f64) -> [Con; 2] {
         let (sn, cs) = self.rot.sin_cos();
         let mid = -sn * self.at[0] + cs * self.at[1];
         [1.0, -1.0].map(|s| Con::Half {
@@ -39,7 +41,7 @@ impl Place {
     }
 
     /// An ellipsoid turned with the endplates, `along` mm posterior and `z` mm beside.
-    fn solid(&self, along: f64, down: f64, z: f64, a: [f64; 3]) -> Con {
+    pub fn solid(&self, along: f64, down: f64, z: f64, a: [f64; 3]) -> Con {
         let [x, y] = self.step(along, down);
         Con::In {
             c: [x, y, z],
@@ -50,27 +52,50 @@ impl Place {
 }
 
 pub struct Disc {
-    place: Place,
-    half: f64,
-    name: &'static str,
+    pub(super) place: Place,
+    pub half: f64,
+    pub name: &'static str,
 }
 
 pub struct Lumbar {
     pub discs: Vec<Disc>,
-    /// Half the depth of a vertebral body, mm.
+    pub(super) bodies: Vec<(&'static str, Place)>,
+    /// Half the depth of a vertebral body, its height and half its width, mm.
     pub depth: f64,
+    pub height: f64,
+    pub width: f64,
+    /// From the middle of a body to that of the sac, and half the depth and the width of the sac.
+    pub back: f64,
+    pub sac: [f64; 2],
+    /// The end of the cord.
+    pub conus: [f64; 2],
 }
 
-const LEVELS: [&str; 9] = ["T11", "T12", "L1", "L2", "L3", "L4", "L5", "S1", "S2"];
+/// What the seed has drawn of the trunk, mm.
+pub(super) struct Sizes {
+    pub size: f64,
+    pub fat: f64,
+    pub body: f64,
+    pub disc: f64,
+    pub sway: f64,
+    pub depth: f64,
+    pub canal: f64,
+    pub conus: f64,
+}
+
+pub(super) const LEVELS: [&str; 9] = ["T11", "T12", "L1", "L2", "L3", "L4", "L5", "S1", "S2"];
 /// Index of L3, at the middle of the slice.
 const MIDDLE: f64 = 4.0;
-/// The discs from the lowest up, in the order in which they wear.
-const LUMBAR: [&str; 5] = ["L5/S1", "L4/L5", "L3/L4", "L2/L3", "L1/L2"];
-const DISCS: [&str; 7] = [
+pub(super) const DISCS: [&str; 7] = [
     "T11/T12", "T12/L1", "L1/L2", "L2/L3", "L3/L4", "L4/L5", "L5/S1",
 ];
 
-pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Lumbar {
+pub(super) fn build(
+    dr: &mut Draws,
+    scene: &mut Scene,
+    record: &mut Record,
+    (spec, before): (&Spec, Before),
+) -> Lumbar {
     let size = dr.range(0.94, 1.06);
     let fat = dr.range(10.0, 24.0);
     let body = dr.range(26.0, 29.0) * size;
@@ -79,7 +104,40 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Lumbar {
     let depth = dr.range(16.0, 18.5) * size;
     let canal = dr.range(7.0, 9.0);
     let conus = dr.range(-8.0, 12.0);
+    let sizes = Sizes {
+        size,
+        fat,
+        body,
+        disc,
+        sway,
+        depth,
+        canal,
+        conus,
+    };
 
+    trunk(scene, &sizes);
+    let l = match detail::has(spec, TRUE_SHAPE) {
+        true => true_spine::build(scene, record, &sizes, &before),
+        false => plain(scene, &sizes, &before),
+    };
+    put(record, "body_size", Rec::F(size));
+    put(record, "subcutaneous_fat_mm", Rec::F(fat));
+    put(record, "vertebra_height_mm", Rec::F(body));
+    put(record, "disc_height_mm", Rec::F(disc));
+    put(record, "canal_depth_mm", Rec::F(2.0 * canal));
+    let [_, end] = l.conus;
+    put(record, "conus_y_mm", Rec::F(end));
+    let mut centres = Record::new();
+    for d in &l.discs {
+        put(&mut centres, d.name, floats(&d.place.at));
+    }
+    put(record, "disc_centres_mm", Rec::M(centres));
+    l
+}
+
+/// Skin, fat, muscle and bowel around the spine.
+fn trunk(scene: &mut Scene, s: &Sizes) {
+    let (size, fat) = (s.size, s.fat);
     // The trunk is an ellipse in the axial plane, without ends.
     let trunk = |d: f64| solid([-30.0, 0.0, 0.0], [110.0 - d, 1e6, 165.0 * size - d]);
     scene.paint(FAT, ANY, vec![trunk(0.0)]);
@@ -107,13 +165,26 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Lumbar {
             vec![solid([4.0, 0.0, z], [24.0, 1e6, 21.0])],
         );
     }
+}
 
+fn plain(scene: &mut Scene, s: &Sizes, before: &Before) -> Lumbar {
+    let &Sizes {
+        size,
+        body,
+        disc,
+        sway,
+        depth,
+        canal,
+        conus,
+        ..
+    } = s;
+    let fat_only = mask(&[FAT]);
     let pitch = body + disc;
     let place = |level: f64| {
         let y = (level - MIDDLE) * pitch;
         let t = y / (3.0 * pitch);
         Place {
-            at: [-12.0 + sway * t * t, y],
+            at: [-12.0 + sway * t * t - before.slip.at(level), y],
             rot: -(2.0 * sway * t / (3.0 * pitch)).atan(),
         }
     };
@@ -205,21 +276,20 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Lumbar {
         }
     }
 
-    put(record, "body_size", Rec::F(size));
-    put(record, "subcutaneous_fat_mm", Rec::F(fat));
-    put(record, "vertebra_height_mm", Rec::F(body));
-    put(record, "disc_height_mm", Rec::F(disc));
-    put(record, "canal_depth_mm", Rec::F(2.0 * canal));
-    put(record, "conus_y_mm", Rec::F(end));
-    let mut centres = Record::new();
-    for d in &discs {
-        put(&mut centres, d.name, floats(&d.place.at));
+    let named = LEVELS.iter().enumerate();
+    Lumbar {
+        discs,
+        bodies: named.map(|(i, n)| (*n, place(i as f64))).collect(),
+        depth,
+        height: body,
+        width: 23.0 * size,
+        back,
+        sac: [canal, 9.0],
+        conus: [back, end],
     }
-    put(record, "disc_centres_mm", Rec::M(centres));
-    Lumbar { discs, depth }
 }
 
-fn spine<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Lumbar> {
+pub(super) fn spine<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Lumbar> {
     match ctx.anat {
         Anat::Lumbar(l) => Ok(l),
         _ => Err(Error::Runtime(format!(
@@ -229,67 +299,14 @@ fn spine<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Lumbar> {
 }
 
 /// The disc called `name`.
-fn disc<'a>(l: &'a Lumbar, name: &str) -> &'a Disc {
-    let found = l.discs.iter().find(|d| d.name == name);
-    found.expect("a lumbar disc is drawn")
-}
-
-/// One to four of the lower discs lose the T2 of their nucleus; they keep their height.
-pub fn degeneration(ctx: &mut Ctx) -> Result<()> {
-    let l = spine(ctx, "disc_degeneration")?;
-    let severity = ctx.severity(0.1, 1.0);
-    let first = ctx.draws.below(2);
-    let count = 1 + (3.0 * severity).round() as usize;
-    let mut order = LUMBAR;
-    order.swap(0, first);
-    let state = if severity < 0.5 {
-        DISC_EARLY
-    } else {
-        DISC_ADVANCED
-    };
-    let mut names = Vec::new();
-    for name in &order[..count] {
-        let d = disc(l, name);
-        let all = d.place.solid(0.0, 0.0, 0.0, [l.depth, d.half, 30.0]);
-        mark(ctx.scene, state, &[NUCLEUS], vec![all]);
-        names.push(Rec::S((*name).into()));
+impl Lumbar {
+    pub(super) fn disc(&self, name: &str) -> &Disc {
+        let found = self.discs.iter().find(|d| d.name == name);
+        found.expect("a lumbar disc is drawn")
     }
-    let grade = if severity < 0.5 {
-        "II to III"
-    } else {
-        "IV to V"
-    };
-    put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "discs", Rec::L(names));
-    put(ctx.record, "pfirrmann_grade", Rec::S(grade.into()));
-    Ok(())
-}
 
-/// Disc tissue that has left L4/L5 or L5/S1 towards the canal, near the middle.
-pub fn herniation(ctx: &mut Ctx) -> Result<()> {
-    let l = spine(ctx, "disc_herniation")?;
-    let severity = ctx.severity(0.1, 1.0);
-    let d = disc(l, LUMBAR[ctx.draws.below(2)]);
-    let (z, down) = (ctx.draws.range(-4.0, 4.0), ctx.draws.range(-1.0, 3.0));
-    // It starts 2 mm inside the ring.
-    let reach = 3.0 + 7.0 * severity;
-    let a = [
-        (reach + 2.0) / 2.0,
-        d.half * (0.7 + 0.5 * severity),
-        6.0 + 4.0 * severity,
-    ];
-    let along = l.depth - 2.0 + a[0];
-    let over = [ANNULUS, FAT, CSF, CORD_WHITE];
-    mark(
-        ctx.scene,
-        HERNIATION,
-        &over,
-        vec![d.place.solid(along, down, z, a)],
-    );
-    let [x, y] = d.place.step(along, down);
-    put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "disc", Rec::S(d.name.into()));
-    put(ctx.record, "protrusion_mm", Rec::F(reach));
-    put(ctx.record, "centre_mm", floats(&[x, y, z]));
-    Ok(())
+    pub(super) fn body(&self, name: &str) -> &Place {
+        let found = self.bodies.iter().find(|b| b.0 == name);
+        &found.expect("a vertebra is drawn").1
+    }
 }

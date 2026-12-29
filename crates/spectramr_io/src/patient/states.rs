@@ -2,6 +2,7 @@
 
 use super::body::{BODY_STATES, N_BODY_STATE};
 use super::chest_disease::{CHEST_STATES, N_CHEST_STATE};
+use super::late::{LATE_STATES, N_LATE_STATE};
 use super::organs::{N_ORGAN_STATE, ORGAN_STATES};
 use super::structure::{N_STRUCTURE_STATE, STRUCTURE_STATES};
 use super::tissue::{CARTILAGE, FLUID, V, WHITE, a, d, s};
@@ -62,7 +63,8 @@ pub(super) const N_BEFORE_VASCULAR: usize =
     N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE + N_ORGAN_STATE;
 pub(super) const N_STATE_BEFORE_TORSO: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
 pub(super) const N_BEFORE_CHEST: usize = N_STATE_BEFORE_TORSO + N_TORSO_STATE;
-pub const N_STATE: usize = N_BEFORE_CHEST + N_CHEST_STATE;
+pub(super) const N_BEFORE_LATE: usize = N_BEFORE_CHEST + N_CHEST_STATE;
+pub const N_STATE: usize = N_BEFORE_LATE + N_LATE_STATE;
 
 const UNIT: V = a(1.0);
 const PIRKL: &str = "Pirkl 2021";
@@ -71,7 +73,7 @@ const SRIV: &str = "Srivastava 2008";
 const HAGI: &str = "Hagiwara 2017";
 
 /// The rows of `super::body`, `super::structure`, `super::organs`, `super::vascular` and `super::chest_disease` follow, so an index never changes.
-pub const STATES: [State; N_STATE] = {
+pub static STATES: [State; N_STATE] = {
     let mut all = [FIRST[0]; N_STATE];
     let mut i = 0;
     while i < N_STATE {
@@ -83,6 +85,8 @@ pub const STATES: [State; N_STATE] = {
             STRUCTURE_STATES[i - N_FIRST_STATE - N_BODY_STATE]
         } else if i < N_BEFORE_VASCULAR {
             ORGAN_STATES[i - N_FIRST_STATE - N_BODY_STATE - N_STRUCTURE_STATE]
+        } else if i >= N_BEFORE_LATE {
+            LATE_STATES[i - N_BEFORE_LATE]
         } else if i >= N_BEFORE_CHEST {
             CHEST_STATES[i - N_BEFORE_CHEST]
         } else if i >= N_STATE_BEFORE_TORSO {

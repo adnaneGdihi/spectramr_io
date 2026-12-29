@@ -19,7 +19,7 @@ pub const FETAL_ORGANS: &str = "fetal_organs";
 pub const TRUE_SHAPE: &str = "true_shape";
 
 /// The name of each structure and an anatomy that has it.
-const DETAILS: [(&str, &str); 12] = [
+const DETAILS: [(&str, &str); 15] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -32,10 +32,13 @@ const DETAILS: [(&str, &str); 12] = [
     (FETAL_ORGANS, "fetus"),
     (TRUE_SHAPE, "abdomen"),
     (TRUE_SHAPE, "prostate"),
+    (TRUE_SHAPE, "brain"),
+    (TRUE_SHAPE, "lumbar_spine"),
+    (TRUE_SHAPE, "neck"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
-const HOLDS: [(&str, &str); 13] = [
+const HOLDS: [(&str, &str); 14] = [
     ("dementia", HIPPOCAMPUS),
     ("ligament_tear", LIGAMENTS),
     ("renal_cyst", TRUE_SHAPE),
@@ -49,13 +52,21 @@ const HOLDS: [(&str, &str); 13] = [
     ("haemangioma", TRUE_SHAPE),
     ("splenomegaly", TRUE_SHAPE),
     ("benign_hyperplasia", TRUE_SHAPE),
+    ("epilepsy_sclerosis", HIPPOCAMPUS),
 ];
 
 /// The block of a patient's draws that holds the shapes of the details.
 pub const DRAWS: u64 = 1 << 24;
 
 /// The structures that a slice within two of the reference one misses.
-const FAR: [&str; 5] = [HIPPOCAMPUS, ATRIA, VALVES, CORONARIES, FETAL_ORGANS];
+const FAR: [&str; 6] = [
+    HIPPOCAMPUS,
+    ATRIA,
+    VALVES,
+    CORONARIES,
+    FETAL_ORGANS,
+    TRUE_SHAPE,
+];
 
 /// Whether `spec` draws a structure outside the usual slices.
 pub(super) fn far(spec: &Spec) -> bool {

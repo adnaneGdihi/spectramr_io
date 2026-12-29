@@ -88,7 +88,6 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         width: (2.0 * radius).min(room - radius),
     };
     ctx.scene.warp = warp;
-    ctx.course.agent = ctx.spec.contrast_agent;
 
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(diameter));
@@ -100,10 +99,6 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         "displacement_reach_mm",
         Rec::F(warp.radius + warp.width),
     );
-    put(
-        ctx.record,
-        "contrast_agent",
-        Rec::S(if ctx.spec.contrast_agent { "yes" } else { "no" }.into()),
-    );
+    ctx.take_agent();
     Ok(())
 }

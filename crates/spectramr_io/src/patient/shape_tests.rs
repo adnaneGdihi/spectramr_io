@@ -131,3 +131,19 @@ fn a_row_holds_every_tissue_of_its_set() {
     assert_eq!(painted_over(&rows[0]), u64::MAX);
     assert_eq!(painted_over(&rows[1]), 1 << last | 1 << 2);
 }
+
+#[test]
+fn tissue_is_carried_to_where_it_is_found_again() {
+    let warp = Warp {
+        centre: [60.0, 10.0, 0.0],
+        radius: 18.0,
+        amp: 6.0,
+        width: 90.0,
+    };
+    for p in [[0.0, 0.0, 0.0], [30.0, -20.0, 5.0], [-40.0, 50.0, 0.0]] {
+        let now = warp.carried(p);
+        let back = warp.source(now);
+        assert!((0..3).all(|i| (back[i] - p[i]).abs() < 1e-9), "{back:?}");
+    }
+    assert!(warp.carried([0.0, 10.0, 0.0])[0] < -0.5);
+}

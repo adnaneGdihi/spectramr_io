@@ -15,6 +15,8 @@ SICK = list(dict.fromkeys(SICK))
 
 #: Lesions that need not touch the reference slice.
 ANYWHERE = ("gallstones", "haemangioma", "fibroid", "endometrial_cancer")
+#: The slice that shows what the reference slice does not.
+LOWER = {"epilepsy_sclerosis": -4}
 
 
 @pytest.mark.parametrize("anatomy,pathology", SICK)
@@ -22,7 +24,7 @@ def test_severity_acts(anatomy, pathology):
     def of(severity):
         spec = pt.PatientSpec(anatomy, pathology, 6, severity=severity)
         if pathology not in ANYWHERE:
-            return (render(spec),)
+            return (render(spec, slice_index=LOWER.get(pathology, 0)),)
         n, fov = GRIDS[anatomy]["matrix"], GRIDS[anatomy]["fov_mm"]
         return render_volume(spec, matrix=n, fov_mm=fov, slices=15, slice_mm=12.0, field_t=3.0)
 
@@ -62,12 +64,16 @@ STAGED = {
     "meniscus_tear": ("horizontal", "vertical"),
     "dementia": ("temporal", "frontal", "posterior"),
     "haemorrhage": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
+    "subdural_haematoma": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
+    "modic_change": ("type_1", "type_2", "type_3"),
 }
+#: The pathologies that take contrast agent.
+AGENT = ("tumour", "meningioma", "abscess", "metastases")
 
 
 @pytest.mark.parametrize("anatomy,pathology", SICK)
 def test_an_option_the_pathology_does_not_read_is_refused(anatomy, pathology):
-    refused = {"contrast_agent": True} if pathology != "tumour" else {}
+    refused = {"contrast_agent": True} if pathology not in AGENT else {}
     if pathology != "stroke":
         refused |= {"hours": 2.0, "territory": "MCA"}
     if pathology not in STAGED:
@@ -92,13 +98,13 @@ def test_a_healthy_patient_takes_no_severity():
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
 FAR = {
     "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
-    "lumbar_spine": 60.0, "shoulder": 40.0, "female_pelvis": 100.0, "thorax": 150.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0, "neck": 60.0, "female_pelvis": 100.0, "thorax": 150.0, "hip": 60.0,
 }  # fmt: skip
-#: A diseased liver and its fluid, and a wide ureter, go from the chest to the pelvis.
-LONG = ("fatty_liver", "cirrhosis", "hydronephrosis")
+#: These cover a whole organ, joint or hemisphere, or go from the chest to the pelvis.
+WHOLE = ("fatty_liver", "cirrhosis", "hydronephrosis", "subdural_haematoma", "osteoarthritis")
 
 
-@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] not in LONG])
+@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] not in WHOLE])
 def test_a_slice_away_from_the_lesion_has_an_empty_mask(anatomy, pathology):
     for seed in range(4):
         spec = pt.PatientSpec(anatomy, pathology, seed, severity=1.0)

@@ -91,6 +91,16 @@ pub enum Con {
         n: [f64; 3],
         d: f64,
     },
+    /// Inside an ellipsoid cut by winding clefts of one width, `2 half` mm, that go up to `depth` mm deep: the lines
+    /// where a sum of waves over the directions from `c` is zero ([`super::cleft`]).
+    Cleft {
+        c: [f64; 3],
+        a: [f64; 3],
+        waves: f64,
+        phase: f64,
+        half: f64,
+        depth: f64,
+    },
 }
 
 /// The quaternion of [`Con::Turned`] for a turn by `angle` rad about `axis`, right-handed.
@@ -195,6 +205,16 @@ impl Con {
                 power,
             } => [8., c[0], c[1], c[2], a[0], a[1], sx, tx, sy, ty, power],
             Con::Plane { n, d } => [9., n[0], n[1], n[2], d, 0., 0., 0., 0., 0., 0.],
+            Con::Cleft {
+                c,
+                a,
+                waves,
+                phase,
+                half,
+                depth,
+            } => [
+                10., c[0], c[1], c[2], a[0], a[1], a[2], waves, phase, half, depth,
+            ],
         }
     }
 }
@@ -207,6 +227,9 @@ fn holds(k: &[f64], p: [f64; 3]) -> bool {
         return k[1] * p[0] + k[2] * p[1] + k[3] * p[2] <= k[4];
     }
     let d = [p[0] - k[1], p[1] - k[2], p[2] - k[3]];
+    if k[0] == 10.0 {
+        return super::cleft::holds(k, d);
+    }
     if k[0] >= 6.0 {
         return holds_in_space(k, d);
     }
@@ -334,6 +357,14 @@ impl Warp {
         [c[0], c[1], c[2], self.radius, self.amp, self.width]
     }
 
+    /// Where the tissue that was at `p` lies now: the inverse of [`Warp::source`], by damped steps.
+    pub(super) fn carried(&self, p: [f64; 3]) -> [f64; 3] {
+        (0..80).fold(p, |now, _| {
+            let from = self.source(now);
+            std::array::from_fn(|i| now[i] + 0.5 * (p[i] - from[i]))
+        })
+    }
+
     /// Where the tissue now at `p` came from.
     fn source(&self, p: [f64; 3]) -> [f64; 3] {
         if self.amp == 0.0 {
@@ -391,6 +422,18 @@ impl Scene {
             over,
             cons,
         });
+    }
+
+    /// Keep what is painted so far of `tissues`, and the inside of the skull, where it is under a [`Warp`]: such a
+    /// row paints the healthy state, and only rows without a state are displaced.
+    pub fn hold(&mut self, tissues: &[u8]) {
+        let bone = mask(&[super::tissue::BONE]);
+        for row in self.rows.as_chunks_mut::<ROW>().0 {
+            let kept = row[0] >= 0.0 && tissues.contains(&(row[0] as u8));
+            if row[1] < 0.0 && (kept || painted_over(row) & bone != 0) {
+                row[1] = 0.0;
+            }
+        }
     }
 
     /// `(tissue, state)` at `p`.

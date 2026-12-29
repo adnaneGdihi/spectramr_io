@@ -10,8 +10,8 @@ pub struct Loss {
     pub horns: [f64; 2],
     pub sulcus: f64,
     pub cortex: f64,
-    /// Volume left of a hippocampus.
-    pub hippocampus: f64,
+    /// Volume left of the hippocampus on the negative and on the positive side of x.
+    pub hippocampus: [f64; 2],
     /// How far the surface of the brain has sunk, mm.
     pub sunk: f64,
 }
@@ -23,7 +23,7 @@ impl Default for Loss {
             horns: [1.0; 2],
             sulcus: 1.0,
             cortex: 1.0,
-            hippocampus: 1.0,
+            hippocampus: [1.0; 2],
             sunk: 0.0,
         }
     }
@@ -32,17 +32,40 @@ impl Default for Loss {
 /// Where the loss is largest; the first is that of a patient who gives none.
 pub const PATTERNS: [&str; 3] = ["temporal", "frontal", "posterior"];
 
+/// Water in the ventricles that does not get out: all of them wide, the brain pressed against the skull with narrow
+/// sulci. At the most the lateral ventricles hold several times their volume, as the 73 ml on one side of
+/// 10.3171/2017.8.jns17547 do. The other rates are assumptions.
+pub(super) fn hydrocephalus(s: f64) -> Loss {
+    Loss {
+        ventricle: 1.3 + 1.2 * s,
+        sulcus: 1.0 - 0.65 * s,
+        cortex: 1.0 - 0.08 * s,
+        sunk: -s,
+        ..Loss::default()
+    }
+}
+
+/// The shrunken hippocampus of an epilepsy, on the side `side`, with a healthy other one.
+pub(super) fn one_sided(s: f64, side: f64) -> Loss {
+    let mut left = [1.0; 2];
+    left[usize::from(side > 0.0)] = 1.0 - 0.6 * s;
+    Loss {
+        hippocampus: left,
+        ..Loss::default()
+    }
+}
+
 pub(super) fn loss(s: f64, pattern: Option<&str>) -> Loss {
     let temporal = Loss {
         ventricle: 1.0 + 0.7 * s,
         horns: [1.0; 2],
         sulcus: 1.0 + 0.5 * s,
         cortex: 1.0 - 0.12 * s,
-        hippocampus: 1.0 - 0.3 * s,
+        hippocampus: [1.0 - 0.3 * s; 2],
         sunk: 1.5 * s,
     };
     let spared = Loss {
-        hippocampus: 1.0 - 0.1 * s,
+        hippocampus: [1.0 - 0.1 * s; 2],
         ..temporal
     };
     match pattern {

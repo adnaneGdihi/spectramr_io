@@ -5,10 +5,10 @@ use super::super::shape::{ANY, Con, frame, turn};
 use super::super::{Phase, Spec, before, diseases, thorax};
 use super::*;
 
-/// A scene of 60 small solids of every kind, spread over 160 mm of z.
+/// A scene of 66 small solids of every kind, spread over 160 mm of z.
 fn crowd() -> Scene {
     let mut scene = Scene::default();
-    for i in 0..60u8 {
+    for i in 0..66u8 {
         let f = f64::from(i);
         let c = [
             30.0 * (1.7 * f).sin(),
@@ -19,7 +19,7 @@ fn crowd() -> Scene {
         let q = turn([1.0, f.sin(), 0.3], 0.4 * f);
         let far = [c[0] + 20.0, c[1], c[2] + 15.0 * (3.1 * f).cos()];
         let fold = |depth| (depth, 8.0, f, 2.0);
-        let con = match i % 10 {
+        let con = match i % 11 {
             0 => Con::In { c, a, rot: f },
             1 => Con::Turned {
                 c,
@@ -33,7 +33,7 @@ fn crowd() -> Scene {
                 radii: [4.0, 9.0],
             },
             3 | 4 => {
-                let (depth, count, phase, sharp) = fold(if i % 20 < 10 { 0.3 } else { -0.2 });
+                let (depth, count, phase, sharp) = fold(if i % 22 < 11 { 0.3 } else { -0.2 });
                 Con::Folded {
                     c,
                     a,
@@ -67,6 +67,14 @@ fn crowd() -> Scene {
                 power: 2.5,
             },
             8 => Con::Out { c, a, rot: 0.2 },
+            9 => Con::Cleft {
+                c,
+                a: [16.0, 14.0, a[2]],
+                waves: 6.0,
+                phase: f,
+                half: 0.8,
+                depth: 7.0,
+            },
             _ => Con::Half {
                 nx: 0.6,
                 ny: 0.8,

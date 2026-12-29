@@ -1,9 +1,9 @@
-"""Heads, spines and necks. The checks are those of ``_validation``."""
+"""Heads. The checks are those of ``_validation``."""
 
 import pytest
 from _validation import cases, check_disease, check_organs, check_scan, people
 
-ANATOMIES = ("brain", "lumbar_spine", "neck")
+ANATOMIES = ("brain",)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

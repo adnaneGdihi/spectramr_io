@@ -3,15 +3,17 @@
 //! centre in the reference slice. Shape and folding ranges are assumptions.
 
 use super::before::Before;
-use super::detail::{self, GYRI};
+use super::detail::{self, GYRI, TRUE_SHAPE};
 use super::draw::{Draws, Record, floats, put};
+use super::late::DURA;
 use super::shape::{ANY, Con, Scene, mask};
 use super::sizes::Sizes;
 use super::tissue::*;
+use super::true_brain::{self, Drawn};
 use super::{Spec, head};
 
 /// Every tissue inside the skull.
-pub const INTRACRANIAL: [u8; 7] = [CSF, CORTEX, DEEP, WHITE, VENTRICLE, CB_GREY, CB_WHITE];
+pub const INTRACRANIAL: [u8; 8] = [CSF, CORTEX, DEEP, WHITE, VENTRICLE, CB_GREY, CB_WHITE, DURA];
 
 /// An in-plane ellipse with a z extent: `(x, y, z, ax, ay, az, rot)`.
 #[derive(Clone, Copy)]
@@ -56,6 +58,20 @@ pub struct Brain {
     pub inner_skull: [f64; 3],
     pub ventricles: Vec<Ell>,
     pub cerebellum: Ell,
+    /// The cerebellum lies below the ventricles, not on the reference slice.
+    pub low: bool,
+    pub hippocampi: Option<[Ell; 2]>,
+}
+
+impl Brain {
+    /// The height, mm, of the slice that shows the cerebellum.
+    pub fn fossa(&self) -> f64 {
+        if self.low {
+            self.cerebellum.c[2] + 5.0
+        } else {
+            0.0
+        }
+    }
 }
 
 pub(super) fn ell(x: f64, y: f64, z: f64, a: [f64; 3], rot_deg: f64) -> Ell {
@@ -68,7 +84,7 @@ pub(super) fn ell(x: f64, y: f64, z: f64, a: [f64; 3], rot_deg: f64) -> Ell {
 
 /// Half the height of the scalp, mm. It gives the inner skull the 1.41 l that the mean of the sexes has inside it
 /// (`demographics.py`, 10.1002/brb3.3619); the length and the width are those of the drawn head.
-const TOP: f64 = 72.1;
+pub(super) const TOP: f64 = 72.1;
 
 /// The widest that the draw, age and disease together make the ventricles: the largest draw at the largest
 /// size a caller may give. Wider ones would reach the cortex.
@@ -91,6 +107,16 @@ pub fn build(
     let depth = dr.range(0.09, 0.13) * loss.sulcus;
     let sulci = (dr.range(18.0, 25.0)).floor();
     let phase = dr.range(0.0, std::f64::consts::TAU);
+    if detail::has(spec, TRUE_SHAPE) {
+        let drawn = Drawn {
+            scale: [sx, sy],
+            vent,
+            inner: g,
+            thickness,
+            phase,
+        };
+        return true_brain::build(scene, record, spec, (&drawn, &loss, sizes));
+    }
     let axes = |d: f64| [(76.0 - d) * sx, (96.0 - d) * sy, TOP - d];
     let (scalp, skull, inner, pial) = (axes(0.0), axes(5.0), axes(11.0), axes(13.0 + loss.sunk));
     let pial = pial.map(|a| a * sizes.brain);
@@ -275,11 +301,11 @@ pub fn build(
         scene.paint(VENTRICLE, over, vec![v.inside()]);
     }
 
-    if head::wants_hippocampi(spec) {
-        head::hippocampi(scene, record, spec, ([sx, sy], vent, loss.hippocampus, g));
-    }
+    let hippocampi = head::wants_hippocampi(spec)
+        .then(|| head::hippocampi(scene, record, spec, ([sx, sy], vent, loss.hippocampus, g)));
     if head::wants_air(spec) {
-        head::skull_base(scene, record, spec.seed, [sx, sy]);
+        head::face(scene, [sx, sy]);
+        head::air(scene, record, spec.seed, [sx, sy]);
     }
 
     put(record, "pial_semi_axes_mm", floats(&pial));
@@ -297,5 +323,7 @@ pub fn build(
         inner_skull: inner,
         ventricles,
         cerebellum,
+        low: false,
+        hippocampi,
     }
 }

@@ -77,6 +77,8 @@ fn span(k: &[f64; CON], z: f64) -> Span {
             let half = k[5] * (1.0 + w * (k[8] + w * k[9]));
             about(k[2], half * half.abs())
         }
+        // The clefts only take away.
+        10 => about(k[2], (1.0 + RIM - up * up) * k[5] * k[5]),
         2 if k[1] == 0.0 => below(k[2], k[3]),
         9 if k[1] == 0.0 => below(k[2], k[4] - k[3] * z),
         _ => ALL,

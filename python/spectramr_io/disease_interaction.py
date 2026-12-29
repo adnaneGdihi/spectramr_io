@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
+from spectramr_io.late_lesions import PUSHING, REPLACING
 
 __all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "multiplied", "named_rank"]
 
@@ -26,11 +27,11 @@ _ROW, _TISSUE, _STATE, _OVER = 60, 0, 1, (2, 3)
 _MARK = 100
 #: The labels of a lesion that replaces the tissue and any other lesion.
 _BLOOD = (*(name for _, name in STAGES), HAEMOSIDERIN)
-SOLID = ("tumour_rim", "tumour_core", *_BLOOD)
+SOLID = ("tumour_rim", "tumour_core", *_BLOOD, *REPLACING)
 #: Diseases that push tissue aside; a patient has one of them.
-_PUSHING = ("tumour", "haemorrhage")
+_PUSHING = ("tumour", "haemorrhage", *PUSHING)
 #: Which lesion names a cell that has several: the later one.
-_NAMED = ("white_matter_disease", "oedema", "ms_lesion", "ms_enhancing", "stroke", *SOLID)
+_NAMED = ("white_matter_disease", "hippocampal_sclerosis", "oedema", "ms_lesion", "ms_enhancing", "stroke", *SOLID)
 
 
 def named_rank(label: str) -> int:
@@ -56,7 +57,8 @@ def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
     tissues = int((table[:, _LESION] == 0).sum())
     codes = np.arange(len(table)) // tissues + _MARK
     table[:, _LABEL] = np.where(codes == _MARK, np.arange(len(table)), codes)
-    healthy = rows[rows[:, _STATE] < 0]
+    # State 0 is a healthy tissue that no mass effect moves.
+    healthy = rows[rows[:, _STATE] <= 0]
     moving = [state for states in groups[1:] for state in states]
     # Tissues that this scene does not paint stand for the lesions that move.
     spare = np.setdiff1d(np.arange(1, tissues), healthy[:, _TISSUE].astype(int))[: len(moving)]

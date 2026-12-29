@@ -2,7 +2,7 @@
 //! fraction of the local thickness, 0.25 to 1) is taken from the articular surface and filled with
 //! fluid; the cartilage around and below it is degenerated (raised T1 and T2).
 
-use super::draw::{Rec, put};
+use super::draw::{Rec, put, yes};
 use super::heart::sector;
 use super::knee::{Knee, disc, hole};
 use super::shape::{Con, Prim, mask};
@@ -16,7 +16,7 @@ const MARGIN: f64 = 3.0;
 const SITES: [(bool, f64); 3] = [(true, 90.0), (false, 90.0), (true, 145.0)];
 
 /// The cartilage between radii `inner` and `outer` of one surface, within an arc of `arc` mm.
-fn band(c: [f64; 2], inner: f64, outer: f64, mid: f64, arc: f64) -> Vec<Con> {
+pub(super) fn band(c: [f64; 2], inner: f64, outer: f64, mid: f64, arc: f64) -> Vec<Con> {
     let [a, b] = sector(c, mid, arc / (2.0 * outer));
     vec![disc(c, outer), hole(c, inner), a, b]
 }
@@ -88,11 +88,7 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         put(&mut row, "depth_fraction", Rec::F(depth));
         put(&mut row, "depth_mm", Rec::F(depth * t));
         put(&mut row, "direction_rad", Rec::F(mid));
-        put(
-            &mut row,
-            "in_slice",
-            Rec::S(if cut { "yes" } else { "no" }.into()),
-        );
+        put(&mut row, "in_slice", yes(cut));
         listed.push(Rec::M(row));
     }
     put(ctx.record, "severity", Rec::F(severity));
