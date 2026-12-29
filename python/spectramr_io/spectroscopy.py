@@ -113,7 +113,7 @@ class Press(Readout):
         half = math.pi / 2 * b1
         return half.sin() ** 5
 
-    def note(self, tissue: str, concentrations: Any) -> dict:
+    def note(self, tissue: str, f0_mhz: float, concentrations: Any) -> dict:
         note = {k: asdict(m) for k, m in self.held(tissue, concentrations).items()}
         return note | broad_note(tissue) if self.macromolecules else note
 
