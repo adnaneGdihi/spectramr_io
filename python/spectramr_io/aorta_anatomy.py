@@ -1,15 +1,16 @@
 """The thoracic aorta from the valve to the diaphragm, the arteries of the lungs, and the whole aorta down to the iliac
 arteries, as nets of vessels in the ``thorax`` of a patient. SIMULATED.
 
-* **Calibres.** Inner diameters in 447 healthy adults by cine imaging, mean +- standard deviation in mm, men and women (Davis 2014,
-  doi:10.1186/1532-429X-16-9, which gives two standard deviations): ring 24.4 +- 2.7 and 21.0 +- 1.8, sinuses 32.4 +- 3.9 and
-  27.6 +- 2.9, sinotubular junction 25.0 +- 3.7 and 21.8 +- 2.7, ascending 26.7 +- 3.9 and 25.5 +- 3.7, proximal descending 20.6 +- 2.8 and
-  18.9 +- 2.0, abdominal 17.6 +- 2.6 and 16.4 +- 2.0. With age they grow per decade: :data:`GROWTH`; the ring does not. The means are taken to hold at
-  45 years, and one draw widens or narrows the whole aorta of a patient (ASSUMPTIONS). Branches of the arch and arteries of the lungs: ASSUMPTIONS.
+* **Calibres.** Mean diameters of the lumen in 191 healthy adults by sex and age, from 4-D flow imaging (Ramaekers 2024,
+  doi:10.1016/j.jocmr.2024.101083): root, ascending, arch, descending and suprarenal, the last taken at the diaphragm, and infrarenal; between the
+  decades they are interpolated. Of 447 adults by cine imaging (Davis 2014, doi:10.1186/1532-429X-16-9): the ring, 24.4 and 21.0 mm, and the
+  sinotubular junction, 0.936 and 0.855 of the ascending aorta. One draw widens or narrows the whole aorta of a patient (ASSUMPTION). Branches of
+  the arch and arteries of the lungs: ASSUMPTIONS.
 * **Flow.** 16 % of the output goes to the brachiocephalic, 7.6 % to the left carotid, 8.7 % to the left subclavian artery and 67 % down
   the descending aorta (six people of 28 years at rest, doi:10.1186/1532-429X-15-S1-P239). The coronary arteries are left out. Of a whole aorta the
   arteries of the abdomen share those 67 % as ``vessel_anatomy.aortic_net`` divides them.
-* **Beat.** :data:`WAVE`: the peak at an eighth of the beat, the end of systole at a third, and a short reversal as the valve closes (ASSUMPTION).
+* **Beat.** :data:`WAVE`: the peak at an eighth of the beat, the end of systole at a third, and a short reversal as the valve closes. ASSUMPTION, as
+  full as makes the mean speeds of the sections those of the 191 adults above.
 * **Course.** That of the drawn thorax (``record["great_vessels"]``), an ASSUMPTION.
 """
 
@@ -30,21 +31,27 @@ from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked
 
 __all__ = [
-    "CALIBRES", "GROWTH", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "cleared_chest", "landmarks_mm", "paint_in_chest",
+    "AGES", "CALIBRES", "JUNCTION", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "cleared_chest", "landmarks_mm", "paint_in_chest",
     "pulmonary_net", "thoracic_net", "whole_aorta_net", "wider",
 ]  # fmt: skip
 
-#: Diameter of the lumen, mean and standard deviation in mm, from the valve on.
+#: Ages in years of the columns of :data:`CALIBRES`: the middles of 18-29, 30-39, 40-49, 50-59 and 60-70.
+AGES = (23.5, 34.5, 44.5, 54.5, 65.0)
+#: Mean diameter of the lumen in mm at :data:`AGES`, from the valve on, and the standard deviation in one group.
 CALIBRES = {
-    "male": {"ring": (24.4, 2.7), "sinuses": (32.4, 3.85), "junction": (25.0, 3.7), "ascending": (26.7, 3.85), "descending": (20.6, 2.8), "abdominal": (17.6, 2.55)},
-    "female": {"ring": (21.0, 1.8), "sinuses": (27.6, 2.9), "junction": (21.8, 2.7), "ascending": (25.5, 3.7), "descending": (18.9, 2.0), "abdominal": (16.4, 2.0)},
+    "male": {
+        "ring": ((24.4,) * 5, 2.7), "sinuses": ((35.2, 36.1, 37.5, 36.1, 37.6), 2.9), "ascending": ((29.2, 30.6, 32.5, 32.4, 34.0), 2.7),
+        "arch": ((25.9, 26.3, 26.7, 27.3, 29.4), 2.9), "descending": ((22.7, 24.3, 24.5, 26.0, 26.9), 2.3),
+        "diaphragm": ((18.7, 20.8, 21.6, 22.9, 23.8), 1.7), "infrarenal": ((15.9, 17.7, 17.6, 18.4, 18.1), 1.5),
+    },
+    "female": {
+        "ring": ((21.0,) * 5, 1.8), "sinuses": ((32.0, 32.3, 31.3, 31.8, 32.0), 2.5), "ascending": ((27.6, 27.8, 29.2, 31.7, 32.2), 2.8),
+        "arch": ((24.8, 25.2, 26.5, 27.0, 28.3), 2.4), "descending": ((21.7, 21.8, 23.3, 24.0, 25.8), 2.4),
+        "diaphragm": ((17.1, 17.7, 19.1, 21.0, 21.1), 1.3), "infrarenal": ((14.6, 14.9, 15.3, 15.1, 16.6), 1.8),
+    },
 }  # fmt: skip
-#: Growth in mm per decade. The paper gives a range over the levels for the upper three; its middle is taken.
-GROWTH = {
-    "male": {"ring": 0.0, "sinuses": 1.45, "junction": 1.45, "ascending": 1.45, "descending": 1.4, "abdominal": 1.4},
-    "female": {"ring": 0.0, "sinuses": 1.1, "junction": 1.1, "ascending": 1.1, "descending": 0.8, "abdominal": 1.1},
-}  # fmt: skip
-_AGE = 45.0
+#: The sinotubular junction over the ascending aorta.
+JUNCTION = {"male": 25.0 / 26.7, "female": 21.8 / 25.5}
 #: Of the flow through the valve, per cent.
 SHARES = {"brachiocephalic": 16.0, "carotid_left": 7.6, "subclavian_left": 8.7, "aorta": 67.0}
 #: Diameters of the branches in mm, mean and standard deviation. ASSUMPTIONS.
@@ -53,8 +60,8 @@ BRANCHES = {"brachiocephalic": (11.8, 1.4), "carotid_left": (7.2, 0.8), "subclav
 LUNGS = {"pulmonary_trunk": (25.0, 2.8), "pulmonary_right": (19.0, 2.0), "pulmonary_left": (18.5, 2.0)}
 LUNG_SHARES = {"pulmonary_right": 54.0, "pulmonary_left": 46.0}
 #: The speed over the beat at 24 equal steps from the R wave on, over that at the peak.
-WAVE = (0.0, 0.18, 0.62, 1.0, 0.95, 0.78, 0.55, 0.30, -0.08, -0.05) + (0.0,) * 14
-#: Output in litres a minute of a body of size 1, and the wall of a vessel that keeps its blood apart from that beside it, mm.
+WAVE = (0.0, 0.35, 0.80, 1.0, 0.98, 0.90, 0.75, 0.50, 0.12, -0.06, -0.03) + (0.0,) * 13
+#: Output in litres a minute of a man (women of the 191 adults: 4.2 to 4.5), and the wall of a vessel that keeps its blood apart from that beside it, mm.
 OUTPUT_L_MIN, WALL_MM = 5.6, 2.0
 
 
@@ -92,18 +99,17 @@ def landmarks_mm(path: Path) -> dict[str, float]:
 def _aorta(points: np.ndarray, sex: str, age: float, seed: Any) -> Path:
     """The axis ``points`` with the calibres of the table; its radius is that of the ascending aorta."""
     z = _draw(seed, "thoracic_aorta")(0.0, 1.0)
-    d = {
-        n: mean + z * sd + (age - _AGE) / 10 * GROWTH[sex][n]
-        for n, (mean, sd) in CALIBRES[sex].items()
-    }
+    d = {n: float(np.interp(age, AGES, mean)) + z * sd for n, (mean, sd) in CALIBRES[sex].items()}
+    d["junction"] = JUNCTION[sex] * d["ascending"]
     plain = Path(points, d["ascending"] / 2)
     s, mark = plain.places_mm, landmarks_mm(plain)
     root = mark["junction"]
     known = {
         0.0: d["ring"], 0.5 * root: d["sinuses"], root: d["junction"], mark["ascending"]: d["ascending"],
-        0.5 * (mark["ascending"] + mark["arch"]): d["ascending"],
-        mark["isthmus"]: 0.5 * (d["ascending"] + d["descending"]) - 0.6, mark["isthmus"] + 25.0: d["descending"],
-        max(s[-1], mark["isthmus"] + 220.0): d["abdominal"],
+        0.5 * (mark["ascending"] + mark["arch"]): d["ascending"], mark["arch"] + 10.0: d["arch"],
+        mark["isthmus"] + 25.0: d["descending"],
+        mark["isthmus"] + 220.0: d["diaphragm"], mark["isthmus"] + 280.0: d["diaphragm"],
+        max(s[-1], mark["isthmus"] + 400.0): d["infrarenal"],
     }  # fmt: skip
     from scipy.interpolate import PchipInterpolator
 

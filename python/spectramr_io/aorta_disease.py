@@ -8,9 +8,10 @@
 * ``abdominal_aneurysm``: a spindle of 30 to 70 mm between the renal and the iliac arteries, with clot on the wall around a lumen of 24 to 38 mm.
 * ``dissection_a``, ``dissection_b``: a flap from the ascending aorta, or from behind the left subclavian artery, down to the diaphragm, with
   a tear at either end. The false lumen takes 45 to 70 % of the section (69 % at abdominal levels in 16 people, from the areas in Liu 2018,
-  doi:10.1038/s41598-018-27249-9). The flap does not move.
-* ``coarctation``: the isthmus narrowed by 25 to 50 % of its diameter; above a severity of 0.5 two collateral arteries pass it.
-* ``valve_stenosis``: an opening of 55 down to 24 % of the ring, some 260 to 110 mm2 in a man. ``bicuspid_valve``: one of 70 to 36 % whose
+  doi:10.1038/s41598-018-27249-9). The flap does not move. :data:`TEARS` sets how the lumens share the flow, chosen so that they come out as in
+  those people: a fast true lumen, and a slow false one with a third of the flow or less that runs back between the beats.
+* ``coarctation``: the isthmus narrowed by 35 to 58 % of its diameter; above a severity of 0.5 two collateral arteries pass it.
+* ``valve_stenosis``: an opening of 45 down to 20 % of the ring, some 210 to 94 mm2 in a man. ``bicuspid_valve``: one of 60 to 30 % whose
   jet runs to the outer wall.
 
 The flow at the free ends keeps its shares: the heart and the organs do not answer to the disease. T1 and T2 of the flap and the clot are ASSUMPTIONS at 3 T.
@@ -37,7 +38,7 @@ from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked, vessel_flow
 
 __all__ = [
-    "DISEASES", "WALL_VALUES", "DiseasedAorta", "aorta_flow", "diseased_aorta", "paint_aorta", "paint_wall", "with_spindle",
+    "DISEASES", "TEARS", "WALL_VALUES", "DiseasedAorta", "aorta_flow", "diseased_aorta", "paint_aorta", "paint_wall", "with_spindle",
 ]  # fmt: skip
 
 #: T1 and T2 in ms, PD and ADC in mm^2/s at 3 T. ASSUMPTIONS.
@@ -46,6 +47,8 @@ WALL_VALUES = {
     "aortic_clot": {"t1_ms": 1150.0, "t2_ms": 60.0, "pd": 0.80, "adc": 1.0e-3, "ppm": 0.0},
     "pulmonary_clot": {"t1_ms": 1150.0, "t2_ms": 60.0, "pd": 0.80, "adc": 1.0e-3, "ppm": 0.0},
 }
+#: ``Flap.tear_loss_mm`` and ``Flap.swing`` of a dissection. ASSUMPTIONS, chosen on the flows of Liu 2018, table 3.
+TEARS = {"tear_loss_mm": 400.0, "swing": 0.5}
 #: Height in the thorax down to which a dissection reaches, mm.
 FLOOR_MM = -110.0
 
@@ -124,7 +127,7 @@ def _dissection(kind: str) -> Callable[[VesselNet, float], DiseasedAorta]:
         # The first tear lies where the flap leaves the wall, so that blood enters before the true lumen is narrow.
         tear = _between(severity, 16.0, 22.0)
         tears = ((start + 0.6 * tear, tear), (end - 9.0, 14.0))
-        flap = Flap("aorta", start, end, share, turn_deg=60.0 if kind == "A" else 40.0, tears=tears)
+        flap = Flap("aorta", start, end, share, turn_deg=60.0 if kind == "A" else 40.0, tears=tears, **TEARS)
         # A dissected aorta is wider than it was.
         way = path.places_mm
         rise = np.clip(np.minimum(way - start, end - way) / 20.0, 0.0, 1.0)
@@ -137,7 +140,7 @@ def _dissection(kind: str) -> Callable[[VesselNet, float], DiseasedAorta]:
 
 
 def _coarctation(net: VesselNet, severity: float) -> DiseasedAorta:
-    path, narrow = net.parts["aorta"], _between(severity, 0.25, 0.50)
+    path, narrow = net.parts["aorta"], _between(severity, 0.35, 0.58)
     place = landmarks_mm(path)["isthmus"]
     jet = Jet("aorta", narrow, centre_mm=place, length_mm=24.0)
     parts, extra = dict(net.parts), []
@@ -173,8 +176,8 @@ DISEASES: dict[str, Callable[[VesselNet, float], DiseasedAorta]] = {
     "dissection_a": _dissection("A"),
     "dissection_b": _dissection("B"),
     "coarctation": _coarctation,
-    "valve_stenosis": _valve((0.55, 0.24), 0.0),
-    "bicuspid_valve": _valve((0.70, 0.36), 0.9),
+    "valve_stenosis": _valve((0.45, 0.20), 0.0),
+    "bicuspid_valve": _valve((0.60, 0.30), 0.9),
 }
 
 

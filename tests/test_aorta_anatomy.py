@@ -33,15 +33,16 @@ def test_the_calibres_are_those_of_the_table(sex):
     net = aa.thoracic_net(record(), sex=sex)
     path, mark = net.parts["aorta"], aa.landmarks_mm(net.parts["aorta"])
     wide = lambda s: 2 * path.radius_mm * float(path.scale_at(s))  # noqa: E731
-    table = {n: mean for n, (mean, _) in aa.CALIBRES[sex].items()}
+    table = {n: float(np.interp(45.0, aa.AGES, mean)) for n, (mean, _) in aa.CALIBRES[sex].items()}
+    table["junction"] = aa.JUNCTION[sex] * table["ascending"]
     assert wide(0.0) == pytest.approx(table["ring"], abs=0.1)
     assert wide(mark["junction"]) == pytest.approx(table["junction"], abs=0.3)
     assert max(wide(s) for s in np.linspace(0, mark["junction"], 50)) == pytest.approx(table["sinuses"], abs=0.3)
     assert wide(mark["ascending"]) == pytest.approx(table["ascending"], abs=0.2)
     assert wide(mark["isthmus"] + 25) == pytest.approx(table["descending"], abs=0.2)
-    old = aa.thoracic_net(record(), sex=sex, age=75.0).parts["aorta"]
-    grown = 2 * (old.radius_mm - path.radius_mm)
-    assert grown == pytest.approx(3 * aa.GROWTH[sex]["ascending"], abs=1e-6)
+    assert wide(mark["isthmus"] + 220) == pytest.approx(table["diaphragm"], abs=0.2)
+    old = aa.thoracic_net(record(), sex=sex, age=65.0).parts["aorta"]
+    assert 2 * old.radius_mm == pytest.approx(aa.CALIBRES[sex]["ascending"][0][-1], abs=1e-6)
 
 
 def test_a_seed_gives_one_aorta():
@@ -100,7 +101,7 @@ def test_the_painted_aorta_carries_the_output_of_the_heart(device):
     net = painted[0].record["vessel_nets"]["thoracic_aorta"]
     beat = aa.aortic_speeds(net, output_l_min=5.0)
     flow = vessel_flow(painted, frames=20, profile="plug", speeds={"thoracic_aorta": beat})
-    assert 60 < beat.systolic_cm_s < 140
+    assert 33 < beat.systolic_cm_s < 74  # 53.6 +- 10.2 in men of 40 to 49 years, test_aorta_published
     # Through a slice below the arch, 60 mm above the reference: up in the ascending and down in the descending aorta.
     layer = flow.cells // painted[0].pd.numel()
     size = stack_grid(painted).size_mm

@@ -75,9 +75,12 @@ def test_a_spindle_has_its_diameter_and_slows_the_blood():
     small, large = (ad.diseased_aorta(net, "ascending_aneurysm", s) for s in (0.0, 1.0))
     for sick, wide in ((small, 40.0), (large, 65.0)):
         path = sick.net.parts["aorta"]
-        assert 2 * path.widest_mm == pytest.approx(wide, abs=0.5)
+        # The bulge makes the axis longer, so its middle lies a little further on.
+        near_it = np.abs(path.places_mm - sick.record["at_mm"]) < 25
+        place = path.places_mm[near_it][path.scale[near_it].argmax()]
+        assert 2 * path.radius_mm * float(path.scale_at(place)) == pytest.approx(wide, abs=0.5)
         cells = lumen(sick.net, SMALL, "cpu")
-        near = (cells.part == 0) & ((cells.along_mm - path.places_mm[path.scale.argmax()]).abs() < 4)
+        near = (cells.part == 0) & ((cells.along_mm - place).abs() < 4)
         area = int(near.sum()) * 2.5**3 / 8.0
         assert 2 * math.sqrt(area / math.pi) == pytest.approx(wide, rel=0.06)
 
@@ -118,8 +121,8 @@ def test_a_flap_parts_the_aorta(disease):
     share = float((side[middle] == 2).double().mean())
     assert share == pytest.approx(sick.record["false_share"], abs=0.12)
     speed = flow.unit.norm(dim=0) * aa.aortic_speeds(net).systolic_cm_s
-    for k in (1, 2):
-        assert 40 < float(speed[middle & (side == k)].median()) < 180
+    true, false = (float(speed[middle & (side == k)].median()) for k in (1, 2))
+    assert 40 < true < 180 and 10 < false < 0.7 * true  # test_aorta_published has the published ones
     first = sick.record["tears_mm"][0][0]
     assert (first < 60) == (disease == "dissection_a")
 

@@ -169,6 +169,11 @@ class VesselNet:
         return next(iter(self.inflow))
 
     @property
+    def swing(self) -> float:
+        """How much the shares of the lumens beside a flap change over the beat, ``Flap.swing``."""
+        return max((f.swing for f in self.flaps), default=0.0)
+
+    @property
     def fillet_mm(self) -> float:
         return self.fillet * min(p.radius_mm for p in self.parts.values())
 
@@ -474,12 +479,15 @@ def solve(
     other = k[next_]
     face = size.prod() / size
     gain = torch.where(there, 2 * k * other / (k + other), 0.0) * (face / size)[:, None, None]
+    free = gain
+    if cells.flap is not None:
+        gain = gain * cells.flap.eased(next_, size)
     piece = _connected(next_)
     source, taken, ends = _sources(net, cells, size, k, piece, name)
     group, of_group = _groups(cells, piece)
     full = math.pi * net.parts[net.reference].radius_mm ** 2 * (1.0 if profile == "plug" else 0.5)
 
-    def through(entering: Any) -> tuple[Any, int]:
+    def through(entering: Any, gain: Any = gain) -> tuple[Any, int]:
         pressure, count = _pressure(gain, next_, entering, group, of_group, name)
         out = gain * (pressure - pressure[next_])  # what leaves through each face
         return out * out.new_tensor([-1.0, 1.0])[None, :, None] / face[:, None, None], count
@@ -503,20 +511,22 @@ def solve(
             torch.where(square > 1e-8, (grown * unit).sum(0) / square.clamp_min(1e-8), 0.0) / 10
         )
     flow = NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
-    if not net.waves:
+    if not net.waves and not net.swing:
         return flow
     from spectramr_io.vessel_waves import groups_of
 
-    if int(piece.unique().numel()) > 1:
+    if net.waves and int(piece.unique().numel()) > 1:
         raise ValueError(f"{name!r}: the waves of a net need all its parts in one piece")
     parts = [
         _sources(net, cells, size, k, piece, name, only=ends_) for _, ends_ in groups_of(net)
     ]
     rest = [through(source)[0] * full / taken for source, *_ in parts[1:]]
+    carried = [{p: v * float(own) / float(taken) for p, v in e.items()} for _, own, e in parts]
+    if net.swing:
+        rest.append(net.swing * (through(source, free)[0] * full / taken - speed))
+        carried.append(dict.fromkeys(ends, 0.0))
     by_wave = torch.stack([speed - sum(rest), *rest])
-    return replace(flow, by_wave=by_wave, ends_by_wave=tuple(
-        {p: v * float(own) / float(taken) for p, v in e.items()} for _, own, e in parts
-    ))  # fmt: skip
+    return replace(flow, by_wave=by_wave, ends_by_wave=tuple(carried))
 
 
 def largest_cell_mm(diameters_mm: Iterable[float]) -> float:

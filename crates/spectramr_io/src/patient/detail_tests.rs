@@ -1,5 +1,6 @@
 //! The optional structures: off is the plain scene, and what each one paints.
 
+use super::chest_disease::N_CHEST_STATE;
 use super::organs::{FIBROGLANDULAR, N_ORGAN, N_ORGAN_STATE, ORGAN_STATES, ORGANS};
 use super::parts::N_PART;
 use super::shape::{Con, Scene, mask};
@@ -34,7 +35,7 @@ fn spec(anatomy: &str, details: &[&str]) -> Spec {
 fn the_new_rows_follow_the_old_ones() {
     assert_eq!(TISSUES[usize::from(LIGAMENT)].name, STRUCTURE[0].name);
     assert_eq!(N_TISSUE, usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART);
-    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE];
+    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE - N_CHEST_STATE];
     assert_eq!(last.name, STRUCTURE_STATES[1].name);
     assert_eq!(LABELS[usize::from(last.label)], "meniscus_tear");
     assert_eq!(LABELS[usize::from(STRUCTURE[0].label)], "ligament");

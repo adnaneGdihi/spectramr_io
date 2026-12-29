@@ -42,16 +42,30 @@ flow = vessel_flow(layers, profile="plug", speeds={"thoracic_aorta": aortic_spee
 `thoracic_net` is the net alone, `whole_aorta_net` goes on to the iliac arteries with the net of the abdomen, and `pulmonary_net` with
 `add_pulmonary_arteries` does the arteries of the lungs. The slab must hold the arch, or it is refused: blood would leave and come back.
 
-* **Calibres** taper (`Path.scale`) from ring and sinuses to the abdominal aorta: means and spreads of 447 adults by sex, with growth per decade
-  (doi:10.1186/1532-429X-16-9). The paper has its means over all ages; that they hold at 45 years, and that one draw scales the whole aorta, are assumptions. So are the calibres of the
-  branches and of the arteries of the lungs.
+* **Calibres** taper (`Path.scale`) from the ring to the infrarenal aorta: means by sex and age of 191 healthy adults (doi:10.1016/j.jocmr.2024.101083); ring and
+  sinotubular junction of 447 adults (doi:10.1186/1532-429X-16-9). That one draw scales the whole aorta, and that the suprarenal calibre holds at the diaphragm, are assumptions. So are the
+  calibres of the branches and of the arteries of the lungs.
 * **Shares**: 16, 7.6 and 8.7 % to the branches of the arch and 67 % down (six people of 28 years, doi:10.1186/1532-429X-15-S1-P239).
-* **Beat**: a peak at an eighth of the beat, the end of systole at a third, a short reversal. The shape is an assumption. Its peak is 94 cm/s in the ascending aorta at 5.6 l/min.
+* **Beat**: a peak at an eighth of the beat, the end of systole at a third, a short reversal. The shape is an assumption. Its peak is 422 ml/s at 5.6 l/min; calibre times speed gives 430 ml/s
+  in the men of the same 191 adults. Women had 310 to 340 ml/s: give them `output_l_min` of 4.2 to 4.5.
 * **Pulse wave** (`PulseWave`, with `rr_ms`): the beat arrives later along the aorta, at 5.4, 7.2 or 9.4 m/s by age (doi:10.1002/jmri.28045). The mean flow is conserved; at one moment two
   sections differ by what the walls between them hold. No reflection, no damping. Not together with moving walls (`Walls`).
-* **Below the arch** no artery leaves the net, so all 67 % reach the diaphragm: up to 1.7 m/s in its narrow last part, more than in most people.
+* **Below the arch** no artery leaves the net, so all 67 % reach the diaphragm.
 * **Helix**: `with_exchange(flow, layers, net, ArchHelix("aorta", 40, 180))` turns the blood in the arch (assumed size).
 * Inside a bend a `plug` flow without inertia is fastest at the inner curve: up to 1.8 times the speed on the axis in the arch. A real one is so only early in systole.
+
+The mean speed of each segment at the peak of the beat, cm/s, beside that of the 191 adults (mean and standard deviation; `tests/test_aorta_published.py` holds each within two):
+
+| | ascending | arch | descending | diaphragm (theirs suprarenal) |
+|---|---|---|---|---|
+| men, 24 years | 64 (64 +- 11) | 59 (57 +- 8) | 82 (86 +- 10) | 105 (94 +- 13) |
+| men, 44 years | 53 (54 +- 10) | 56 (47 +- 9) | 69 (69 +- 8) | 82 (72 +- 9) |
+| men, 65 years | 46 (47 +- 8) | 45 (38 +- 8) | 56 (56 +- 10) | 65 (60 +- 11) |
+| women, 24 years | 57 (56 +- 7) | 51 (52 +- 8) | 72 (81 +- 6) | 97 (87 +- 13) |
+| women, 44 years | 51 (50 +- 9) | 45 (46 +- 10) | 62 (68 +- 10) | 79 (71 +- 10) |
+| women, 65 years | 38 (38 +- 7) | 36 (32 +- 6) | 46 (46 +- 6) | 60 (54 +- 7) |
+
+The sections are right in the mean only: with a flat profile the fastest cell of the ascending aorta has less than the 1.5 m/s that a jet of the valve gives in a scan.
 
 ### A clot in the arteries of the lungs (`pulmonary_embolism`)
 
@@ -87,17 +101,29 @@ flow = aorta_flow(painted, sick, aortic_speeds(sick.net))
 
 | Disease | In the anatomy | In the flow | Peak speed at severity 0 and 1 |
 |---|---|---|---|
-| `ascending_aneurysm` | a spindle of 40 to 65 mm to the front and right | slower | 0.9 m/s before it |
+| `ascending_aneurysm` | a spindle of 40 to 65 mm to the front and right | slower | - |
 | `abdominal_aneurysm` | 30 to 70 mm below the kidneys with clot on the wall; needs `aortic_net` or `whole_aorta_net` | slower | - |
-| `dissection_a`, `dissection_b` | a flap from the ascending aorta or behind the left subclavian artery to the diaphragm, a tear at both ends | both lumens share the flow, as their widths and the tears let them | 0.7 to 1.5 m/s in the lumens, 1.8 m/s at the edges of a tear |
-| `coarctation` | the isthmus narrowed by 25 to 50 %; two collateral arteries above 0.5 | a jet; the collaterals carry a part | 2.0 and 3.9 m/s |
-| `valve_stenosis` | - | a jet in the ascending aorta (`ValveJet`) from 55 to 24 % of the ring | 2.1 and 4.9 m/s |
-| `bicuspid_valve` | - | a jet to the outer wall, 70 to 36 % of the ring | 1.7 and 3.3 m/s |
+| `dissection_a`, `dissection_b` | a flap from the ascending aorta or behind the left subclavian artery to the diaphragm, a tear at both ends | a fast true lumen; a slow false one with a fifth to two fifths of the flow, of which 16 to 29 % runs back | see below |
+| `coarctation` | the isthmus narrowed by 35 to 58 %; two collateral arteries above 0.5 | a jet; the collaterals carry a part | 1.6 and 3.1 m/s |
+| `valve_stenosis` | - | a jet in the ascending aorta (`ValveJet`) from 45 to 20 % of the ring | 2.0 and 4.1 m/s |
+| `bicuspid_valve` | - | a jet to the outer wall, 60 to 30 % of the ring | 1.6 and 2.9 m/s |
 
 No disease loses blood: the net flow is solved for the changed lumen, and a jet adds none to any section. `4 v^2` gives the drop in mmHg.
 A plaque goes into the net by [`vessel_disease`](patient-structure.md#aneurysm-and-plaque-vessel_disease): give it a `Jet`, make room with `cleared_chest(layers, {"thoracic_aorta": net})`,
 and paint both with `paint_diseased_net(layers, "thoracic_aorta", net, plaques={"aorta": Plaque()})`.
 
-Limits: the ranges of severity are assumptions, and the ends of the net keep their shares, so neither heart nor organs answer to a disease. The flow has no inertia: both lumens of a
-dissection run at about the same speed, where 16 people had 91 cm/s in the true and 55 in the false one (doi:10.1038/s41598-018-27249-9), and there is no vortex in an aneurysm. The flap does not move. The
+The lumens of a dissection at 60 % of the flap, 5.6 l/min, severity 0, 0.5 and 1, beside 16 people at the coeliac artery (doi:10.1038/s41598-018-27249-9, table 3):
+
+| | type A | type B | 16 people |
+|---|---|---|---|
+| peak speed, true lumen, cm/s | 96, 85, 76 | 114, 99, 104 | 112 +- 56 |
+| peak speed, false lumen, cm/s | 56, 44, 31 | 61, 44, 33 | 51 +- 12 |
+| false lumen, share of the net flow | 0.27, 0.34, 0.37 | 0.23, 0.29, 0.37 | 0.28 |
+| false lumen, share of its flow that runs back | 0.16, 0.19, 0.24 | 0.28, 0.29, 0.27 | 0.23 +- 0.25 |
+| true lumen, the same | 0.01, 0, 0 | 0, 0, 0 | 0.04 +- 0.13 |
+
+A tear costs the pressure of 400 mm of open lumen (`Flap.tear_loss_mm`), and the shares of the lumens change over the beat (`Flap.swing`). Both numbers are chosen on that table, so it is a fit, not a prediction.
+How cells fall on a tear matters: with cells of 1.6 to 2.5 mm the net share of the false lumen moved by 0.02, and once by 0.08.
+
+Limits: the ranges of severity are assumptions, and the ends of the net keep their shares, so neither heart nor organs answer to a disease. The flow has no inertia, so there is no vortex in an aneurysm. The flap does not move. The
 history of the excitation follows the flow without the jet. Vessels and chambers beside a wide aorta are cut, not pushed away.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -11,8 +12,10 @@ torch = pytest.importorskip("torch")
 
 from _aorta import divergence, through
 from spectramr_io.vessel_flap import Flap, offset_of_share
+from spectramr_io.vessel_flow import Vessel
 from spectramr_io.vessel_net import Grid, VesselNet, solve
 from spectramr_io.vessel_path import Path
+from spectramr_io.vessel_waves import wave_of_groups
 
 GRID = Grid((101, 27, 27), (-13.0, -13.0, -50.0), (1.0, 1.0, 1.0))
 TEARS = ((40.0, 10.0), (100.0, 10.0))
@@ -68,7 +71,8 @@ def test_without_a_tear_the_false_lumen_is_at_rest():
 
 @pytest.mark.parametrize(
     ("kw", "why"),
-    [({"false_share": 1.0}, "false_share"), ({"tears": ((150.0, 5.0),)}, "a tear lies"), ({"to_mm": 5.0}, "from_mm < to_mm")],
+    [({"false_share": 1.0}, "false_share"), ({"tears": ((150.0, 5.0),)}, "a tear lies"), ({"to_mm": 5.0}, "from_mm < to_mm"),
+     ({"tear_loss_mm": -1.0}, "tear_loss_mm"), ({"tears": TEARS, "swing": 0.5}, "tears that cost pressure")],
 )
 def test_a_flap_that_cannot_be_is_refused(kw, why):
     with pytest.raises(ValueError, match=why):
@@ -81,3 +85,24 @@ def test_a_flap_of_no_part_and_one_past_its_end_are_refused():
         VesselNet({"a": path}, flaps=(Flap("b", 1.0, 9.0),))
     with pytest.raises(ValueError, match="mm long"):
         solve(VesselNet({"a": path}, flaps=(Flap("a", 1.0, 90.0),)), GRID, "cpu", profile="plug")
+
+
+def test_a_tear_that_costs_pressure_leaves_the_false_lumen_less():
+    free, dear = (solve(torn(tear_loss_mm=v), GRID, "cpu", profile="plug") for v in (0.0, 300.0))
+    assert by_side(dear, 70.0)[1] < 0.6 * by_side(free, 70.0)[1]
+    assert sum(by_side(dear, 70.0)) == pytest.approx(1.0, abs=1e-8)
+
+
+def test_the_swing_loses_no_blood_and_turns_the_false_lumen_back():
+    flow = solve(torn(tear_loss_mm=300.0, swing=0.5), GRID, "cpu", profile="plug")
+    plain = solve(torn(tear_loss_mm=300.0), GRID, "cpu", profile="plug")
+    torch.testing.assert_close(flow.by_wave.sum(0), plain.speed)
+    a, swing = flow.cells.along_mm, replace(flow, speed=flow.by_wave[-1])
+    assert float(divergence(swing)[(a > 5) & (a < 135)].abs().max()) < 1e-8
+    np.testing.assert_allclose(through(swing, "a", [10, 45, 70, 95, 130]), 0.0, atol=1e-8)
+    waves = wave_of_groups(flow.net, Vessel(100.0, 0.0, (0.0, 0.0, 1.0), "wave", wave=(1.0, 0.0, 0.0, 0.0)), 4)
+    assert waves.shape == (2, 4)
+    np.testing.assert_allclose(waves.mean(1), 25.0)
+    rest = [by_side(replace(flow, speed=v), 70.0) for v in flow.by_wave]
+    true, false = (sum(w[2] * r[k] for w, r in zip(waves, rest, strict=True)) for k in (0, 1))
+    assert false < 0 < true and true + false == pytest.approx(0.0, abs=1e-6)

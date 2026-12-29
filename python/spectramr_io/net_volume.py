@@ -210,7 +210,7 @@ def net_tube(
     if vessel is not None:
         said["systolic_cm_s"] = part_speeds(net, carries, top_speed(vessel))
     waves, by_group, by_part = None, np.zeros((0, 0)), None
-    if net.waves and vessel is not None:
+    if (net.waves or net.swing) and vessel is not None:
         by_group, by_part = wave_of_groups(net, vessel, frames), flow.carried_by_wave()
         said["systolic_cm_s"] = part_peaks(net, by_part, vessel)
         # Of the whole net, so that a slice has the waveforms of the slab.

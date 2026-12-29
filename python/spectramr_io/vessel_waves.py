@@ -50,13 +50,14 @@ def groups_of(net: Any) -> list[tuple[Vessel | None, tuple[str, ...]]]:
 
 def wave_of_groups(net: Any, vessel: Vessel, frames: int, later: float = 0.0) -> np.ndarray:
     """``(group, frame)`` cm/s on the reference axis: ``p_g`` times the mean of the waveform of ``vessel``, ``later`` by a
-    share of the beat."""
+    share of the beat. The last row is that of ``Flap.swing``, if there is one."""
     at = [((i + 0.5) / frames - later) % 1.0 for i in range(frames)]
     whole = np.array([waveform(vessel, s) for s in at])
     mean, groups = whole.mean(), groups_of(net)
     if abs(mean) < 1e-9:
         raise ValueError("a net whose branches have waveforms needs a mean speed other than 0")
     out = np.empty((len(groups), frames))
+    swing = [2.0 * whole - mean] if net.swing else []
     left, share = whole.copy(), 1.0
     for g, (shape, ends) in enumerate(groups[1:], 1):
         own = np.array([waveform(shape or vessel, s) for s in at])
@@ -66,7 +67,7 @@ def wave_of_groups(net: Any, vessel: Vessel, frames: int, later: float = 0.0) ->
         part = sum(net.outflow[n] for n in ends)
         left, share = left - part * out[g], share - part
     out[0] = left / share
-    return out
+    return np.vstack([out, *swing])
 
 
 def one_wave(n: int, waves_cm_s: np.ndarray, device: Any) -> RowWaves:

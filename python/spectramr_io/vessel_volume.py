@@ -371,7 +371,7 @@ def vessel_flow(
 
 def _turn(table: Mapping[str, Vessel], names: Any, nets: Mapping[str, Any], frames: int) -> bool:
     """Whether some blood may run back: in a vessel that does, and in a net whose branches or places have waveforms of their own."""
-    if any(n in nets and (nets[n].waves or nets[n].pulse) for n in names):
+    if any(n in nets and (nets[n].waves or nets[n].pulse or nets[n].swing) for n in names):
         return True
     return any(waveform(table[n], (i + 0.5) / frames) < 0 for n in names for i in range(frames))
 

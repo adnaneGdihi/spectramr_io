@@ -4,6 +4,10 @@ The flap is a sheet across the vessel at the distance ``h(s)`` from its axis tow
 the wall where it begins and ends, reaches its place within ``ramp_radii`` radii, and may turn about the axis on its way. Blood
 passes it only through ``tears``. ``vessel_net`` leaves the cells of the sheet out of the lumen and lets no flow through a face between its sides,
 so both lumens share the flow as their resistances and the tears make them. The sheet does not move with the beat.
+
+With ``u`` the flow whose tears cost pressure and ``u_0`` that whose tears cost none, both with the same ends, ``w = swing (u_0 - u)`` carries
+nothing through a whole section. The blood moves as ``u p(t) + w (p(t) - mean p)``: at systole the wide lumen takes more than its mean share, and between
+the beats blood runs back in it and on in the other one (``vessel_waves``).
 """
 
 from __future__ import annotations
@@ -21,7 +25,9 @@ __all__ = ["Flap", "Sides", "across_axes", "offset_of_share", "sides"]
 class Flap:
     """``part`` is parted between the places ``from_mm`` and ``to_mm`` along it, with ``false_share`` of the section in the false lumen. That
     lies at ``angle_deg`` about the axis from the outer curve of the vessel, and ``turn_deg`` further where the flap ends. ``tears``
-    are ``(place, length)`` in mm along the part, as wide as they are long; none: a false lumen without flow."""
+    are ``(place, length)`` in mm along the part, as wide as they are long; none: a false lumen without flow. ``tear_loss_mm`` is the
+    length of open lumen that costs as much pressure as a passage through a tear: the loss of its jet, which a flow without inertia lacks. ``swing``, 0 to 1, is how much the shares
+    of the two lumens change over the beat; it needs a ``tear_loss_mm``."""
 
     part: str
     from_mm: float
@@ -32,6 +38,8 @@ class Flap:
     thickness_mm: float = 2.0
     tears: tuple[tuple[float, float], ...] = ()
     ramp_radii: float = 1.5
+    tear_loss_mm: float = 0.0
+    swing: float = 0.0
 
     def __post_init__(self) -> None:
         if not 0 <= self.from_mm < self.to_mm:
@@ -40,6 +48,10 @@ class Flap:
             raise ValueError(f"Flap: false_share must be in [0.1, 0.9], got {self.false_share}")
         if not self.thickness_mm > 0 or not self.ramp_radii > 0:
             raise ValueError("Flap: thickness_mm and ramp_radii must be positive")
+        if not 0 <= self.tear_loss_mm < math.inf:
+            raise ValueError(f"Flap: tear_loss_mm must be 0 or more, got {self.tear_loss_mm}")
+        if not 0 <= self.swing <= 1 or (self.swing and not (self.tear_loss_mm and self.tears)):
+            raise ValueError(f"Flap: swing in [0, 1] with tears that cost pressure, got {self}")
         for place, length in self.tears:
             if not self.from_mm < place < self.to_mm or not length > 0:
                 raise ValueError(
@@ -50,20 +62,26 @@ class Flap:
 @dataclass(frozen=True, eq=False)
 class Sides:
     """Of ``n`` cells: ``side`` 0 where there is no flap, 1 in the true and 2 in the false lumen, ``far_mm`` the distance from the
-    sheet, ``sheet`` the cells in it and ``open`` those in a tear."""
+    sheet, ``sheet`` the cells in it, ``open`` those in a tear and ``loss_mm`` the ``Flap.tear_loss_mm`` of each."""
 
     side: Any
     far_mm: Any
     sheet: Any
     open: Any
+    loss_mm: Any
 
     def of(self, index: Any) -> Sides:
-        return Sides(*(v[index] for v in (self.side, self.far_mm, self.sheet, self.open)))
+        return Sides(*(v[index] for v in (self.side, self.far_mm, self.sheet, self.open, self.loss_mm)))
 
     def apart(self, next_: Any) -> Any:
         """The faces ``(3, 2, n)`` that the sheet closes."""
         a, b = self.side, self.side[next_]
         return (a * b == 2) & ~(self.open & self.open[next_])
+
+    def eased(self, next_: Any, size: Any) -> Any:
+        """The factor ``(3, 2, n)`` on the conductance between cells of ``size`` ``(3,)`` mm: below 1 where one side meets the other."""
+        step = size[:, None, None]
+        return (step / (step + self.loss_mm)).masked_fill(self.side * self.side[next_] != 2, 1.0)
 
     def slowed(self, k: Any, radius: Any) -> Any:
         """The conductance ``k`` of a round section with a wall at the sheet too."""
@@ -100,7 +118,7 @@ def sides(net: Any, points: Any, part: Any, along_mm: Any) -> Sides:
     import torch
 
     none = torch.zeros_like(part)
-    out = Sides(none, torch.full_like(along_mm, math.inf), none > 0, none > 0)
+    out = Sides(none, torch.full_like(along_mm, math.inf), none > 0, none > 0, torch.zeros_like(along_mm))
     for flap in net.flaps:
         path = net.parts[flap.part]
         long = flap.to_mm - flap.from_mm
@@ -133,5 +151,6 @@ def sides(net: Any, points: Any, part: Any, along_mm: Any) -> Sides:
         out = replace(
             out, side=out.side.index_put((own,), side), far_mm=out.far_mm.index_put((own,), far),
             sheet=out.sheet.index_put((own,), sheet), open=out.open.index_put((own,), torn),
+            loss_mm=out.loss_mm.index_put((own,), torch.full_like(g, flap.tear_loss_mm)),
         )  # fmt: skip
     return out
