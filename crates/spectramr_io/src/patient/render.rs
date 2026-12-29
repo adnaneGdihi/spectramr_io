@@ -3,6 +3,7 @@
 //! `(j + 0.5) d/os - (N/2 + 0.5) d`.
 
 use super::Request;
+use super::reach::Lines;
 use super::shape::Scene;
 use super::tissue::N_TISSUE;
 use super::values::COLS;
@@ -87,8 +88,14 @@ pub fn render(
             labels.len()
         )));
     }
+    let mut lines = Lines::new(scene, grid.z);
+    let mut line = scene;
     for (i, label) in labels.iter_mut().enumerate() {
-        let (tissue, state) = scene.eval(grid.centre(i / grid.cells.1, i % grid.cells.1));
+        let (at, across) = (i / grid.cells.1, i % grid.cells.1);
+        if across == 0 {
+            line = lines.at(grid.centre(at, 0)[1]);
+        }
+        let (tissue, state) = line.eval(grid.centre(at, across));
         let row = &table[(usize::from(state) * N_TISSUE + usize::from(tissue)) * COLS..][..COLS];
         for (plane, col) in [0, 1, 2, 3, 4, 6].into_iter().enumerate() {
             maps[plane * n + i] = row[col];

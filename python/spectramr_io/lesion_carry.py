@@ -67,6 +67,7 @@ REST_POINTS: dict[str, Callable] = {
     "abdomen": _rigid("liver_centre_mm"),
     "brain": _still,
     "breast": _still,
+    "female_pelvis": _still,
     "fetus": _rigid("uterus_centre_mm"),
     "heart": _ventricle,
     "lumbar_spine": _still,

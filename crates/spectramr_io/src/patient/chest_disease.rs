@@ -23,7 +23,7 @@ const EMBOLUS: u8 = STATE + 5;
 const PERICARDIAL: u8 = STATE + 6;
 pub(super) const N_CHEST_STATE: usize = 7;
 /// The label of the first of them.
-const LABEL: u8 = 69;
+const LABEL: u8 = N_LABEL_BEFORE_CHEST as u8;
 
 const fn state(name: &'static str, label: u8, host: Option<u8>, v: [f64; 4]) -> State {
     State {

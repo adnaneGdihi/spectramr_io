@@ -83,6 +83,27 @@ PEOPLE = (
         "prostate": Organ(("prostate_peripheral", "prostate_transition"), (15, 90)),
         "bladder": Organ(("urine",), (40, 500), side=(0, 0, 1)),
     }),
+    Person("abdomen", 440, 156, {
+        "liver": Organ(("liver",), (1100, 2000), side=(-1, 0, 1)),
+        "spleen": Organ(("spleen",), (90, 260), side=(1, 1, 1)),
+        "kidneys": Organ(("renal_cortex", "renal_medulla"), (190, 380), pieces=2, side=(0, 1, 0)),
+        "pancreas": Organ(("pancreas",), (45, 120)),
+        "gallbladder and duct": Organ(("bile",), (12, 60), side=(-1, -1, 0)),
+        "lungs": Organ(("lung",), (1200, 3500), pieces=2, side=(0, 0, 1)),
+        "vertebrae": Organ(("vertebral_marrow",), (150, 350), pieces=11, side=(0, 1, 0)),
+    }, details=("true_shape",), slices=79, matrix=200),
+    Person("prostate", 440, 156, {
+        "prostate": Organ(("prostate_peripheral", "prostate_transition"), (15, 60)),
+        "bladder": Organ(("urine",), (60, 400), side=(0, -1, 1)),
+        "seminal vesicles": Organ(("seminal_vesicle",), (4, 16), pieces=2, side=(0, 1, 1)),
+        "hip bones and femora": Organ(("bone", "marrow"), (600, 1700), pieces=6),
+        "cartilage": Organ(("cartilage",), (15, 60), pieces=3),
+    }, details=("true_shape",), slices=79, matrix=176, bodies=1),
+    Person("female_pelvis", 440, 116, {
+        "uterus": Organ(("myometrium", "junctional_zone", "endometrium", "cervix"), (30, 120)),
+        "ovaries": Organ(("ovary",), (5, 24), pieces=2),
+        "bladder": Organ(("urine",), (30, 300), side=(0, -1, -1)),
+    }, slices=59, matrix=176),
     Person("breast", 420, 150, {"glands": Organ(("fibroglandular",), (40, 600), pieces=2, side=(0, -1, 0))}),
     Person("lumbar_spine", 340, 24, {
         "discs": Organ(("nucleus_pulposus", "annulus_fibrosus"), (50, 160), pieces=7),

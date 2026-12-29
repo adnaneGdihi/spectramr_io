@@ -13,6 +13,7 @@ pub enum Anat {
     Neck,
     Shoulder(shoulder::Shoulder),
     Fetus,
+    Female(torso::female::Female),
     Thorax(thorax::Thorax),
 }
 
@@ -32,7 +33,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 11] = [
+pub(super) const ANATOMIES: [Anatomy; 12] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -70,7 +71,7 @@ pub(super) const ANATOMIES: [Anatomy; 11] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, p, h.0))),
+        build: |d, s, r, _, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, p, h))),
     },
     Anatomy {
         name: "prostate",
@@ -79,7 +80,7 @@ pub(super) const ANATOMIES: [Anatomy; 11] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, h| Ok(Anat::Prostate(prostate::build(d, s, r, p, h.0)?)),
+        build: |d, s, r, _, p, h| Ok(Anat::Prostate(prostate::build(d, s, r, p, h)?)),
     },
     Anatomy {
         name: "breast",
@@ -126,6 +127,15 @@ pub(super) const ANATOMIES: [Anatomy; 11] = [
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),
     },
+    Anatomy {
+        name: "female_pelvis",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 120.0,
+        adc_known: true,
+        moves: (true, false),
+        build: |d, s, r, _, p, h| Ok(Anat::Female(torso::female::build(d, s, r, p, h.0))),
+    },
     thorax::ANATOMY,
 ];
 
@@ -141,7 +151,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 27] = [
+pub(super) const PATHOLOGIES: [Pathology; 41] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -301,6 +311,118 @@ pub(super) const PATHOLOGIES: [Pathology; 27] = [
         max_pixel_mm: f64::INFINITY,
         whole_organ: false,
         apply: vascular::haemorrhage,
+    },
+    Pathology {
+        name: "renal_cyst",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::cyst,
+    },
+    Pathology {
+        name: "renal_cancer",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::renal_cancer,
+    },
+    Pathology {
+        name: "hydronephrosis",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::hydronephrosis,
+    },
+    Pathology {
+        name: "polycystic_kidneys",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::polycystic,
+    },
+    Pathology {
+        name: "cirrhosis",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::cirrhosis,
+    },
+    Pathology {
+        name: "gallstones",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::gallstones,
+    },
+    Pathology {
+        name: "pancreatic_cancer",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::pancreatic_cancer,
+    },
+    Pathology {
+        name: "liver_metastases",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::metastases,
+    },
+    Pathology {
+        name: "haemangioma",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::haemangioma,
+    },
+    Pathology {
+        name: "splenomegaly",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::splenomegaly,
+    },
+    Pathology {
+        name: "benign_hyperplasia",
+        anatomy: "prostate",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: true,
+        apply: torso::hyperplasia,
+    },
+    Pathology {
+        name: "fibroid",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::fibroid,
+    },
+    Pathology {
+        name: "ovarian_cyst",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::ovarian_cyst,
+    },
+    Pathology {
+        name: "endometrial_cancer",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::endometrial_cancer,
     },
     chest_disease::ROWS[0],
     chest_disease::ROWS[1],
