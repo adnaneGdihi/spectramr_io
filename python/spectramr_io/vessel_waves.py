@@ -22,7 +22,7 @@ import numpy as np
 from spectramr_io.dispatch import exact_products
 from spectramr_io.vessel_flow import Vessel, waveform
 
-__all__ = ["RowWaves", "groups_of", "part_peaks", "rows", "split", "wave_of_groups"]
+__all__ = ["RowWaves", "groups_of", "one_wave", "part_peaks", "rows", "split", "wave_of_groups"]
 
 #: Steps in which the share of a group is told apart, and phases at which the peak of a branch is looked for.
 _STEPS, _FINE = 16, 500
@@ -30,10 +30,12 @@ _STEPS, _FINE = 16, 500
 
 @dataclass(frozen=True, eq=False)
 class RowWaves:
-    """``row`` int64 ``(n,)`` the waveform of each cell, a row of ``waves_cm_s`` ``(row, frame)``."""
+    """``row`` int64 ``(n,)`` the waveform of each cell, a row of ``waves_cm_s`` ``(row, frame)``, which is ``level``
+    ``(row, group)`` times the waveforms of the groups."""
 
     row: Any
     waves_cm_s: np.ndarray
+    level: np.ndarray
 
 
 def groups_of(net: Any) -> list[tuple[Vessel | None, tuple[str, ...]]]:
@@ -46,9 +48,10 @@ def groups_of(net: Any) -> list[tuple[Vessel | None, tuple[str, ...]]]:
     return out
 
 
-def wave_of_groups(net: Any, vessel: Vessel, frames: int) -> np.ndarray:
-    """``(group, frame)`` cm/s on the reference axis: ``p_g`` times the mean of the waveform of ``vessel``."""
-    at = [(i + 0.5) / frames for i in range(frames)]
+def wave_of_groups(net: Any, vessel: Vessel, frames: int, later: float = 0.0) -> np.ndarray:
+    """``(group, frame)`` cm/s on the reference axis: ``p_g`` times the mean of the waveform of ``vessel``, ``later`` by a
+    share of the beat."""
+    at = [((i + 0.5) / frames - later) % 1.0 for i in range(frames)]
     whole = np.array([waveform(vessel, s) for s in at])
     mean, groups = whole.mean(), groups_of(net)
     if abs(mean) < 1e-9:
@@ -64,6 +67,13 @@ def wave_of_groups(net: Any, vessel: Vessel, frames: int) -> np.ndarray:
         left, share = left - part * out[g], share - part
     out[0] = left / share
     return out
+
+
+def one_wave(n: int, waves_cm_s: np.ndarray, device: Any) -> RowWaves:
+    """``n`` cells that all have the one waveform ``(1, frame)``."""
+    import torch
+
+    return RowWaves(torch.zeros(n, dtype=torch.int64, device=device), waves_cm_s, np.ones((1, 1)))
 
 
 def rows(unit: Any, by_wave: Any, waves_cm_s: np.ndarray) -> tuple[RowWaves, dict]:
@@ -93,8 +103,9 @@ def rows(unit: Any, by_wave: Any, waves_cm_s: np.ndarray) -> tuple[RowWaves, dic
         with exact_products(p):
             missed = torch.tensordot(p, by_wave, 1) - unit * (p @ level)[row]
         worst = max(worst, float(missed.square().sum().sqrt() / whole))
-    own = level.T.cpu().numpy() @ waves_cm_s
-    return RowWaves(row, own), {"waveforms": len(own), "rms_left_out": worst}
+    each = level.T.cpu().numpy()
+    own = each @ waves_cm_s
+    return RowWaves(row, own, each), {"waveforms": len(own), "rms_left_out": worst}
 
 
 def part_peaks(

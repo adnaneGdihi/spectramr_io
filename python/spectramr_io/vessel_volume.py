@@ -62,7 +62,15 @@ from spectramr_io.vessel_wall import Walls, with_walls
 from spectramr_io.vessel_waves import split
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
-__all__ = ["THROUGH", "Path", "add_cerebral_paths", "as_blood", "paint_vessels", "slice_flow", "vessel_flow"]
+__all__ = [
+    "THROUGH",
+    "Path",
+    "add_cerebral_paths",
+    "as_blood",
+    "paint_vessels",
+    "slice_flow",
+    "vessel_flow",
+]
 
 #: Cells per diameter below which a painted vessel loses too much of its flow in a bend.
 _CELLS = 2.0
@@ -344,7 +352,7 @@ def vessel_flow(
     record = {
         "status": "assumption", "profile": profile,
         "vessels": {n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in tubes},
-        "paths": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in paths.items()},
+        "paths": {n: p.record() for n, p in paths.items()},
         "at_rest": sorted(set(drawn) - set(tubes)), "stack": stack_identity(layers),
     }  # fmt: skip
     record |= turning(table, tubes) | ejected
@@ -370,8 +378,8 @@ def vessel_flow(
 
 
 def _turn(table: Mapping[str, Vessel], names: Any, nets: Mapping[str, Any], frames: int) -> bool:
-    """Whether some blood may run back: in a vessel that does, and at the forks of a net whose branches have waveforms."""
-    if any(n in nets and nets[n].waves for n in names):
+    """Whether some blood may run back: in a vessel that does, and in a net whose branches or places have waveforms of their own."""
+    if any(n in nets and (nets[n].waves or nets[n].pulse) for n in names):
         return True
     return any(waveform(table[n], (i + 0.5) / frames) < 0 for n in names for i in range(frames))
 

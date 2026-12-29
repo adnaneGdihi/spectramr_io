@@ -182,8 +182,13 @@ def net_tube(
     give the waveform of the net, from which its branches take theirs (``VesselNet.waves``)."""
     import torch
 
-    from spectramr_io.vessel_waves import part_peaks, rows, wave_of_groups
+    from spectramr_io.pulse_wave import delayed, ways_mm
+    from spectramr_io.vessel_waves import one_wave, part_peaks, rows, wave_of_groups
 
+    if walls and (net.pulse or net.flaps):
+        raise ValueError(
+            f"vessel_flow: {name!r} has a pulse wave or a flap, which walls that move as one do not know; leave out walls"
+        )
     grid = stack_grid(layers)
     flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
     z = flow.cells.at[:, 2]
@@ -211,6 +216,14 @@ def net_tube(
         # Of the whole net, so that a slice has the waveforms of the slab.
         waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group)
         waves = replace(waves, row=waves.row[here])
+    elif net.pulse is not None and vessel is not None:
+        by_group = wave_of_groups(net, vessel, frames)
+        waves = one_wave(len(here), by_group, flow.unit.device)
+    if net.pulse is not None and waves is not None:
+        waves = delayed(
+            waves, net, vessel, frames, flow.cells.part[here], flow.cells.along_mm[here]
+        )
+        said["pulse"] = {"speed_m_s": net.pulse.speed_m_s, "way_to_parts_mm": ways_mm(net)}
     for jet in net.jets:
         path = net.parts[jet.vessel]
         own, behind = behind_throat(net, jet, carries, flow.cells, here)
@@ -219,7 +232,10 @@ def net_tube(
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
         wave = None
         if by_part is not None:
-            part = sum(p[jet.vessel] * w for p, w in zip(by_part, by_group, strict=True))
+            s = path.places_mm[-1] / 2 if jet.centre_mm is None else jet.centre_mm
+            late = 0.0 if net.pulse is None else net.pulse.share(ways_mm(net)[jet.vessel] + s)
+            groups = wave_of_groups(net, vessel, frames, late)
+            part = sum(p[jet.vessel] * w for p, w in zip(by_part, groups, strict=True))
             wave = part / carries[jet.vessel]
         wakes.append(Wake(*about, jet.narrowing, axis, mean, wave))
     cells = flow.cells
