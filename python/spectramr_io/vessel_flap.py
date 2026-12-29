@@ -89,7 +89,7 @@ def across_axes(
     first, second = _frame(tangent)
     i = int(np.abs(s - from_mm).argmin())
     outer = at[i] - at.mean(0)
-    zero = math.atan2(outer @ second[i], outer @ first[i])
+    zero = math.atan2(float((outer * second[i]).sum()), float((outer * first[i]).sum()))
     turn = angle_deg(s) if callable(angle_deg) else np.full(len(s), angle_deg)
     a = (zero + np.radians(turn))[:, None]
     return s, at, np.cos(a) * first + np.sin(a) * second, np.cos(a) * second - np.sin(a) * first

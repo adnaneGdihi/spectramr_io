@@ -108,7 +108,6 @@ LESIONS = {
     "lung_fibrosis": Lesion("lung", 0.7),
     "pleural_effusion": Lesion("fluid"),
     "pericardial_effusion": Lesion("fluid"),
-    "pulmonary_embolus": Lesion("blood"),
 }
 
 
