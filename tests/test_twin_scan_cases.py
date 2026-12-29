@@ -2,7 +2,7 @@
 
 import pytest
 import torch
-from _twin_helpers import image, sequence
+from _twin_helpers import combined, sequence
 from spectramr_io import patient_twin as pt
 from spectramr_io.scanner_twin import ScannerCondition, scan
 
@@ -12,9 +12,7 @@ N = 96
 def _played(maps, b_value):
     seq = sequence(ny=N, nx=N, b_value=b_value, dummies=8, slice_mm=maps.slice_mm)
     out = scan(seq, maps, ScannerCondition(3.0, 4, coil_seed=0), noise_seed=None)
-    coils = out.coil_maps.numpy()
-    k = torch.zeros_like(out.kspace).index_copy_(1, out.line_index, out.kspace)
-    return torch.from_numpy(abs((coils.conj() * image(k.numpy())).sum(0))), out.b_value
+    return torch.from_numpy(combined(out)), out.b_value
 
 
 def _pool(t):

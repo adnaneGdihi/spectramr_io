@@ -49,6 +49,12 @@ def image(kspace):
     return np.fft.fftshift(np.fft.ifft2(k, norm="ortho"), axes=(-2, -1))
 
 
+def combined(out):
+    """The coil-combined magnitude ``(ny, nx)`` of a scan, lines that were not played zero."""
+    k = torch.zeros_like(out.kspace).index_copy_(1, out.line_index, out.kspace)
+    return abs((out.coil_maps.numpy().conj() * image(k.numpy())).sum(0))
+
+
 def pair_seq(amp_hz_m, *, version=15):
     """A 90, a trapezoid, a 180, the same trapezoid and one ADC: rise 0.5 ms, flat 19.5 ms,
     lobes 35 ms apart. Written by hand, not by the writer."""
