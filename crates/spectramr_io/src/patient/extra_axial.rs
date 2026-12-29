@@ -37,6 +37,11 @@ pub(super) fn push_aside(ctx: &mut Ctx, name: &str, warp: Warp) -> Result<()> {
     }
     ctx.scene.warp = warp;
     put(ctx.record, "displacement_mm", Rec::F(warp.amp));
+    // The largest shift of the plane between the hemispheres in the reference slice.
+    let shift = (-12..=12)
+        .map(|i| warp.carried([0.0, 5.0 * f64::from(i), 0.0])[0].abs())
+        .fold(0.0, f64::max);
+    put(ctx.record, "midline_shift_mm", Rec::F(shift));
     Ok(())
 }
 
@@ -95,9 +100,11 @@ pub(super) fn meningioma(ctx: &mut Ctx) -> Result<()> {
 
 /// Where the hemispheres end below, mm.
 const FLOOR: f64 = -48.0;
+/// The inner face of the crescent is so much flatter than the skull.
+const ENDS: f64 = 1.25;
 
-/// Blood between the dura and the brain of one side, above the tentorium: a crescent, as thick over the whole
-/// side as the brain has shifted, that thins out towards the midline.
+/// Blood between the dura and the brain of one side, above the tentorium: a crescent that ends before the midline.
+/// Its volume and the shift of the midline follow 10.1007/s00062-022-01162-1 (0.8 mm for every 10 ml).
 pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     let b = brain(ctx, "subdural_haematoma")?;
     let severity = ctx.severity(0.1, 0.9);
@@ -105,12 +112,12 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     let side = ctx.draws.side();
     let thick = 5.0 + 15.0 * severity;
     let skull = b.inner_skull;
-    let far = 6.0 * skull[0];
+    let far = 1.5 * skull[0];
     let warp = Warp {
         centre: [side * (skull[0] + far), 0.0, 0.0],
         radius: far,
         amp: thick,
-        width: 3.2 * skull[0],
+        width: 3.6 * skull[0],
     };
     let within = Con::In {
         c: [0.0; 3],
@@ -119,7 +126,7 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     };
     let beyond = Con::Out {
         c: [-side * thick, 0.0, 0.0],
-        a: skull,
+        a: [skull[0], ENDS * skull[1], ENDS * skull[2]],
         rot: 0.0,
     };
     let one_side = Con::Half {
@@ -140,11 +147,5 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     put(ctx.record, "stage", Rec::S(STAGES[stage].into()));
     put(ctx.record, "side", sided(side));
     put(ctx.record, "thickness_mm", Rec::F(thick));
-    let middle = 1.0 - skull[0] / warp.width;
-    put(
-        ctx.record,
-        "midline_shift_mm",
-        Rec::F(thick * middle * middle),
-    );
     push_aside(ctx, "subdural_haematoma", warp)
 }

@@ -334,6 +334,14 @@ impl Warp {
         [c[0], c[1], c[2], self.radius, self.amp, self.width]
     }
 
+    /// Where the tissue that was at `p` lies now: the inverse of [`Warp::source`], by damped steps.
+    pub(super) fn carried(&self, p: [f64; 3]) -> [f64; 3] {
+        (0..80).fold(p, |now, _| {
+            let from = self.source(now);
+            std::array::from_fn(|i| now[i] + 0.5 * (p[i] - from[i]))
+        })
+    }
+
     /// Where the tissue now at `p` came from.
     fn source(&self, p: [f64; 3]) -> [f64; 3] {
         if self.amp == 0.0 {

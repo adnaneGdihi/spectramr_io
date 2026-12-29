@@ -49,6 +49,14 @@ pub(super) fn gland(scene: &mut Scene, over: u64, s: &Sizes) {
         [12.0, 2.4 * s.gland, 7.0],
     );
     scene.paint(THYROID, over, vec![isthmus]);
+    for side in [-1.0, 1.0] {
+        let bridge = Con::Rod {
+            from: [0.0, THROAT - s.airway - 3.0, -8.0],
+            to: [side * (s.airway + 7.0), THROAT - 1.0, -8.0],
+            radii: [2.4 * s.gland, 4.0 * s.gland],
+        };
+        scene.paint(THYROID, over, vec![bridge]);
+    }
 }
 
 /// The windpipe with its open rings, the cricoid, the thyroid cartilage, the vocal folds and the throat above.

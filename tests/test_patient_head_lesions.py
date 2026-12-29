@@ -188,3 +188,45 @@ def test_a_subdural_haematoma_stays_above_the_tentorium(details):
     assert not blood[z < -50].any()
     behind = blood[z == -36][0] & (y > 40)
     assert not behind.any()
+
+
+def midline(details, pathology, seed, severity=None):
+    """x of the middle of the ventricles in the reference slice, mm, and the record."""
+    maps = render(pt.PatientSpec("brain", pathology, seed, severity=severity, details=details))
+    return coords(maps)[1][label(maps, "ventricle")].mean(), maps.record
+
+
+@pytest.mark.parametrize("details", [(), ("true_shape",)])
+def test_a_subdural_haematoma_shifts_the_midline_by_what_the_record_says(details):
+    for severity in (0.3, 0.6, 0.9):
+        was, _ = midline(details, "healthy", 1)
+        now, record = midline(details, "subdural_haematoma", 1, severity)
+        away = 1.0 if record["side"] == "negative_x" else -1.0
+        assert away * (now - was) == pytest.approx(record["midline_shift_mm"], abs=0.8)
+        # A shift larger than the haematoma is thick was fatal in 10.1186/s12883-015-0479-x.
+        assert 0.3 < record["midline_shift_mm"] / record["thickness_mm"] < 1.0
+
+
+@pytest.mark.parametrize("details", [(), ("true_shape",)])
+def test_shift_and_volume_of_a_subdural_haematoma_agree_with_measured_ones(details):
+    # 57 patients of 10.1007/s00062-022-01162-1: 0.8 mm for every 10 ml, and 5.6 +- 4.0 mm at the foramen of Monro.
+    for severity in (0.4, 0.6, 0.8):
+        spec = pt.PatientSpec("brain", "subdural_haematoma", 1, severity=severity, details=details)
+        layers = render_volume(spec, matrix=96, fov_mm=224, slices=30, slice_mm=4.0, field_t=3.0)
+        cell = 4e-3 * (224 / layers[0].labels.shape[0]) ** 2
+        ml = cell * sum(int((m.lesion > 0).sum()) for m in layers)
+        shift = layers[0].record["midline_shift_mm"]
+        assert 0.5 < 10 * shift / ml < 1.1, (severity, ml, shift)
+        assert 1.6 < shift < 9.7
+
+
+@pytest.mark.parametrize("pathology", ["meningioma", "abscess"])
+def test_a_mass_records_the_shift_of_the_midline(pathology):
+    was, _ = midline(("true_shape",), "healthy", 1)
+    shifts = []
+    for severity in (0.3, 0.6, 0.9):
+        now, record = midline(("true_shape",), pathology, 1, severity)
+        shifts.append(record["midline_shift_mm"])
+        # The record holds the largest shift along the midline, the ventricles lie in the middle of it.
+        assert abs(now - was) < shifts[-1] + 0.5 < record["displacement_mm"] + 0.5
+    assert 0 < shifts[0] < shifts[1] < shifts[2]
