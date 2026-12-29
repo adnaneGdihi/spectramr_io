@@ -109,6 +109,15 @@ def test_a_tone_and_a_spin_of_one_frequency_turn_alike(offset_mm):
     assert np.ptp(clock.turns[:: len(clock.samples)]) > 0.1  # RF spoiling turns the receiver
 
 
+def test_a_file_with_offset_pulses_is_read_too():
+    text = write_sequence(
+        "gradient_echo", matrix=(N, N), fov_mm=FOV, slice_mm=5.0, tr_ms=100.0, te_ms=5.0, flip_deg=20.0,
+        slice_offset_mm=20.0,
+    )  # fmt: skip
+    clock = read_clock(encode(text).sequence, 3.0)
+    assert np.isfinite(clock.turns).all() and (np.diff(clock.t_s) > 0).all()
+
+
 def test_a_line_shows_on_both_sides_of_an_echo_planar_image():
     n = 32
     text = write_sequence(

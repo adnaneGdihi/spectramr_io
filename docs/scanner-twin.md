@@ -34,10 +34,21 @@ of a real head coil. `snr0_field_t` names the field `snr0` was measured at. On n
 46.6 mT (Zenodo 19661402, one coil, 3-D fast spin echo) `snr0` is 0.6 to 1.3 at that field, with a
 range of 0.4 to 2.3 over people and contrasts; it rests on literature T1, T2 and proton density.
 Another 47 mT scanner, with a phantom, gave about 0.1: measure your own.
+`snr_presets` holds four values, each fitted with this simulator to one kind of scan of one scanner, so each has in it what the
+simulator leaves out of that scan. `ScannerCondition(0.047, 1, coil_seed=0, **snr_preset("halbach_47mt_head"))` takes one.
+
+| `SNR_PRESETS` | `snr0` | at | Status | Stands on |
+|---|---|---|---|---|
+| `default` | 12 | 3 T | assumption | nothing; it stays the default |
+| `halbach_47mt_phantom` | 0.18 | 47 mT | derived | one coil, liquids whose T1 and T2 were fitted |
+| `halbach_47mt_head` | 0.50 | 47 mT | derived | one head coil, T1-weighted scans, literature T1 and T2 |
+| `permanent_0t3_head` | 4.4 | 0.3 T | derived | best of 4 coils, from repeats |
+| `clinical_3t_phantom` | 32.8 | 3 T | derived | combined image of a phantom; the coil is not known |
+
 Measured SNR above 3 T rises faster: by 3.10 from 3 to 7 T, about `B^1.65` in all, in Pohmann et al. 2016 (10.1002/mrm.25677,
 abstract read). `snr_exponent=1.65` takes that power above 3 T; it is off by default and changes nothing at or below 3 T.
 
-Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
+`scan` has `field_drift` and `gradient_scale_error` too. Not in the closed form: motion, T2*, eddy currents, gradient delay and concomitant
 fields; `play` has them (below), `scan_volume` has all but T2* for a gradient echo, and `scan`
 refuses them by name. Both take [diffusion tensors](patient-structure.md#crossing-fibres-kurtosis-and-restriction-tissue_fibres)
 in `maps.diffusion`. Magnetisation transfer, exchange, perfusion, moving blood and motion while a line is read are
@@ -76,6 +87,29 @@ covariance needs a mean diagonal of 1, so that `snr0` keeps its meaning. `noise_
 result has both matrices and the covariance that is received, `C L L^H C^H`. The maps that `scan` returns and those of
 `object_coils` have the coupling in them; do not pass these back as `coil_maps` of a scanner that couples them again. Both matrices
 are inputs: nothing derives them from the coils. `scan`, `play`, `play_volume` and `scan_volume` serve them, all else refuses them by name.
+
+## The receive band, interference and the echo
+
+Three more fields of `ScannerCondition`, None by default, which the same four scans serve and all others refuse by name. `reception` of the
+result holds what was given and drawn. The receiver is followed through the file: a readout has the time and the phase that it was played with
+(`readout_clock`).
+
+```python
+band = ReceiveBand(coil_q=100, detuning_hz=2000, filter_hz=36e3)
+hum = Interference(1, mains_lines(4000.0, 2.0, mains_hz=60.0), Spikes(per_second=0.5, strength=100.0))
+scanner = ScannerCondition(0.047, 1, coil_seed=0, receive_band=band, interference=hum, echo=EchoError((5, 0, 0), phase_seed=1))
+```
+
+| Field | Model | Assumed or left out |
+|---|---|---|
+| `receive_band` | the noise passes the response of a tuned coil, `1 / (1 - 2 i Q (f - d) / f0)`, times a Butterworth filter of `filter_order`; its power stays that of `snr0`. With `signal=True` the signal passes it too, 1 on resonance, and the image is shaded along the readout | one response for all coils; the noise of a readout is independent of the next. Q 100 at 47 mT halves the power 10 kHz off. The filter rings at the ends of a readout as it does on a scanner that starts sampling with an empty filter |
+| `interference` lines | a tone each, `strength` over the rms of the complex noise, with a drift and a factor per coil. `phase="scan"` runs through the scan, `"shot"` draws a phase for each excitation | constant in strength; added as received, not passed through the band; a tone outside the band is refused, where a real filter would let a remainder fold |
+| `interference` spikes | single samples at a rate, of one strength and any phase | one sample long |
+| `echo` | the echo comes `shift` samples late along x, y, z, and the scan (`per_repeat`: each repeat) has a random phase | a shift is a phase of the coils: a layer turns as a whole, and the time that a late window also adds is left out |
+
+A tone lies in the image at its frequency over the bandwidth of a pixel, and along phase at what is left of its turns in a TR; one that
+starts anew each shot is a streak. All strengths are inputs. The phase slopes seen on scanners of 0.05 to 0.3 T, 0.08 to 0.29 rad/mm, are
+shifts of 3 to 11 samples at 240 mm; their cause was not separated.
 
 ## Prescan (`prescan`)
 
@@ -319,8 +353,9 @@ errors = ScannerErrors(
 | Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
 | Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; cross terms and the B0 term are the next two rows. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
 | Eddy cross terms, `scan_volume` only | `eddy_cross=((from, to, amplitude, tau_ms),)`: the lag of one axis taken off another, in the convention of `eddy` | not with concomitant fields or in a spin echo |
+| Gradient gain | `gradient_scale_error=(x, y, z)`, relative: the whole waveform of an axis is stronger or weaker, slice selection and diffusion included. Served by `scan`, `play`, `play_volume`, `scan_volume`; `gradient_gain` of the result holds it | constant in time; the RF pulses stay |
 | Eddy B0 term, `scan_volume` only | `eddy_b0=((axis, mm, tau_ms),)`: a uniform frequency, as if the isocentre of that axis lay `mm` away for the lag | not in a spin echo |
-| Field drift, `scan_volume` only | `field_drift=FieldDrift(hz_per_s, settling)`: a uniform frequency by the time of each excitation | held within a readout; not with flowing blood |
+| Field drift, `scan_volume` and `scan` | `field_drift=FieldDrift(hz_per_s, settling)`: a uniform frequency by the time of each excitation | held within a readout; not with flowing blood |
 | Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes, and a cell turns with the object: its response (the band of the cell grid, the sinc of the slice) follows from the wavevector a coherence has written in the object, earlier poses included | the object is still within an excitation's readout train; a susceptibility field moves with the head only if `carry_b0` gave it to the tissue ([below](#what-moves-with-the-patient)) |
 | Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
 | Gradient nonlinearity | per gradient axis, millimetres of each real solid harmonic (`scanner_fields.HARMONICS`, up to order 3) at `radius_mm`: a spin is encoded at its position plus that, and its b value is the b tensor weighed by `J J^T` of the mapping | coefficients constant in time; the excited slice stays flat, the band limit and slab sinc stay nominal |
@@ -351,7 +386,12 @@ and on 4 CPU threads:
 | `1e-4` | 567 | 1.7 s, 0.4 GiB | 12 s |
 | `1e-6` | 21787 | 30 s, 7.6 GiB | 345 s, 2.6 GB |
 
-`scan` serves fat suppression only.
+`scan` serves fat suppression, a slice profile, a field drift and a gradient gain.
+
+`scanner_session.session(scanner, times_h, SessionDrift(ppm_per_hour, ppm_walk, gain_per_hour, gain_walk, seed))` gives the scanner as it is at
+each scan of a session: a uniform field and a gradient gain that drift by the hour and walk at random. All rates are inputs. A permanent magnet at 49 mT was seen
+to move by hundreds of ppm between the scans of a day, more than a readout of a few hundred Hz per pixel hides. A scanner that finds its frequency before each scan is
+`prescan` of each with `shim_order=0`. Left out: a shape of the field that changes.
 
 ### A fat pulse with a bandwidth
 
@@ -679,6 +719,13 @@ resonance or variation along z. `k` follows from a mean brain permittivity and c
 (`BRAIN_DIELECTRIC`, status assumption). It reproduces the wavelength, central transmit
 brightening and, as `k` goes to 0, the field of the bare wires.
 
+### Water phantoms (`sphere_fields`)
+
+In water the cylinder takes B1 to 0.2 at the rim of a 17 cm phantom at 3 T, which no phantom shows. `sphere_maps(where, coils, field_t=3.0, radius_mm=85.0)`
+solves a homogeneous sphere instead: a uniform rotating transmit field and receive loops that face the centre (`loop_ring`). It solves Maxwell's equations inside and is continuous
+at the surface; as `k` goes to 0 it is the field of the bare loops. B1 at the rim is then 0.5. Assumed: a wavelength in air that is long against the sphere, given currents,
+relative permittivity 78 (`WATER_EPS_R`). Left out: the wall, the ends of a bottle that is no sphere, coils that couple. `k radius` above 8 is refused.
+
 ### Maps of an electromagnetic solver (`solver_maps`)
 
 `solver_maps(path, where, field_t=7.0)` reads `(coil_maps, b1_scale)` from an `.npz` of `frequency_mhz`, `x_mm`, `y_mm`, `z_mm`, `b1_minus`
@@ -692,7 +739,12 @@ array: the sum over all magnets as dipoles, 0 at the isocentre. Its size and the
 a shim the map is what the array leaves; `prescan` shims it. `warmer_c` scales the whole field by -1400 ppm per degree, the value
 for neodymium in Huang et al., ISMRM 2022, abstract 4374: 2.8 kHz per degree at 47 mT. `temperature_drift` gives the same as
 a `FieldDrift`. The default array spans 12,000 ppm over a disc of 18 cm: its rings are all alike, where built magnets vary their
-diameters to flatten the field. Left out: that, and magnets of different temperatures, which also change the shape of the map.
+diameters to flatten the field.
+
+`HalbachMagnet(shim=PassiveShim(...))` puts a tray of small magnets into the bore, as a built magnet has, fitted by regularised least squares to the array
+over a sphere, none stronger than `largest`. The field stays one of dipoles: the tray takes off the low orders and the high ones remain, small at the centre and steep near the tray.
+`SHIMMED_HEAD` leaves 170 ppm (standard deviation, linear terms removed) over a ball of 160 mm where the bare array leaves 4600; a map of a 49 mT scanner showed 172 over a
+phantom. `largest` was chosen for that number; the tray itself is an assumption. Left out: diameters that vary, and magnets of different temperatures, which also change the shape of the map.
 
 ## Writing sequences
 

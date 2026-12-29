@@ -144,13 +144,8 @@ def picked_up(
     total = torch.zeros((n_coils, len(t)), dtype=torch.complex128, device=on)
     for i, line in enumerate(spec.lines):
         rng = spec._rng("line", str(i))
-        shots = int(clock.excitation.max()) + 1 if line.phase == "shot" else 1
-        start = rng.uniform(0.0, 1.0, shots)
-        start = (
-            start[clock.excitation]
-            if line.phase == "shot"
-            else np.repeat(start, len(clock.samples))
-        )
+        shot = clock.excitation * (line.phase == "shot")
+        start = rng.uniform(size=int(shot.max()) + 1)[shot]
         at = (
             turns
             + up(clock.of_sample(start))

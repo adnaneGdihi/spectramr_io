@@ -93,6 +93,13 @@ def test_a_tone_passes_with_the_gain_and_the_phase_of_the_band(device):
     assert received(tone, BAND, _Reads(1, 256), LOW) is tone
 
 
+def test_a_coil_answers_after_the_signal_and_not_before():
+    signal = torch.zeros(1, 128, dtype=torch.complex64)
+    signal[0, 64] = 1.0
+    got = received(signal, ReceiveBand(coil_q=300.0, signal=True), _Reads(1, 128), LOW)[0].abs() ** 2
+    assert float(got[65:].sum()) > 5 * float(got[:64].sum())
+
+
 def test_the_image_is_shaded_along_read_by_the_response():
     """A gradient along x gives the place x the frequency gamma G x."""
     maps = replace_pd(uniform_maps(4, 64), 0.7)

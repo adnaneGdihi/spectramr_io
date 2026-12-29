@@ -34,7 +34,8 @@ def read_periods(
     seq: Any, field_t: float, errors: Any = None, *, full: bool = False
 ) -> tuple[list, list[dict], list[dict]]:
     """``(roles, periods, readouts)`` of ``_native.sequence_pulse_roles`` and ``sequence_periods``, with the
-    gradients that the ``ScannerErrors`` ``errors`` play. ``full`` reads frequency offsets, as a play of full pulses does. All who ask share them: they are not to be changed."""
+    gradients that the ``ScannerErrors`` ``errors`` play. ``full`` reads frequency offsets, as a play of full pulses
+    does. All who ask share them: they are not to be changed."""
     field_t, played = float(field_t), played_as(errors)
     return _READ.of(
         seq.native,

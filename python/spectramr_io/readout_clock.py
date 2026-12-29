@@ -71,7 +71,7 @@ def read_clock(seq: Any, field_t: float, *, without_phases: bool = False) -> Clo
     """The :class:`Clock` of ``seq``. ``without_phases`` is for a scan that leaves the phases of the pulses and the receiver
     out of its samples: ``turns`` then takes those of the pulses off too, so that both have one reference."""
     offsets = _native.sequence_adc_offsets(seq.native, float(field_t))
-    roles, periods, readouts = read_periods(seq, field_t, full=any(offsets))
+    roles, periods, readouts = read_periods(seq, field_t, full=True)
     centre = np.asarray(_native.sequence_pulse_events(seq.native)["center_s"])
     shot = np.cumsum([excites for excites, _ in roles]) - 1
     t_s, turns = [], []

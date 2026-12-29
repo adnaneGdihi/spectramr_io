@@ -84,10 +84,6 @@ class ReceiveBand:
         turn = np.exp(-2j * np.pi * m * (0.5 / _POINTS - 0.5))
         return np.fft.fft(power / power.sum())[m % _POINTS] * turn
 
-    def record(self) -> dict[str, Any]:
-        """What a scan says about it."""
-        return {n: getattr(self, n) for n in self.__dataclass_fields__}
-
 
 @lru_cache(maxsize=8)
 def _factor(band: ReceiveBand, n: int, dwell_s: float, field_t: float) -> Any:

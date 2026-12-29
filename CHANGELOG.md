@@ -4,6 +4,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Scanner effects, all off by default ([docs](docs/scanner-twin.md)): `ScannerCondition(receive_band=, interference=, echo=)` for coloured noise and a shaded readout, tones, mains harmonics
+  and spikes, an echo beside the centre of k-space and a random phase per scan or repeat; `ScannerErrors.gradient_scale_error`; `scanner_session` for the field and the gradient
+  gain from scan to scan. `scan`, `play`, `play_volume` and `scan_volume` serve them.
+- `scan` serves `field_drift`, which it refused.
+- `HalbachMagnet(shim=PassiveShim())` and the preset `SHIMMED_HEAD`, `snr_presets` (`snr0` of four scanners) and `sphere_fields` (B1 and loops of a water sphere, whose rim keeps its signal).
+- `PulseqSeq.scaled` and `sequence_periods(full=True)` in the native module.
+
 ## [0.1.2]
 
 - Fixed: a volume scan refused the flow of `csf_slab`, because its cells are not blood. Both methods scan it now.
