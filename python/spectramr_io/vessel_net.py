@@ -466,7 +466,7 @@ def solve(
     size = torch.tensor(grid.size_mm, dtype=torch.float64, device=device)
     next_ = _next(cells.at)
     if cells.flap is not None:
-        next_ = next_.masked_fill(cells.flap.apart(next_), -1)
+        next_ = next_.masked_fill(cells.flap.apart(next_, cells.part), -1)
     r, depth = cells.radius_mm, cells.depth_mm
     k = (
         torch.ones_like(r)

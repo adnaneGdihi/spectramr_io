@@ -76,7 +76,7 @@ def test_a_spindle_has_its_diameter_and_slows_the_blood():
     for sick, wide in ((small, 40.0), (large, 65.0)):
         path = sick.net.parts["aorta"]
         # The bulge makes the axis longer, so its middle lies a little further on.
-        near_it = np.abs(path.places_mm - sick.record["at_mm"]) < 25
+        near_it = np.abs(path.places_mm - sick.record["at_mm"]) < 12
         place = path.places_mm[near_it][path.scale[near_it].argmax()]
         assert 2 * path.radius_mm * float(path.scale_at(place)) == pytest.approx(wide, abs=0.5)
         cells = lumen(sick.net, SMALL, "cpu")

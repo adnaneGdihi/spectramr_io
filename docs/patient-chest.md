@@ -84,9 +84,9 @@ flow of the net and the regions hold the same shares. No branches behind the lob
 
 | | ascending | arch | descending |
 |---|---|---|---|
-| blood alone, all other tissue dark, flip 12 | 1.03 | 1.02 | 1.02 |
-| blood with contrast agent (T1 200 ms), flip 20 | 0.98 | 0.98 | 1.01 |
-| blood as it is, flip 12 | 0.94 | 0.89 | 0.79 |
+| blood alone, all other tissue dark, flip 12 | 1.03 | 1.01 | 1.00 |
+| blood with contrast agent (T1 200 ms), flip 20 | 0.99 | 0.96 | 0.99 |
+| blood as it is, flip 12 | 0.93 | 0.89 | 0.94 |
 
 In the last row the fat of the mediastinum is brighter than the blood and wins the voxels at the edge of the lumen; cells of 2 mm do not cure it. Give the blood
 the T1 of an agent, or correct for it, before you call a flow of this chest right within 5 %.
@@ -103,7 +103,7 @@ flow = aorta_flow(painted, sick, aortic_speeds(sick.net))
 |---|---|---|---|
 | `ascending_aneurysm` | a spindle of 40 to 65 mm to the front and right | slower | - |
 | `abdominal_aneurysm` | 30 to 70 mm below the kidneys with clot on the wall; needs `aortic_net` or `whole_aorta_net` | slower | - |
-| `dissection_a`, `dissection_b` | a flap from the ascending aorta or behind the left subclavian artery to the diaphragm, a tear at both ends | a fast true lumen; a slow false one with a fifth to two fifths of the flow, of which 16 to 29 % runs back | see below |
+| `dissection_a`, `dissection_b` | a flap from the ascending aorta or behind the left subclavian artery to the diaphragm, a tear at both ends | a fast true lumen; a slow false one with a fifth to two fifths of the flow, of which 27 to 32 % runs back | see below |
 | `coarctation` | the isthmus narrowed by 35 to 58 %; two collateral arteries above 0.5 | a jet; the collaterals carry a part | 1.6 and 3.1 m/s |
 | `valve_stenosis` | - | a jet in the ascending aorta (`ValveJet`) from 45 to 20 % of the ring | 2.0 and 4.1 m/s |
 | `bicuspid_valve` | - | a jet to the outer wall, 60 to 30 % of the ring | 1.6 and 2.9 m/s |
@@ -116,14 +116,14 @@ The lumens of a dissection at 60 % of the flap, 5.6 l/min, severity 0, 0.5 and 1
 
 | | type A | type B | 16 people |
 |---|---|---|---|
-| peak speed, true lumen, cm/s | 96, 85, 76 | 114, 99, 104 | 112 +- 56 |
-| peak speed, false lumen, cm/s | 56, 44, 31 | 61, 44, 33 | 51 +- 12 |
-| false lumen, share of the net flow | 0.27, 0.34, 0.37 | 0.23, 0.29, 0.37 | 0.28 |
-| false lumen, share of its flow that runs back | 0.16, 0.19, 0.24 | 0.28, 0.29, 0.27 | 0.23 +- 0.25 |
-| true lumen, the same | 0.01, 0, 0 | 0, 0, 0 | 0.04 +- 0.13 |
+| peak speed, true lumen, cm/s | 102, 95, 79 | 114, 99, 104 | 112 +- 56 |
+| peak speed, false lumen, cm/s | 49, 37, 30 | 61, 44, 33 | 51 +- 12 |
+| false lumen, share of the net flow | 0.20, 0.24, 0.34 | 0.23, 0.29, 0.37 | 0.28 |
+| false lumen, share of its flow that runs back | 0.27, 0.32, 0.27 | 0.28, 0.29, 0.27 | 0.23 +- 0.25 |
+| true lumen, the same | 0, 0, 0 | 0, 0, 0 | 0.04 +- 0.13 |
 
 A tear costs the pressure of 400 mm of open lumen (`Flap.tear_loss_mm`), and the shares of the lumens change over the beat (`Flap.swing`). Both numbers are chosen on that table, so it is a fit, not a prediction.
-How cells fall on a tear matters: with cells of 1.6 to 2.5 mm the net share of the false lumen moved by 0.02, and once by 0.08.
+With cells of 1.6 to 3 mm the net share of the false lumen moves by up to 0.05 and no cell is faster than 1.5 m/s. An artery of the arch leaves from the lumen that holds more of its mouth.
 
 Limits: the ranges of severity are assumptions, and the ends of the net keep their shares, so neither heart nor organs answer to a disease. The flow has no inertia, so there is no vortex in an aneurysm. The flap does not move. The
 history of the excitation follows the flow without the jet. Vessels and chambers beside a wide aorta are cut, not pushed away.

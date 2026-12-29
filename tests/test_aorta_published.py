@@ -14,6 +14,7 @@ from _aorta import body
 from spectramr_io import aorta_anatomy as aa
 from spectramr_io import aorta_disease as ad
 from spectramr_io.vessel_net import Grid, solve
+from spectramr_io.vessel_waves import wave_of_groups
 
 SMALL = Grid((4, 4, 4), (0.0, 0.0, 0.0), (2.5, 2.5, 2.5))
 #: Mean speed over a segment at its highest over the beat, cm/s, mean and standard deviation in 191 healthy adults (Ramaekers 2024,
@@ -142,3 +143,18 @@ def test_the_true_lumen_is_fast_and_the_false_one_slow_and_partly_reversed(disea
     assert true[0] > 1.5 * false[0]
     assert false[2] > true[2] + 0.1
     assert false[1] / (true[1] + false[1]) == pytest.approx(np.mean(FALSE_SHARE), abs=0.12)
+
+
+@pytest.mark.parametrize("severity", [0.0, 0.5, 0.8])
+@pytest.mark.parametrize("disease", ["dissection_a", "dissection_b"])
+def test_no_cell_beside_a_flap_is_faster_than_a_tear_lets_it(disease, severity):
+    # 2.5 m/s is above every speed in the 16 people; a leak round the flap or through a branch gave 3 to 8.
+    net = healthy()
+    sick, beat = ad.diseased_aorta(net, disease, severity).net, aa.aortic_speeds(net)
+    flow, waves = solve(sick, SMALL, "cpu", profile="plug"), wave_of_groups(sick, beat, 24)
+    parts = flow.by_wave.mean(2)
+    top = max(
+        float(sum(w * u for w, u in zip(at, parts, strict=True)).norm(dim=0).max())
+        for at in waves.T
+    )
+    assert top < 250

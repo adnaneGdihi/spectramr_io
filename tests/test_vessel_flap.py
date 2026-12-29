@@ -93,6 +93,26 @@ def test_a_tear_that_costs_pressure_leaves_the_false_lumen_less():
     assert sum(by_side(dear, 70.0)) == pytest.approx(1.0, abs=1e-8)
 
 
+def test_blood_leaves_the_false_lumen_by_the_tears_alone():
+    # The last tear ends just before the flap does, where the false lumen is a sliver of cells.
+    flow = solve(torn(tears=((40.0, 10.0), (113.0, 12.0)), tear_loss_mm=300.0), GRID, "cpu", profile="plug")
+    side, n = flow.cells.flap.side, flow.next
+    past = (n >= 0) & (side == 2) & (side[n] == 0)
+    assert float(flow.speed.abs()[past].sum()) == 0.0
+
+
+def test_a_branch_across_the_flap_leaves_from_one_lumen():
+    main = Path([[0.0, 0.0, -70.0], [0.4, 0.0, 0.0], [0.0, 0.0, 70.0]], 11.0)
+    flap = Flap("a", 20.0, 120.0, 0.5, angle_deg=90.0, tears=TEARS, tear_loss_mm=300.0)
+    side = Path([[0.4, 0.0, 0.0], [40.0, 3.0, 0.0]], 5.0)
+    net = VesselNet({"a": main, "b": side}, outflow={"a": 0.8, "b": 0.2}, flaps=(flap,))
+    flow = solve(net, GRID, "cpu", profile="plug")
+    cells, n = flow.cells, flow.next
+    mouth = (n >= 0) & (cells.part == 1) & (cells.part[n] == 0) & (cells.flap.side == 0)
+    assert len(cells.flap.side[n][mouth].unique()) == 1
+    assert flow.carried()["b"] == pytest.approx(0.2, abs=1e-6)
+
+
 def test_the_swing_loses_no_blood_and_turns_the_false_lumen_back():
     flow = solve(torn(tear_loss_mm=300.0, swing=0.5), GRID, "cpu", profile="plug")
     plain = solve(torn(tear_loss_mm=300.0), GRID, "cpu", profile="plug")

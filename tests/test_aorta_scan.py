@@ -29,7 +29,7 @@ def test_a_scan_gives_back_the_flow_in_three_planes():
     net = aa.thoracic_net(layers[0].record)
     beat, path = aa.aortic_speeds(net), net.parts["aorta"]
     painted = aa.paint_in_chest(layers, {"thoracic_aorta": net})
-    # Blood with contrast agent: without it the fat beside the lumen is brighter and takes 6 to 21 % of the flow.
+    # Blood with contrast agent: without it the fat beside the lumen is brighter and takes 6 to 11 % of the flow.
     blood = painted[0].label_names.index("blood")
     painted = tuple(replace(m, t1_ms=torch.where(m.labels == blood, 200.0, m.t1_ms).float()) for m in painted)
     # The first of four frames is at the peak of systole.

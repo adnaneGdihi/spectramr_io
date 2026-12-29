@@ -73,10 +73,19 @@ class Sides:
     def of(self, index: Any) -> Sides:
         return Sides(*(v[index] for v in (self.side, self.far_mm, self.sheet, self.open, self.loss_mm)))
 
-    def apart(self, next_: Any) -> Any:
-        """The faces ``(3, 2, n)`` that the sheet closes."""
-        a, b = self.side, self.side[next_]
-        return (a * b == 2) & ~(self.open & self.open[next_])
+    def apart(self, next_: Any, part: Any) -> Any:
+        """The faces ``(3, 2, n)`` that the sheet closes: between the lumens but for the tears, and the ends of the false one along its
+        own ``part``. A branch leaves from the lumen that holds more of its mouth, or it would join the two."""
+        import torch
+
+        a, b, other = self.side.expand_as(next_), self.side[next_], part[next_]
+        ends = (a * b == 0) & ((a == 2) != (b == 2)) & (part == other)
+        mouth = (next_ >= 0) & (part != other) & ((a == 0) != (b == 0))
+        branch = torch.where(a == 0, part.expand_as(next_), other)
+        lumen = torch.maximum(a, b)
+        count = torch.bincount((branch * 3 + lumen)[mouth], minlength=3 * (int(part.max()) + 1))
+        main = count.view(-1, 3).argmax(1)
+        return ((a * b == 2) & ~(self.open & self.open[next_])) | ends | (mouth & (lumen != main[branch]))
 
     def eased(self, next_: Any, size: Any) -> Any:
         """The factor ``(3, 2, n)`` on the conductance between cells of ``size`` ``(3,)`` mm: below 1 where one side meets the other."""
