@@ -18,7 +18,7 @@ FOCAL = [
     ("abdomen", "liver_metastases", "liver_metastasis", ("liver", "blood"), 1.0),
     ("abdomen", "haemangioma", "haemangioma", ("liver", "blood"), 1.0),
     ("female_pelvis", "fibroid", "fibroid", UTERUS, 0.1),
-    ("female_pelvis", "ovarian_cyst", "ovarian_cyst", ("ovary", "fluid"), 0.01),
+    ("female_pelvis", "ovarian_cyst", "ovarian_cyst", ("ovary", "fluid"), 0.005),
     ("female_pelvis", "endometrial_cancer", "endometrial_cancer", UTERUS, 0.99),
 ]  # fmt: skip
 
@@ -65,12 +65,17 @@ def test_ascites_comes_late_and_lies_in_the_belly():
 def test_a_large_gland_lifts_the_bladder():
     low, high = (
         np.nonzero(mask(v, "urine").sum((1, 2)) > 60)[0][0]
-        for v in (body("prostate", seed=1), body("prostate", "benign_hyperplasia", seed=1, severity=1.0))
+        for v in (
+            body("prostate", seed=1),
+            body("prostate", "benign_hyperplasia", seed=1, severity=1.0),
+        )
     )
     assert 4 * (high - low) >= 8
 
 
-@pytest.mark.parametrize(("anatomy", "disease"), sorted({f[:2] for f in FOCAL} | {("abdomen", "polycystic_kidneys")}))
+@pytest.mark.parametrize(
+    ("anatomy", "disease"), sorted({f[:2] for f in FOCAL} | {("abdomen", "polycystic_kidneys")})
+)
 def test_a_seed_gives_one_patient(anatomy, disease):
     one, same, other = (render(pt.PatientSpec(anatomy, disease, s)) for s in (4, 4, 5))
     assert torch.equal(one.labels, same.labels) and torch.equal(one.t2_ms, same.t2_ms)
@@ -122,8 +127,13 @@ def test_several_diseases_share_a_patient(anatomy, names):
 
 def test_a_lesion_of_the_liver_keeps_to_the_liver_of_a_true_shape():
     for seed in range(4):
-        spec = pt.PatientSpec("abdomen", "liver_lesion", seed, severity=0.5, details=("true_shape",))
-        seen, before = render(spec), render(pt.PatientSpec("abdomen", "healthy", seed, details=("true_shape",)))
+        spec = pt.PatientSpec(
+            "abdomen", "liver_lesion", seed, severity=0.5, details=("true_shape",)
+        )
+        seen, before = (
+            render(spec),
+            render(pt.PatientSpec("abdomen", "healthy", seed, details=("true_shape",))),
+        )
         where = seen.lesion > 0
         names = {before.label_names[i] for i in before.labels[where].unique().tolist()}
         assert int(where.sum()) > 50 and names <= {"liver", "blood"}

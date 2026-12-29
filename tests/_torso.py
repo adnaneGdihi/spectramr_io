@@ -19,7 +19,9 @@ KIDNEY = ("renal_cortex", "renal_medulla")
 
 
 @lru_cache(maxsize=24)
-def body(anatomy: str, pathology: str = "healthy", seed: int = 1, breath: float = 0.0, **options: Any) -> tuple:
+def body(
+    anatomy: str, pathology: str = "healthy", seed: int = 1, breath: float = 0.0, **options: Any
+) -> tuple:
     """The slices of a volume from the feet up; an abdomen and a prostate have their true shape."""
     reach, thick = SPAN[anatomy]
     details = () if anatomy == "female_pelvis" else TRUE

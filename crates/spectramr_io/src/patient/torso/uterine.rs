@@ -27,9 +27,10 @@ fn organs<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Female> {
 }
 
 /// Where in the wall a fibroid sits: its name, how far out its centre lies as a share of the wall, the share of its
-/// radius by which that moves out, and how much muscle stays around it, mm.
-const SEATS: [(&str, f64, f64, f64); 3] = [
+/// radius by which that moves out, and how much muscle stays around it, mm. Half of them sit within the wall.
+const SEATS: [(&str, f64, f64, f64); 4] = [
     ("submucosal", 0.2, 0.45, 5.0),
+    ("intramural", 0.5, 0.6, 4.0),
     ("intramural", 0.5, 0.6, 4.0),
     ("subserosal", 1.0, 0.7, 0.0),
 ];
@@ -39,7 +40,7 @@ pub fn fibroid(ctx: &mut Ctx) -> Result<()> {
     let f = organs(ctx, "fibroid")?;
     let severity = ctx.severity(0.1, 1.0);
     let radius = 6.0 + 29.0 * severity;
-    let (seat, share, out, muscle) = SEATS[ctx.draws.below(3)];
+    let (seat, share, out, muscle) = SEATS[ctx.draws.below(SEATS.len())];
     // From the front over the fundus to the back: away from the cervix.
     let up = ctx.draws.range(0.0, 0.85);
     let turn = ctx.draws.range(0.0, TAU);

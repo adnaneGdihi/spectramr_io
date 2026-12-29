@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- An abdomen and a pelvis as true volumes: `details=("true_shape",)` for `abdomen` and `prostate`, and the new anatomy `female_pelvis`. Organs begin, end, bend and join, with volumes near published means;
+  ribs, hip bones, ducts and vessels are drawn. Without the detail an abdomen and a prostate keep their bits.
+- New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,
+  `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
+- `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
+- A patient is drawn from the solids that reach its slice alone, which is faster and changes no bit.
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.

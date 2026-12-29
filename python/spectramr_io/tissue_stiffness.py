@@ -68,6 +68,7 @@ _GREY = Row((1.41, 1.88, 2.01, 2.36, 2.73), (0.71, 1.10, 0.96, 1.15, 1.72), _HZ,
 _WHITE = Row((1.56, 2.07, 2.10, 2.43, 2.53), (0.68, 1.23, 1.05, 1.18, 1.69), _HZ, _measured, "source", _META)  # fmt: skip
 #: Fluid carries no shear wave and bone moves as one: a very soft, damped stand-in for the first and a stiff one for the second. ASSUMPTION.
 _FLUID, _HARD = Row((0.3,), (0.3,), (60.0,), _same), Row((40.0,), (8.0,), (60.0,), _same)
+_CAVITIES = ("bile", "ascites", "renal_cyst", "hydronephrosis", "dilated_duct")
 TABLE: dict[str, Row] = {
     "cortical_grey": _GREY,
     "deep_grey": _GREY,
@@ -89,8 +90,14 @@ TABLE: dict[str, Row] = {
     "fibroglandular": _one(2.9, 0.9, 60.0, "derived", _BREAST),
     "fat": _one(1.8, 0.6, 60.0, "derived", _BREAST),
     "breast_cancer": _one(8.0, 3.0),
-    **dict.fromkeys(("csf", "ventricle", "blood", "fluid", "urine", "amniotic_fluid", "bowel"), _FLUID),
-    **dict.fromkeys(("bone", "marrow", "vertebral_marrow", "cartilage"), _HARD),
+    "cirrhotic_liver": _one(6.5, 1.6),
+    "liver_metastasis": _one(6.0, 1.5),
+    "haemangioma": _one(2.7, 0.6),
+    "renal_cancer": _one(6.0, 2.0),
+    "pancreatic_cancer": _one(4.5, 1.5),
+    "adrenal": _one(2.0, 0.6),
+    **dict.fromkeys(("csf", "ventricle", "blood", "fluid", "urine", "amniotic_fluid", "bowel", *_CAVITIES), _FLUID),
+    **dict.fromkeys(("bone", "marrow", "vertebral_marrow", "cartilage", "nucleus_pulposus", "annulus_fibrosus", "gallstone"), _HARD),
 }  # fmt: skip
 
 

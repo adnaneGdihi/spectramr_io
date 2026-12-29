@@ -47,7 +47,9 @@ def test_the_default_tables_hold_the_lesions_and_no_organ_of_an_earlier_patient(
 
 
 def test_uptake_shortens_t1_in_a_cancer_and_leaves_a_cyst():
-    spec = pt.PatientSpec("abdomen", "renal_cancer", 2, severity=0.9, also=(pt.Disease("renal_cyst", severity=0.9),))
+    spec = pt.PatientSpec(
+        "abdomen", "renal_cancer", 2, severity=0.9, also=(pt.Disease("renal_cyst", severity=0.9),)
+    )
     seen = {}
     for index in (-2, -1, 0, 1, 2):
         before = render(spec, slice_index=index)

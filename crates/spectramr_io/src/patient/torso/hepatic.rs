@@ -133,7 +133,7 @@ pub fn gallstones(ctx: &mut Ctx) -> Result<()> {
     let bag = &o.upper.gallbladder;
     let [ax, ay, az] = o.upper.gallbladder_axes;
     let count = 1 + ctx.draws.below(1 + (6.0 * severity) as usize);
-    let largest = 2.0 + 5.5 * severity;
+    let largest = 4.4 + 3.4 * severity;
     let mut sizes = Vec::new();
     // The lowest end is the one at the back; the stones lie one after the other from there to the front.
     let mut along = 0.55 * az;

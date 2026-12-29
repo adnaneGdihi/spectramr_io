@@ -86,7 +86,7 @@ PEOPLE = (
         "gallbladder and duct": Organ(("bile",), (12, 60), side=(-1, -1, 0)),
         "lungs": Organ(("lung",), (1200, 3500), pieces=2, side=(0, 0, 1)),
         "vertebrae": Organ(("vertebral_marrow",), (150, 350), pieces=11, side=(0, 1, 0)),
-    }, details=("true_shape",), slices=79, matrix=176),
+    }, details=("true_shape",), slices=79, matrix=200),
     Person("prostate", 440, 156, {
         "prostate": Organ(("prostate_peripheral", "prostate_transition"), (15, 60)),
         "bladder": Organ(("urine",), (60, 400), side=(0, -1, 1)),

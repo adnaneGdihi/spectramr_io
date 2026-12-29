@@ -353,7 +353,7 @@ pub(super) const PATHOLOGIES: [Pathology; 34] = [
         name: "gallstones",
         anatomy: "abdomen",
         stages: &[],
-        max_pixel_mm: 2.5,
+        max_pixel_mm: 3.2,
         whole_organ: false,
         apply: torso::gallstones,
     },

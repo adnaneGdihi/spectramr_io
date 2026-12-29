@@ -5,7 +5,7 @@ use super::parts::N_PART;
 use super::shape::{Con, Scene, mask};
 use super::structure::{LIGAMENT, STRUCTURE, STRUCTURE_STATES};
 use super::tissue::{LABELS, N_STATE, N_TISSUE, STATES, TISSUES};
-use super::torso::{N_TORSO, N_TORSO_STATE, TORSO, TORSO_STATES};
+use super::torso::tissues::{N_TORSO, N_TORSO_STATE, TORSO, TORSO_STATES};
 use super::vascular::{N_VASCULAR_STATE, VASCULAR_STATES};
 use super::{Phase, Request, Spec, build};
 
@@ -60,8 +60,8 @@ fn the_new_rows_follow_the_old_ones() {
 
 #[test]
 fn a_detail_only_adds_to_the_scene_of_a_brain() {
-    let plain = build(&spec("brain", &[]), &request(0.0)).unwrap();
-    let more = build(&spec("brain", &["sinuses", "hippocampus"]), &request(0.0)).unwrap();
+    let plain = build(&spec("brain", &[]), &request(-21.0)).unwrap();
+    let more = build(&spec("brain", &["sinuses", "hippocampus"]), &request(-21.0)).unwrap();
     let n = plain.scene.rows.len();
     assert_eq!(plain.scene.rows[..], more.scene.rows[..n]);
     assert!(more.scene.rows.len() > n);
