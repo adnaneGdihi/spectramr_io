@@ -276,26 +276,34 @@ fn sequence_sample_noise(
 /// times from that pulse's centre and the gradient moment from it (cycles/m). `m1` is `int q dt`
 /// (cycles s / m) over the period, and for a readout up to its middle sample. `spoiled` periods leave
 /// nothing transverse. The gradients come `gradient_delay_s` late and with the `eddy` currents
-/// `(amplitude, tau in seconds)`.
+/// `(amplitude, tau in seconds)`. `full` reads a file whose pulses or readouts have frequency offsets, as
+/// a play of full pulses does: its flip angles are then 1 and the gradients those of the file.
 #[pyfunction]
-#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3], eddy=vec![]))]
+#[pyo3(signature = (seq, field_t, gradient_delay_s=[0.0; 3], eddy=vec![], full=false))]
 fn sequence_periods<'py>(
     py: Python<'py>,
     seq: &Bound<'py, PySeq>,
     field_t: f64,
     gradient_delay_s: [f64; 3],
     eddy: Vec<(f64, f64)>,
+    full: bool,
 ) -> PyResult<(Dicts<'py>, Dicts<'py>)> {
     let seq = &seq.get().seq;
     let errors = Gradients {
         delay_s: gradient_delay_s,
         eddy,
     };
+    if full && !errors.is_zero() {
+        return Err(PyValueError::new_err(
+            "full pulses take no gradient delay or eddy currents",
+        ));
+    }
     // Eddy currents would cut the waveform into very many pieces.
     let p = py
-        .detach(|| match errors.eddy.is_empty() {
-            true => program_with(seq, field_t, &errors),
-            false => moments(seq, field_t, &errors),
+        .detach(|| match (full, errors.eddy.is_empty()) {
+            (true, _) => program_full(seq, field_t),
+            (false, true) => program_with(seq, field_t, &errors),
+            (false, false) => moments(seq, field_t, &errors),
         })
         .map_err(err)?;
     let periods = p
