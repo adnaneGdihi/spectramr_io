@@ -126,3 +126,9 @@ def test_the_swing_loses_no_blood_and_turns_the_false_lumen_back():
     rest = [by_side(replace(flow, speed=v), 70.0) for v in flow.by_wave]
     true, false = (sum(w[2] * r[k] for w, r in zip(waves, rest, strict=True)) for k in (0, 1))
     assert false < 0 < true and true + false == pytest.approx(0.0, abs=1e-6)
+
+
+def test_flaps_of_one_net_with_two_swings_are_refused():
+    net = torn(tear_loss_mm=300.0, swing=0.5)
+    with pytest.raises(ValueError, match="one swing"):
+        replace(net, flaps=(*net.flaps, replace(net.flaps[0], swing=0.0)))

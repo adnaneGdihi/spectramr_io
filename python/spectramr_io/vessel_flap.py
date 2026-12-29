@@ -27,7 +27,7 @@ class Flap:
     lies at ``angle_deg`` about the axis from the outer curve of the vessel, and ``turn_deg`` further where the flap ends. ``tears``
     are ``(place, length)`` in mm along the part, as wide as they are long; none: a false lumen without flow. ``tear_loss_mm`` is the
     length of open lumen that costs as much pressure as a passage through a tear: the loss of its jet, which a flow without inertia lacks. ``swing``, 0 to 1, is how much the shares
-    of the two lumens change over the beat; it needs a ``tear_loss_mm``."""
+    of the two lumens change over the beat; it needs a ``tear_loss_mm`` and is one for all flaps of a net."""
 
     part: str
     from_mm: float

@@ -97,6 +97,8 @@ class VesselNet:
             raise ValueError(
                 f"VesselNet: a flap needs one of the parts {sorted(self.parts)}, got {unknown}"
             )
+        if len({f.swing for f in self.flaps}) > 1:
+            raise ValueError("VesselNet: the flaps of a net have one swing")
         starts, ends = self._free()
         if not starts or not ends:
             raise ValueError(
@@ -170,8 +172,8 @@ class VesselNet:
 
     @property
     def swing(self) -> float:
-        """How much the shares of the lumens beside a flap change over the beat, ``Flap.swing``."""
-        return max((f.swing for f in self.flaps), default=0.0)
+        """``Flap.swing``, the same for all flaps of the net."""
+        return self.flaps[0].swing if self.flaps else 0.0
 
     @property
     def fillet_mm(self) -> float:
