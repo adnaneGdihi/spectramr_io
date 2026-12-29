@@ -35,7 +35,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.
-- `patient_twin`: a new anatomy `hip`, the detail `true_shape` for a brain, a lumbar spine and a neck, and 20 further diseases: `meningioma`, `subdural_haematoma`, `hydrocephalus`,
+- `patient_twin`: a new anatomy `hip` (coronal, with its static field for `patient_b0` and `with_implant`), the detail `true_shape` for a brain, a lumbar spine and a neck, and 20 further diseases: `meningioma`, `subdural_haematoma`, `hydrocephalus`,
   `abscess`, `metastases`, `cavernoma`, `epilepsy_sclerosis`, `vertebral_fracture`, `vertebral_metastasis`, `modic_change`, `spinal_stenosis`, `spondylolisthesis`, `thyroid_nodule`, `lymph_node`,
   `cord_lesion`, `avascular_necrosis`, `osteoarthritis` (hip, knee), `labral_tear` (hip, shoulder), `marrow_oedema` and `effusion`. `contrast_agent` serves the brain lesions that enhance.
   Patients of before keep their bits. `late_lesions` holds perfusion and uptake of the new lesions.

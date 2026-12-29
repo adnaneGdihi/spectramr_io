@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import torch
 from scipy import ndimage
+from spectramr_io import patient_susceptibility
 from spectramr_io import patient_twin as pt
+from spectramr_io.patient_susceptibility import patient_b0
 from spectramr_io.patient_volume import render_volume
 
 TRUE = ("true_shape",)
@@ -75,3 +77,20 @@ def test_the_vertebrae_of_a_neck_are_apart_with_discs_between():
     _, bodies = ndimage.label(bone)
     _, discs = ndimage.label(disc)
     assert 5 <= bodies <= 7 and 5 <= discs <= 7
+
+
+def test_every_anatomy_has_a_static_field_and_a_reach():
+    known = {a for a, _, _ in pt.list_patients()}
+    assert known == set(patient_susceptibility.B0) == set(patient_susceptibility.REACH_MM)
+
+
+def test_the_field_of_a_true_brain_holds_the_neck_below_it(monkeypatch):
+    spec = pt.PatientSpec("brain", "healthy", 1, details=("true_shape",))
+
+    def field():
+        return patient_b0(spec, matrix=48, fov_mm=224, field_t=3.0, offset_mm=-40.0)
+
+    whole = field()
+    # Cut at 60 mm, the head would end in air 20 mm under this slice.
+    monkeypatch.delitem(patient_susceptibility.DETAIL_REACH_MM, ("brain", "true_shape"))
+    assert float((whole - field()).abs().max()) > 10.0
