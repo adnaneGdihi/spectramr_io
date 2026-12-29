@@ -3,8 +3,8 @@
     python ci/patient_sheets.py OUT [ANATOMY ...]    one PNG per anatomy, a row per disease
     python ci/patient_sheets.py --bless              record tests/data/patient_views.npz; LOOK at the sheets first
 
-A row shows the tissues in an axial, a coronal and a sagittal section through the lesion, and a T1- and a T2-weighted spin
-echo of the axial one. SIMULATED.
+A row shows the tissues in the slice with most of the lesion and in two cuts across the slices through it, and a T1- and a T2-weighted spin
+echo of that slice. SIMULATED.
 """
 
 import sys
@@ -63,7 +63,7 @@ def sheet(person: object, to: Path) -> None:
             )
             cut.append(np.repeat(np.asarray(seen)[..., None], 3, 2))
         row = Image.fromarray(np.concatenate(cut, 1))
-        text = f"{p.name}: {disease} {stage or ''}  axial | coronal | sagittal | T1 | T2  SIMULATED"
+        text = f"{p.name}: {disease} {stage or ''}  slice | two cuts across the slices | T1 | T2  SIMULATED"
         ImageDraw.Draw(row).text((4, 2), text, fill=(255, 255, 0))
         rows.append(np.asarray(row))
     to.mkdir(parents=True, exist_ok=True)

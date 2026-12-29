@@ -18,7 +18,7 @@ def shown_slice(layers: tuple) -> int:
 
 
 def sections(layers: tuple, size: int) -> np.ndarray:
-    """The labels ``(3, size, size)`` in an axial, a coronal and a sagittal section, head up, through the middle of the lesion or
+    """The labels ``(3, size, size)`` of a slice and of two cuts across the slices, last slice up, through the middle of the lesion or
     of the volume; 255 outside the volume. Nearest cells of equal size in mm."""
     labels = torch.stack([m.labels for m in layers]).numpy().astype(np.uint8)
     middle = [n // 2 for n in labels.shape]
