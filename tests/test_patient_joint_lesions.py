@@ -35,7 +35,7 @@ ALSO = {"vertebral_fracture"}
 
 
 def of(key, seed=1, **kw):
-    return pt.PatientSpec(*key, seed, **kw)
+    return pt.PatientSpec(key[0], key[1], seed, **kw)
 
 
 @pytest.mark.parametrize("key", LESIONS, ids="-".join)

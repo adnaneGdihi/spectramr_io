@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ from spectramr_io import patient_twin as pt
 from spectramr_io.patient_volume import render_volume
 
 TRUE = ("true_shape",)
-SPAN = {
+SPAN: dict[str, Any] = {
     "matrix": 224,
     "fov_mm": 224,
     "slices": 85,

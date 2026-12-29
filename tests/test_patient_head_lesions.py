@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 import torch
@@ -9,7 +11,7 @@ from _patient import coords, label, render
 from spectramr_io import patient_twin as pt
 from spectramr_io.patient_volume import render_volume
 
-SPAN = {
+SPAN: dict[str, Any] = {
     "matrix": 112,
     "fov_mm": 224,
     "slices": 41,
