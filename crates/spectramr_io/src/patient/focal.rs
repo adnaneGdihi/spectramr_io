@@ -99,14 +99,21 @@ pub(super) fn abscess(ctx: &mut Ctx) -> Result<()> {
 
 /// How many metastases a severity of 1 gives.
 const MOST: usize = 10;
+/// None lies in the walls of the fissure between the hemispheres, mm.
+const MIDLINE: f64 = 12.0;
 
-/// The outermost white matter of the slice at `z` in the direction `angle`.
+/// The outermost white matter under cortex, of the slice at `z` in the direction `angle`.
 fn border(scene: &Scene, b: &Brain, angle: f64, z: f64) -> Option<[f64; 3]> {
     let [px, py, _] = b.pial;
-    let on = |r: f64| [r * px * angle.cos(), r * py * angle.sin(), z];
-    (0..100)
-        .map(|i| on(1.0 - 0.006 * f64::from(i)))
-        .find(|&p| scene.eval(p).0 == WHITE)
+    let on = |i: i32| {
+        let r = 1.0 - 0.006 * f64::from(i);
+        [r * px * angle.cos(), r * py * angle.sin(), z]
+    };
+    let is = |i: i32, tissue: u8| scene.eval(on(i)).0 == tissue;
+    (1..100)
+        .find(|&i| is(i, WHITE) && is(i - 1, CORTEX))
+        .map(on)
+        .filter(|p| p[0].abs() > MIDLINE)
 }
 
 /// Balls at the border of the grey and the white matter, the larger ones in oedema. The first lies on the

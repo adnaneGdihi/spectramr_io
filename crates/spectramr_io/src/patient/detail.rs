@@ -19,7 +19,7 @@ pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
 
 /// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 11] = [
+const DETAILS: [(&str, &str); 13] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -31,6 +31,8 @@ const DETAILS: [(&str, &str); 11] = [
     (CORONARIES, "heart"),
     (FETAL_ORGANS, "fetus"),
     (TRUE_SHAPE, "brain"),
+    (TRUE_SHAPE, "lumbar_spine"),
+    (TRUE_SHAPE, "neck"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.

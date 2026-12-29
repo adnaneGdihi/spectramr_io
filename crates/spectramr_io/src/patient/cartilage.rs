@@ -16,7 +16,7 @@ const MARGIN: f64 = 3.0;
 const SITES: [(bool, f64); 3] = [(true, 90.0), (false, 90.0), (true, 145.0)];
 
 /// The cartilage between radii `inner` and `outer` of one surface, within an arc of `arc` mm.
-fn band(c: [f64; 2], inner: f64, outer: f64, mid: f64, arc: f64) -> Vec<Con> {
+pub(super) fn band(c: [f64; 2], inner: f64, outer: f64, mid: f64, arc: f64) -> Vec<Con> {
     let [a, b] = sector(c, mid, arc / (2.0 * outer));
     vec![disc(c, outer), hole(c, inner), a, b]
 }

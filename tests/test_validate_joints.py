@@ -3,7 +3,7 @@
 import pytest
 from _validation import cases, check_disease, check_organs, check_scan, people
 
-ANATOMIES = ("knee", "shoulder")
+ANATOMIES = ("knee", "shoulder", "hip")
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

@@ -63,6 +63,18 @@ PEOPLE = (
         ),
         "ventricles": Organ(("ventricle",), (7, 60), pieces=6),
     }),
+    # 10.3389/fnagi.2014.00264, 406 people of 75 years: about 400 ml of cortex, and below it the means of men and women with a third around.
+    Person("brain", 224, 89, {
+        "whole brain": Organ(
+            ("cortical_grey", "white_matter", "deep_grey", "cerebellum_brainstem"), (950, 1400)
+        ),
+        "cortex": Organ(("cortical_grey",), (370, 600), pieces=4),
+        "white matter": Organ(("white_matter",), (380, 600), pieces=60),
+        "deep grey": Organ(("deep_grey",), (28, 50), pieces=4),
+        "cerebellum and stem": Organ(("cerebellum_brainstem",), (110, 180), side=(0, 1, -1)),
+        "ventricles": Organ(("ventricle",), (12, 70)),
+        "eyes": Organ(("vitreous", "lens"), (8, 16), pieces=2, side=(0, -1, -1)),
+    }, details=("true_shape",), slices=90, matrix=160),
     Person("knee", 160, 30, {
         "cartilage": Organ(("cartilage",), (6, 30)), "menisci": Organ(("meniscus",), (2, 8), pieces=2),
     }, bodies=2),
@@ -82,12 +94,26 @@ PEOPLE = (
     Person("lumbar_spine", 340, 24, {
         "discs": Organ(("nucleus_pulposus", "annulus_fibrosus"), (50, 160), pieces=7),
     }, matrix=208),
+    Person("lumbar_spine", 340, 24, {
+        "discs": Organ(("nucleus_pulposus", "annulus_fibrosus"), (50, 170), pieces=10),
+        "marrow": Organ(("vertebral_marrow",), (180, 420), pieces=60),
+    }, details=("true_shape",), matrix=272),
     Person("neck", 200, 59, {"thyroid": Organ(("thyroid",), (8, 40), pieces=3)}),
+    # Women and men at 8.2 ml, 10.1055/s-2004-825901; a healthy gland up to 25 ml, 10.1093/ejendo/lvaf108.
+    Person("neck", 200, 59, {
+        "thyroid": Organ(("thyroid",), (5, 25), side=(0, -1, 0)),
+        "airway": Organ(("gas",), (15, 60), side=(0, -1, 0)),
+    }, details=("true_shape",)),
     Person("shoulder", 220, 59, {"cuff": Organ(("tendon",), (8, 40))}),
     Person("fetus", 440, 150, {
         "placenta": Organ(("placenta",), (200, 1300)),
         "womb wall": Organ(("myometrium",), (300, 1200)),
     }),
+    Person("hip", 400, 59, {
+        "cartilage": Organ(("cartilage",), (6, 40), pieces=5),
+        "labrum": Organ(("meniscus",), (2, 16), pieces=2),
+        "bladder": Organ(("urine",), (40, 200)),
+    }, matrix=400),
 )  # fmt: skip
 
 

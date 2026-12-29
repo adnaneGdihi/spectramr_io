@@ -4,6 +4,7 @@
 use super::atrophy::{self, Loss};
 use super::diseases::Part;
 use super::draw::{Draws, Rec, put};
+use super::spine_disease::{self, Slip};
 use super::ventricle::{self, Region};
 use super::{Ctx, Spec, cardiomyopathy, detail, heart, refuse};
 use crate::core::error::Result;
@@ -14,6 +15,7 @@ pub struct Before {
     /// The part of a ventricle's wall that moves or is built differently.
     pub region: Option<Region>,
     pub loss: Loss,
+    pub slip: Slip,
 }
 
 /// How far a disease of a whole organ has gone, the same before and after the organ is drawn.
@@ -77,6 +79,7 @@ pub(super) fn prepare(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<(Spe
     let mut before = Before {
         region: hit.map(|p| heart::region(&p.spec, &mut p.draws())),
         loss: loss(parts)?,
+        slip: named("spondylolisthesis").map_or(Slip::default(), spine_disease::slip),
     };
     let works = parts.iter().filter_map(|p| {
         let of = cardiomyopathy::KINDS

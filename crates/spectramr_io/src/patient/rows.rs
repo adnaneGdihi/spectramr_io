@@ -11,9 +11,10 @@ pub enum Anat {
     Prostate(prostate::Prostate),
     Breast(breast::Breast),
     Lumbar(lumbar::Lumbar),
-    Neck,
+    Neck(neck::Neck),
     Shoulder(shoulder::Shoulder),
     Fetus,
+    Hip(hip::Hip),
 }
 
 /// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
@@ -32,7 +33,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 10] = [
+pub(super) const ANATOMIES: [Anatomy; 11] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -97,7 +98,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(Anat::Lumbar(lumbar::build(d, s, r))),
+        build: |d, s, r, _, _, h| Ok(Anat::Lumbar(lumbar::build(d, s, r, h))),
     },
     Anatomy {
         name: "neck",
@@ -106,7 +107,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(neck::build(d, s, r)),
+        build: |d, s, r, _, _, h| Ok(neck::build(d, s, r, h.0)),
     },
     Anatomy {
         name: "shoulder",
@@ -126,6 +127,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),
     },
+    super::late_rows::HIP,
 ];
 
 pub(super) struct Pathology {
@@ -266,7 +268,7 @@ const PATHOLOGIES: [Pathology; 20] = [
         stages: &[],
         max_pixel_mm: 2.5,
         whole_organ: false,
-        apply: lumbar::degeneration,
+        apply: spine_disease::degeneration,
     },
     Pathology {
         name: "disc_herniation",
@@ -274,7 +276,7 @@ const PATHOLOGIES: [Pathology; 20] = [
         stages: &[],
         max_pixel_mm: 1.5,
         whole_organ: false,
-        apply: lumbar::herniation,
+        apply: spine_disease::herniation,
     },
     Pathology {
         name: "cuff_tear",

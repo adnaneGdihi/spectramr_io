@@ -52,6 +52,7 @@ STAGED = {
     "dementia": ("temporal", "frontal", "posterior"),
     "haemorrhage": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
     "subdural_haematoma": ("hyperacute", "acute", "early_subacute", "late_subacute", "chronic"),
+    "modic_change": ("type_1", "type_2", "type_3"),
 }
 #: The pathologies that take contrast agent.
 AGENT = ("tumour", "meningioma", "abscess", "metastases")

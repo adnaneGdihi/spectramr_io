@@ -16,9 +16,11 @@ pub struct Shoulder {
     pub head: [f64; 3],
     /// Inner radius and thickness of the cuff.
     pub cuff: [f64; 2],
+    /// The middle of the upper labrum.
+    pub labrum: [f64; 3],
 }
 
-fn ball(c: [f64; 3], r: f64) -> Con {
+pub(super) fn ball(c: [f64; 3], r: f64) -> Con {
     solid(c, [r; 3])
 }
 
@@ -83,14 +85,17 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Shoulder
     let facing = |inner: f64, outer: f64| vec![ball(head, outer), hollow(inner), up, low];
     scene.paint(CARTILAGE, soft, facing(gap, gap + layer));
     scene.paint(FLUID, soft, facing(cartilage, gap));
-    for y in [-1.0, 1.0] {
+    // Above and below the glenoid.
+    let labrum = |y: f64| {
         let angle = std::f64::consts::PI + y * 0.72;
         let r = gap + 2.0;
-        let at = [head[0] + r * angle.cos(), head[1] + r * angle.sin(), 0.0];
+        [head[0] + r * angle.cos(), head[1] + r * angle.sin(), 0.0]
+    };
+    for y in [-1.0, 1.0] {
         scene.paint(
             MENISCUS,
             mask(&[FAT, MUSCLE, FLUID]),
-            vec![solid(at, [3.0, 3.6, 13.0])],
+            vec![solid(labrum(y), [3.0, 3.6, 13.0])],
         );
     }
     let pouch = [head[0] - 9.0, head[1] + radius + 4.0, 0.0];
@@ -176,6 +181,7 @@ pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Shoulder
     Shoulder {
         head,
         cuff: [inner, tendon],
+        labrum: labrum(1.0),
     }
 }
 

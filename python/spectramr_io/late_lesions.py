@@ -20,11 +20,31 @@ DISEASES = {
     "metastases": ("metastasis", "oedema"),
     "cavernoma": ("cavernoma", "cavernoma_rim"),
     "epilepsy_sclerosis": ("hippocampal_sclerosis",),
+    "vertebral_fracture": ("vertebral_fracture",),
+    "vertebral_metastasis": ("vertebral_metastasis",),
+    "modic_change": ("modic_change",),
+    "spinal_stenosis": ("canal_stenosis",),
+    "spondylolisthesis": (),
+    "thyroid_nodule": ("thyroid_nodule",),
+    "lymph_node": ("lymph_node",),
+    "cord_lesion": ("cord_lesion",),
+    "avascular_necrosis": ("necrotic_bone", "necrosis_rim", "marrow_oedema"),
+    "osteoarthritis": ("cartilage_worn", "bone_cyst", "osteophyte", "effusion"),
+    "marrow_oedema": ("marrow_oedema",),
+    "effusion": ("effusion",),
+    "labral_tear": ("labral_tear",),
 }
 #: Diseases that push the brain aside.
 PUSHING = ("meningioma", "subdural_haematoma", "abscess")
 #: Lesions that stand in the place of the tissue and of any other lesion.
-REPLACING = ("meningioma", "abscess_rim", "abscess_core", "metastasis", "cavernoma", "cavernoma_rim")
+REPLACING = (
+    "meningioma",
+    "abscess_rim",
+    "abscess_core",
+    "metastasis",
+    "cavernoma",
+    "cavernoma_rim",
+)
 
 
 @dataclass(frozen=True)
@@ -52,6 +72,21 @@ LESIONS = {
     "cavernoma": Late("white_matter", 0.01, 5.0, 3.0, 3.0, (0.002, 0.2, 0.03)),
     "cavernoma_rim": Late("white_matter", 0.0, 2.0, 0.5, 3.0, (0.0, 0.1, 0.005)),
     "hippocampal_sclerosis": Late("deep_grey", 0.04, 35.0, 3.0, 1.5, (0.0, 0.2, 0.03), 0.5, 0.05),
+    "vertebral_fracture": Late("vertebral_marrow", 0.12, uptake=(0.08, 0.2, 0.05)),
+    "vertebral_metastasis": Late("vertebral_marrow", 0.15, uptake=(0.2, 0.3, 0.06), kurtosis=0.8),
+    "modic_change": Late("vertebral_marrow", 0.08, uptake=(0.05, 0.2, 0.03)),
+    "canal_stenosis": Late("ligament"),
+    "thyroid_nodule": Late("thyroid", 0.12, uptake=(0.25, 0.3, 0.08), kurtosis=0.6),
+    "lymph_node": Late("muscle", 0.12, uptake=(0.15, 0.25, 0.06), kurtosis=0.8),
+    "cord_lesion": Late("spinal_cord", 0.03, uptake=(0.01, 0.2, 0.02), k=0.25),
+    "necrotic_bone": Late("marrow", 0.0, uptake=(0.0, 0.1, 0.0)),
+    "necrosis_rim": Late("marrow", 0.05, uptake=(0.08, 0.2, 0.03)),
+    "marrow_oedema": Late("marrow", 0.1, uptake=(0.06, 0.2, 0.04)),
+    "bone_cyst": Late("fluid"),
+    "osteophyte": Late("marrow"),
+    "cartilage_worn": Late("cartilage"),
+    "labral_tear": Late("fluid"),
+    "effusion": Late("fluid"),
 }
 
 
