@@ -1,0 +1,2 @@
+# Seconds of the test files that take longer than ci/shard.py expects of a file.
+10 tests/test_flow_pose.py
