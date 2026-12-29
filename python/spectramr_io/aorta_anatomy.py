@@ -21,16 +21,16 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io.net_volume import erase, paint_nets, stack_grid
+from spectramr_io.net_volume import erase, net_cells, paint_nets
 from spectramr_io.pulse_wave import SPEED_M_S, PulseWave
 from spectramr_io.vessel_anatomy import _draw, _nearest, aortic_net
 from spectramr_io.vessel_flow import Vessel
-from spectramr_io.vessel_net import VesselNet, lumen
+from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked
 
 __all__ = [
-    "CALIBRES", "GROWTH", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "cleared_chest", "aortic_speeds", "landmarks_mm", "paint_in_chest",
+    "CALIBRES", "GROWTH", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "cleared_chest", "landmarks_mm", "paint_in_chest",
     "pulmonary_net", "thoracic_net", "whole_aorta_net", "wider",
 ]  # fmt: skip
 
@@ -156,9 +156,9 @@ def whole_aorta_net(
     at the diaphragm, where the abdomen (its slice 190 mm below that of the thorax) puts its own."""
     chest = thoracic_net(record, seed, sex=sex, age=age, rr_ms=rr_ms)
     belly = aortic_net(float(record["body_size"]), seed, sex=sex)
-    end, own = np.array(_courses(record)["aorta"][-1]), belly.parts["aorta"].points_mm
-    move = np.array([end[0] - own[0, 0], end[1] - own[0, 1], -STEP_MM])
-    down = np.vstack([_courses(record)["aorta"], own[-1:] + move])
+    drawn, own = _courses(record)["aorta"], belly.parts["aorta"].points_mm
+    move = np.array([*(drawn[-1] - own[0])[:2], -STEP_MM])
+    down = np.vstack([drawn, own[-1:] + move])
     aorta = _aorta(_smooth(down), sex, age, seed)
     parts = {"aorta": aorta, **{n: p for n, p in chest.parts.items() if n != "aorta"}}
     for name, path in belly.parts.items():
@@ -189,11 +189,11 @@ def pulmonary_net(record: Any, seed: int | None = None, **more: Any) -> VesselNe
 
 
 def aortic_speeds(
-    net: VesselNet, *, output_l_min: float = OUTPUT_L_MIN, rr_ms: float = 900.0, profile: str = "plug"
+    net: VesselNet, *, output_l_min: float = OUTPUT_L_MIN, profile: str = "plug"
 ) -> Vessel:
     """The ``Vessel`` that makes ``net`` carry ``output_l_min`` with the beat :data:`WAVE`, on the axis where the scale of its first part is 1."""
-    if not output_l_min > 0 or not rr_ms > 0 or profile not in ("plug", "laminar"):
-        raise ValueError("aortic_speeds: needs output_l_min > 0, rr_ms > 0 and profile plug or laminar")
+    if not output_l_min > 0 or profile not in ("plug", "laminar"):
+        raise ValueError("aortic_speeds: needs output_l_min > 0 and profile plug or laminar")
     area = math.pi * net.parts[net.reference].radius_mm ** 2 * (1.0 if profile == "plug" else 0.5)
     mean = output_l_min * 1e6 / 60.0 / area / 10.0  # cm/s
     way = net.parts[net.reference].dense(1.0)[2][0]
@@ -218,8 +218,9 @@ def cleared_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
 
     layers = _checked(layers)
     record = layers[0].record
-    courses, grid, device = _courses(record), stack_grid(layers), layers[0].pd.device
-    gone = torch.zeros(grid.shape, dtype=torch.bool, device=device)
+    courses = _courses(record)
+    blood = torch.stack([m.labels == m.label_names.index("blood") for m in layers])
+    gone = torch.zeros_like(blood)
     for net in nets.values():
         around = {n: wider(p, WALL_MM) for n, p in net.parts.items()}
         # The vessels as drawn may be wider than these.
@@ -228,11 +229,7 @@ def cleared_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
             for n in net.parts if n in courses
         }  # fmt: skip
         for parts in (around, drawn):
-            wide = VesselNet(parts, fillet=net.fillet)
-            index = grid.flat(lumen(wide, grid, device).at)
-            gone.view(-1)[index[index >= 0]] = True
-    code = layers[0].label_names.index("blood")
-    blood = torch.stack([m.labels == code for m in layers])
+            gone.view(-1)[net_cells(VesselNet(parts, fillet=net.fillet), layers)] = True
     return erase(layers, gone & blood)
 
 

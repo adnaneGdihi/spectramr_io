@@ -509,7 +509,9 @@ def solve(
 
     if int(piece.unique().numel()) > 1:
         raise ValueError(f"{name!r}: the waves of a net need all its parts in one piece")
-    parts = [_sources(net, cells, size, k, piece, name, only=ends_) for _, ends_ in groups_of(net)]
+    parts = [
+        _sources(net, cells, size, k, piece, name, only=ends_) for _, ends_ in groups_of(net)
+    ]
     rest = [through(source)[0] * full / taken for source, *_ in parts[1:]]
     by_wave = torch.stack([speed - sum(rest), *rest])
     return replace(flow, by_wave=by_wave, ends_by_wave=tuple(

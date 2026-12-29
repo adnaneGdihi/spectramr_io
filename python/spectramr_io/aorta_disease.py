@@ -27,12 +27,12 @@ import numpy as np
 
 from spectramr_io.aorta_anatomy import landmarks_mm, paint_in_chest
 from spectramr_io.aortic_streams import ValveJet
-from spectramr_io.net_volume import stack_grid
+from spectramr_io.net_volume import net_cells, stack_grid
 from spectramr_io.tissue_ops import fill
 from spectramr_io.vessel_anatomy import paint_in_abdomen
 from spectramr_io.vessel_flap import Flap
 from spectramr_io.vessel_flow import Jet
-from spectramr_io.vessel_net import VesselNet, lumen
+from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked, vessel_flow
 
@@ -233,15 +233,11 @@ def paint_wall(
 
     layers = _checked(layers)
     whole = sick.outer or replace(sick.net, flaps=())
-    grid, device = stack_grid(layers), layers[0].pd.device
-
-    def cells(net: VesselNet) -> Any:
-        mask = torch.zeros(grid.shape, dtype=torch.bool, device=device)
-        index = grid.flat(lumen(net, grid, device).at)
-        mask.view(-1)[index[index >= 0]] = True
-        return mask
-
-    painted, wall = paint(layers, sick.net), cells(whole) & ~cells(sick.net)
+    grid = stack_grid(layers)
+    wall = torch.zeros(grid.shape, dtype=torch.bool, device=layers[0].pd.device)
+    wall.view(-1)[net_cells(whole, layers)] = True
+    wall.view(-1)[net_cells(sick.net, layers)] = False
+    painted = paint(layers, sick.net)
     if bool(wall.any()):
         painted = _marked(painted, wall, tissue)
     said = {**sick.record, "wall_ml": float(wall.sum()) * math.prod(grid.size_mm) * 1e-3}

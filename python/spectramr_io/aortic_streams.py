@@ -20,6 +20,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from spectramr_io.vessel_path import _radius, near_path
+
 __all__ = ["ArchHelix", "ValveJet", "helix", "through_valve"]
 
 #: Half a step along the axis for the change of a section, mm.
@@ -62,8 +64,6 @@ def _placed(flow: Any, path: Any, grid: tuple) -> tuple[Any, Any, Any, Any]:
     """``(own, s, off, t)`` of the moving cells: whether they lie in the tube ``path``, and where."""
     import torch
 
-    from spectramr_io.vessel_path import near_path
-
     found, s, off, t = near_path(path, *grid)
     if not len(found):
         raise ValueError("aortic_streams: the vessel does not meet these layers")
@@ -104,7 +104,7 @@ def through_valve(flow: Any, net: Any, one: ValveJet, places: Any, grid: tuple) 
 
     def section(at: Any) -> tuple[Any, Any, Any, Any]:
         """Radius of the lumen, that of the core, how far the core lies aside, and its speed over the one beside it."""
-        wide = path.radius_mm * torch.as_tensor(path.scale_at(at.cpu().numpy()), device=at.device)
+        wide = _radius(path, at)
         a = first + (wide - first) * smooth(at / one.length_mm)
         aside = one.tilt * (wide - a) * smooth(2.0 * at / one.length_mm)
         ratio = (wide / a) ** 2
@@ -140,7 +140,7 @@ def helix(flow: Any, net: Any, one: ArchHelix, places: Any, grid: tuple) -> tupl
 
     path = net.parts[one.part]
     own, s, off, t = _placed(flow, path, grid)
-    wide = path.radius_mm * torch.as_tensor(path.scale_at(s.cpu().numpy()), device=s.device)
+    wide = _radius(path, s)
     u = (s - one.from_mm) / (one.to_mm - one.from_mm)
     held = own & (u > 0) & (u < 1)
     if not bool(held.any()):

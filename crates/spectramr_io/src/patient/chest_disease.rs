@@ -203,7 +203,7 @@ fn fibrosis(ctx: &mut Ctx) -> Result<()> {
         paint(ctx, FIBROSIS, &[LUNG], cons);
         // What is left healthy: the core of the lung, further forward than its middle.
         let c = t.wall.at(side * 62.0, -18.0, 40.0);
-        let core = solid(c, [300.0, 104.0 - rind, 164.0 - rind]);
+        let core = solid(c, [100.0, 104.0 - rind, 164.0 - rind]);
         paint(ctx, HEALTHY, &[LUNG], vec![t.wall.cage(-1.5 - rind), core]);
     }
     put(ctx.record, "severity", Rec::F(severity));

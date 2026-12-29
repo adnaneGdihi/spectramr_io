@@ -64,6 +64,19 @@ regions = perfusion_behind(sick)  # for lung_xenon: less blood in this lung, mor
 The clot fills 40 to 85 % of the artery over 60 mm. That a lung conducts blood as the open share of its artery, and that the output of the heart stays, are assumptions; the
 flow of the net and the regions hold the same shares. No branches behind the lobes, so no clot at a segment and no wedge of dark lung.
 
+### What a scan gives back
+
+`acquire_volume_phase_contrast` of the whole chest at the peak of systole, 3 mm cells, `venc_cm_s=220`, TR 12 and TE 5 ms, one coil, no noise; volume flow over that of the net:
+
+| | ascending | arch | descending |
+|---|---|---|---|
+| blood alone, all other tissue dark, flip 12 | 1.03 | 1.02 | 1.02 |
+| blood with contrast agent (T1 200 ms), flip 20 | 0.98 | 0.98 | 1.01 |
+| blood as it is, flip 12 | 0.94 | 0.89 | 0.79 |
+
+In the last row the fat of the mediastinum is brighter than the blood and wins the voxels at the edge of the lumen; cells of 2 mm do not cure it. Give the blood
+the T1 of an agent, or correct for it, before you call a flow of this chest right within 5 %.
+
 ## Diseases of the aorta (`aorta_disease`)
 
 ```python
