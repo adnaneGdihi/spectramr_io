@@ -31,7 +31,7 @@ impl Sequence {
 }
 
 fn times(event: &Grad, gain: f64) -> Grad {
-    let mut g = event.clone();
+    let mut g = *event;
     match &mut g {
         Grad::Trap { amp, .. } => *amp *= gain,
         Grad::Arb { amp, ends, .. } => {

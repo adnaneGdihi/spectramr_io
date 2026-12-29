@@ -134,7 +134,8 @@ class ScannerErrors:
                 "gradient_scale_error: served by scan, play, play_volume and scan_volume, not by this scan"
             )
         if names := active_terms(self):
-            raise ValueError(f"{', '.join(names)}: served by scan_volume, not by this scan")
+            also = " and scan" if names == ["field_drift"] else ""
+            raise ValueError(f"{', '.join(names)}: served by scan_volume{also}, not by this scan")
 
     def active(self) -> bool:
         """False for an error object that changes nothing."""

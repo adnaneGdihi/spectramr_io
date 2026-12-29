@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
 
 __all__ = ["ReceiveBand"]
@@ -101,7 +102,8 @@ def _coloured(noise: Any, factor: Any) -> Any:
     import torch
 
     n, k = noise.shape[-1], factor.shape[0]
-    head = noise[..., :k] @ factor.mT
+    with exact_products(noise):
+        head = noise[..., :k] @ factor.mT
     if n <= k:
         return head
     size = n + k
@@ -146,14 +148,11 @@ def coloured(noise: Any, band: ReceiveBand, clock: Any, field_t: float) -> Any:
     """White ``noise`` ``(coil, sample)`` of the readouts of ``clock`` as ``band`` leaves it."""
     import torch
 
-    from spectramr_io.dispatch import exact_products
-
     def change(rows: Any, dwell_s: float) -> Any:
         factor = _factor(band, min(rows.shape[-1], _EXACT), dwell_s, float(field_t))
         return _coloured(rows, torch.from_numpy(factor).to(rows.device))
 
-    with exact_products(noise):
-        return _per_length(noise, clock, change)
+    return _per_length(noise, clock, change)
 
 
 def received(signal: Any, band: ReceiveBand, clock: Any, field_t: float) -> Any:

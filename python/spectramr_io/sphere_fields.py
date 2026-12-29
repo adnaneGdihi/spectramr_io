@@ -61,7 +61,7 @@ def _wire(loop: Loop, radius: float) -> tuple[Any, float, float, float]:
     far = float(np.linalg.norm(axis))
     if not far > 0:
         raise ValueError("sphere_maps: a loop must lie off the centre")
-    sign = float(normal @ axis / np.linalg.norm(normal) / far)
+    sign = math.sumprod(normal, axis) / float(np.linalg.norm(normal)) / far
     if abs(abs(sign) - 1.0) > 1e-9:
         raise ValueError("sphere_maps: a loop must face the centre of the sphere")
     edge = math.hypot(loop.radius_mm * 1e-3, far)
