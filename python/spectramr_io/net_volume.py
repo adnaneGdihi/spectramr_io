@@ -62,7 +62,10 @@ def erase(layers: Any, cells: Any) -> tuple[Any, ...]:
         )
         near = (y >= y[index].amin() - reach) & (y <= y[index].amax() + reach)
         near &= (x >= x[index].amin() - reach) & (x <= x[index].amax() + reach)
-        other = (near & ~gone.flatten() & (m.labels.flatten() != code)).nonzero()[:, 0]
+        free = ~gone.flatten() & (m.labels.flatten() != code)
+        other = (near & free).nonzero()[:, 0]
+        if not len(other):  # a few cells in the middle of a wide vessel
+            other = free.nonzero()[:, 0]
         at = lambda i: torch.stack([y[i], x[i]], 1)  # noqa: E731
         source = other[torch.cdist(at(index), at(other)).argmin(1)]
         new = {}

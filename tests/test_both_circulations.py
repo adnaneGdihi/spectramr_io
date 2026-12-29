@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
@@ -14,7 +15,7 @@ from spectramr_io import aorta_anatomy as aa
 from spectramr_io import aorta_disease as ad
 from spectramr_io import gpu
 from spectramr_io import patient_twin as pt
-from spectramr_io.net_volume import stack_grid
+from spectramr_io.net_volume import erase, stack_grid
 from spectramr_io.vessel_anatomy import SPREAD
 from spectramr_io.vessel_net import lumen, solve
 from spectramr_io.vessel_volume import vessel_flow
@@ -170,3 +171,15 @@ def test_a_sick_aorta_flows_beside_the_arteries_of_the_lungs():
     lungs = aa.aortic_speeds(both["pulmonary_arteries"])
     flow = ad.aorta_flow(painted, sick, beat, speeds={"pulmonary_arteries": lungs})
     assert set(flow.record["nets"]) == set(NAMES)
+
+
+def test_a_few_cells_in_the_middle_of_blood_take_the_nearest_tissue():
+    layer = body(step=5.0, slices=3)[1]
+    blood = layer.label_names.index("blood")
+    labels = layer.labels.clone()
+    labels[30:50, 30:50] = blood
+    gone = torch.zeros_like(labels, dtype=torch.bool)
+    gone[38, 38:40] = True
+    (out,) = erase((replace(layer, labels=labels),), gone[None])
+    assert (out.labels[gone] != blood).all()
+    assert torch.equal(out.labels[~gone], labels[~gone])
