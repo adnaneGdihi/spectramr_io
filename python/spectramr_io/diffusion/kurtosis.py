@@ -11,6 +11,7 @@ from spectramr_io.diffusion.table import (
     CHUNK,
     PAIRS,
     anisotropy,
+    eigen,
     gradients,
     symmetric,
     unflatten,
@@ -115,7 +116,7 @@ def _maps(c: Any, valid: Any) -> dict[str, Any]:
     d, v = c[:, 1:7], c[:, 7:]
     tensor = symmetric(d)
     tensor = torch.where(valid[:, None, None], tensor, torch.eye(3, dtype=c.dtype, device=c.device))
-    values, vectors = torch.linalg.eigh(tensor)  # ascending
+    values, vectors = eigen(tensor)  # ascending
     valid = valid & (values[:, 0] > 0)
     md = values.mean(1)
     fa = anisotropy(values)

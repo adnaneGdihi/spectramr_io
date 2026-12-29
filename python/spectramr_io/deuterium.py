@@ -110,7 +110,7 @@ class DeuteriumPulse(PulseAcquire):
             for name, m in held.items()
         ]  # fmt: skip
 
-    def note(self, tissue: str, concentrations: Mapping | None) -> dict:
+    def note(self, tissue: str, f0_mhz: float, concentrations: Mapping | None) -> dict:
         return {name: asdict(m) for name, m in self.held(tissue, concentrations).items()}
 
 

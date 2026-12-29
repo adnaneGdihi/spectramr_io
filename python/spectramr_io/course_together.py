@@ -2,7 +2,7 @@
 
 Each disease runs its own course on the maps without the others, so its places, sizes and times are those it has alone. For
 each day the tissue is then pushed by the mass effect of every disease, a lesion is carried by the pushes of the
-others, and where lesions overlap a solid one (a cavity, blood, the core and rim of a tumour) replaces what is under it and the changes of T1,
+others and goes round the room they open, and where lesions overlap a solid one (a cavity, blood, the core and rim of a tumour) replaces what is under it and the changes of T1,
 T2, PD and ADC of the others multiply, up to the values of CSF. The first disease keeps its place. The overlap is the
 rule ``combined`` of :mod:`disease_interaction`, an ASSUMPTION. A push keeps the area, or the volume, of all tissue outside its lesion.
 Runs on the device of the maps.
@@ -16,7 +16,7 @@ from typing import Any
 
 from spectramr_io.disease_interaction import SOLID, multiplied, named_rank
 from spectramr_io.tissue_maps import TissueMaps
-from spectramr_io.tissue_ops import displace, tissue_mask, values_of, without_lesion
+from spectramr_io.tissue_ops import displace, opened, tissue_mask, values_of, without_lesion
 
 __all__ = ["held_by", "together"]
 
@@ -69,7 +69,13 @@ def _layer(state: TissueMaps, host: TissueMaps) -> TissueMaps:
 
 
 def _moved(layer: TissueMaps, pushes: Sequence[Any]) -> TissueMaps:
-    out = _pushed(layer, pushes)
+    out = layer
+    for centre, added in pushes:
+        out = displace(out, centre, added)
+        # The room belongs to the disease that pushes; a lesion at its centre goes round it and keeps its size.
+        room = opened(out, centre, added)
+        ones = {q: getattr(out, q).masked_fill(room, 1.0) for q in _VALUES}
+        out = replace(out, **ones, ppm=out.ppm.masked_fill(room, 0.0), lesion=out.lesion.masked_fill(room, 0.0))
     # Room that a shrinking lesion leaves at the skull is filled with CSF, which has no lesion.
     left = tissue_mask(out, "csf") & (out.ppm == 0) & (out.lesion == 0)
     return replace(out, **{q: getattr(out, q).masked_fill(left, 1.0) for q in _VALUES})

@@ -32,8 +32,8 @@ def render_volume(
     """``slices`` maps ``slice_mm`` apart, inferior first (knee: medial-lateral).
 
     Slice ``slices // 2`` is at the reference height and equals ``render_patient`` of ``spec``. The
-    volume reaches at most 60 mm (brain, neck, shoulder; 100 for a brain with the detail ``sinuses``), 30 mm (knee) or
-    160 mm (the others) from it.
+    volume reaches at most 60 mm (brain, neck, shoulder; 100 for a brain with the detail ``sinuses``), 30 mm (knee),
+    260 mm (fetus) or 160 mm (the others) from it.
     ``phase`` is that of ``render_patient``. ``offset`` moves the whole stack that many slices up
     from the reference height.
     """

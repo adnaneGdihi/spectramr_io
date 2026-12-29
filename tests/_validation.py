@@ -55,6 +55,11 @@ class Person:
         return "+".join((self.anatomy, *self.details))
 
 
+_WOMB = {
+    "placenta": Organ(("placenta",), (300, 710)),
+    "fluid": Organ(("amniotic_fluid",), (600, 900), pieces=6),
+    "womb wall": Organ(("myometrium",), (450, 1000)),
+}
 #: The ranges are ASSUMPTIONS about adults unless the row names a source.
 PEOPLE = (
     Person("brain", 224, 59, {
@@ -84,10 +89,12 @@ PEOPLE = (
     }, matrix=208),
     Person("neck", 200, 59, {"thyroid": Organ(("thyroid",), (8, 40), pieces=3)}),
     Person("shoulder", 220, 59, {"cuff": Organ(("tendon",), (8, 40))}),
-    Person("fetus", 440, 150, {
-        "placenta": Organ(("placenta",), (200, 1300)),
-        "womb wall": Organ(("myometrium",), (300, 1200)),
-    }),
+    # 24 to 36 weeks. Placenta by week: 10.1007/s00247-018-4213-x. Fluid: 630 to 817 ml in 10.7863/jum.2011.30.11.1573. Fetal lungs:
+    # 10.1097/00006250-199406000-00010. The wall of the womb is an assumption of 7 mm.
+    Person("fetus", 440, 240, _WOMB, slices=97),
+    Person("fetus", 440, 240, {
+        **_WOMB, "fetal lungs": Organ(("fetal_lung",), (21, 72), pieces=2), "fetal kidneys": Organ(("fetal_kidney",), (5, 22), pieces=2),
+    }, details=("fetal_organs",), slices=97),
 )  # fmt: skip
 
 

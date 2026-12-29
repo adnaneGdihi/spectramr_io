@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io.diffusion.table import (
+    eigen,
     gradients,
     log_tensor,
     tensor_design,
@@ -116,7 +117,7 @@ def noddi_run(
     # Main direction: the tensor of the lowest shell, where the Gaussian model is closest.
     use = zero | (b <= 1.5 * weighted.min())
     d = log_tensor(y[:, use].clamp(min=1e-4).log(), tensor_design(b, g)[use])
-    mu = torch.linalg.eigh(d)[1][:, :, 2]
+    mu = eigen(d)[1][:, :, 2]
     quad = _quadrature(device)
     x, w, p = quad
     sticks = (torch.exp(-b[:, None] * D_PARALLEL * x**2) * w) @ p.T  # (E, L)

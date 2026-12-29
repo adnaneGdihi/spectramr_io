@@ -184,7 +184,8 @@ deoxyhaemoglobin (equations of 10.1016/j.neuroimage.2007.07.040), integrated in 
 proportion to the deoxyhaemoglobin lost. Sustained activity still reaches `amplitude_per_s`; `record["balloon"]["rest_volume"]`
 holds the venous volume at rest that this size implies, 0.036 for the default at 3 T. The signal lags the flow by about
 `transit_s`. It undershoots after activity because the `HRF` makes the flow undershoot: with `HRF(undershoot_ratio=0)` the balloon
-alone leaves 0.03 percent of the peak, as the volume returns with the flow (`alpha`), so do not use it for a post-stimulus undershoot. `design` holds the response of the flow.
+alone leaves 0.05 percent of the peak after a block of 20 s, 0.15 after an event of 2 s, and 0.3 and 1.3 percent at `transit_s=4`, as the volume
+returns with the flow (`alpha`), so do not use it for a post-stimulus undershoot. With the default `HRF` it is 12.5 percent after a block, that of the flow. `design` holds the response of the flow.
 
 Flow also brings fresh water: a T1 of `1 / (1/T1 + (f - 1) F0 / lambda)`, with the flow at rest of cortical grey matter and the
 partition coefficient of `tissue_flow`, changes the steady state of the sequence. It is taken at the flow of each readout, for the

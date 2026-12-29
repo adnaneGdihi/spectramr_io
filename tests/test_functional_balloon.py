@@ -79,6 +79,21 @@ def test_the_model_is_its_equations():
     assert late.flow[0, 0] == pytest.approx(1.0) and late.volume[0, 0] > 1.005
 
 
+def test_the_balloon_alone_leaves_the_undershoot_the_docs_state():
+    """A flow without an undershoot, 20 s of activity: 0.05 percent of the peak, and 0.3 at a transit of 4 s."""
+    from spectramr_io.functional_paradigm import DT, HRF, hrf_kernel
+
+    t = np.arange(0, 90, DT)
+    for hrf, transit_s, want in (
+        (HRF(undershoot_ratio=0.0), 2.0, 0.0005), (HRF(undershoot_ratio=0.0), 4.0, 0.0032), (HRF(), 2.0, 0.125),
+    ):  # fmt: skip
+        kernel = hrf_kernel(hrf)
+        flow = np.convolve((t >= 10) & (t < 30), kernel / kernel.sum())[: len(t)]
+        course = lambda at, flow=flow: np.interp(at, t, flow)[..., None]  # noqa: E731
+        falls = Balloon(transit_s=transit_s).respond(course, np.array([1.0]), t).falls
+        assert -falls.min() / falls.max() == pytest.approx(want, rel=0.15)
+
+
 def test_sustained_activity_reaches_the_steady_state_and_the_amplitude():
     balloon, sizes = Balloon(), np.array([0.8, -0.3])
     got = balloon.respond(lambda t: np.ones((*t.shape, 2)), sizes, np.array([100.0]))
