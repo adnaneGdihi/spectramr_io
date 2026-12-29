@@ -1,6 +1,6 @@
 [package]
 name = "spectramr_io"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 # hayro-jpeg2000 needs 1.92; AVX-512 target features and intrinsics are stable from 1.89.
 rust-version = "1.92"
