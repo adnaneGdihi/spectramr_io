@@ -16,6 +16,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
+  beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
+- `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
+  aneurysm, dissection, coarctation and a narrow or two-leaflet valve, in the maps and in the flow. `pulmonary_embolism`: a clot in the net and the perfusion behind it.
+- Nets of vessels: calibres that taper (`Path(scale=)`), a beat that arrives later along the vessel (`PulseWave`), a flap with tears that cost pressure (`Flap`), and for `with_exchange` the jet
+  of a valve (`ValveJet`) and the helix of an arch (`ArchHelix`). A net without them keeps its bits.
 - An abdomen and a pelvis as true volumes: `details=("true_shape",)` for `abdomen` and `prostate`, and the new anatomy `female_pelvis`. Organs begin, end, bend and join, with volumes near published means;
   ribs, hip bones, ducts and vessels are drawn. Without the detail an abdomen and a prostate keep their bits.
 - New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,

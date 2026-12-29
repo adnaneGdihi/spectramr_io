@@ -92,7 +92,7 @@ def test_a_healthy_patient_takes_no_severity():
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
 FAR = {
     "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
-    "lumbar_spine": 60.0, "shoulder": 40.0, "female_pelvis": 100.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0, "female_pelvis": 100.0, "thorax": 150.0,
 }  # fmt: skip
 #: A diseased liver and its fluid, and a wide ureter, go from the chest to the pelvis.
 LONG = ("fatty_liver", "cirrhosis", "hydronephrosis")

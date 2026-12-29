@@ -1,5 +1,8 @@
 # Seconds of the test files that take longer than ci/shard.py expects of a file, from `pytest --junitxml` on one core.
 14 tests/test_age_and_organs.py
+60 tests/test_aorta_anatomy.py
+64 tests/test_aorta_disease.py
+25 tests/test_aorta_scan.py
 49 tests/test_blood_flow.py
 12 tests/test_cine_field.py
 43 tests/test_cine_inflow.py
@@ -55,6 +58,7 @@
 5 tests/test_play_readouts.py
 7 tests/test_png_luma.py
 10 tests/test_pool_spread.py
+18 tests/test_pulmonary_embolism.py
 20 tests/test_reception.py
 10 tests/test_rf_design.py
 82 tests/test_right_ventricle.py
@@ -63,16 +67,16 @@
 9 tests/test_saturation_motion.py
 12 tests/test_saturation_prepare.py
 24 tests/test_saturation_scan.py
-60 tests/test_scanner_closed.py
 219 tests/test_scanner_closed_echo.py
+60 tests/test_scanner_closed.py
 8 tests/test_scanner_fields.py
 78 tests/test_scanner_flow.py
 7 tests/test_scanner_gradients.py
 60 tests/test_scanner_lines.py
 99 tests/test_scanner_running.py
 85 tests/test_scanner_states.py
-9 tests/test_scanner_tissue.py
 5 tests/test_scanner_tissue_direct.py
+9 tests/test_scanner_tissue.py
 44 tests/test_scanner_tissue_spots.py
 11 tests/test_scanner_turned.py
 43 tests/test_sequence_cardiac.py
@@ -82,13 +86,12 @@
 129 tests/test_sequence_library.py
 9 tests/test_sequence_prepared.py
 38 tests/test_slice_vessels.py
-25 tests/test_solvers.py
 19 tests/test_solvers_ac_loraks.py
 7 tests/test_solvers_answers.py
 8 tests/test_solvers_dixon.py
 8 tests/test_solvers_field.py
-8 tests/test_solvers_fit_basis.py
 6 tests/test_solvers_fit_basis_edges.py
+8 tests/test_solvers_fit_basis.py
 6 tests/test_solvers_fit_lm.py
 5 tests/test_solvers_fit_perfusion.py
 8 tests/test_solvers_grappa_gfactor.py
@@ -103,6 +106,7 @@
 20 tests/test_solvers_phase2.py
 14 tests/test_solvers_priors.py
 10 tests/test_solvers_pruno.py
+25 tests/test_solvers.py
 8 tests/test_solvers_sake.py
 175 tests/test_solvers_series.py
 40 tests/test_solvers_sparsity.py
@@ -117,6 +121,7 @@
 79 tests/test_spin_motion.py
 5 tests/test_spin_pools.py
 28 tests/test_staged.py
+45 tests/test_thorax.py
 8 tests/test_tissue_fibres.py
 15 tests/test_tissue_heating.py
 7 tests/test_tissue_pools_organs.py
@@ -137,5 +142,6 @@
 7 tests/test_vessel_waves.py
 11 tests/test_volume_flow.py
 6 tests/test_volume_selector.py
-5 tests/test_writers.py
 8 tests/test_writers_npy.py
+5 tests/test_writers.py
+45 tests/test_aorta_published.py

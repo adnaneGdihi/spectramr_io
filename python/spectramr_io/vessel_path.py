@@ -23,10 +23,12 @@ _POINTS = 1 << 22
 class Path:
     """The axis of a round vessel, ``points_mm`` ``(m, 3)`` as ``(x, y, z)`` in the frame of the
     patient, in the direction of the blood, with straight pieces between them; give a bend enough
-    points, and a radius of curvature above ``radius_mm``."""
+    points, and a radius of curvature above ``radius_mm``. ``scale`` ``(m,)`` is the radius at each point over ``radius_mm``,
+    straight in between, for a vessel that tapers or widens; speeds are those where it is 1. None: the same all along."""
 
     points_mm: Any
     radius_mm: float
+    scale: Any = None
 
     def __post_init__(self) -> None:
         p = np.array(self.points_mm, dtype=np.float64)
@@ -37,11 +39,40 @@ class Path:
         if not (math.isfinite(self.radius_mm) and self.radius_mm > 0):
             raise ValueError(f"Path radius_mm must be positive, got {self.radius_mm}")
         object.__setattr__(self, "points_mm", p)
+        if self.scale is None:
+            return
+        w = np.array(self.scale, dtype=np.float64)
+        if w.shape != (len(p),) or not np.isfinite(w).all() or not (w > 0).all():
+            raise ValueError(
+                f"Path scale must be {len(p)} positive numbers, one to a point, got {self.scale}"
+            )
+        object.__setattr__(self, "scale", w)
+
+    @property
+    def places_mm(self) -> np.ndarray:
+        """The way along the axis to each point."""
+        step = np.linalg.norm(np.diff(self.points_mm, axis=0), axis=1)
+        return np.concatenate([[0.0], np.cumsum(step)])
+
+    def scale_at(self, s: Any) -> np.ndarray:
+        """The radius at the places ``s`` over ``radius_mm``."""
+        if self.scale is None:
+            return np.ones_like(np.asarray(s, dtype=np.float64))
+        return np.interp(s, self.places_mm, self.scale)
+
+    @property
+    def widest_mm(self) -> float:
+        """The largest radius."""
+        return self.radius_mm if self.scale is None else self.radius_mm * float(self.scale.max())
+
+    def record(self) -> list:
+        """What defines the path, as plain values."""
+        own = [self.points_mm.tolist(), self.radius_mm]
+        return own if self.scale is None else [*own, self.scale.tolist()]
 
     def dense(self, step_mm: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """``(s (n,), points (n, 3), unit tangents (n, 3))`` about every ``step_mm``."""
-        length = np.concatenate([[0.0], np.linalg.norm(np.diff(self.points_mm, axis=0), axis=1)])
-        length = np.cumsum(length)
+        length = self.places_mm
         s = np.linspace(0.0, length[-1], max(5, math.ceil(length[-1] / step_mm) + 1))
         at = np.stack([np.interp(s, length, c) for c in self.points_mm.T], 1)
         tangent = np.gradient(at, s, axis=0)
@@ -99,7 +130,7 @@ def near_path(path: Path, y: Any, x: Any, z: np.ndarray, size: tuple) -> tuple[A
 
     s, at, tangent = path.dense(min(size) / 2)
     line, direction = (torch.as_tensor(v, device=x.device) for v in (at, tangent))
-    length, reach = torch.as_tensor(s, device=x.device), path.radius_mm + min(size)
+    length, reach = torch.as_tensor(s, device=x.device), path.widest_mm + min(size)
     kept: list[tuple] = []
     for i, height in enumerate(z.tolist()):
         close = (line[:, 2] - height).abs() <= reach
@@ -118,7 +149,7 @@ def near_path(path: Path, y: Any, x: Any, z: np.ndarray, size: tuple) -> tuple[A
         ahead = (delta * t).sum(1)
         off = delta - ahead[:, None] * t
         place = length[close][nearest] + ahead
-        inside = (off.norm(dim=1) <= path.radius_mm) & (place >= 0) & (place <= s[-1])
+        inside = (off.norm(dim=1) <= _radius(path, place)) & (place >= 0) & (place <= s[-1])
         # Far from its nearest point a cell lies past the piece of the path that this layer sees.
         inside &= ahead.abs() <= min(size)
         kept.append((index[inside] + i * x.numel(), place[inside], off[inside], t[inside]))
@@ -127,6 +158,16 @@ def near_path(path: Path, y: Any, x: Any, z: np.ndarray, size: tuple) -> tuple[A
         return torch.zeros(0, dtype=torch.int64, device=x.device), none[0], none, none
     cells, place, off, t = (torch.cat(v) for v in zip(*kept, strict=True))
     return cells, place, off.T, t.T
+
+
+def _radius(path: Path, place: Any) -> Any:
+    """The radius at ``place``, a tensor where it changes along the path."""
+    import torch
+
+    if path.scale is None:
+        return path.radius_mm
+    wide = path.scale_at(place.cpu().numpy())
+    return path.radius_mm * torch.as_tensor(wide, device=place.device, dtype=place.dtype)
 
 
 def _frame(tangent: np.ndarray) -> np.ndarray:
@@ -248,7 +289,8 @@ def cells_across(path: Path, z: tuple[float, float], size: tuple) -> float:
     if not seen.any():
         return math.inf
     face = math.prod(size) / (np.abs(tangent[seen]) @ np.asarray(size))
-    return float(2 * path.radius_mm / math.sqrt(face.max()))
+    wide = path.scale_at(np.linspace(0.0, path.places_mm[-1], len(at)))[seen]
+    return float(2 * path.radius_mm / math.sqrt((face / wide**2).max()))
 
 
 def along(
@@ -276,6 +318,10 @@ def along(
     if jet is not None:
         rho, slope = jet.scale(host - throat)
         wide = jet.scale(line - throat)[0]
+    if path.scale is not None:
+        taper, step = path.scale_at(host), 0.5 * (line[1] - line[0])
+        turn = (path.scale_at(host + step) - path.scale_at(host - step)) / (2 * step)
+        slope, rho, wide = slope * taper + rho * turn, rho * taper, wide * path.scale_at(line)
     rho, slope = on(rho), on(slope)
     gain = profile_gain(off.norm(dim=0) / path.radius_mm, rho, profile)
     speed = gain / rho**2
@@ -305,7 +351,7 @@ def along(
     across = on(frame)[:, nearest]  # (2, n, 3)
     place = (across * off.T).sum(2) / rho
     aside = [across[:, :, a] * d / 2 / rho for a, d in enumerate(size)]
-    ends = path.radius_mm + max(size), faces, s.device
+    ends = path.widest_mm + max(size), faces, s.device
     ways = _Ways.of(line, at, directions, frame, wide, passed, *ends)
     travel = _span(ways, s, place, s_axes, aside, size) / gain[moving]
     ahead = None
