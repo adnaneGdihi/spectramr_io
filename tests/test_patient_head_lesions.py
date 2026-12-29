@@ -220,13 +220,25 @@ def test_shift_and_volume_of_a_subdural_haematoma_agree_with_measured_ones(detai
         assert 1.6 < shift < 9.7
 
 
+def falx(pathology, seed, severity=None):
+    """x of the falx in each row of the reference slice, mm; nan where there is none."""
+    spec = pt.PatientSpec("brain", pathology, seed, severity=severity, details=("true_shape",))
+    maps = render(spec, matrix=224)
+    x = coords(maps)[1]
+    on = label(maps, "dura") & (abs(x) < 20) & (abs(coords(maps)[0]) < 60)
+    count = on.sum(1)
+    return np.where(count > 0, (x * on).sum(1) / np.maximum(count, 1), np.nan), maps.record
+
+
 @pytest.mark.parametrize("pathology", ["meningioma", "abscess"])
-def test_a_mass_records_the_shift_of_the_midline(pathology):
-    was, _ = midline(("true_shape",), "healthy", 1)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_a_mass_moves_the_falx_by_no_more_than_it_records(pathology, seed):
+    was, _ = falx("healthy", seed)
     shifts = []
     for severity in (0.3, 0.6, 0.9):
-        now, record = midline(("true_shape",), pathology, 1, severity)
+        now, record = falx(pathology, seed, severity)
         shifts.append(record["midline_shift_mm"])
-        # The record holds the largest shift along the midline, the ventricles lie in the middle of it.
-        assert abs(now - was) < shifts[-1] + 0.5 < record["displacement_mm"] + 0.5
-    assert 0 < shifts[0] < shifts[1] < shifts[2]
+        # The falx has a gap at the corpus callosum, where the shift may be larger.
+        assert np.nanmax(abs(now - was)) < shifts[-1] + 0.7
+        assert shifts[-1] < record["displacement_mm"]
+    assert shifts == sorted(shifts) and shifts[-1] > 1.0

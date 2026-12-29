@@ -18,6 +18,8 @@ use std::f64::consts::TAU;
 const RIGID: [u8; 5] = [FAT, BONE, MUSCLE, MARROW, super::body::GAS];
 /// The tissue at the edge of a meningioma lay at this share of its radius nearer to the skull.
 const PUSHED: f64 = 0.55;
+/// The push ends so many radii further on, so that a large meningioma shifts the midline and a small one does not.
+const REACH: f64 = 3.4;
 
 pub(super) fn brain<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Brain> {
     match ctx.anat {
@@ -88,7 +90,7 @@ pub(super) fn meningioma(ctx: &mut Ctx) -> Result<()> {
         centre: c,
         radius,
         amp: PUSHED * radius,
-        width: 2.2 * radius,
+        width: REACH * radius,
     };
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));

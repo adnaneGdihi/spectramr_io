@@ -42,11 +42,15 @@
 14 tests/test_organ_physics.py
 23 tests/test_patient_details.py
 198 tests/test_patient_field.py
-9 tests/test_patient_options.py
+12 tests/test_patient_head_lesions.py
+28 tests/test_patient_joint_lesions.py
+28 tests/test_patient_options.py
 11 tests/test_patient_options_together.py
 9 tests/test_patient_organ_lesions.py
 9 tests/test_patient_organs.py
 14 tests/test_patient_sheets.py
+14 tests/test_patient_true_brain.py
+11 tests/test_patient_true_shapes.py
 21 tests/test_phase_contrast.py
 37 tests/test_phase_contrast_volume.py
 5 tests/test_play_readouts.py
@@ -121,7 +125,8 @@
 35 tests/test_turbulence.py
 24 tests/test_twix_reads.py
 35 tests/test_validate_head.py
-10 tests/test_validate_joints.py
+110 tests/test_validate_joints.py
+110 tests/test_validate_spine.py
 9 tests/test_validate_trunk.py
 5 tests/test_velocity_field.py
 103 tests/test_vessel_anatomy.py
