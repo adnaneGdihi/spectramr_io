@@ -49,12 +49,14 @@ flow = vessel_flow(painted, profile="plug", speeds={n: aortic_speeds(net) for n,
 ```
 
 Each flows as it does alone, and with one `output_l_min` both hearts carry the same over a beat. More than 4 mm lie between the two in a healthy chest, over breath and beat; with an ascending aneurysm
-of 65 mm in the smallest chest with the widest vessels, 1 mm. Nets that do meet are refused by their names. `aorta_flow(..., speeds={"pulmonary_arteries": ...})` does it beside a sick aorta. The slab must hold the arch, or it is refused: blood would leave and come back.
+of 65 mm in the smallest chest with the widest vessels, more than 0.5 mm. Nets that do meet are refused by their names. `aorta_flow(..., speeds={"pulmonary_arteries": ...})` does it beside a sick aorta. The slab must hold the arch, or it is refused: blood would leave and come back.
 
 * **Calibres** taper (`Path.scale`) from the ring to the infrarenal aorta: means by sex and age of 191 healthy adults (doi:10.1016/j.jocmr.2024.101083); ring and
   sinotubular junction of 447 adults (doi:10.1186/1532-429X-16-9). That one draw scales the whole aorta, and that the suprarenal calibre holds at the diaphragm, are assumptions. So are the
-  calibres of the branches and of the arteries of the lungs.
+  calibres of the branches.
 * **Shares**: 16, 7.6 and 8.7 % to the branches of the arch and 67 % down (six people of 28 years, doi:10.1186/1532-429X-15-S1-P239).
+* **Whole aorta**: the organs of the abdomen draw blood all through the beat. The walls hold none back, so the other branches bring it: those of the arch peak 1.54 times as high as in
+  `thoracic_net`, and run backwards at a tenth of that through diastole. Use `thoracic_net` for the arch.
 * **Beat**: a peak at an eighth of the beat, the end of systole at a third, a short reversal. The shape is an assumption. Its peak is 422 ml/s at 5.6 l/min; calibre times speed gives 430 ml/s
   in the men of the same 191 adults. Women had 310 to 340 ml/s: give them `output_l_min` of 4.2 to 4.5.
 * **Pulse wave** (`PulseWave`, with `rr_ms`): the beat arrives later along the aorta, at 5.4, 7.2 or 9.4 m/s by age (doi:10.1002/jmri.28045). The mean flow is conserved; at one moment two
@@ -76,6 +78,26 @@ The mean speed of each segment at the peak of the beat, cm/s, beside that of the
 
 The sections are right in the mean only: with a flat profile the fastest cell of the ascending aorta has less than the 1.5 m/s that a jet of the valve gives in a scan.
 
+### The arteries of the lungs (`pulmonary_net`)
+
+The trunk divides into the right and the left artery, which give off the arteries of the upper and the middle lobe, and of the upper lobe and the lingula, and end in the lower lobes. At no division does
+the section get smaller, so the blood hardly speeds up on its way: by a seventh in the right artery, which narrows by 7 % behind the aorta. Beyond the ends the drawn vessels go on without flow.
+
+* **Shares**: 54 % to the right (126 adults, doi:10.1186/s12968-016-0252-3); by lobe 24.2 upper, 6.7 middle, 23.1 lower, and 15.7 upper, 7.8 lingula, 22.5 lower. Upper lobes 47.7 and lower
+  45.6 % of the whole are measured (11 people, J. Nucl. Med. 2013;54(suppl. 2):625); how each side divides is an assumption.
+* **Calibres**: 25, 19 and 18.5 mm, between diastole and systole of 120 adults (doi:10.1186/s12968-016-0230-9). Those of the lobes, their courses and the beat, which is that of the aorta, are assumptions.
+
+With the output of each group, the highest speed (95th percentile of the cells, cm/s) beside the published one, about 1 cm from the fork (`tests/test_net_speeds.py`):
+
+| | trunk | right | left |
+|---|---|---|---|
+| 43 adults of 20-39 years | 89 (88 +- 17) | 87 (91 +- 18) | 90 (85 +- 26) |
+| 44 of 40-59 | 86 (88 +- 16) | 85 (79 +- 15) | 87 (70 +- 16) |
+| 39 of 60-80 | 83 (95 +- 29) | 81 (78 +- 23) | 83 (65 +- 23) |
+| 19 of 39 (doi:10.1002/mrm.25326) | 85 (84 +- 12) | 83 (88 +- 17) | 85 (78 +- 16) |
+
+Only the output and the shares of the lungs are taken from these people; no speed is fitted.
+
 ### A clot in the arteries of the lungs (`pulmonary_embolism`)
 
 ```python
@@ -84,7 +106,7 @@ painted = paint_embolism(layers, sick)  # the clot is a filling defect, marked i
 regions = perfusion_behind(sick)  # for lung_xenon: less blood in this lung, more in the other
 ```
 
-The clot fills 40 to 85 % of the artery over 60 mm. That a lung conducts blood as the open share of its artery, and that the output of the heart stays, are assumptions; the
+The clot fills 40 to 85 % of the artery over 60 mm, past the first branch, and takes the same share from every lobe of that lung. That a lung conducts blood as the open share of its artery, and that the output of the heart stays, are assumptions; the
 flow of the net and the regions hold the same shares. No branches behind the lobes, so no clot at a segment and no wedge of dark lung.
 
 ### What a scan gives back

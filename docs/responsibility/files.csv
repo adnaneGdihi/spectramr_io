@@ -2635,6 +2635,6 @@ crates/spectramr_io/src/patient/chest_disease.rs,264,cpu,impl,R-TWIN-003,Disease
 python/spectramr_io/pulse_wave.py,72,py,impl,R-TWIN-016,The beat that arrives later along a vessel net
 python/spectramr_io/vessel_flap.py,165,py,impl,R-TWIN-016,A flap with tears that parts a vessel of a net
 python/spectramr_io/aortic_streams.py,153,py,impl,R-TWIN-016,The jet of a valve and the helix of the arch without net flow
-python/spectramr_io/aorta_anatomy.py,255,py,impl,R-TWIN-016,Nets of the thoracic and whole aorta and of the arteries of the lungs
+python/spectramr_io/aorta_anatomy.py,287,py,impl,R-TWIN-016,Nets of the thoracic and whole aorta and of the arteries of the lungs
 python/spectramr_io/aorta_disease.py,264,py,impl,R-TWIN-016,Diseases of the aorta in the maps and in the flow
-python/spectramr_io/pulmonary_embolism.py,68,py,impl,R-TWIN-016,A clot in an artery of the lungs and the perfusion behind it
+python/spectramr_io/pulmonary_embolism.py,75,py,impl,R-TWIN-016,A clot in an artery of the lungs and the perfusion behind it

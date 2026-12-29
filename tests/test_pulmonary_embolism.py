@@ -27,10 +27,14 @@ def test_the_clot_fills_the_artery_and_takes_its_blood(side):
         assert torch.equal(clot, labels == painted[0].label_names.index("pulmonary_clot"))
         volumes.append(float(clot.sum()) * 2.5**3 / 1000)
         flow = solve(sick.net, stack_grid(painted), "cpu", profile="plug")
-        mid = float(through(flow, f"pulmonary_{side}", [50.0])[0])
+        # In the clot, before the first branch.
+        mid = float(through(flow, f"pulmonary_{side}", [22.0])[0])
         want = sick.record["perfusion"][side] * {"right": 0.54, "left": 0.46}[side]
         assert mid == pytest.approx(want, abs=1e-3)
         shares.append(mid)
+        for lobe, v in flow.ends.items():
+            if lobe.startswith(f"pulmonary_{side}"):
+                assert v == pytest.approx(net.outflow[lobe] * sick.record["perfusion"][side], abs=1e-6)
         path = flow.net.parts[f"pulmonary_{side}"]
         inside = (flow.cells.along_mm > 8) & (flow.cells.along_mm < path.places_mm[-1] - 8)
         inside &= flow.cells.part == list(net.parts).index(f"pulmonary_{side}")

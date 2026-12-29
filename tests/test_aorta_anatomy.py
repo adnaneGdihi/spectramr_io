@@ -117,8 +117,10 @@ def test_the_arteries_of_the_lungs_share_the_output():
     painted = aa.add_pulmonary_arteries(layers, seed=1)
     net = painted[0].record["vessel_nets"]["pulmonary_arteries"]
     flow = solve(net, stack_grid(painted), "cpu", profile="plug")
-    assert flow.carried()["pulmonary_right"] == pytest.approx(0.54, abs=1e-6)
-    assert flow.ends["pulmonary_left"] == pytest.approx(0.46, abs=1e-9)
+    for side, share in (("right", 0.54), ("left", 0.46)):
+        name = f"pulmonary_{side}"
+        assert through(flow, name, [20.0])[0] == pytest.approx(share, abs=1e-6)
+        assert sum(v for n, v in flow.ends.items() if n.startswith(name)) == pytest.approx(share, abs=1e-9)
     names = Counter(painted[0].label_names[i] for m in painted for i in m.labels.unique().tolist())
     assert names["blood"] and names["lung"]
 

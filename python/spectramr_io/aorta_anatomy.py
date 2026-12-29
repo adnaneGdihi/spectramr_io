@@ -5,10 +5,13 @@ arteries, as nets of vessels in the ``thorax`` of a patient. SIMULATED.
   doi:10.1016/j.jocmr.2024.101083): root, ascending, arch, descending and suprarenal, the last taken at the diaphragm, and infrarenal; between the
   decades they are interpolated. Of 447 adults by cine imaging (Davis 2014, doi:10.1186/1532-429X-16-9): the ring, 24.4 and 21.0 mm, and the
   sinotubular junction, 0.936 and 0.855 of the ascending aorta. One draw widens or narrows the whole aorta of a patient (ASSUMPTION). Branches of
-  the arch and arteries of the lungs: ASSUMPTIONS.
+  the arch: ASSUMPTIONS. Trunk and arteries of the lungs lie between the diastolic and the systolic means of 120 adults (Burman 2016, doi:10.1186/s12968-016-0230-9:
+  22 and 26 mm, 16 and 19, 17 and 19); those of the lobes are ASSUMPTIONS that no division makes the section smaller.
 * **Flow.** 16 % of the output goes to the brachiocephalic, 7.6 % to the left carotid, 8.7 % to the left subclavian artery and 67 % down
   the descending aorta (six people of 28 years at rest, doi:10.1186/1532-429X-15-S1-P239). The coronary arteries are left out. Of a whole aorta the
-  arteries of the abdomen share those 67 % as ``vessel_anatomy.aortic_net`` divides them.
+  arteries of the abdomen share those 67 % as ``vessel_anatomy.aortic_net`` divides them. The right lung takes 54 %, as in 126 adults (Wehrum 2016, doi:10.1186/s12968-016-0252-3).
+  Upper lobes 47.7 and lower lobes 45.6 % of the blood of the lungs (scintigraphy of 11 people, Bailey, J. Nucl. Med. 2013;54(suppl. 2):625), so the middle lobe 6.7; that
+  each side divides upper and lower alike, and that the lingula has a third of its lobe, are ASSUMPTIONS.
 * **Beat.** :data:`WAVE`: the peak at an eighth of the beat, the end of systole at a third, and a short reversal as the valve closes. ASSUMPTION, as
   full as makes the mean speeds of the sections those of the 191 adults above.
 * **Course.** That of the drawn thorax (``record["great_vessels"]``), an ASSUMPTION.
@@ -56,9 +59,22 @@ JUNCTION = {"male": 25.0 / 26.7, "female": 21.8 / 25.5}
 SHARES = {"brachiocephalic": 16.0, "carotid_left": 7.6, "subclavian_left": 8.7, "aorta": 67.0}
 #: Diameters of the branches in mm, mean and standard deviation. ASSUMPTIONS.
 BRANCHES = {"brachiocephalic": (11.8, 1.4), "carotid_left": (7.2, 0.8), "subclavian_left": (9.0, 0.9)}
-#: Those of the trunk and the arteries of the lungs, and the share of the output to each lung. ASSUMPTIONS.
+#: Those of the trunk and the arteries of the lungs.
 LUNGS = {"pulmonary_trunk": (25.0, 2.8), "pulmonary_right": (19.0, 2.0), "pulmonary_left": (18.5, 2.0)}
+#: The share of the output to each lung, per cent.
 LUNG_SHARES = {"pulmonary_right": 54.0, "pulmonary_left": 46.0}
+#: The arteries of the lobes: the artery that each leaves, where on it (in points of its drawn course), radius over that of the artery, share of the
+#: output, and its course from there in mm. What they leave goes to the lower lobe, where the artery itself ends.
+LOBES = {
+    "pulmonary_right_upper": ("pulmonary_right", 2.8, 0.67, 24.2, ((-12, -1, 13), (-20, -1, 24), (-25, -2, 36))),
+    "pulmonary_right_middle": ("pulmonary_right", 4.4, 0.40, 6.7, ((-6, -11, 1), (-14, -26, 1), (-22, -39, -2))),
+    "pulmonary_left_upper": ("pulmonary_left", 1.3, 0.59, 15.7, ((6, -1, 11), (10, -2, 22), (14, -3, 34))),
+    "pulmonary_left_lingula": ("pulmonary_left", 3.2, 0.42, 7.8, ((3, -12, 0), (6, -26, -3), (12, -42, -7))),
+}  # fmt: skip
+#: The radius of each artery at its first branch, behind it, behind the second and at its end over that at the fork.
+NARROWER = {"pulmonary_right": (0.93, 0.83, 0.75, 0.66), "pulmonary_left": (1.0, 0.85, 0.76, 0.71)}
+#: How far below the last drawn point but one the artery of a lower lobe ends, in points of its course.
+LOWER_LOBE = 0.2
 #: The speed over the beat at 24 equal steps from the R wave on, over that at the peak.
 WAVE = (0.0, 0.35, 0.80, 1.0, 0.98, 0.90, 0.75, 0.50, 0.12, -0.06, -0.03) + (0.0,) * 13
 #: Output in litres a minute of a man (women of the 191 adults: 4.2 to 4.5), and the wall of a vessel that keeps its blood apart from that beside it, mm.
@@ -181,17 +197,33 @@ def whole_aorta_net(
 STEP_MM = 190.0
 
 
+def _between(points: np.ndarray, place: float) -> np.ndarray:
+    """Where the course through ``points`` is at ``place``, counted in points."""
+    return np.stack([np.interp(place, np.arange(len(points)), c) for c in points.T])
+
+
 def pulmonary_net(record: Any, seed: int | None = None, **more: Any) -> VesselNet:
-    """The arteries of the lungs in the thorax with this ``record``: ``pulmonary_trunk``, ``pulmonary_right`` and ``pulmonary_left``, each down to
-    3 mm of radius in its lower lobe."""
+    """The arteries of the lungs in the thorax with this ``record``: ``pulmonary_trunk``, ``pulmonary_right`` and ``pulmonary_left`` into the lower
+    lobes, and the :data:`LOBES`. No branching makes the section smaller, so the blood hardly gets faster on its way."""
     courses, of = _courses(record), _draw(seed, "pulmonary")
     parts = {"pulmonary_trunk": Path(_smooth(courses["pulmonary_trunk"]), of(*LUNGS["pulmonary_trunk"]) / 2)}
+    shares, size = dict(LUNG_SHARES), np.array([record["body_size"], record["body_size"], 1.0])
     for name in LUNG_SHARES:
-        points, radius = _smooth(courses[name]), of(*LUNGS[name]) / 2
-        far = np.linspace(0.0, 1.0, len(points))
-        scale = np.interp(far, [0.0, 0.35, 1.0], [1.0, 0.85, 3.2 / radius])
-        parts[name] = Path(points, radius, scale)
-    return VesselNet(parts, outflow=LUNG_SHARES, **more)
+        drawn, radius = courses[name], of(*LUNGS[name]) / 2
+        whole = Path(_smooth(np.vstack([drawn[:-1], _between(drawn, len(drawn) - 2 + LOWER_LOBE)])), radius)
+        own = {n: v for n, v in LOBES.items() if v[0] == name}
+        roots = {n: _nearest(whole, _between(drawn, v[1])) for n, v in own.items()}
+        s = whole.places_mm
+        first, second = (s[np.linalg.norm(whole.points_mm - p, axis=1).argmin()] for p in roots.values())
+        wide, narrow, lower, end = NARROWER[name]
+        places = [0.0, first, first + 2 * radius, second, second + 2 * radius, s[-1]]
+        scale = np.interp(s, places, [1.0, wide, narrow, narrow, lower, end])
+        parts[name] = replace(whole, scale=scale)
+        for n, (_, _, ratio, share, way) in own.items():
+            parts[n] = Path(_smooth(np.vstack([roots[n], roots[n] + np.array(way) * size])), ratio * radius)
+            shares[n] = share
+            shares[name] -= share
+    return VesselNet(parts, outflow=shares, **more)
 
 
 def aortic_speeds(
