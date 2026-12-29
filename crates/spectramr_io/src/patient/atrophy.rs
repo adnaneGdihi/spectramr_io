@@ -40,7 +40,7 @@ pub(super) fn hydrocephalus(s: f64) -> Loss {
         ventricle: 1.3 + 1.2 * s,
         sulcus: 1.0 - 0.65 * s,
         cortex: 1.0 - 0.08 * s,
-        sunk: -1.0 * s,
+        sunk: -s,
         ..Loss::default()
     }
 }

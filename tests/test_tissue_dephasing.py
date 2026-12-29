@@ -16,7 +16,7 @@ from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.scanner_volume import play_volume
 from spectramr_io.sequence_library import parsed_sequence
-from spectramr_io.tissue_dephasing import LESIONS, T2_STAR, t2_star, with_r2_prime
+from spectramr_io.tissue_dephasing import LESIONS, t2_star, with_r2_prime
 from spectramr_io.tissue_maps import slab
 from spectramr_io.tissue_micro import uptake
 from spectramr_io.tissue_ops import tissue_mask
@@ -215,8 +215,11 @@ def test_lesions_have_a_stated_rate():
     cancer = with_r2_prime(patient("prostate", "cancer", matrix=192, fov=300.0))
     assert cancer.record["r2_prime"]["tissues"]["prostate_cancer"]["value"] == 38.5
     for name in LESIONS:
-        # The rest grow in a tissue that no row measures, which the record marks as assumed.
-        assert LESIONS[name].grew_in in (*T2_STAR, "white_matter", "fibroglandular", "nucleus_pulposus", "fluid")
+        # A host is a healthy tissue; the record marks one that no row measures as assumed.
+        assert LESIONS[name].grew_in in set(maps.label_names) - set(LESIONS)
+    spec = PatientSpec("brain", "epilepsy_sclerosis", 1)
+    sick = with_r2_prime(render_patient(spec, matrix=160, fov_mm=224.0, field_t=3.0, slice_index=-4))
+    assert sick.record["r2_prime"]["tissues"]["hippocampal_sclerosis"]["status"] == "assumption"
 
 
 def test_a_rate_that_would_be_negative_is_zero_and_said():
