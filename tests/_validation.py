@@ -95,7 +95,7 @@ PEOPLE = (
 )  # fmt: skip
 
 
-#: A slice of it is two pools already, so it has no volume; ``test_patient_body.py`` checks it.
+#: A slice of it is two pools already, so it has no volume; ``test_patient_options.py`` checks it.
 NO_VOLUME = ("fatty_liver",)
 
 
