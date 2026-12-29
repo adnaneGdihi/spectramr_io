@@ -54,14 +54,14 @@ leaves out; `list_details()` lists them. The draws of everything else stay as th
 | `atria` | heart | both atria above the ventricles, with the roots of the aorta and the pulmonary trunk. They empty while the ventricles fill, between the mean volumes of 10.1186/s12968-020-00683-3 (left 68 and 24 ml) |
 | `valves` | heart | the four valves as thin discs in one plane, closed at every phase |
 | `coronary_arteries` | heart | left main, anterior descending, circumflex and right coronary artery in the grooves of the heart, with the lumens of 10.1161/01.cir.86.1.232 (3.7 to 1.9 mm along the anterior descending). Pixels of at most 1 mm |
-| `fetal_organs` | fetus | lungs, heart, liver, stomach, kidneys and bladder in the trunk. The lungs have 21 ml at 23 weeks and 94 ml at 40 (10.1097/00006250-199406000-00010); the shares of the others are assumptions |
+| `fetal_organs` | fetus | lungs, heart, liver, stomach, kidneys and bladder in the trunk. The lungs have 21 ml at 23 weeks and 94 ml at 40 (10.1097/00006250-199406000-00010); the shares of the others are assumptions. Drawn within 5 percent |
 
 The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the sphenoid and the ear canals as in a
 head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
 There is no nasal septum, no eye and no jaw.
 
 In the heart, courses, shapes and the plane of the valves are assumptions. There are no pulmonary veins and no venae cavae, the leaflets do not open, and the coronary
-arteries move with the wall without a motion of their own. In a fetus there are no vessels, bowel or bones. The values of a valve, and all but the ADC of the fetal lung and kidney
+arteries move with the wall without a motion of their own. In the trunk of a fetus there are no vessels, bowel or ribs. The values of a valve, and all but the ADC of the fetal lung and kidney
 (10.1038/s41598-024-73902-x), are assumptions.
 
 `details`, `demographics` and `interaction` go together. The hippocampus takes the size of the head along z, and no loss with age.

@@ -19,6 +19,7 @@ __all__ = [
     "deepest_first",
     "displace",
     "fill",
+    "opened",
     "present",
     "refuse_unknown",
     "spacing",
@@ -211,6 +212,31 @@ def without_lesion(maps: TissueMaps) -> TissueMaps:
     return replace(out, lesion=out.lesion.masked_fill(old, 0.0))
 
 
+def _from_centre(maps: TissueMaps, centre: Sequence[float]) -> list[Any]:
+    """The distance of every cell from ``centre`` (cells) along each axis, mm."""
+    import torch
+
+    shape, out = maps.pd.shape, []
+    for axis, (n, h) in enumerate(zip(shape, spacing(maps), strict=True)):
+        view = [n if i == axis else 1 for i in range(len(shape))]
+        out.append((torch.arange(n, device=maps.pd.device) - centre[axis]).reshape(view) * h)
+    return out
+
+
+def _room(r2: Any, added: float) -> Any:
+    """What is left of the squared radius ``r2`` on a slice, or of its cube on a stack, without that of ``added``; 0 or less in the room
+    that :func:`displace` makes."""
+    if r2.ndim == 2:
+        return r2 - added / math.pi
+    return r2.sqrt() ** 3 - 3 * added / (4 * math.pi)
+
+
+def opened(maps: TissueMaps, centre: Sequence[float], added: float) -> Any:
+    """Bool cells of the disc or ball that :func:`displace` opens at ``centre``: no tissue came there, so its maps repeat the centre."""
+    r2 = sum(o**2 for o in _from_centre(maps, centre))
+    return (_room(r2, added) <= 0) & (added > 0)
+
+
 def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueMaps:
     """The radial incompressible displacement that adds ``added`` at ``centre`` (cells): an area in
     mm^2 on a slice, a volume in mm^3 on a stack. Below 0 it is tissue lost there: what lies around closes in.
@@ -224,19 +250,11 @@ def displace(maps: TissueMaps, centre: Sequence[float], added: float) -> TissueM
     if added == 0:
         return maps
     steps = spacing(maps)
-    device = maps.pd.device
     shape = maps.pd.shape
-    offsets = []
-    for axis, (n, h) in enumerate(zip(shape, steps, strict=True)):
-        view = [n if i == axis else 1 for i in range(len(shape))]
-        offsets.append((torch.arange(n, device=device) - centre[axis]).reshape(view) * h)
+    offsets = _from_centre(maps, centre)
     r2 = sum(o**2 for o in offsets)
-    floor = r2.clamp_min((steps[-2] / 2) ** 2)
-    if len(shape) == 2:
-        scale = ((r2 - added / math.pi).clamp_min(0) / floor).sqrt()
-    else:
-        cube = (r2.sqrt() ** 3 - 3 * added / (4 * math.pi)).clamp_min(0)
-        scale = cube ** (1 / 3) / floor.sqrt()
+    floor, left = r2.clamp_min((steps[-2] / 2) ** 2), _room(r2, added).clamp_min(0)
+    scale = (left / floor).sqrt() if len(shape) == 2 else left ** (1 / 3) / floor.sqrt()
     index = tuple(
         (c + o * scale / h).round().long().clamp(0, n - 1).expand(shape)
         for c, o, h, n in zip(centre, offsets, steps, shape, strict=True)

@@ -27,6 +27,7 @@ from spectramr_io.scanner_fields import positions
 
 __all__ = [
     "CHI_PPM",
+    "field_direction",
     "intravoxel_spread",
     "patient_b0",
     "patient_b0_spread",
@@ -39,7 +40,7 @@ __all__ = [
 #: Volume susceptibility relative to air, ppm; every other tissue counts as water.
 CHI_PPM = {"background": 0.0, "gas": 0.0, "lung": -2.4}
 WATER_PPM = -9.4
-#: The static field in the axes (x, y, z) of each anatomy's slice: a short axis is oblique to it.
+#: The static field of a horizontal bore in the axes (x, y, z) of each anatomy's slice: a short axis is oblique to it.
 B0 = {
     "brain": (0.0, 0.0, 1.0),
     "knee": (0.0, 1.0, 0.0),
@@ -62,6 +63,18 @@ REACH_MM = {
 DETAIL_REACH_MM = {"sinuses": 100.0}
 #: Hz per tesla.
 GAMMA = GAMMA_CODATA_HZ_T
+
+
+def field_direction(anatomy: str, b0: Any = None) -> tuple[float, ...]:
+    """The direction ``(x, y, z)`` of the static field in the axes of the slice of ``anatomy``: along the patient (:data:`B0`) for None,
+    along ``"x"``, ``"y"`` or ``"z"`` as in ``ScannerCondition.b0_axis``, or ``b0`` itself."""
+    if b0 is None:
+        return B0[anatomy]
+    if isinstance(b0, str):
+        if b0 not in ("x", "y", "z"):
+            raise ValueError(f"b0 must be 'x', 'y', 'z' or a direction (x, y, z), got {b0!r}")
+        return tuple(float(b0 == axis) for axis in "xyz")
+    return tuple(float(v) for v in b0)
 
 
 def susceptibility_field(chi_ppm: Any, step_mm: tuple[float, float, float], b0: Any) -> Any:
@@ -111,6 +124,7 @@ def patient_b0(
     offset_mm: float = 0.0,
     shim_phase: tuple[float, float] | None = None,
     parts: bool = False,
+    b0: Any = None,
 ) -> Any:
     """The off-resonance in Hz of the slice ``offset_mm`` from the reference one of ``spec``, float32
     on the object grid of ``render_patient`` with the same arguments: the ``b0_hz`` of a
@@ -119,13 +133,13 @@ def patient_b0(
     ``shim`` is the order of the polynomial in x and y taken out over the tissue of the reference
     slice that gives signal: 0 the mean, 1 the slopes, 2 the curvatures too. It is fitted to the patient
     in ``shim_phase``, None for ``phase`` itself: a scanner is shimmed once, so the phases of a breath
-    need one ``shim_phase``.
+    need one ``shim_phase``. ``b0`` turns the static field, as that of an open magnet across the patient: see :func:`field_direction`.
 
     ``parts=True`` returns ``(tissue, shim)`` instead, whose sum is that field: the tissue takes its
     part along when it moves (``patient_field.carry_b0``), the shim stays with the scanner.
     """
     at = _patient_field(
-        spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm, shim_phase
+        spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm, b0, shim_phase
     )
     tissue, made = at(offset_mm)
     return (tissue, made) if parts else tissue + made
@@ -144,14 +158,17 @@ def patient_b0_spread(
     shim: int = 2,
     cell_mm: float = 5.0,
     offset_mm: float = 0.0,
+    b0: Any = None,
 ) -> tuple[Any, Any]:
     """``(b0, through)``: :func:`patient_b0`, and how far the field changes across a slice of
     ``slice_mm``, ``|f(z + slice/2) - f(z - slice/2)|`` in Hz."""
     if not slice_mm > 0:
         raise ValueError(f"slice_mm must be positive, got {slice_mm}")
-    at = _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm)
-    b0 = lambda z: sum(at(z))  # noqa: E731
-    return b0(offset_mm), (b0(offset_mm + slice_mm / 2) - b0(offset_mm - slice_mm / 2)).abs()
+    at = _patient_field(spec, matrix, fov_mm, field_t, device, oversample, phase, shim, cell_mm, b0)
+    whole = lambda z: sum(at(z))  # noqa: E731
+    return whole(offset_mm), (
+        whole(offset_mm + slice_mm / 2) - whole(offset_mm - slice_mm / 2)
+    ).abs()
 
 
 def intravoxel_spread(b0_hz: Any, through_hz: Any = 0.0) -> Any:
@@ -178,6 +195,7 @@ def _patient_field(
     phase: tuple[float, float],
     shim: int,
     cell_mm: float,
+    b0: Any = None,
     shim_phase: tuple[float, float] | None = None,
 ) -> Any:
     """``at(offset_mm)``, the field of the tissue in any slice of the stack, linear between its slices,
@@ -185,14 +203,14 @@ def _patient_field(
     import torch
 
     shift, stack, n, count = _coarse_shift(
-        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm
+        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, b0
     )
     step = fov_mm / n
     where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
                       offset_mm=0.0, device=shift.device)  # fmt: skip
     coarse = positions((n, n), (n, n), (fov_mm, fov_mm), offset_mm=0.0, device=shift.device)
     given, whole = _shimmed(
-        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, shim_phase
+        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, b0, shim_phase
     )
     solid = _signals(whole[count // 2])
     basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
@@ -227,14 +245,15 @@ def volume_b0(
     cell_mm: float = 5.0,
     shim_phase: tuple[float, float] | None = None,
     parts: bool = False,
+    b0: Any = None,
 ) -> Any:
     """``patient_b0`` of every slice of ``render_volume`` with the same arguments, ``(slices, h, w)``
     Hz: linear between the coarse layers, and with one shim for the slab, whose terms of order
-    ``shim`` include z, xz, yz and z^2. ``shim_phase`` and ``parts`` as there."""
+    ``shim`` include z, xz, yz and z^2. ``shim_phase``, ``parts`` and ``b0`` as there."""
     import torch
 
     shift, stack, n, count = _coarse_shift(
-        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm
+        spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, b0
     )
     step = fov_mm / n
     at = (torch.arange(slices, device=shift.device) - slices // 2) * (float(slice_mm) / step)
@@ -248,7 +267,7 @@ def volume_b0(
     share = (at - low)[:, None, None]
     between = lambda s: s[low] * (1.0 - share) + s[low + 1] * share  # noqa: E731
     given, whole = _shimmed(
-        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, shim_phase
+        shift, stack, spec, matrix, fov_mm, field_t, device, phase, shim, cell_mm, b0, shim_phase
     )
     solid = torch.stack([_signals(whole[i]) for i in at.round().long().tolist()])
     coarse = positions((n, n), (n, n), (fov_mm, fov_mm), device=shift.device)
@@ -278,17 +297,17 @@ def shim_fit(basis: Any, field_hz: Any) -> Any:
 
 def _shimmed(
     shift: Any, stack: Any, spec: PatientSpec, matrix: int, fov_mm: float, field_t: float, device: Any,
-    phase: Any, shim: int, cell_mm: float, shim_phase: Any,
+    phase: Any, shim: int, cell_mm: float, b0: Any, shim_phase: Any,
 ) -> tuple[Any, Any]:  # fmt: skip
     """``(shift, stack)`` of the patient as it lay when the scanner was shimmed."""
     if shim_phase is None or tuple(shim_phase) == tuple(phase):
         return shift, stack
-    return _coarse_shift(spec, matrix, fov_mm, field_t, device, shim_phase, shim, cell_mm)[:2]
+    return _coarse_shift(spec, matrix, fov_mm, field_t, device, shim_phase, shim, cell_mm, b0)[:2]
 
 
 def _coarse_shift(
     spec: PatientSpec, matrix: int, fov_mm: float, field_t: float, device: Any, phase: Any,
-    shim: int, cell_mm: float,
+    shim: int, cell_mm: float, b0: Any,
 ) -> tuple[Any, Any, int, int]:  # fmt: skip
     """``(shift (count, n, n) in Hz, the coarse stack of maps, n, count)``."""
     import torch
@@ -306,7 +325,7 @@ def _coarse_shift(
     chi = susceptibility_of(stack)
     pad = n // 2
     chi = torch.nn.functional.pad(chi, (pad, pad, pad, pad))
-    shift = susceptibility_field(chi, (step, step, step), B0[spec.anatomy])
+    shift = susceptibility_field(chi, (step, step, step), field_direction(spec.anatomy, b0))
     return shift[:, pad:-pad, pad:-pad] * GAMMA * 1e-6 * float(field_t), stack, n, count
 
 

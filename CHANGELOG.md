@@ -4,12 +4,35 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+### Changed data
+
+- **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and
+  fetus now have published volumes for their week (`record["womb_ml"]`); the fetus lies head down with a trunk, two arms and two legs, and the belly bulges over the womb. A volume reaches 260 mm.
+  The organs of `details=("fetal_organs",)` no longer cut each other or the skin: they are drawn within 5 percent of `fetal_organs_ml`, where the lungs lacked a fifth.
+- `course(also=[...])`: a lesion at the centre of a growing tumour or of another push was drawn up to 2.5 times too large. It goes round the room that the push opens and keeps its size.
+- `csf_slab.add_fourth_ventricle` paints the whole ventricle at every height it states, -58 to -32 mm. It refused -56 and -54 mm, and lost up to two thirds of its area where the brain stem ends. Slices above
+  about -44 mm keep their bits.
+- `fluorine.count_cells`: `error` holds the noise of the reference tube too. The number of cells keeps its bits.
+
+### Added
+
 - An abdomen and a pelvis as true volumes: `details=("true_shape",)` for `abdomen` and `prostate`, and the new anatomy `female_pelvis`. Organs begin, end, bend and join, with volumes near published means;
   ribs, hip bones, ducts and vessels are drawn. Without the detail an abdomen and a prostate keep their bits.
 - New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,
   `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
 - `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
 - A line of a patient is drawn from the solids that reach it alone: 9 ms instead of 21 for an abdomen of 352 x 352 cells on one CPU core, with the same bits.
+- `phosphorus.BODY_3T`: muscle, liver and heart at 3 T, the highest field at which a body is drawn; the field of the maps chooses. At 7 T nothing changes.
+- `patient_b0`, `patient_b0_spread` and `volume_b0` take `b0=`, the direction of the static field, for an open or upright magnet (`field_direction`). The default keeps its bits.
+- `tissue_ops.opened`: the cells of the room that `displace` opens.
+
+### Fixed
+
+- `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
+- Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.
+
+### Tests
+
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.

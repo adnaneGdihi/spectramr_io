@@ -75,7 +75,7 @@ class Readout:
         """What ``tissue`` holds, or a ``ValueError`` that names it."""
         raise NotImplementedError
 
-    def note(self, tissue: str, concentrations: Any) -> dict:
+    def note(self, tissue: str, f0_mhz: float, concentrations: Any) -> dict:
         """The values behind :meth:`pools`, with their sources."""
         raise NotImplementedError
 
@@ -231,7 +231,7 @@ def acquire(
             signal += _sums(weight, hz, kept, coils, t) * (
                 pools_decay(pools, sequence, t) * damp
             ).to(signal)
-            note[name] = sequence.note(name, concentrations)
+            note[name] = sequence.note(name, f0, concentrations)
             for p in pools:
                 held.setdefault(p.name, torch.zeros_like(pd))[labels == i] = p.mm
         if nucleus is PROTON:
