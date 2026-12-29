@@ -7,7 +7,8 @@ use super::draw::{Draws, Rec, Record, floats, put};
 use super::heart::spine;
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx, Phase, Spec, detail, pancreas};
+use super::torso::abdomen::{self as solid_abdomen, Organs};
+use super::{Anat, Before, Ctx, Phase, Spec, detail, pancreas};
 use crate::core::error::{Error, Result};
 use std::f64::consts::TAU;
 
@@ -15,6 +16,8 @@ pub struct Abdomen {
     /// Centre and semi-axes of the right lobe at the drawn phase.
     pub liver: [f64; 3],
     pub liver_axes: [f64; 3],
+    /// What an abdomen of a true shape has beside it.
+    pub organs: Option<Box<Organs>>,
 }
 
 /// Shares of the liver's excursion.
@@ -26,8 +29,11 @@ pub fn build(
     scene: &mut Scene,
     record: &mut Record,
     phase: Phase,
-    spec: &Spec,
+    (spec, before): (&Spec, Before),
 ) -> Abdomen {
+    if detail::has(spec, detail::TRUE_SHAPE) {
+        return solid_abdomen::build(dr, scene, record, phase, spec, &before.change);
+    }
     let size = dr.range(0.94, 1.06);
     let fat = dr.range(12.0, 26.0);
     let organ = dr.range(0.93, 1.05);
@@ -113,6 +119,7 @@ pub fn build(
     Abdomen {
         liver,
         liver_axes: axes,
+        organs: None,
     }
 }
 

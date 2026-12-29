@@ -3,6 +3,7 @@
 
 use super::atrophy::{self, Loss};
 use super::diseases::Part;
+use super::torso::change::{self, Change};
 use super::draw::{Draws, Rec, put};
 use super::ventricle::{self, Region};
 use super::{Ctx, Spec, cardiomyopathy, detail, heart, refuse};
@@ -14,6 +15,8 @@ pub struct Before {
     /// The part of a ventricle's wall that moves or is built differently.
     pub region: Option<Region>,
     pub loss: Loss,
+    /// The size of the organs of an abdomen or a pelvis.
+    pub change: Change,
 }
 
 /// How far a disease of a whole organ has gone, the same before and after the organ is drawn.
@@ -39,7 +42,11 @@ pub(super) fn prepare(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<(Spe
     ventricle::belongs(spec, anatomy, hit.is_some())?;
     let mut own = spec.clone();
     own.details = detail::all(spec, anatomy, parts)?;
+    let names: Vec<&str> = parts.iter().map(|p| p.row.name).collect();
+    change::check(&names)?;
+    let grown = parts.iter().filter(|p| change::changes(p.row.name));
     let mut before = Before {
+        change: change::of(grown.map(|p| (p.row.name, severity(&p.spec, &mut p.draws())))),
         region: hit.map(|p| heart::region(&p.spec, &mut p.draws())),
         loss: named("dementia").map_or(Loss::default(), |p| {
             let stage = p.spec.stage.as_deref();

@@ -81,11 +81,13 @@ def test_a_healthy_patient_takes_no_severity():
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
 FAR = {
     "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
-    "lumbar_spine": 60.0, "shoulder": 40.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0, "female_pelvis": 100.0,
 }  # fmt: skip
+#: A diseased liver and its fluid, and a wide ureter, go from the chest to the pelvis.
+LONG = ("fatty_liver", "cirrhosis", "hydronephrosis")
 
 
-@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] != "fatty_liver"])
+@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] not in LONG])
 def test_a_slice_away_from_the_lesion_has_an_empty_mask(anatomy, pathology):
     for seed in range(4):
         spec = pt.PatientSpec(anatomy, pathology, seed, severity=1.0)

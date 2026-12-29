@@ -5,7 +5,8 @@ use super::body::*;
 use super::draw::{Draws, Rec, Record, floats, put};
 use super::shape::{Scene, mask};
 use super::tissue::*;
-use super::{Anat, Ctx, Phase, Spec, sizes};
+use super::torso::male;
+use super::{Anat, Before, Ctx, Phase, Spec, detail, sizes};
 use crate::core::error::{Error, Result};
 
 pub struct Prostate {
@@ -21,8 +22,11 @@ pub fn build(
     scene: &mut Scene,
     record: &mut Record,
     phase: Phase,
-    spec: &Spec,
+    (spec, before): (&Spec, Before),
 ) -> Result<Prostate> {
+    if detail::has(spec, detail::TRUE_SHAPE) {
+        return male::build(dr, scene, record, phase, spec, &before.change);
+    }
     let size = dr.range(0.95, 1.05);
     let fat = dr.range(16.0, 28.0);
     let gland = dr.range(0.9, 1.15) * sizes::gland(spec)?;
@@ -109,7 +113,11 @@ pub fn cancer(ctx: &mut Ctx) -> Result<()> {
     // From straight back towards either side.
     let angle = ctx.draws.side() * ctx.draws.range(20.0, 65.0f64).to_radians();
     let (sn, cs) = angle.sin_cos();
-    let rim = |c: [f64; 3], a: [f64; 3]| [c[0] + a[0] * sn, c[1] + a[1] * cs];
+    // The section of each zone with the reference slice.
+    let rim = |c: [f64; 3], a: [f64; 3]| {
+        let wide = (1.0 - (c[2] / a[2]).powi(2)).max(0.0).sqrt();
+        [c[0] + a[0] * wide * sn, c[1] + a[1] * wide * cs]
+    };
     let (o, i) = (rim(p.centre, p.gland), rim(p.inner_centre, p.inner));
     let c = [(o[0] + i[0]) / 2.0, (o[1] + i[1]) / 2.0, 0.0];
     mark(

@@ -51,11 +51,12 @@ B0 = {
     "neck": (0.0, 0.0, 1.0),
     "shoulder": (0.0, 1.0, 0.0),
     "fetus": (0.0, 0.0, 1.0),
+    "female_pelvis": (0.0, 0.0, 1.0),
 }
 #: How far the stack reaches on either side of the slice, mm.
 REACH_MM = {
     "brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0, "breast": 160.0,
-    "lumbar_spine": 160.0, "neck": 60.0, "shoulder": 60.0, "fetus": 160.0,
+    "lumbar_spine": 160.0, "neck": 60.0, "shoulder": 60.0, "fetus": 160.0, "female_pelvis": 120.0,
 }  # fmt: skip
 #: That of a patient with a detail of the scene that goes further.
 DETAIL_REACH_MM = {"sinuses": 100.0}

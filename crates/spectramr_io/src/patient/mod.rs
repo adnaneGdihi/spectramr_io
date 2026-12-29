@@ -41,6 +41,7 @@ pub mod states;
 mod stroke;
 mod structure;
 pub mod tissue;
+mod torso;
 mod tumour;
 pub mod values;
 mod vascular;
@@ -343,7 +344,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     }
     let grid = Grid::new(req, z / taller);
     Ok(Patient {
-        scene,
+        scene: scene.at(grid.z),
         table,
         fat_table,
         grid,

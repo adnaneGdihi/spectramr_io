@@ -76,7 +76,7 @@ def test_a_patient_without_details_is_drawn_as_before(anatomy, pathology):
 def test_a_detail_changes_the_patient_and_leaves_its_draws(detail, anatomy):
     plain = pt.PatientSpec(anatomy, "healthy", 4)
     more = pt.PatientSpec(anatomy, "healthy", 4, details=(detail,))
-    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0), "heart": (48, 3.0), "fetus": (24, 6.0)}[
+    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0), "heart": (48, 3.0), "fetus": (24, 6.0), "prostate": (12, 6.0)}[
         anatomy
     ]
     a, b = (volume(s, *heights, matrix=128) for s in (plain, more))

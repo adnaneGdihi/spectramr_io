@@ -5,6 +5,7 @@ use super::parts::N_PART;
 use super::shape::{Con, Scene, mask};
 use super::structure::{LIGAMENT, STRUCTURE, STRUCTURE_STATES};
 use super::tissue::{LABELS, N_STATE, N_TISSUE, STATES, TISSUES};
+use super::torso::{N_TORSO, N_TORSO_STATE, TORSO, TORSO_STATES};
 use super::vascular::{N_VASCULAR_STATE, VASCULAR_STATES};
 use super::{Phase, Request, Spec, build};
 
@@ -33,8 +34,8 @@ fn spec(anatomy: &str, details: &[&str]) -> Spec {
 #[test]
 fn the_new_rows_follow_the_old_ones() {
     assert_eq!(TISSUES[usize::from(LIGAMENT)].name, STRUCTURE[0].name);
-    assert_eq!(N_TISSUE, usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART);
-    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE];
+    assert_eq!(N_TISSUE, usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART + N_TORSO);
+    let last = &STATES[N_STATE - 1 - N_ORGAN_STATE - N_VASCULAR_STATE - N_TORSO_STATE];
     assert_eq!(last.name, STRUCTURE_STATES[1].name);
     assert_eq!(LABELS[usize::from(last.label)], "meniscus_tear");
     assert_eq!(LABELS[usize::from(STRUCTURE[0].label)], "ligament");
@@ -47,6 +48,13 @@ fn the_new_rows_follow_the_old_ones() {
     }
     for s in &VASCULAR_STATES {
         assert_eq!(LABELS[usize::from(s.label)], s.name);
+    }
+    for (i, t) in TORSO.iter().enumerate() {
+        assert_eq!(LABELS[usize::from(t.label)], t.name);
+        assert_eq!(TISSUES[N_TISSUE - N_TORSO + i].name, t.name);
+    }
+    for (i, s) in TORSO_STATES.iter().enumerate() {
+        assert_eq!(STATES[N_STATE - N_TORSO_STATE + i].name, s.name);
     }
 }
 

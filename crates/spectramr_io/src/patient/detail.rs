@@ -16,9 +16,10 @@ pub const ATRIA: &str = "atria";
 pub const VALVES: &str = "valves";
 pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
+pub const TRUE_SHAPE: &str = "true_shape";
 
-/// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 10] = [
+/// The name of each structure and an anatomy that has it.
+const DETAILS: [(&str, &str); 12] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -29,10 +30,26 @@ const DETAILS: [(&str, &str); 10] = [
     (VALVES, "heart"),
     (CORONARIES, "heart"),
     (FETAL_ORGANS, "fetus"),
+    (TRUE_SHAPE, "abdomen"),
+    (TRUE_SHAPE, "prostate"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
-const HOLDS: [(&str, &str); 2] = [("dementia", HIPPOCAMPUS), ("ligament_tear", LIGAMENTS)];
+const HOLDS: [(&str, &str); 13] = [
+    ("dementia", HIPPOCAMPUS),
+    ("ligament_tear", LIGAMENTS),
+    ("renal_cyst", TRUE_SHAPE),
+    ("renal_cancer", TRUE_SHAPE),
+    ("hydronephrosis", TRUE_SHAPE),
+    ("polycystic_kidneys", TRUE_SHAPE),
+    ("cirrhosis", TRUE_SHAPE),
+    ("gallstones", TRUE_SHAPE),
+    ("pancreatic_cancer", TRUE_SHAPE),
+    ("liver_metastases", TRUE_SHAPE),
+    ("haemangioma", TRUE_SHAPE),
+    ("splenomegaly", TRUE_SHAPE),
+    ("benign_hyperplasia", TRUE_SHAPE),
+];
 
 /// The block of a patient's draws that holds the shapes of the details.
 pub const DRAWS: u64 = 1 << 24;
@@ -61,13 +78,17 @@ pub(super) fn note(spec: &Spec, record: &mut Record) {
 /// The structures of `spec`, those of its diseases included.
 pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<String>> {
     for name in &spec.details {
-        let Some((_, of)) = DETAILS.iter().find(|(d, _)| d == name) else {
-            let known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+        let own = DETAILS.iter().filter(|(d, _)| d == name);
+        let of: Vec<&str> = own.map(|d| d.1).collect();
+        if of.is_empty() {
+            let mut known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+            known.dedup();
             return refuse(format!("unknown detail '{name}'; known {known:?}"));
-        };
-        if *of != anatomy {
+        }
+        if !of.contains(&anatomy) {
             return refuse(format!(
-                "detail '{name}' belongs to anatomy '{of}', not '{anatomy}'"
+                "detail '{name}' belongs to anatomy '{}', not '{anatomy}'",
+                of.join("' or '")
             ));
         }
     }
@@ -77,6 +98,7 @@ pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<Stri
     };
     let chosen = DETAILS
         .iter()
+        .filter(|d| d.1 == anatomy)
         .map(|d| d.0)
         .filter(|d| spec.details.iter().any(|s| s == d) || implied(d));
     Ok(chosen.map(str::to_owned).collect())

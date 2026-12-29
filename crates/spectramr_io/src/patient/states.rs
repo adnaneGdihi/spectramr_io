@@ -4,6 +4,7 @@ use super::body::{BODY_STATES, N_BODY_STATE};
 use super::organs::{N_ORGAN_STATE, ORGAN_STATES};
 use super::structure::{N_STRUCTURE_STATE, STRUCTURE_STATES};
 use super::tissue::{CARTILAGE, FLUID, V, WHITE, a, d, s};
+use super::torso::tissues::{N_TORSO_STATE, TORSO_STATES};
 use super::vascular::{N_VASCULAR_STATE, VASCULAR_STATES};
 
 /// A lesion state: ratios to the normal tissue of the same study, applied to `host` (the tissue
@@ -58,7 +59,8 @@ pub const LOST: u8 = 9;
 pub const N_FIRST_STATE: usize = 10;
 pub(super) const N_BEFORE_VASCULAR: usize =
     N_FIRST_STATE + N_BODY_STATE + N_STRUCTURE_STATE + N_ORGAN_STATE;
-pub const N_STATE: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
+pub(super) const N_STATE_BEFORE_TORSO: usize = N_BEFORE_VASCULAR + N_VASCULAR_STATE;
+pub const N_STATE: usize = N_STATE_BEFORE_TORSO + N_TORSO_STATE;
 
 const UNIT: V = a(1.0);
 const PIRKL: &str = "Pirkl 2021";
@@ -79,6 +81,8 @@ pub const STATES: [State; N_STATE] = {
             STRUCTURE_STATES[i - N_FIRST_STATE - N_BODY_STATE]
         } else if i < N_BEFORE_VASCULAR {
             ORGAN_STATES[i - N_FIRST_STATE - N_BODY_STATE - N_STRUCTURE_STATE]
+        } else if i >= N_STATE_BEFORE_TORSO {
+            TORSO_STATES[i - N_STATE_BEFORE_TORSO]
         } else {
             VASCULAR_STATES[i - N_BEFORE_VASCULAR]
         };
