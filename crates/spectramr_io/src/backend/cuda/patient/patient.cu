@@ -3,12 +3,44 @@
 // call CUDA's sin, cos, atan2 and pow, which may differ from the host's libm in the last ulp.
 #define PT_MAXC 5
 #define PT_CON 11
-#define PT_ROW (4 + PT_MAXC * PT_CON)
+#define PT_HEAD 5
+#define PT_ROW (PT_HEAD + PT_MAXC * PT_CON)
 #define PT_TISSUES 47
 #define PT_COLS 7
 
+// patient/shape.rs::holds_in_space: `d` from the first point of the constraint.
+__device__ bool pt_holds_in_space(const double* k, double d0, double d1, double d2) {
+    if (k[0] == 6.0) {
+        double x = -k[7], y = -k[8], z = -k[9];
+        double w = sqrt(fmax(1.0 - (x * x + y * y + z * z), 0.0));
+        double s0 = y * d2 - z * d1 + w * d0, s1 = z * d0 - x * d2 + w * d1,
+               s2 = x * d1 - y * d0 + w * d2;
+        double u = (d0 + 2.0 * (y * s2 - z * s1)) / k[4];
+        double v = (d1 + 2.0 * (z * s0 - x * s2)) / k[5];
+        double t = (d2 + 2.0 * (x * s1 - y * s0)) / k[6];
+        return (u * u + v * v + t * t <= 1.0) == (k[10] == 0.0);
+    }
+    if (k[0] == 7.0) {
+        double e0 = k[4] - k[1], e1 = k[5] - k[2], e2 = k[6] - k[3];
+        double size = e0 * e0 + e1 * e1 + e2 * e2;
+        double t = size > 0.0 ? fmin(fmax((d0 * e0 + d1 * e1 + d2 * e2) / size, 0.0), 1.0) : 0.0;
+        double o0 = d0 - t * e0, o1 = d1 - t * e1, o2 = d2 - t * e2;
+        double r = k[7] + t * (k[8] - k[7]);
+        return o0 * o0 + o1 * o1 + o2 * o2 <= r * r;
+    }
+    double w = d2 / 100.0;
+    double ax = k[4] * (1.0 + w * (k[6] + w * k[7]));
+    double ay = k[5] * (1.0 + w * (k[8] + w * k[9]));
+    if (ax <= 0.0 || ay <= 0.0) return false;
+    double u = d0 / ax, v = d1 / ay;
+    if (k[10] == 2.0) return u * u + v * v <= 1.0;
+    return pow(fabs(u), k[10]) + pow(fabs(v), k[10]) <= 1.0;
+}
+
 __device__ bool pt_holds(const double* k, double px, double py, double pz) {
     if (k[0] == 2.0) return k[1] * px + k[2] * py <= k[3];
+    if (k[0] == 9.0) return k[1] * px + k[2] * py + k[3] * pz <= k[4];
+    if (k[0] >= 6.0) return pt_holds_in_space(k, px - k[1], py - k[2], pz - k[3]);
     double dx = px - k[1], dy = py - k[2], z = (pz - k[3]) / k[6];
     if (k[0] == 3.0) {
         double u = dx / k[4], v = dy / k[5];
@@ -84,12 +116,13 @@ extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const do
     unsigned tissue = 0, state = 0;
     for (unsigned k = 0; k < nrow; ++k) {
         const double* row = rows + (unsigned long long)k * PT_ROW;
-        if (((unsigned long long)row[2] & (1ull << tissue)) == 0) continue;
+        unsigned long long over = (unsigned long long)row[2] | (unsigned long long)row[3] << 32;
+        if ((over & (1ull << tissue)) == 0) continue;
         const double* at = row[1] < 0.0 ? q : p;
-        unsigned nc = (unsigned)row[3];
+        unsigned nc = (unsigned)row[4];
         bool in = true;
         for (unsigned c = 0; c < nc && in; ++c)
-            in = pt_holds(row + 4 + c * PT_CON, at[0], at[1], at[2]);
+            in = pt_holds(row + PT_HEAD + c * PT_CON, at[0], at[1], at[2]);
         if (!in) continue;
         if (row[0] >= 0.0) tissue = (unsigned)row[0];
         if (row[1] >= 0.0) state = (unsigned)row[1];
