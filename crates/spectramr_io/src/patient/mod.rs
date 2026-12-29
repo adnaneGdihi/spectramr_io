@@ -16,6 +16,7 @@ pub mod detail;
 mod diseases;
 pub mod draw;
 mod extra_axial;
+mod fetal_growth;
 mod fetal_organs;
 pub mod fetus;
 mod focal;

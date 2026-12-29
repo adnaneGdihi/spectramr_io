@@ -88,13 +88,16 @@ assumptions.
   pelvis, bladder, bowel, muscles as one with fat between them, the femoral vessels. Each layer of cartilage is 1.3 to 2 mm (assumption); a joint space of
   4.2 +- 0.9 mm was measured at the top (10.1136/ard.2003.018424), here it is 3.2 to 4.6. Both sides are mirror images, the necks lie in one plane without a turn to the front, and the
   sizes are those of no one sex. No nerves, no prostate or uterus. Give pixels of at most 0.8 mm to see the cartilage.
-* **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies across. Womb,
+* **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies head down and faces her side. Womb,
   amniotic fluid, placenta on the front or the back wall, fetal skull, cortex (nearly smooth at 24 weeks, folded
-  at 36), white and deep grey matter, ventricles, an arm, and a trunk of one tissue in the slices above; the mother's
-  spine, aorta, vena cava and bowel. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
-  move by itself. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
+  at 36), white and deep grey matter, ventricles, and a trunk, arms and legs of one tissue; the mother's
+  spine, aorta, vena cava and bowel. The volumes follow the week, and `record["womb_ml"]` holds them: the placenta of [58] (334, 509 and 670 ml at 24, 30 and 36 weeks), the
+  fetus of the weight of [59] at the density of a published relation of weight and volume, `1.031 V + 0.12` kg [60] (533, 1396 and 2612 ml), and 777 ml of fluid at every week, the
+  mean of 22 to 39 weeks in [61]. They are drawn within 5 percent, the fluid within 12. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
+  move by itself. Its shape is an assumption: the trunk is some 10 percent too wide at 36 weeks, as the limbs are short and thick, and the brain large at 24. The wall of the womb is 7 mm
+  everywhere (assumption), and its lower end, the neck of the womb, is not drawn. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
 
-All sizes of the last six are assumptions, but for the carotid arteries (those of `carotid_net`) and the angle of the hip. No atlas or
+All sizes of the last six are assumptions, but for the carotid arteries (those of `carotid_net`), the volumes in the womb and the angle of the hip. No atlas or
 measured shape was used.
 
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
@@ -212,9 +215,9 @@ pools) and `interaction` are refused. `record["stations"]` holds the record of e
 | `disc_herniation` | lumbar_spine | disc tissue from L4/L5 or L5/S1 in the canal, in place of fat, CSF and roots | length, 3 to 10 mm, and width |
 | `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
-| `meningioma` | brain | a ball with a broad base on the inside of the skull; it pushes the brain and not the bone. Oedema around it in two of five patients | diameter, 18 to 47 mm (median of 42: 28.5 mm, 10.1002/brb3.2769) |
-| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, of a `stage` as in `haemorrhage`; the brain moves away from it | thickness, 6 to 19 mm |
-| `abscess` | brain | pus with a low ADC (0.63e-3 mm^2/s in 10.1007/s002340050726) in a smooth wall of 2.2 mm, oedema, mass effect | diameter, 16 to 34 mm |
+| `meningioma` | brain | a ball with a broad base on the inside of the skull; it pushes the brain (`midline_shift_mm`) and not the bone. Oedema around it in two of five patients | diameter, 18 to 47 mm (median of 42: 28.5 mm, 10.1002/brb3.2769) |
+| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, above the tentorium, of a `stage` as in `haemorrhage`; the brain and the falx move away from it by `midline_shift_mm`, about half the thickness and 0.7 mm for every 10 ml (0.8 in 57 patients, 10.1007/s00062-022-01162-1). The falx moves as one with the brain, and in a real head it bends | thickness, 6 to 19 mm |
+| `abscess` | brain | pus with a low ADC (0.63e-3 mm^2/s in 10.1007/s002340050726) in a smooth wall of 2.2 mm, oedema, mass effect with its `midline_shift_mm` | diameter, 16 to 34 mm |
 | `metastases` | brain | 3 to 10 balls where white matter meets the cortex, the larger ones in oedema; lesion 0 is on slice 0. No necrosis and no mass effect | number and size |
 | `cavernoma` | brain | lobes of old and new blood in a dark ring | diameter, 9 to 22 mm (mean 14.8 mm in 10.4103/2152-7806.157071) |
 | `epilepsy_sclerosis` | brain | one hippocampus is small with a long T2 (drawn with its detail), 21 mm below the reference slice | volume lost, up to 60 percent |
@@ -1210,7 +1213,8 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 
 `patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
 in stomach, colon and rectum, the sinuses and ears of a head that [has them](patient-structure.md#more-of-an-anatomy-patientspecdetails), and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
-coarse stack (5 mm), with a polynomial shim in the slice. It serves every anatomy: the airway of a neck and the
+coarse stack (5 mm), with a polynomial shim in the slice. The field points along the patient, as in a horizontal bore; `b0="y"` is that of an upright field across a patient who lies on the back, `"x"` across from side to side, the axes of
+`ScannerCondition.b0_axis`, and `b0=(x, y, z)` any direction in the axes of the slice, which an oblique one needs (a short axis of the heart). It serves every anatomy: the heart between the lungs is tissue, the airway of a neck and the
 lungs of the breast and the shoulder count, and the outline of a spine or a neck goes on along its axis. Tissue is -9.4 ppm relative to air and lung
 -2.4 ppm (assumptions).
 
@@ -1595,7 +1599,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain, neck, shoulder; 100 for a brain with `sinuses`), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder; 100 for a brain with `sinuses`), 30 mm (knee), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
@@ -1774,6 +1778,10 @@ itself a secondary table.
 * [55] Stout et al., Placenta 114:124-132, 2021, doi: 10.1016/j.placenta.2021.08.058 (abstract read; 31 women, breathing air).
 * [56] Ge et al., J. Magn. Reson. Imaging 63(3):748-758, 2026, doi: 10.1002/jmri.70164 (abstract read; 52 fetuses at 3 T).
 * [57] Surov et al., BMC Cancer 19:955, 2019, doi: 10.1186/s12885-019-6201-4 (abstract read).
+* [58] Leon et al., Pediatr. Radiol., 2018, doi: 10.1007/s00247-018-4213-x (read; volume against week, R^2 0.75).
+* [59] Hadlock et al., Radiology 181:129-133, 1991 (read; weight against week).
+* [60] Relation of Baker et al. 1994 as quoted in doi: 10.64898/2026.01.16.26344259 (a preprint; the original was not read).
+* [61] Brace and Wolf 1989, as reviewed in J. Ultrasound Med. 30:1573, 2011, doi: 10.7863/jum.2011.30.11.1573 (the review was read).
 * [Maceira 2006] Maceira et al., J. Cardiovasc. Magn. Reson. 8(3):417-426, 2006, doi: 10.1080/10976640600572889 (tables 5 to 8).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
 * [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).

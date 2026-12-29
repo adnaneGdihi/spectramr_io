@@ -102,7 +102,7 @@ Not modelled: drift between the scans, homocarnosine, the displacement of the vo
 shift, width, T1 and concentration are the table of doi:10.1002/nbm.3384 for the brain at 7 T, one set for all of its tissue; another field, and lesions without amounts of the caller's, are refused. The couplings of ATP are in the widths, so there is no
 echo.
 
-`phosphorus.BODY` holds muscle, liver and heart at 7 T in the same names:
+`phosphorus.BODY` holds muscle, liver and heart at 7 T in the same names, and `phosphorus.BODY_3T` at 3 T, the highest field at which `render_patient` draws them. The field of the maps chooses:
 
 | Tissue | Read | Assumed |
 |---|---|---|
@@ -110,7 +110,10 @@ echo.
 | `liver` | amounts, doi:10.1002/jmri.26225 (no PCr) | T1, widths; ATP-beta as ATP-alpha |
 | `myocardium` | PCr over ATP, 1.78, doi:10.64898/2026.09.04.26362251 (a preprint) | ATP 5 mM, T1, widths; no 2,3-DPG of the blood |
 
-Not modelled: exchange between PCr and ATP, other fields than 7 T.
+At 3 T the amounts are the same. Read were the T1 of PCr, Pi and ATP in calf muscle (6.4, 5.2, and 4.5, 2.6 and 3.5 s for ATP-gamma, -alpha and -beta, doi:10.1002/mrm.10426)
+and those of PCr and ATP-gamma in a heart (5.8 and 3.1 s, doi:10.1002/mrm.21867). Assumed are every other T1, those of the liver among them, and all widths: 3/7 of those at 7 T, and 35 Hz for ATP, whose couplings do not shrink with the field.
+
+Not modelled: exchange between PCr and ATP, other fields than 7 T and, for a body, 3 T.
 
 ## T1rho (`t1rho`)
 

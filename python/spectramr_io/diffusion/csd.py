@@ -10,6 +10,7 @@ from spectramr_io.diffusion.sphere import degrees_orders, harmonics, hemisphere
 from spectramr_io.diffusion.table import (
     CHUNK,
     anisotropy,
+    eigen,
     gradients,
     log_tensor,
     tensor_design,
@@ -63,7 +64,7 @@ def response_run(
     positive = (y > 0).all(1)
     # Tensor of every usable voxel.
     d = log_tensor(torch.where(positive[:, None], y, 1.0).log(), tensor_design(b, g))
-    values, vectors = torch.linalg.eigh(d)
+    values, vectors = eigen(d)
     fa = anisotropy(values)
     fa = torch.where(positive & (values[:, 0] > 0), fa, -1.0)
     if mask is None:
