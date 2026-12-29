@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -10,7 +12,7 @@ from spectramr_io import patient_susceptibility as ps
 from spectramr_io.patient_twin import PatientSpec
 from spectramr_io.patient_volume import render_volume
 
-GRID = {"matrix": 32, "fov_mm": 400.0, "field_t": 0.5}
+GRID: dict[str, Any] = {"matrix": 32, "fov_mm": 400.0, "field_t": 0.5}
 SPEC = PatientSpec("prostate", "healthy", 2)
 
 

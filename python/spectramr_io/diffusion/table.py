@@ -70,10 +70,7 @@ def eigen(tensors: Any) -> tuple[Any, Any]:
     GPUs. Each matrix is solved on its own, so the split changes no value."""
     import torch
 
-    parts = [torch.linalg.eigh(part) for part in tensors.split(EIGEN)]
-    if len(parts) == 1:
-        return parts[0][0], parts[0][1]
-    values, vectors = zip(*parts, strict=True)
+    values, vectors = zip(*map(torch.linalg.eigh, tensors.split(EIGEN)), strict=True)
     return torch.cat(values), torch.cat(vectors)
 
 

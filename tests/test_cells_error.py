@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -20,8 +21,9 @@ N, FOV, NOISE = 32, 256.0, 0.08
 def scan_with(tube_mm: float):
     spec = pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0)
     maps = replace(pt.render_patient(spec, matrix=N, fov_mm=FOV, field_t=3.0), slice_mm=10.0)
+    limits: dict[str, Any] = dict(FLUORINE.limits())
     seq = sl.parsed_sequence("gradient_echo", matrix=(N, N), fov_mm=(FOV, FOV), slice_mm=10.0, tr_ms=100.0, te_ms=5.0,
-                             flip_deg=40.0, dwell_us=40.0, dummies=20, **FLUORINE.limits())  # fmt: skip
+                             flip_deg=40.0, dwell_us=40.0, dummies=20, **limits)  # fmt: skip
     depots = [fl.CellDepot((30.0, 0.0), 20.0, 2e7)]
     tube = fl.ReferenceTube((104.0, 96.0), 12.0, tube_mm)
     return fl.acquire_fluorine(

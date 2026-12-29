@@ -33,8 +33,8 @@ pub fn build(
     let turn = dr.range(0.0, TAU);
     let breath = Breath::new(dr.range(5.0, 11.0), phase);
 
-    let grown = (weeks - 24.0) / 12.0;
-    let inner = fetal_growth::womb(weeks, grown);
+    let grown = fetal_growth::grown(weeks);
+    let inner = fetal_growth::womb(weeks);
     let womb = inner.map(|v| v + WALL);
     let semi = [152.0 * size + fat, 122.0 * size + fat];
     // The womb lies on the great vessels, and the belly gives way in front of it.

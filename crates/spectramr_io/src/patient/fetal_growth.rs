@@ -1,7 +1,7 @@
 //! How much a womb holds from week 24 to 36, and the shapes that hold it: the fetus, its placenta and the fluid round
 //! them fill the womb between them. The volumes are published; shapes and proportions are assumptions fitted to them.
 
-use super::body::solid;
+use super::body::{outside, solid};
 use super::shape::Con;
 use std::f64::consts::PI;
 
@@ -25,9 +25,15 @@ fn ball(a: [f64; 3]) -> f64 {
     4.0 / 3.0 * PI * a[0] * a[1] * a[2] * 1e-3
 }
 
-/// The semi-axes of the inside of the womb, mm; it grows a little slimmer with `grown`, 0 at week 24 and 1 at 36.
-pub(super) fn womb(weeks: f64, grown: f64) -> [f64; 3] {
-    let shape = [0.62 - 0.08 * grown, 0.58 - 0.035 * grown, 1.0];
+/// How far the pregnancy is between week 24, 0, and week 36, 1.
+pub(super) fn grown(weeks: f64) -> f64 {
+    (weeks - 24.0) / 12.0
+}
+
+/// The semi-axes of the inside of the womb, mm; it grows a little slimmer.
+pub(super) fn womb(weeks: f64) -> [f64; 3] {
+    let slim = grown(weeks);
+    let shape = [0.62 - 0.08 * slim, 0.58 - 0.035 * slim, 1.0];
     let ml = fetus_ml(weeks) + placenta_ml(weeks) + FLUID_ML;
     shape.map(|v| v * (ml / ball(shape)).cbrt())
 }
@@ -50,7 +56,7 @@ const RIM: (f64, f64) = (0.8255, 1.35);
 /// ellipsoid moved `thick` mm inwards, with a rim that thins out. Returns its constraints and `thick`.
 pub(super) fn placenta(c: [f64; 3], a: [f64; 3], away: f64, weeks: f64) -> (Vec<Con>, f64) {
     const RINGS: usize = 200;
-    let share = placenta_ml(weeks) / (PI * a[0] * a[1] * a[2] * 1e-3);
+    let share = placenta_ml(weeks) / (0.75 * ball(a));
     let dome = |r: f64| (1.0 - r * r).max(0.0).sqrt();
     // The volume of a thickness, both as shares of the womb: rings of the height between the surfaces.
     let volume = |thick: f64| -> f64 {
@@ -72,11 +78,10 @@ pub(super) fn placenta(c: [f64; 3], a: [f64; 3], away: f64, weeks: f64) -> (Vec<
         }
     }
     let thick = high * a[1];
-    let free = Con::Out {
-        c: [c[0], c[1] + away * thick, c[2]],
-        a: [a[0] * FLAT, a[1], a[2] * FLAT],
-        rot: 0.0,
-    };
+    let free = outside(
+        [c[0], c[1] + away * thick, c[2]],
+        [a[0] * FLAT, a[1], a[2] * FLAT],
+    );
     let pole = [c[0], c[1] - away * a[1], c[2]];
     let rim = solid(pole, [RIM.0 * a[0], RIM.1 * a[1], RIM.0 * a[2]]);
     (vec![solid(c, a), free, rim], thick)
@@ -88,7 +93,7 @@ struct Part {
     at: [f64; 3],
     axes: [f64; 3],
     pair: bool,
-    /// Half the length of the bone in it as a share of the part's own, along the axis of that number.
+    /// The axis that its bone lies along.
     bone: Option<usize>,
 }
 
@@ -168,7 +173,7 @@ mod tests {
             assert!((fetus_ml(weeks) * 1.031 + 120.0 - grams).abs() < 2.0);
         }
         assert!((placenta_ml(30.0) - 509.3).abs() < 0.1);
-        let a = womb(30.0, 0.5);
+        let a = womb(30.0);
         let ml = fetus_ml(30.0) + placenta_ml(30.0) + FLUID_ML;
         assert!((ball(a) - ml).abs() < 1e-6 * ml);
     }
@@ -176,8 +181,8 @@ mod tests {
     #[test]
     fn the_placenta_thickens_with_its_volume() {
         // In the womb a placenta is 2 to 5 cm thick.
-        for (weeks, grown) in [(24.0, 0.0), (30.0, 0.5), (36.0, 1.0)] {
-            let (cons, thick) = placenta([0.0; 3], womb(weeks, grown), 1.0, weeks);
+        for weeks in [24.0, 30.0, 36.0] {
+            let (cons, thick) = placenta([0.0; 3], womb(weeks), 1.0, weeks);
             assert_eq!(cons.len(), 3);
             assert!((25.0..45.0).contains(&thick), "{weeks}: {thick}");
         }

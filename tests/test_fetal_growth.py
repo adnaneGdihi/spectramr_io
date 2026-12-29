@@ -89,11 +89,18 @@ def test_the_placenta_thins_towards_its_edge():
 
 
 def test_breathing_moves_the_womb_and_keeps_its_volume():
-    spec, grid = pt.PatientSpec("fetus", "healthy", 1), {"matrix": 96, "fov_mm": 420.0}
+    spec = pt.PatientSpec("fetus", "healthy", 1)
     out = []
     for breath in (0.0, 1.0):
         stack = render_volume(
-            spec, **grid, slices=76, slice_mm=4.5, offset=12, field_t=1.5, phase=(breath, 0.0)
+            spec,
+            matrix=96,
+            fov_mm=420.0,
+            slices=76,
+            slice_mm=4.5,
+            offset=12,
+            field_t=1.5,
+            phase=(breath, 0.0),
         )
         labels = torch.stack([m.labels for m in stack])
         out.append(labels == stack[0].label_names.index("placenta"))

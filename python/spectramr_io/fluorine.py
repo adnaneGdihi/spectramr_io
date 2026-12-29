@@ -134,10 +134,10 @@ def count_cells(
     # With known coils the noise stays of mean zero, which a magnitude does not.
     flat = sense_combine(image, scan.coil_maps, 0).real
     rest = ~(region | tube) & (scan.fluorine_mm == 0)
-    seen, known, noise = torch.stack([flat[region].sum(), flat[tube].mean(), flat[rest].std()]).tolist()  # fmt: skip
+    values = [flat[region].sum(), flat[tube].mean(), flat[rest].std(), region.sum(), tube.sum()]
+    seen, known, noise, count, ruler = torch.stack([v.to(flat.dtype) for v in values]).tolist()
     label = 0.5 ** (hours / HALF_LIFE_H) * spins_per_cell / _AVOGADRO * 1e3
     scale = scan.voxel_ml * 1e-3 / label * tube_mm / known
-    count, ruler = int(region.sum()), int(tube.sum())
     # Of a ratio: that of the sum over the region, and that of the mean over the tube.
     error = noise * math.hypot(math.sqrt(count), seen / (known * math.sqrt(ruler)))
     return {"cells": seen * scale, "error": error * abs(scale)}
