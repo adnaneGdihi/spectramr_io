@@ -2,21 +2,20 @@
 //! They follow every earlier row and draw after them, so an earlier patient keeps its values. `docs/patient-twin.md`
 //! lists the sources; a value without one is an assumption.
 
-use super::body::{N_BODY, SPLEEN};
-use super::organs::{N_ORGAN, NUCLEUS, THYROID, VERTEBRAL};
-use super::parts::N_PART;
+use super::body::SPLEEN;
+use super::organs::{NUCLEUS, THYROID, VERTEBRAL};
 use super::states::{N_BEFORE_LATE, RIM, State};
-use super::structure::{LIGAMENT, N_STRUCTURE};
+use super::structure::LIGAMENT;
 use super::tissue::*;
 
-const AT: u8 = (N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART) as u8;
+const AT: u8 = N_BEFORE_LATE_TISSUE as u8;
 pub const DURA: u8 = AT;
 pub const VITREOUS: u8 = AT + 1;
 pub const LENS: u8 = AT + 2;
 pub(super) const N_LATE: usize = 3;
 
 /// The label of the first of these tissues; the states follow them.
-const LABEL: u8 = 69;
+const LABEL: u8 = N_EARLY_LABEL as u8;
 
 /// The labels of this file in their order.
 pub(super) const LATE_LABELS: [&str; 25] = [
