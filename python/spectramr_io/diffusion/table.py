@@ -10,6 +10,8 @@ from spectramr_io.spatial.grid import Grid
 
 #: Voxels solved at once, to bound memory.
 CHUNK = 65536
+#: Matrices decomposed at once.
+EIGEN = 16384
 #: ``(i, j)`` of the diffusion tensor as ``xx yy zz xy xz yz``, the order of ``dti_wls``.
 PAIRS = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
 
@@ -61,6 +63,18 @@ def log_tensor(logs: Any, design: Any) -> Any:
     import torch
 
     return symmetric((logs @ torch.linalg.pinv(design).T)[:, 1:])
+
+
+def eigen(tensors: Any) -> tuple[Any, Any]:
+    """``torch.linalg.eigh`` of small symmetric matrices ``(N, n, n)``, :data:`EIGEN` at a time: cuSOLVER fails on larger batches on some
+    GPUs. Each matrix is solved on its own, so the split changes no value."""
+    import torch
+
+    parts = [torch.linalg.eigh(part) for part in tensors.split(EIGEN)]
+    if len(parts) == 1:
+        return parts[0][0], parts[0][1]
+    values, vectors = zip(*parts, strict=True)
+    return torch.cat(values), torch.cat(vectors)
 
 
 def anisotropy(values: Any) -> Any:
