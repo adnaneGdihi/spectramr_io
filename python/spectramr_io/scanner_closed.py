@@ -26,6 +26,7 @@ from spectramr_io import (
 )  # fmt: skip
 from spectramr_io.eddy_order import for_lines
 from spectramr_io.fat_pulse import with_fat_pulse
+from spectramr_io.gradient_gain import with_gradient_scale
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.reception import with_reception
 from spectramr_io.scanner_at_rest import at_rest
@@ -166,6 +167,7 @@ def noisy(signal: Any, std: float, seed: int, threads: int | None) -> Any:
     )
 
 
+@with_gradient_scale
 @with_reception("signal")
 @with_fat_pulse("signal")
 def scan_volume(

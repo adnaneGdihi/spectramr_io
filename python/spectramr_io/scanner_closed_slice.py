@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io import _native, scanner_errors
+from spectramr_io.eddy_order import for_lines
 from spectramr_io.pulseq import PulseqSequence
 from spectramr_io.scanner_closed import _per_line, _run, noisy
 from spectramr_io.scanner_sequence import refuse
@@ -37,7 +38,7 @@ def scan_slice(
     noise_seed: int | None,
     threads: int | None,
 ) -> Any:
-    """``scan`` of one slice with a slice profile or an ``r2_prime``: the signal of the bins through the slice, summed
+    """``scan`` of one slice with a slice profile, an ``r2_prime``, a drift or scaled gradients: the signal of the bins through the slice, summed
     before the transform. Returns a ``Scan`` whose method is ``closed``."""
     import numpy as np
     import torch
@@ -45,9 +46,11 @@ def scan_slice(
     from spectramr_io.scanner_twin import Scan, _convert
     from spectramr_io.scanner_volume import _coils, _noise_std
 
-    if _per_line(scanner):
-        raise refuse("gradient errors, motion and concomitant fields of a slice are not in it")
     errors = scanner.errors or scanner_errors.ScannerErrors()
+    drifting = set(errors.beyond_scan()) <= {"slice_profile", "field_drift"}
+    if _per_line(scanner) and (scanner.concomitant or not drifting):
+        raise refuse("gradient errors, motion and concomitant fields of a slice are not in it")
+    scanner = for_lines(scanner)
     events = seq.timeline()
     nx = len(events[0].k) if events else 0
     h, w = maps.pd.shape
@@ -78,7 +81,7 @@ def scan_slice(
         kspace = kspace * torch.polar(torch.ones_like(turn), -turn).to(kspace.dtype)[:, None]
         if noise_seed is not None:
             kspace = noisy(kspace.flatten(1), std, noise_seed, threads).reshape(kspace.shape)
-    rows = np.rint(a["ky"] * float(maps.fov_mm[0]) * 1e-3).astype(np.int64) + ny // 2
+    rows = np.rint(a["ky"] / seq.gradient_gain[1] * float(maps.fov_mm[0]) * 1e-3).astype(np.int64) + ny // 2
     pixel = _pixels_of(scanner, maps, (ny, nx), os, threads)
     event = a["events"][a["reference"]]
     out = Scan(

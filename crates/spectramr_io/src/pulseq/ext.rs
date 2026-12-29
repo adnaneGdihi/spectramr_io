@@ -14,7 +14,7 @@ pub(super) struct Label {
     pub name: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Extensions {
     /// list id -> (type, ref, next)
     list: HashMap<u64, (u64, u64, u64)>,

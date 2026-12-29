@@ -30,15 +30,18 @@ def played_as(errors: Any) -> tuple:
     return (delay, eddy) if any(delay) or eddy else ()
 
 
-def read_periods(seq: Any, field_t: float, errors: Any = None) -> tuple[list, list[dict], list[dict]]:
+def read_periods(
+    seq: Any, field_t: float, errors: Any = None, *, full: bool = False
+) -> tuple[list, list[dict], list[dict]]:
     """``(roles, periods, readouts)`` of ``_native.sequence_pulse_roles`` and ``sequence_periods``, with the
-    gradients that the ``ScannerErrors`` ``errors`` play. All who ask share them: they are not to be changed."""
+    gradients that the ``ScannerErrors`` ``errors`` play. ``full`` reads frequency offsets, as a play of full pulses
+    does. All who ask share them: they are not to be changed."""
     field_t, played = float(field_t), played_as(errors)
     return _READ.of(
         seq.native,
-        (field_t, played),
+        (field_t, played, full),
         lambda: (
             read_roles(seq),
-            *_native.sequence_periods(seq.native, field_t, *played),
+            *_native.sequence_periods(seq.native, field_t, *played, **({"full": True} if full else {})),
         ),
     )
