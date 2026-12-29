@@ -73,7 +73,7 @@ const SRIV: &str = "Srivastava 2008";
 const HAGI: &str = "Hagiwara 2017";
 
 /// The rows of `super::body`, `super::structure`, `super::organs`, `super::vascular` and `super::chest_disease` follow, so an index never changes.
-pub const STATES: [State; N_STATE] = {
+pub static STATES: [State; N_STATE] = {
     let mut all = [FIRST[0]; N_STATE];
     let mut i = 0;
     while i < N_STATE {
