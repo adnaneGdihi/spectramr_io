@@ -2,10 +2,11 @@
 //! scalp stay where they are, and the brain is pushed inwards. Sizes and places are assumptions but for the
 //! median diameter of 28.5 mm in 10.1002/brb3.2769, which lies in the drawn range.
 
+use super::body::mark;
 use super::brain::{Brain, INTRACRANIAL};
-use super::draw::{Rec, floats, put};
+use super::draw::{Rec, floats, put, sided, yes};
 use super::late::MENINGIOMA;
-use super::shape::{Con, Prim, Warp, mask};
+use super::shape::{Con, Warp};
 use super::tissue::*;
 use super::true_brain::above;
 use super::vascular::{STAGES, bleeding};
@@ -39,16 +40,6 @@ pub(super) fn push_aside(ctx: &mut Ctx, name: &str, warp: Warp) -> Result<()> {
     Ok(())
 }
 
-/// Paint `state` over `tissues`.
-pub(super) fn mark(ctx: &mut Ctx, state: u8, tissues: &[u8], cons: Vec<Con>) {
-    ctx.scene.push(Prim {
-        tissue: None,
-        state: Some(state),
-        over: mask(tissues),
-        cons,
-    });
-}
-
 /// A solid mass with a broad base on the dura of the convexity.
 pub(super) fn meningioma(ctx: &mut Ctx) -> Result<()> {
     let b = brain(ctx, "meningioma")?;
@@ -75,44 +66,42 @@ pub(super) fn meningioma(ctx: &mut Ctx) -> Result<()> {
     };
     ctx.scene.hold(&RIGID);
     if swollen {
-        mark(ctx, OEDEMA, &[WHITE], vec![ball(1.5 * radius), within]);
+        mark(
+            ctx.scene,
+            OEDEMA,
+            &[WHITE],
+            vec![ball(1.5 * radius), within],
+        );
     }
-    mark(ctx, MENINGIOMA, &INTRACRANIAL, vec![ball(radius), within]);
+    mark(
+        ctx.scene,
+        MENINGIOMA,
+        &INTRACRANIAL,
+        vec![ball(radius), within],
+    );
     let warp = Warp {
         centre: c,
         radius,
         amp: PUSHED * radius,
         width: 2.2 * radius,
     };
-    ctx.course.agent |= ctx.spec.contrast_agent;
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
     put(ctx.record, "centre_mm", floats(&c));
-    put(ctx.record, "oedema", Rec::S(yes(swollen)));
-    put(
-        ctx.record,
-        "contrast_agent",
-        Rec::S(yes(ctx.spec.contrast_agent)),
-    );
+    put(ctx.record, "oedema", yes(swollen));
+    ctx.take_agent();
     push_aside(ctx, "meningioma", warp)
-}
-
-pub(super) fn yes(v: bool) -> String {
-    if v { "yes" } else { "no" }.into()
 }
 
 /// Where the hemispheres end below, mm.
 const FLOOR: f64 = -48.0;
 
-/// Blood between the dura and the brain of one side, above the tentorium: a crescent, as thick over the whole side as the brain has
-/// shifted, that thins out towards the midline.
+/// Blood between the dura and the brain of one side, above the tentorium: a crescent, as thick over the whole
+/// side as the brain has shifted, that thins out towards the midline.
 pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     let b = brain(ctx, "subdural_haematoma")?;
     let severity = ctx.severity(0.1, 0.9);
-    let drawn = ctx.draws.below(STAGES.len());
-    let given = ctx.spec.stage.as_ref();
-    let stage = given.and_then(|s| STAGES.iter().position(|k| k == s));
-    let stage = stage.unwrap_or(drawn);
+    let stage = ctx.stage(&STAGES);
     let side = ctx.draws.side();
     let thick = 5.0 + 15.0 * severity;
     let skull = b.inner_skull;
@@ -146,10 +135,10 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
         d: 42.4,
     };
     let bounds = vec![within, beyond, one_side, tentorium, above(FLOOR)];
-    mark(ctx, bleeding(stage), &over, bounds);
+    mark(ctx.scene, bleeding(stage), &over, bounds);
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "stage", Rec::S(STAGES[stage].into()));
-    put(ctx.record, "side", Rec::S(sided(side)));
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "thickness_mm", Rec::F(thick));
     let middle = 1.0 - skull[0] / warp.width;
     put(
@@ -158,13 +147,4 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
         Rec::F(thick * middle * middle),
     );
     push_aside(ctx, "subdural_haematoma", warp)
-}
-
-pub(super) fn sided(side: f64) -> String {
-    if side > 0.0 {
-        "positive_x"
-    } else {
-        "negative_x"
-    }
-    .into()
 }

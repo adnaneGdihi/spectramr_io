@@ -163,10 +163,7 @@ pub(super) fn metastasis(ctx: &mut Ctx) -> Result<()> {
 pub(super) fn modic(ctx: &mut Ctx) -> Result<()> {
     let l = spine(ctx, "modic_change")?;
     let severity = ctx.severity(0.1, 1.0);
-    let drawn = ctx.draws.below(3);
-    let given = ctx.spec.stage.as_ref();
-    let kind = given.and_then(|s| MODIC_TYPES.iter().position(|k| k == s));
-    let kind = kind.unwrap_or(drawn);
+    let kind = ctx.stage(&MODIC_TYPES);
     let name = ["L4/L5", "L5/S1"][ctx.draws.below(2)];
     let d = l.disc(name);
     let high = d.half + 3.0 + 10.0 * severity;

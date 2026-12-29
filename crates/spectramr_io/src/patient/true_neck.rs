@@ -1,7 +1,6 @@
 //! The neck with the detail `true_shape`: vertebrae with discs, foramina, nerves and vertebral arteries, a windpipe that
-//! becomes the larynx and the throat
-//! and lobes of the thyroid that taper. It has the sizes
-//! and the vessels that the plain neck of the seed has. All shapes are assumptions.
+//! becomes the larynx and the throat, and lobes of the thyroid that taper. It has the sizes and the vessels that the
+//! plain neck of the seed has. All shapes are assumptions.
 
 use super::body::*;
 use super::detail::TRUE_SHAPE;

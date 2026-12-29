@@ -190,12 +190,12 @@ fn folded(
 /// The fissure between the hemispheres down to the corpus callosum, its cortex and the falx in it.
 fn midline(scene: &mut Scene, f: &Frame, t: f64) {
     let bridge = |d: f64| outside(f.at(1.0, [0.0, 2.0, -4.0]), [1e6, 38.0 * f.g + d, 28.0 + d]);
-    for (tissue, over, half, d) in [
-        (CORTEX, mask(&[WHITE]), 1.2 + t, 0.0),
-        (CSF, mask(&[WHITE, CORTEX]), 1.2, 0.0),
+    for (tissue, over, half) in [
+        (CORTEX, mask(&[WHITE]), 1.2 + t),
+        (CSF, mask(&[WHITE, CORTEX]), 1.2),
     ] {
         let [l, r] = across(half * f.g);
-        scene.paint(tissue, over, vec![bridge(d), l, r]);
+        scene.paint(tissue, over, vec![bridge(0.0), l, r]);
     }
     let [l, r] = across(0.6 * f.g);
     let falx = vec![bridge(9.0), l, r, above(-22.0)];

@@ -1,13 +1,12 @@
 //! Further diseases of the knee and the shoulder: a worn joint, oedema of the marrow, fluid in the joint and a torn
 //! labrum. Sizes and places are assumptions. The space of a worn joint keeps its width.
 
-use super::body::mark;
+use super::body::{ball, mark};
 use super::cartilage::band;
 use super::draw::{Rec, floats, put};
 use super::knee::Knee;
 use super::late::*;
 use super::shape::{Con, turn};
-use super::shoulder::ball;
 use super::tissue::*;
 use super::{Anat, Ctx};
 use crate::core::error::{Error, Result};

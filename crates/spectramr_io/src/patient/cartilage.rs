@@ -2,7 +2,7 @@
 //! fraction of the local thickness, 0.25 to 1) is taken from the articular surface and filled with
 //! fluid; the cartilage around and below it is degenerated (raised T1 and T2).
 
-use super::draw::{Rec, put};
+use super::draw::{Rec, put, yes};
 use super::heart::sector;
 use super::knee::{Knee, disc, hole};
 use super::shape::{Con, Prim, mask};
@@ -88,11 +88,7 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         put(&mut row, "depth_fraction", Rec::F(depth));
         put(&mut row, "depth_mm", Rec::F(depth * t));
         put(&mut row, "direction_rad", Rec::F(mid));
-        put(
-            &mut row,
-            "in_slice",
-            Rec::S(if cut { "yes" } else { "no" }.into()),
-        );
+        put(&mut row, "in_slice", yes(cut));
         listed.push(Rec::M(row));
     }
     put(ctx.record, "severity", Rec::F(severity));

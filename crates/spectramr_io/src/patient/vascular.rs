@@ -80,11 +80,7 @@ pub fn haemorrhage(ctx: &mut Ctx) -> Result<()> {
         );
     }
     let severity = ctx.severity(0.1, 0.9);
-    let drawn = ctx.draws.below(STAGES.len());
-    let stage = match &ctx.spec.stage {
-        Some(name) => STAGES.iter().position(|s| s == name).unwrap_or(drawn),
-        None => drawn,
-    };
+    let stage = ctx.stage(&STAGES);
     let side = ctx.draws.side();
     let phase = ctx.draws.range(0.0, TAU);
     let skull = brain.inner_skull;

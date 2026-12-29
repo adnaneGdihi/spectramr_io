@@ -2,7 +2,7 @@
 //! sets the tissue values. The territories are simplified sectors (half-planes and tissues), not
 //! an atlas. A chronic lesion shows no tissue loss.
 
-use super::draw::{Rec, floats, put};
+use super::draw::{Rec, floats, put, sided};
 use super::shape::{Con, Prim, mask};
 use super::tissue::*;
 use super::{Anat, Ctx};
@@ -139,18 +139,7 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         put(ctx.record, "hours", Rec::F(hours));
     }
     put(ctx.record, "territory", Rec::S(territory.name.into()));
-    put(
-        ctx.record,
-        "side",
-        Rec::S(
-            if side > 0.0 {
-                "positive_x"
-            } else {
-                "negative_x"
-            }
-            .into(),
-        ),
-    );
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "radius_mm", Rec::F(radius));
     put(ctx.record, "centre_mm", floats(&centre));

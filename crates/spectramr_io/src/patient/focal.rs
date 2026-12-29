@@ -2,9 +2,10 @@
 //! cavernoma in a ring of iron, and the sclerosis of one hippocampus. Sizes and places are assumptions.
 
 use super::before::severity;
+use super::body::mark;
 use super::brain::{Brain, INTRACRANIAL};
-use super::draw::{Rec, floats, put};
-use super::extra_axial::{brain, mark, push_aside, sided, yes};
+use super::draw::{Rec, floats, put, sided};
+use super::extra_axial::{brain, push_aside};
 use super::late::{ABSCESS_CORE, ABSCESS_RIM, CAVERNOMA, CAVERNOMA_RIM, METASTASIS, SCLEROSIS};
 use super::shape::{Con, Scene, Warp};
 use super::tissue::*;
@@ -64,30 +65,25 @@ pub(super) fn abscess(ctx: &mut Ctx) -> Result<()> {
     let spread = radius * ctx.draws.range(0.5, 0.9);
     let phase = ctx.draws.range(0.0, TAU);
     mark(
-        ctx,
+        ctx.scene,
         OEDEMA,
         &[WHITE, DEEP],
         blob(centre, radius + spread, (0.2, 6.0, phase)),
     );
     mark(
-        ctx,
+        ctx.scene,
         ABSCESS_RIM,
         &INTRACRANIAL,
         blob(centre, radius, (0.06, 4.0, phase)),
     );
     let core = blob(centre, radius - WALL, (0.06, 4.0, phase));
-    mark(ctx, ABSCESS_CORE, &INTRACRANIAL, core);
-    ctx.course.agent |= ctx.spec.contrast_agent;
+    mark(ctx.scene, ABSCESS_CORE, &INTRACRANIAL, core);
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
     put(ctx.record, "wall_mm", Rec::F(WALL));
     put(ctx.record, "centre_mm", floats(&centre));
     put(ctx.record, "oedema_spread_mm", Rec::F(spread));
-    put(
-        ctx.record,
-        "contrast_agent",
-        Rec::S(yes(ctx.spec.contrast_agent)),
-    );
+    ctx.take_agent();
     let warp = Warp {
         centre,
         radius,
@@ -147,13 +143,18 @@ pub(super) fn metastases(ctx: &mut Ctx) -> Result<()> {
         .map(|&(c, most)| (c, most * (0.5 + 0.5 * severity)))
         .collect();
     for &(c, r) in list.iter().filter(|(_, r)| *r > 3.5) {
-        mark(ctx, OEDEMA, &[WHITE], blob(c, 1.9 * r, (0.25, 5.0, c[0])));
+        mark(
+            ctx.scene,
+            OEDEMA,
+            &[WHITE],
+            blob(c, 1.9 * r, (0.25, 5.0, c[0])),
+        );
     }
     let mut volume = 0.0;
     let mut rows = Vec::new();
     for &(c, r) in &list {
         mark(
-            ctx,
+            ctx.scene,
             METASTASIS,
             &[WHITE, CORTEX, DEEP],
             blob(c, r, (0.05, 3.0, c[1])),
@@ -164,16 +165,11 @@ pub(super) fn metastases(ctx: &mut Ctx) -> Result<()> {
         put(&mut row, "diameter_mm", Rec::F(2.0 * r));
         rows.push(Rec::M(row));
     }
-    ctx.course.agent |= ctx.spec.contrast_agent;
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "lesion_count", Rec::I(list.len() as i64));
     put(ctx.record, "lesion_volume_mm3", Rec::F(volume));
     put(ctx.record, "lesions", Rec::L(rows));
-    put(
-        ctx.record,
-        "contrast_agent",
-        Rec::S(yes(ctx.spec.contrast_agent)),
-    );
+    ctx.take_agent();
     Ok(())
 }
 
@@ -186,8 +182,13 @@ pub(super) fn cavernoma(ctx: &mut Ctx) -> Result<()> {
     let Site { centre, .. } = within(ctx, b, 14.0, "a cavernoma")?;
     let lobes = (0.2, 6.0, ctx.draws.range(0.0, TAU));
     let host = [WHITE, DEEP, CORTEX];
-    mark(ctx, CAVERNOMA_RIM, &host, blob(centre, radius, lobes));
-    mark(ctx, CAVERNOMA, &host, blob(centre, radius - RING, lobes));
+    mark(ctx.scene, CAVERNOMA_RIM, &host, blob(centre, radius, lobes));
+    mark(
+        ctx.scene,
+        CAVERNOMA,
+        &host,
+        blob(centre, radius - RING, lobes),
+    );
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(2.0 * radius));
     put(ctx.record, "centre_mm", floats(&centre));
@@ -203,9 +204,9 @@ pub(super) fn sclerosis(ctx: &mut Ctx) -> Result<()> {
         return refuse("epilepsy_sclerosis needs the detail 'hippocampus'".into());
     };
     let body = both[usize::from(side > 0.0)];
-    mark(ctx, SCLEROSIS, &[DEEP], vec![body.inside()]);
+    mark(ctx.scene, SCLEROSIS, &[DEEP], vec![body.inside()]);
     put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "side", Rec::S(sided(side)));
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "centre_mm", floats(&body.c));
     Ok(())
 }

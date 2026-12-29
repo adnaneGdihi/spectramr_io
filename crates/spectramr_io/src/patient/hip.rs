@@ -27,14 +27,6 @@ pub(super) const OPEN: [f64; 3] = [0.70, 0.66, 0.27];
 pub(super) const RIM_AT: f64 = 0.12;
 pub(super) const SIDES: [f64; 2] = [1.0, -1.0];
 
-pub(super) fn ball(c: [f64; 3], r: f64) -> Con {
-    solid(c, [r; 3])
-}
-
-pub(super) fn beyond(c: [f64; 3], r: f64) -> Con {
-    outside(c, [r; 3])
-}
-
 impl Hip {
     pub(super) fn centre(&self, side: f64) -> [f64; 3] {
         [side * self.head[0], self.head[1], self.head[2]]

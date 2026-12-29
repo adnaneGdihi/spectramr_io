@@ -1,10 +1,9 @@
 //! Diseases of one hip: dead bone under the surface of the head, a worn joint and a torn labrum. Sizes and
 //! places are assumptions. A worn joint keeps its width: fluid lies where cartilage is lost.
 
-use super::body::{mark, solid};
-use super::draw::{Rec, floats, put};
-use super::extra_axial::sided;
-use super::hip::{Hip, OPEN, RIM_AT, ball, beyond};
+use super::body::{ball, beyond, mark, solid};
+use super::draw::{Rec, floats, put, sided};
+use super::hip::{Hip, OPEN, RIM_AT};
 use super::late::*;
 use super::organs::VERTEBRAL;
 use super::shape::{Con, turn};
@@ -56,7 +55,7 @@ pub(super) fn necrosis(ctx: &mut Ctx) -> Result<()> {
         vec![zone(0.0), ball(c, h.radius)],
     );
     put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "side", Rec::S(sided(side)));
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "centre_mm", floats(&centre));
     put(ctx.record, "width_mm", Rec::F(2.0 * wide));
     Ok(())
@@ -134,7 +133,7 @@ pub(super) fn arthritis(ctx: &mut Ctx) -> Result<()> {
         );
     }
     put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "side", Rec::S(sided(side)));
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "centre_mm", floats(&top(c, r)));
     put(ctx.record, "cartilage_lost", Rec::F(lost));
     put(ctx.record, "cysts", Rec::I(count as i64));
@@ -166,7 +165,7 @@ pub(super) fn tear(ctx: &mut Ctx) -> Result<()> {
     };
     mark(ctx.scene, LABRAL_TEAR, &[MENISCUS], vec![cleft]);
     put(ctx.record, "severity", Rec::F(severity));
-    put(ctx.record, "side", Rec::S(sided(side)));
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "centre_mm", floats(&centre));
     put(ctx.record, "length_mm", Rec::F(8.0 + 20.0 * severity));
     Ok(())

@@ -20,10 +20,6 @@ pub struct Shoulder {
     pub labrum: [f64; 3],
 }
 
-pub(super) fn ball(c: [f64; 3], r: f64) -> Con {
-    solid(c, [r; 3])
-}
-
 pub fn build(dr: &mut Draws, scene: &mut Scene, record: &mut Record) -> Shoulder {
     let size = dr.range(0.93, 1.07);
     let fat = dr.range(5.0, 14.0);
