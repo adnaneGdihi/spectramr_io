@@ -76,6 +76,32 @@ def test_the_amounts_of_a_body_come_back_from_its_first_sample(tissue, device):
     assert {row["doi"] for row in out.record["tissues"][tissue].values()} == {amounts}
 
 
+@pytest.mark.parametrize("anatomy, tissue, pcr_over_atp", [("knee", "muscle", 4.02), ("abdomen", "liver", 0.0), ("heart", "myocardium", 1.78)])
+def test_a_drawn_body_has_its_lines_at_three_tesla(anatomy, tissue, pcr_over_atp):
+    """A body is drawn up to 3 T, so its amounts must come back there."""
+    from _patient import render
+    from spectramr_io.patient_twin import PatientSpec
+
+    maps = render(PatientSpec(anatomy, "healthy", 1), matrix=64, field_t=3.0)
+    maps = replace(maps, labels=torch.full_like(maps.labels, maps.label_names.index(tissue)))
+    where: dict = {"centre_mm": (0.0, 0.0), "size_mm": (40.0, 40.0), "noise_seed": None}
+    three = replace(SCANNER, field_t=3.0)
+    out = sp.single_voxel(maps, three, ph.PulseAcquire(samples=512, tr_ms=60_000.0), **where)
+    row = out.record["tissues"][tissue]
+    assert out.truth.get("PCr", 0.0) / out.truth["ATP-gamma"] == pytest.approx(pcr_over_atp, rel=0.01)
+    assert {v["t1_doi"] for v in row.values()} == {ph.BODY_3T[tissue][1]}
+    for name, line in ph.BODY_3T[tissue][0].items():
+        seven = ph.BODY[tissue][0][name]
+        assert line.mm == seven.mm and line.width_hz < seven.width_hz
+        assert row[name]["t1_s"] == line.t1_s
+    with pytest.raises(ValueError, match="unknown metabolite"):
+        given = {tissue: {"GPE": 1.0, "PE": 1.0, "PCr": 1.0}}
+        sp.single_voxel(maps, three, ph.PulseAcquire(), concentrations=given, **where)
+    low = replace(maps, field_t=1.5)
+    with pytest.raises(ValueError, match=r"measured at 7.0 T and 3.0 T"):
+        sp.single_voxel(low, replace(SCANNER, field_t=1.5), ph.PulseAcquire(), **where)
+
+
 def test_refusals():
     seq = ph.PulseAcquire(samples=16)
     low = replace(brain(), field_t=3.0)

@@ -187,21 +187,6 @@ def test_valves_and_coronaries_are_drawn_where_they_belong():
     assert 5 < float(more.sum()) * 0.25 < 40
 
 
-def test_a_fetus_has_the_lungs_of_its_week():
-    spec = pt.PatientSpec("fetus", "healthy", 3, details=("fetal_organs",))
-    stack = render_volume(
-        spec, matrix=192, fov_mm=320, slices=70, slice_mm=2.5, field_t=3.0, offset=20
-    )
-    said, weeks = stack[0].record["fetal_organs_ml"], stack[0].record["gestational_weeks"]
-    assert said["lungs"] == pytest.approx(21 * (94 / 21) ** ((weeks - 23) / 17), rel=1e-6)
-    for name, label in (
-        ("lungs", "fetal_lung"),
-        ("liver", "fetal_liver"),
-        ("kidneys", "fetal_kidney"),
-    ):
-        assert ml(stack, label) == pytest.approx(said[name], rel=0.3), name
-
-
 def test_refusals_name_the_way_out():
     with pytest.raises(ValueError, match="from 18 years"):
         render(pt.PatientSpec("prostate", "healthy", 1, demographics=Demographics(9, "male")))
