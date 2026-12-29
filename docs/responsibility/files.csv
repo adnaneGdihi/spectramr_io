@@ -1257,7 +1257,7 @@ crates/spectramr_io/src/patient/parts.rs,37,cpu,impl,R-TWIN-003,Tissues of the p
 crates/spectramr_io/src/patient/pelvis.rs,166,cpu,impl,R-TWIN-003,Pelvis and soft tissue around the hips
 crates/spectramr_io/src/patient/prostate.rs,125,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/reach.rs,160,cpu,impl,R-TWIN-003,The rows of a scene that can paint a slice or a line of it
-crates/spectramr_io/src/patient/reach_tests.rs,115,cpu,test-support,R-TWIN-003,A scene drawn line by line against the whole
+crates/spectramr_io/src/patient/reach_tests.rs,165,cpu,test-support,R-TWIN-003,A scene drawn line by line against the whole
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
 crates/spectramr_io/src/patient/render.rs,99,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
 crates/spectramr_io/src/patient/right.rs,178,cpu,impl,R-TWIN-003,Right ventricle that ejects what the left one does
@@ -2416,7 +2416,7 @@ python/spectramr_io/labelled_head.py,214,py,impl,R-TWIN-013,"A caller's label vo
 python/spectramr_io/late_lesions.py,101,py,impl,R-TWIN-003,"Labels, flow and uptake of the later lesions"
 python/spectramr_io/lesion_carry.py,108,py,impl,R-TWIN-007,The rest position of the tissue at a breathing or heartbeat phase
 python/spectramr_io/lesion_insert.py,182,py,owner,R-TWIN-014,"A lesion with any mask, a real one or a synthetic one, put into any tissue maps"
-python/spectramr_io/lung_breath.py,66,py,impl,R-TWIN-003,Lung density along the breath
+python/spectramr_io/lung_breath.py,68,py,impl,R-TWIN-003,Lung density along the breath
 python/spectramr_io/lung_regions.py,52,py,impl,R-TWIN-046;R-TWIN-047,Regions of the lungs that work less well
 python/spectramr_io/lung_ventilation.py,104,py,owner,R-TWIN-047,Proton images of free breathing and fractional ventilation
 python/spectramr_io/lung_xenon.py,194,py,impl,R-TWIN-046,Xenon gas exchange from a one-point Dixon scan
@@ -2448,7 +2448,7 @@ python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifi
 python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over time
-python/spectramr_io/net_volume.py,232,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
+python/spectramr_io/net_volume.py,248,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
@@ -2589,11 +2589,11 @@ python/spectramr_io/tumour_course.py,210,py,impl,R-TWIN-015,"A tumour over time:
 python/spectramr_io/tumour_growth.py,293,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/tumour_start.py,72,py,impl,R-TWIN-015,The cell density of a tumour that the maps already hold
 python/spectramr_io/turbulence.py,172,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
-python/spectramr_io/vessel_anatomy.py,338,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
+python/spectramr_io/vessel_anatomy.py,344,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
-python/spectramr_io/vessel_net.py,603,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
-python/spectramr_io/vessel_path.py,352,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
-python/spectramr_io/vessel_separation.py,185,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
+python/spectramr_io/vessel_net.py,651,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_path.py,398,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
+python/spectramr_io/vessel_separation.py,188,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
 python/spectramr_io/vessel_vortex.py,68,py,impl,R-TWIN-016,Blood that turns in an aneurysm
 python/spectramr_io/vessel_wall.py,438,py,impl,R-TWIN-016,Arteries that widen with the beat and the blood they take up
@@ -2627,3 +2627,14 @@ tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
 tests/test_validate_abdomen.py,18,py,test-support,R-TWIN-003,Validation of abdomens
 tests/test_validate_pelvis.py,18,py,test-support,R-TWIN-003,Validation of pelves
+crates/spectramr_io/src/patient/thorax.rs,147,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
+crates/spectramr_io/src/patient/chest_wall.rs,227,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
+crates/spectramr_io/src/patient/chest_heart.rs,188,cpu,impl,R-TWIN-003,The oblique heart of four chambers of the thorax and its beat
+crates/spectramr_io/src/patient/chest_vessels.rs,291,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
+crates/spectramr_io/src/patient/chest_disease.rs,264,cpu,impl,R-TWIN-003,Diseases of the lungs and the pericardium in the thorax
+python/spectramr_io/pulse_wave.py,72,py,impl,R-TWIN-016,The beat that arrives later along a vessel net
+python/spectramr_io/vessel_flap.py,165,py,impl,R-TWIN-016,A flap with tears that parts a vessel of a net
+python/spectramr_io/aortic_streams.py,153,py,impl,R-TWIN-016,The jet of a valve and the helix of the arch without net flow
+python/spectramr_io/aorta_anatomy.py,253,py,impl,R-TWIN-016,Nets of the thoracic and whole aorta and of the arteries of the lungs
+python/spectramr_io/aorta_disease.py,263,py,impl,R-TWIN-016,Diseases of the aorta in the maps and in the flow
+python/spectramr_io/pulmonary_embolism.py,68,py,impl,R-TWIN-016,A clot in an artery of the lungs and the perfusion behind it

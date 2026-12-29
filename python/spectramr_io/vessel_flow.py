@@ -247,6 +247,8 @@ def _name(maps: Any, region: Any, y: Any, x: Any) -> str:
         if near(9.0, 18.0) < 8.0:
             return "aorta"
         return "vena_cava" if near(-15.0, 20.0) < 8.0 else "liver_vein"
+    if anatomy == "thorax":
+        return "heart_and_great_vessels"
     if placed := record.get("vessels") or record.get("cerebral_vessels"):
         return min(placed, key=lambda n: near(placed[n][0], placed[n][1]))
     raise ValueError(
@@ -409,7 +411,7 @@ def vessel_velocity(
             "a disc is at the throat"
         )
     if own_paths:
-        record["paths"] = {n: [p.points_mm.tolist(), p.radius_mm] for n, p in own_paths.items()}
+        record["paths"] = {n: p.record() for n, p in own_paths.items()}
     if nets := maps.record.get("vessel_nets", {}):
         record["nets"] = {n: net.record() for n, net in nets.items()}
     return VelocityField(out, heartbeat=heartbeat, inflow=inflow, record=record, along=along)

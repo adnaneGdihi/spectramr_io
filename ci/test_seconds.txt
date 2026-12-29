@@ -1,5 +1,9 @@
 # Seconds of the test files that take longer than ci/shard.py expects of a file, from `pytest --junitxml` on one core.
 14 tests/test_age_and_organs.py
+60 tests/test_aorta_anatomy.py
+64 tests/test_aorta_disease.py
+45 tests/test_aorta_published.py
+25 tests/test_aorta_scan.py
 49 tests/test_blood_flow.py
 12 tests/test_cine_field.py
 43 tests/test_cine_inflow.py
@@ -42,6 +46,7 @@
 14 tests/test_organ_physics.py
 23 tests/test_patient_details.py
 198 tests/test_patient_field.py
+50 tests/test_patient_groups.py
 12 tests/test_patient_head_lesions.py
 28 tests/test_patient_joint_lesions.py
 28 tests/test_patient_options.py
@@ -59,6 +64,7 @@
 5 tests/test_play_readouts.py
 7 tests/test_png_luma.py
 10 tests/test_pool_spread.py
+18 tests/test_pulmonary_embolism.py
 20 tests/test_reception.py
 10 tests/test_rf_design.py
 82 tests/test_right_ventricle.py
@@ -121,6 +127,7 @@
 79 tests/test_spin_motion.py
 5 tests/test_spin_pools.py
 28 tests/test_staged.py
+45 tests/test_thorax.py
 8 tests/test_tissue_fibres.py
 15 tests/test_tissue_heating.py
 7 tests/test_tissue_pools_organs.py

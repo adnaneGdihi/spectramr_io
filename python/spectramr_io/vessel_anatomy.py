@@ -48,7 +48,7 @@ from spectramr_io.vessel_path import Path, cerebral_paths, near_path
 from spectramr_io.vessel_volume import _cell, _checked, _heights, paint_vessels
 
 __all__ = [
-    "COARSEST_MM", "ORGAN_WAVES", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
+    "COARSEST_MM", "ORGAN_WAVES", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm", "paint_in_abdomen",
     "willis_net",
 ]  # fmt: skip
 
@@ -246,15 +246,21 @@ def aortic_net(
 def add_aortic_branches(
     layers: Any, *, seed: int | None = None, sex: str = "male", jets: tuple[Jet, ...] = ()
 ) -> tuple[Any, ...]:
-    """``layers`` of an abdomen whose aorta is the net ``aorta`` of :func:`aortic_net`. Below the bifurcation the
-    drawn vena cava ends as well: the iliac veins are not drawn."""
-    import torch
-
+    """``layers`` of an abdomen whose aorta is the net ``aorta`` of :func:`aortic_net`."""
     layers = _checked(layers)
     record = layers[0].record
     if record.get("anatomy") != "abdomen":
         raise ValueError("add_aortic_branches needs an abdomen")
     net = aortic_net(float(record.get("body_size", 1.0)), seed, sex=sex, jets=jets)
+    return paint_in_abdomen(layers, net)
+
+
+def paint_in_abdomen(layers: Any, net: VesselNet) -> tuple[Any, ...]:
+    """``layers`` of an abdomen with ``net`` as its ``aorta``. Below the bifurcation the drawn vena cava ends as well: the
+    iliac veins are not drawn."""
+    import torch
+
+    layers = _checked(layers)
     fork = float(net.parts["aorta"].points_mm[-1, 2])
     code = layers[0].label_names.index("blood")
     y, x = _positions(layers[0])

@@ -1,5 +1,6 @@
 //! The optional structures: off is the plain scene, and what each one paints.
 
+use super::chest_disease::N_CHEST_STATE;
 use super::late::{
     DURA, EFFUSION, LATE, LATE_STATES, LENS, MENINGIOMA, N_LATE, N_LATE_STATE, VITREOUS,
 };
@@ -7,7 +8,9 @@ use super::organs::{FIBROGLANDULAR, N_ORGAN, N_ORGAN_STATE, ORGAN_STATES, ORGANS
 use super::parts::N_PART;
 use super::shape::{Con, Scene, mask};
 use super::structure::{LIGAMENT, STRUCTURE, STRUCTURE_STATES};
-use super::tissue::{LABELS, N_BEFORE_TORSO, N_STATE, N_TISSUE, STATES, TISSUES};
+use super::tissue::{
+    LABELS, N_BEFORE_TORSO, N_STATE, N_STATE_BEFORE_TORSO, N_TISSUE, STATES, TISSUES,
+};
 use super::torso::tissues::{N_TORSO, N_TORSO_STATE, TORSO, TORSO_STATES};
 use super::vascular::{N_VASCULAR_STATE, VASCULAR_STATES};
 use super::{Phase, Request, Spec, build};
@@ -41,7 +44,7 @@ fn the_new_rows_follow_the_old_ones() {
         N_TISSUE,
         usize::from(LIGAMENT) + 1 + N_ORGAN + N_PART + N_TORSO + N_LATE
     );
-    let after = N_ORGAN_STATE + N_VASCULAR_STATE + N_TORSO_STATE + N_LATE_STATE;
+    let after = N_ORGAN_STATE + N_VASCULAR_STATE + N_TORSO_STATE + N_CHEST_STATE + N_LATE_STATE;
     let last = &STATES[N_STATE - 1 - after];
     assert_eq!(last.name, STRUCTURE_STATES[1].name);
     assert_eq!(LABELS[usize::from(last.label)], "meniscus_tear");
@@ -65,10 +68,7 @@ fn the_new_rows_follow_the_old_ones() {
         assert_eq!(TISSUES[N_BEFORE_TORSO + i].name, t.name);
     }
     for (i, s) in TORSO_STATES.iter().enumerate() {
-        assert_eq!(
-            STATES[N_STATE - N_LATE_STATE - N_TORSO_STATE + i].name,
-            s.name
-        );
+        assert_eq!(STATES[N_STATE_BEFORE_TORSO + i].name, s.name);
     }
     for (at, t) in [DURA, VITREOUS, LENS].into_iter().zip(&LATE) {
         assert_eq!(TISSUES[usize::from(at)].name, t.name);

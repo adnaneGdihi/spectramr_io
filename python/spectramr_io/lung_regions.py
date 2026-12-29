@@ -36,7 +36,7 @@ def lung_mask(maps: Any, op: str) -> Any:
     """Bool cells of lung, or a ``ValueError`` where there are none."""
     mask = tissue_mask(maps, "lung") & (maps.pd > 0)
     if not bool(mask.any()):
-        raise ValueError(f'{op}: the maps hold no lung; render PatientSpec("heart", ...)')
+        raise ValueError(f'{op}: the maps hold no lung; render PatientSpec("heart", ...) or a "thorax"')
     return mask
 
 

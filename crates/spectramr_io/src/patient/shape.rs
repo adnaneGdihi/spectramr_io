@@ -110,6 +110,29 @@ pub fn turn(axis: [f64; 3], angle: f64) -> [f64; 3] {
     axis.map(|v| v / size * half.sin())
 }
 
+/// The quaternion of [`Con::Turned`] whose three axes lie along the unit vectors `u`, `v` and `u x v`.
+pub fn frame(u: [f64; 3], v: [f64; 3]) -> [f64; 3] {
+    let w = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let size = |a: f64, b: f64, c: f64| 0.5 * (1.0 + a - b - c).max(0.0).sqrt();
+    let real = 0.5 * (1.0 + u[0] + v[1] + w[2]).max(0.0).sqrt();
+    if real > 1e-6 {
+        return [v[2] - w[1], w[0] - u[2], u[1] - v[0]].map(|d| 0.25 * d / real);
+    }
+    // A half turn: only the axis is left, with the signs of the first component that is not 0.
+    let x = size(u[0], v[1], w[2]);
+    let y = size(v[1], u[0], w[2]);
+    let z = size(w[2], u[0], v[1]);
+    let sign = |x: f64| if x < 0.0 { -1.0 } else { 1.0 };
+    match x > 1e-6 {
+        true => [x, y * sign(u[1]), z * sign(u[2])],
+        false => [0.0, y, z * sign(v[2])],
+    }
+}
+
 impl Con {
     fn encode(&self) -> [f64; CON] {
         match *self {

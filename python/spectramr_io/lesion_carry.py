@@ -75,6 +75,7 @@ REST_POINTS: dict[str, Callable] = {
     "neck": _still,
     "prostate": _still,
     "shoulder": _still,
+    "thorax": _rigid("lv_centre_mm"),
 }
 
 

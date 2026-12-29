@@ -137,6 +137,11 @@ PEOPLE = (
     Person("fetus", 440, 240, {
         **_WOMB, "fetal lungs": Organ(("fetal_lung",), (21, 72), pieces=2), "fetal kidneys": Organ(("fetal_kidney",), (5, 22), pieces=2),
     }, details=("fetal_organs",), slices=97),
+    Person("thorax", 440, 150, {
+        "lungs": Organ(("lung",), (2200, 5500), pieces=2), "myocardium": Organ(("myocardium",), (90, 260), side=(1, 0, 0)),
+        "liver": Organ(("liver",), (400, 1600), side=(-1, 0, -1)), "spleen": Organ(("spleen",), (30, 350), side=(1, 1, -1)),
+        "cord": Organ(("spinal_cord",), (5, 25), side=(0, 1, 0)),
+    }, slices=81, matrix=192),  # coarser cells tear the walls of the atria, and thin vessels ring
     Person("hip", 400, 59, {
         # Layers of 1.3 mm on cells of 1 mm crumble at their edges.
         "cartilage": Organ(("cartilage",), (6, 40), pieces=8),

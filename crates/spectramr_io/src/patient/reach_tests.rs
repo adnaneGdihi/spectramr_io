@@ -1,6 +1,8 @@
 //! A scene drawn from the rows near a line against the whole scene.
 
-use super::super::shape::{ANY, Con, turn};
+use super::super::draw::{Block, Draws, Record};
+use super::super::shape::{ANY, Con, frame, turn};
+use super::super::{Phase, Spec, before, diseases, thorax};
 use super::*;
 
 /// A scene of 66 small solids of every kind, spread over 160 mm of z.
@@ -120,4 +122,52 @@ fn a_warped_scene_keeps_every_row() {
     scene.warp.amp = 3.0;
     let rows = scene.rows.len();
     assert_eq!(slice(scene, 500.0).rows.len(), rows);
+}
+
+/// The whole scene of a chest at `z`, with a rod of its vessels and an ellipsoid that `frame` turns by half a turn.
+fn chest(seed: u64, z: f64) -> Scene {
+    let spec = Spec {
+        anatomy: "thorax".into(),
+        pathology: "healthy".into(),
+        seed,
+        ..Spec::default()
+    };
+    let row = &thorax::ANATOMY;
+    let parts = diseases::parts(&spec).unwrap().1;
+    let (spec, before) = &before::prepare(&spec, row.name, &parts).unwrap();
+    let mut scene = Scene::default();
+    let mut draws = Draws::new(seed, Block::Anatomy);
+    let phase = Phase::default();
+    (row.build)(
+        &mut draws,
+        &mut scene,
+        &mut Record::new(),
+        z,
+        phase,
+        (spec, *before),
+    )
+    .unwrap();
+    let q = frame([-1.0, 0.0, 0.0], [0.0, 0.8, 0.6]);
+    let c = [12.0, -30.0, z + 3.0];
+    let a = [9.0, 25.0, 6.0];
+    let within = true;
+    scene.paint(1, ANY, vec![Con::Turned { c, a, q, within }]);
+    scene
+}
+
+#[test]
+fn a_chest_is_drawn_whole_from_the_rows_near_each_line() {
+    for (seed, z) in [(1, -118.0), (2, -61.0), (3, 0.0), (4, 47.0), (5, 131.0)] {
+        let all = chest(seed, z);
+        let near = slice(all.clone(), z);
+        assert!(near.rows.len() < all.rows.len());
+        let mut on = Lines::new(&near, z);
+        for i in 0..70 {
+            let y = 5.0 * f64::from(i) - 172.3;
+            let line = on.at(y);
+            for x in (0..90).map(|i| 5.0 * f64::from(i) - 222.1) {
+                assert_eq!(line.eval([x, y, z]), all.eval([x, y, z]), "{x} {y} {z}");
+            }
+        }
+    }
 }

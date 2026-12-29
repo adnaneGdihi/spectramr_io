@@ -15,6 +15,7 @@ pub enum Anat {
     Shoulder(shoulder::Shoulder),
     Fetus,
     Female(torso::female::Female),
+    Thorax(thorax::Thorax),
     Hip(hip::Hip),
 }
 
@@ -34,7 +35,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 12] = [
+pub(super) const ANATOMIES: [Anatomy; 13] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -137,9 +138,11 @@ pub(super) const ANATOMIES: [Anatomy; 12] = [
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(Anat::Female(torso::female::build(d, s, r, p, h.0))),
     },
+    thorax::ANATOMY,
     super::late_rows::HIP,
 ];
 
+#[derive(Clone, Copy)]
 pub(super) struct Pathology {
     pub name: &'static str,
     pub anatomy: &'static str,
@@ -151,7 +154,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 34] = [
+pub(super) const PATHOLOGIES: [Pathology; 41] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -424,6 +427,13 @@ pub(super) const PATHOLOGIES: [Pathology; 34] = [
         whole_organ: false,
         apply: torso::endometrial_cancer,
     },
+    chest_disease::ROWS[0],
+    chest_disease::ROWS[1],
+    chest_disease::ROWS[2],
+    chest_disease::ROWS[3],
+    chest_disease::ROWS[4],
+    chest_disease::ROWS[5],
+    chest_disease::ROWS[6],
 ];
 
 /// Every pathology, those of [`super::late_rows`] last.

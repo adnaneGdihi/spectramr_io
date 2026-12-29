@@ -1,6 +1,6 @@
 """Lungs whose density follows the breath: the same tissue in more air as they fill. SIMULATED.
 
-``PatientSpec("heart", ..., lungs=LungBreath())`` keeps the mass of the lungs over a breath, so their proton density falls by
+``PatientSpec("heart", ..., lungs=LungBreath())``, or one of a ``"thorax"``, keeps the mass of the lungs over a breath, so their proton density falls by
 ``rest_ml / (rest_ml + breath * tidal_ml)`` while the diaphragm moves as before. Ventilation signals are not modelled.
 """
 
@@ -14,6 +14,8 @@ __all__ = ["LungBreath"]
 
 #: T2* of both ends of a quiet breath did not differ in five volunteers at 1.5 and 3 T.
 T2_STAR = "10.1002/mrm.22829"
+#: The anatomies whose slices hold lungs that breathe.
+BREATHING = ("heart", "thorax")
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,7 @@ class LungBreath:
 def check_lungs(lungs: Any, anatomy: str) -> None:
     if not isinstance(lungs, LungBreath):
         raise TypeError(f"patient_twin: lungs is a LungBreath, got {lungs!r}")
-    if anatomy != "heart":
+    if anatomy not in BREATHING:
         raise ValueError(
-            f"patient_twin: lungs is a heart option (its slices hold lungs that breathe); anatomy is {anatomy!r}"
+            f"patient_twin: lungs is a heart option and one of {BREATHING[1]!r} (their slices hold lungs that breathe); anatomy is {anatomy!r}"
         )

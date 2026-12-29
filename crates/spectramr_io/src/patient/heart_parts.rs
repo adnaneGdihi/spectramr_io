@@ -34,8 +34,8 @@ const LEAFLET: f64 = 1.0;
 const ABOVE: f64 = 0.6;
 /// `(name, centre from the left ventricle's, shape, least and largest volume in ml, their spread)`: the means of men and
 /// women in Kawel-Boehm 2020 (10.1186/s12968-020-00683-3), tables 14 (biplane) and 17 (Simpson).
-type Atrium = (&'static str, [f64; 2], [f64; 3], [f64; 2], f64);
-const CHAMBERS: [Atrium; 2] = [
+pub(super) type Atrium = (&'static str, [f64; 2], [f64; 3], [f64; 2], f64);
+pub(super) const CHAMBERS: [Atrium; 2] = [
     (
         "left_atrium",
         [4.0, 16.0],
