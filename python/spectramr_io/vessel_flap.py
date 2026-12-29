@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["Flap", "Sides", "offset_of_share", "sides"]
+__all__ = ["Flap", "Sides", "across_axes", "offset_of_share", "sides"]
 
 
 @dataclass(frozen=True)
@@ -78,17 +78,20 @@ def offset_of_share(share: float) -> float:
     return float(np.interp(share, cut[::-1], h[::-1]))
 
 
-def _axes(path: Any, flap: Flap) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """``(s, points, towards the false lumen, across it)`` along ``path``: the outer curve, carried along without a turn."""
+def across_axes(
+    path: Any, from_mm: float, angle_deg: Any
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """``(s, points, towards, beside)`` along ``path``: unit vectors across it, carried along without a turn, at ``angle_deg(s)`` (or one number)
+    from the outer curve at the place ``from_mm``."""
     from spectramr_io.vessel_path import _frame
 
     s, at, tangent = path.dense(0.5)
     first, second = _frame(tangent)
-    outer = at[int(np.abs(s - flap.from_mm).argmin())] - at.mean(0)
-    i = int(np.abs(s - flap.from_mm).argmin())
+    i = int(np.abs(s - from_mm).argmin())
+    outer = at[i] - at.mean(0)
     zero = math.atan2(outer @ second[i], outer @ first[i])
-    share = np.clip((s - flap.from_mm) / (flap.to_mm - flap.from_mm), 0.0, 1.0)
-    a = (zero + np.radians(flap.angle_deg + flap.turn_deg * share))[:, None]
+    turn = angle_deg(s) if callable(angle_deg) else np.full(len(s), angle_deg)
+    a = (zero + np.radians(turn))[:, None]
     return s, at, np.cos(a) * first + np.sin(a) * second, np.cos(a) * second - np.sin(a) * first
 
 
@@ -100,7 +103,9 @@ def sides(net: Any, points: Any, part: Any, along_mm: Any) -> Sides:
     out = Sides(none, torch.full_like(along_mm, math.inf), none > 0, none > 0)
     for flap in net.flaps:
         path = net.parts[flap.part]
-        s, at, to, across = _axes(path, flap)
+        long = flap.to_mm - flap.from_mm
+        turn = lambda v, f=flap, d=long: f.angle_deg + f.turn_deg * np.clip((v - f.from_mm) / d, 0, 1)  # noqa: E731
+        s, at, to, across = across_axes(path, flap.from_mm, turn)
         if flap.to_mm > s[-1]:
             raise ValueError(f"Flap: {flap.part!r} is {s[-1]:.0f} mm long, to_mm is {flap.to_mm}")
         own = (part == list(net.parts).index(flap.part)).nonzero()[:, 0]

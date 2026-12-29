@@ -74,7 +74,7 @@ fn build(
     }
     // The mediastinum: a plate between the lungs, wider around the arch of the aorta.
     let lungs = mask(&[LUNG]);
-    let plate = solid(wall.at(-1.0, 6.0, 20.0), [27.0, 130.0, 400.0]);
+    let plate = solid(wall.at(-1.0, 6.0, 20.0), [13.0, 130.0, 400.0]);
     scene.paint(FAT, lungs, vec![wall.cage(0.0), plate]);
     let upper = solid(wall.at(0.0, 0.0, 96.0), [44.0, 46.0, 52.0]);
     scene.paint(FAT, lungs, vec![wall.cage(0.0), upper]);

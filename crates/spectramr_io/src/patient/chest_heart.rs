@@ -27,10 +27,12 @@ const RIGHT_WALL: f64 = 3.5;
 const SQUEEZE: f64 = 0.25;
 /// Thickness of the wall of an atrium and of a valve.
 const THIN: f64 = 2.0;
+/// Radii of the openings between the atria and the ventricles, left and right, mm.
+const OPENINGS: [f64; 2] = [14.0, 17.0];
 /// Centres and shapes of the atria, in the order of [`CHAMBERS`].
 const ATRIA: [([f64; 3], [f64; 3]); 2] = [
     ([3.0, 15.0, 21.0], [25.0, 18.0, 23.0]),
-    ([-29.0, -11.0, 7.0], [21.0, 25.0, 28.0]),
+    ([-26.0, -12.0, 8.0], [21.0, 25.0, 28.0]),
 ];
 
 pub struct Heart {
@@ -114,7 +116,11 @@ pub(super) fn draw(
     scene.paint(FAT, soft, vec![turned(middle, whole)]);
     // The atria, each at its volume of this moment.
     let mut said = Record::new();
-    for ((c, shape), (name, _, _, [least, most], _)) in ATRIA.into_iter().zip(CHAMBERS) {
+    let rings = [left, hub].map(|c| along(c, LONG, ring));
+    let doors = rings.into_iter().zip(OPENINGS);
+    for (((c, shape), (name, _, _, [least, most], _)), (to, r)) in
+        ATRIA.into_iter().zip(CHAMBERS).zip(doors)
+    {
         let ml = least + beat.clamp(0.0, 1.0) * (most - least);
         let own = 4.0 / 3.0 * PI * shape.iter().product::<f64>() * 1e-3;
         let a = shape.map(|v| v * (ml / own).cbrt());
@@ -125,6 +131,9 @@ pub(super) fn draw(
             vec![solid(c, a.map(|v| v + THIN))],
         );
         scene.paint(BLOOD, mask(&[MYOCARDIUM]), vec![solid(c, a)]);
+        let over = soft | mask(&[MYOCARDIUM]);
+        scene.paint(MYOCARDIUM, over, vec![rod(c, to, r + THIN), up_to(to)]);
+        scene.paint(BLOOD, mask(&[MYOCARDIUM]), vec![rod(c, to, r), up_to(to)]);
         put(&mut said, name, floats(&c));
     }
     let all = mask(&[FAT, LUNG, MYOCARDIUM, BLOOD]);

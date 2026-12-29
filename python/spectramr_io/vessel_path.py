@@ -333,7 +333,7 @@ def along(
     if carry:
         full = math.pi * path.radius_mm**2 * (1.0 if profile == "plug" else 0.5)
         held = _held(at, frame, path.radius_mm * wide, box, profile)
-        width = max(4 * max(size), path.widest_mm)
+        width = max(4 * max(size), path.radius_mm)
         speed = speed * _carried(s, speed * math.prod(size) / full, line, held, width)
     wakes = ()
     if jet is not None:
