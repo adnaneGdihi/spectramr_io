@@ -51,6 +51,18 @@ def test_the_fourth_ventricle_passes_the_volume_of_the_aqueduct_and_lets_it_out(
         add_fourth_ventricle(layers(0, 1)[0])
 
 
+@pytest.mark.parametrize("seed", [0, 3, 11, 19])
+def test_the_fourth_ventricle_is_drawn_whole_at_every_height_it_claims(seed):
+    stack = render_volume(pt.PatientSpec("brain", "healthy", seed), matrix=192, fov_mm=224.0, slices=25,
+                          slice_mm=1.0, offset=-45, field_t=3.0)  # fmt: skip
+    for maps in stack:
+        z = maps.record["volume"]["z_mm"]
+        got = float(tissue_mask(add_fourth_ventricle(maps), "ventricle").sum()) * (224 / 384) ** 2
+        want = math.pi * 7.5 * 4.5 * (1 - ((z + 45) / 13) ** 2)
+        # Near its ends it is a few cells large.
+        assert got == pytest.approx(want, rel=0.12, abs=8.0), z
+
+
 def test_breathing_adds_the_measured_share_and_none_changes_nothing():
     maps = layers(0, 1)[0]
     plain, still = csf_velocity(maps), csf_velocity(maps, breath=CsfBreath(phase=0.0))
