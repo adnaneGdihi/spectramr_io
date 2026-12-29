@@ -23,7 +23,8 @@ def test_severity_acts(anatomy, pathology):
         spec = pt.PatientSpec(anatomy, pathology, 6, severity=severity)
         if pathology not in ANYWHERE:
             return (render(spec),)
-        return render_volume(spec, **GRIDS[anatomy], slices=15, slice_mm=12.0, field_t=3.0)
+        n, fov = GRIDS[anatomy]["matrix"], GRIDS[anatomy]["fov_mm"]
+        return render_volume(spec, matrix=n, fov_mm=fov, slices=15, slice_mm=12.0, field_t=3.0)
 
     low, high = of(0.3), of(0.9)
     names = ("t1_ms", "t2_ms", "pd", "labels")
