@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
+  (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
+  (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.
+
 ## [0.1.2]
 
 - Fixed: a volume scan refused the flow of `csf_slab`, because its cells are not blood. Both methods scan it now.
