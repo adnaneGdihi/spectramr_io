@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from spectramr_io.blood_products import STAGES
 
-__all__ = ["DISEASES", "LESIONS", "PUSHING", "REPLACING", "Late", "column"]
+__all__ = ["DISEASES", "LESIONS", "NO_SPECTRUM", "PUSHING", "REPLACING", "Late", "column"]
 
 #: Pathology to its labels; () for a change of the whole organ.
 DISEASES = {
@@ -45,6 +45,12 @@ REPLACING = (
     "cavernoma",
     "cavernoma_rim",
 )
+
+#: Of these a spectrum shows nothing: fluid, bone and gristle. The other lesions have no amounts here and are refused by name.
+NO_SPECTRUM = (
+    "vitreous", "lens", "dura", "canal_stenosis", "necrotic_bone", "necrosis_rim", "marrow_oedema", "bone_cyst", "osteophyte", "cartilage_worn",
+    "labral_tear", "effusion",
+)  # fmt: skip
 
 
 @dataclass(frozen=True)

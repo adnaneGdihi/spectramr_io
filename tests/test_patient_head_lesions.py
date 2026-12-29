@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
-from _patient import label, render
+from _patient import coords, label, render
 from spectramr_io import patient_twin as pt
 from spectramr_io.patient_volume import render_volume
 
@@ -175,3 +175,16 @@ def test_a_mass_moves_the_plaques_of_another_disease():
     assert masks["meningioma"].any() and masks["multiple_sclerosis"].any()
     alone = render(pt.PatientSpec("brain", "multiple_sclerosis", 3, severity=1.0))
     assert not torch.equal(masks["multiple_sclerosis"], alone.lesion > 0)
+
+
+@pytest.mark.parametrize("details", [(), ("true_shape",)])
+def test_a_subdural_haematoma_stays_above_the_tentorium(details):
+    spec = pt.PatientSpec("brain", "subdural_haematoma", 0, severity=1.0, details=details)
+    layers = render_volume(spec, matrix=128, fov_mm=224, slices=21, slice_mm=6.0, field_t=3.0)
+    blood = np.stack([m.lesion.numpy() > 0 for m in layers])
+    z = 6.0 * (np.arange(21) - 10)
+    y = coords(layers[0])[0]
+    assert blood[z == 0].any() and blood[z == 36].any()
+    assert not blood[z < -50].any()
+    behind = blood[z == -36][0] & (y > 40)
+    assert not behind.any()

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from spectramr_io.body_metabolites import BODY, BODY_EMPTY
+from spectramr_io.late_lesions import NO_SPECTRUM
 from spectramr_io.spin_systems import SPINS
 from spectramr_io.tissue_ops import checked_amounts, with_nuclei
 
@@ -161,7 +162,7 @@ GABA: dict[str, Metabolite] = with_nuclei({
     "cerebellum_brainstem": _gaba(1.5, "source", _MARJANSKA),
 })  # fmt: skip
 #: Tissues without metabolites here. ASSUMPTION: fluid holds a little lactate and glutamine, muscle creatine.
-EMPTY = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle", "blood", "fluid", *BODY_EMPTY)
+EMPTY = ("background", "gas", "bone", "fat", "marrow", "csf", "ventricle", "blood", "fluid", *BODY_EMPTY, *NO_SPECTRUM)
 
 
 def tissue_metabolites(

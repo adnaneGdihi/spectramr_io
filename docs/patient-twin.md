@@ -35,7 +35,7 @@ the lowest fields) no spread is refused for it.
 ## Anatomies
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
-abdomen, 3 mm for the knee, the prostate and the shoulder, 4 mm for the breast, the lumbar spine, the neck and
+abdomen, 3 mm for the knee, the prostate, the shoulder and the hip, 4 mm for the breast, the lumbar spine, the neck and
 the fetus, 8 mm for the heart. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
 these slices `slice_index` reaches as far as a volume does. All shape and folding ranges are
 assumptions.
@@ -73,22 +73,28 @@ assumptions.
   marrow in 1 mm of cortex, seven discs with nucleus and annulus, dural sac, cord with grey matter down to a conus
   between T12/L1 and L2, roots of the cauda equina as two bands, pedicles, joints, spinous processes, psoas and
   back muscles, aorta and vena cava beside the middle. One curve for the whole spine: the sacrum does not
-  tilt more than it. No ligaments, endplates or basivertebral veins. The marrow is one species of water with the T1 and T2
+  tilt more than it. No ligaments, endplates or basivertebral veins, unless [`true_shape`](patient-structure.md#true-shapes-true_shape) asks for them. The marrow is one species of water with the T1 and T2
   measured in L4: its fat share has no chemical shift here.
 * **neck** (0.006 to 3 T): axial at the thyroid. Both lobes and the isthmus, airway with its cartilage, oesophagus,
   common carotid arteries (5.6 to 7 mm), jugular veins, sternocleidomastoid and strap muscles, vertebra, cord with
-  its grey horns. Only the thyroid ends along z. No vertebral arteries, nerves, lymph nodes or larynx.
+  its grey horns. Only the thyroid ends along z. No vertebral arteries, nerves or larynx without
+  [`true_shape`](patient-structure.md#true-shapes-true_shape), and no lymph nodes of normal size.
 * **shoulder** (0.006 to 3 T): oblique coronal, x to the side and y to the feet. Humeral head and shaft, glenoid,
   their cartilages (1.2 to 2 mm) and labrum, supraspinatus with its tendon (4.5 to 6 mm), deltoid and the other
   muscles as one, acromion, clavicle, joint fluid. The cuff is one cap of tendon round the head, without
   the borders of its four muscles. No biceps tendon, bursa or ligaments.
+* **hip** (0.006 to 3 T): coronal through both joints, x to the patient's left, y to the feet, z to the front. Heads of the femur, necks at 119 to 127
+  degrees to the shaft (123 +- 4 in 10.1016/j.crad.2019.06.032), trochanters, cups with their cartilage and fat pit, labrum, joint fluid, capsule, the bones of the
+  pelvis, bladder, bowel, muscles as one with fat between them, the femoral vessels. Each layer of cartilage is 1.3 to 2 mm (assumption); a joint space of
+  4.2 +- 0.9 mm was measured at the top (10.1136/ard.2003.018424), here it is 3.2 to 4.6. Both sides are mirror images, the necks lie in one plane without a turn to the front, and the
+  sizes are those of no one sex. No nerves, no prostate or uterus. Give pixels of at most 0.8 mm to see the cartilage.
 * **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies across. Womb,
   amniotic fluid, placenta on the front or the back wall, fetal skull, cortex (nearly smooth at 24 weeks, folded
   at 36), white and deep grey matter, ventricles, an arm, and a trunk of one tissue in the slices above; the mother's
   spine, aorta, vena cava and bowel. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
   move by itself. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
 
-All sizes of the last five are assumptions, but for the carotid arteries (those of `carotid_net`). No atlas or
+All sizes of the last six are assumptions, but for the carotid arteries (those of `carotid_net`) and the angle of the hip. No atlas or
 measured shape was used.
 
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
@@ -206,7 +212,26 @@ pools) and `interaction` are refused. `record["stations"]` holds the record of e
 | `disc_herniation` | lumbar_spine | disc tissue from L4/L5 or L5/S1 in the canal, in place of fat, CSF and roots | length, 3 to 10 mm, and width |
 | `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
-Dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
+| `meningioma` | brain | a ball with a broad base on the inside of the skull; it pushes the brain and not the bone. Oedema around it in two of five patients | diameter, 18 to 47 mm (median of 42: 28.5 mm, 10.1002/brb3.2769) |
+| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, of a `stage` as in `haemorrhage`; the brain moves away from it | thickness, 6 to 19 mm |
+| `abscess` | brain | pus with a low ADC (0.63e-3 mm^2/s in 10.1007/s002340050726) in a smooth wall of 2.2 mm, oedema, mass effect | diameter, 16 to 34 mm |
+| `metastases` | brain | 3 to 10 balls where white matter meets the cortex, the larger ones in oedema; lesion 0 is on slice 0. No necrosis and no mass effect | number and size |
+| `cavernoma` | brain | lobes of old and new blood in a dark ring | diameter, 9 to 22 mm (mean 14.8 mm in 10.4103/2152-7806.157071) |
+| `epilepsy_sclerosis` | brain | one hippocampus is small with a long T2 (drawn with its detail), 21 mm below the reference slice | volume lost, up to 60 percent |
+| `vertebral_fracture` | lumbar_spine | T12, L1 or L2 has lost height at the front, with a dense line and water in its marrow. The spine above does not bend | height lost, 0.25 to 0.65 |
+| `vertebral_metastasis` | lumbar_spine | 1 to 5 bodies with a deposit of low ADC (0.42 of normal marrow, 10.1148/radiol.2253011707) | number and size |
+| `modic_change` | lumbar_spine | marrow on both sides of L4/L5 or L5/S1, `stage` `type_1` (water), `type_2` (fat) or `type_3` (dense bone) | height, 4 to 13 mm |
+| `spinal_stenosis` | lumbar_spine | thick ligament around the sac at L3/L4 or L4/L5; the roots in it are covered | width of the sac, 0.7 to 0.25 of its depth |
+| `thyroid_nodule` | neck | 1 to 3 nodules, the first one with fluid in more than half of the patients | diameter, 7 to 22 mm |
+| `lymph_node` | neck | 2 to 6 large nodes behind the vessels, most on one side | short axis, 11 to 19 mm |
+| `cord_lesion` | neck | one long lesion in a side of the cord | length, 13 to 40 mm |
+| `avascular_necrosis` | hip | dead bone at the top of one head inside a dark line; oedema down to the neck above a severity of 0.5 | width, 21 to 44 mm |
+| `osteoarthritis` | hip, knee | thin degenerated cartilage, cysts, spurs and fluid. Fluid takes the place of lost cartilage, so the joint space keeps its width | all of them |
+| `labral_tear` | hip, shoulder | a cleft of fluid in the upper labrum | its length |
+| `marrow_oedema` | knee | water in the marrow of the femur or the tibia under the joint | width, 16 to 34 mm |
+| `effusion` | knee | fluid in the pouch above the kneecap | its size |
+
+`hydrocephalus` and `spondylolisthesis`, dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
 [patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque.
 
 `severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
@@ -215,10 +240,16 @@ another stage than acute, so give `stage="acute"` with it. A slice that misses t
 empty mask.
 
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
-anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
+anatomy; `stage`, `hours` or `territory` on a disease that has none; `contrast_agent` without `tumour`, `meningioma`, `abscess` or `metastases`; a field
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` and the tears of the knee, or above 2 mm for
 `multiple_sclerosis`, 3.2 mm for `cancer` and `breast_cancer`, 3.6 mm for `infarct`, 2.5 mm for `disc_degeneration`, or 1.5 mm for
-`disc_herniation` and `cuff_tear`.
+`disc_herniation` and `cuff_tear`. The later diseases: 2 mm for those of the brain that are not masses, of the spine and the neck, 1.5 mm for `spinal_stenosis`,
+`avascular_necrosis`, `marrow_oedema`, `effusion` and a `labral_tear` of the shoulder, 1.6 mm for `cord_lesion`, 1 mm for `osteoarthritis` and 0.8 mm for a
+`labral_tear` of the hip.
+
+Tissue values of the lesions from `meningioma` on are assumptions but for these, each a ratio to the healthy tissue of the same study: all four of a meningioma, the ADC of pus, of solid metastases, of
+vertebral metastases and fractures, and the T2 of oedema in bone (10.3390/diagnostics15131634). So are perfusion, uptake and kurtosis (`late_lesions.LESIONS`).
+With `contrast_agent` the meningioma, the wall of the abscess and the metastases take up what the rim of a tumour does, 1.5 1/s.
 
 ## Several diseases in one patient
 
@@ -234,7 +265,8 @@ pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour"
 The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
 `pathology`; each `Disease` in `also` has its own. Possible combinations: any of
 `multiple_sclerosis`, `stroke`, `tumour`, `haemorrhage`, `white_matter_disease` and `dementia` in a brain (not a tumour with a haemorrhage: one patient has one
-mass effect), `infarct` with `dilated_cardiomyopathy`, `liver_lesion` with `fatty_liver`, and
+mass effect), any of the later lesions of a brain with those (one of tumour, haemorrhage, meningioma, subdural haematoma, abscess and metastases, and one of dementia,
+hydrocephalus and hippocampal sclerosis), `infarct` with `dilated_cardiomyopathy`, `liver_lesion` with `fatty_liver`, and
 `disc_degeneration` with `disc_herniation`.
 Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
 anatomy. A pixel must be fine enough for every disease.

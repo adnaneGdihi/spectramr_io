@@ -7,6 +7,7 @@ use super::draw::{Rec, floats, put};
 use super::late::MENINGIOMA;
 use super::shape::{Con, Prim, Warp, mask};
 use super::tissue::*;
+use super::true_brain::above;
 use super::vascular::{STAGES, bleeding};
 use super::{Anat, Ctx, refuse};
 use crate::core::error::{Error, Result};
@@ -100,7 +101,10 @@ pub(super) fn yes(v: bool) -> String {
     if v { "yes" } else { "no" }.into()
 }
 
-/// Blood between the dura and the brain of one side: a crescent, as thick over the whole side as the brain has
+/// Where the hemispheres end below, mm.
+const FLOOR: f64 = -48.0;
+
+/// Blood between the dura and the brain of one side, above the tentorium: a crescent, as thick over the whole side as the brain has
 /// shifted, that thins out towards the midline.
 pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     let b = brain(ctx, "subdural_haematoma")?;
@@ -136,7 +140,13 @@ pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     };
     ctx.scene.hold(&RIGID);
     let over = [CSF, CORTEX, WHITE];
-    mark(ctx, bleeding(stage), &over, vec![within, beyond, one_side]);
+    // The tentorium falls from the back of the skull to its middle, and the hemispheres end at the floor.
+    let tentorium = Con::Plane {
+        n: [0.0, 0.336, -0.942],
+        d: 42.4,
+    };
+    let bounds = vec![within, beyond, one_side, tentorium, above(FLOOR)];
+    mark(ctx, bleeding(stage), &over, bounds);
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "stage", Rec::S(STAGES[stage].into()));
     put(ctx.record, "side", Rec::S(sided(side)));

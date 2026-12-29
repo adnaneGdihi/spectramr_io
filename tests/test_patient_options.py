@@ -13,10 +13,15 @@ SICK = [(a, p) for a, p, s in pt.list_patients() if p != "healthy"]
 SICK = list(dict.fromkeys(SICK))
 
 
+#: The slice that shows what the reference slice does not.
+LOWER = {"epilepsy_sclerosis": -4}
+
+
 @pytest.mark.parametrize("anatomy,pathology", SICK)
 def test_severity_acts(anatomy, pathology):
     def of(severity):
-        return render(pt.PatientSpec(anatomy, pathology, 6, severity=severity))
+        spec = pt.PatientSpec(anatomy, pathology, 6, severity=severity)
+        return render(spec, slice_index=LOWER.get(pathology, 0))
 
     low, high = of(0.3), of(0.9)
     names = ("t1_ms", "t2_ms", "pd", "labels")
@@ -85,11 +90,15 @@ def test_a_healthy_patient_takes_no_severity():
 #: Distance from the reference slice, mm, that no lesion of the anatomy reaches.
 FAR = {
     "brain": 60.0, "knee": 30.0, "heart": 100.0, "abdomen": 120.0, "prostate": 60.0, "breast": 60.0,
-    "lumbar_spine": 60.0, "shoulder": 40.0,
+    "lumbar_spine": 60.0, "shoulder": 40.0, "neck": 60.0, "hip": 60.0,
 }  # fmt: skip
 
 
-@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] != "fatty_liver"])
+#: These cover a whole organ, joint or hemisphere, up to the ends of a volume.
+WHOLE = {"fatty_liver", "subdural_haematoma", "osteoarthritis"}
+
+
+@pytest.mark.parametrize("anatomy,pathology", [s for s in SICK if s[1] not in WHOLE])
 def test_a_slice_away_from_the_lesion_has_an_empty_mask(anatomy, pathology):
     for seed in range(4):
         spec = pt.PatientSpec(anatomy, pathology, seed, severity=1.0)
