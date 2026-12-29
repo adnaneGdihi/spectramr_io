@@ -56,7 +56,8 @@ class ScannerErrors:
     each repetition leaves a slightly different gradient moment; coherences closer than
     ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
     encoding of each gradient axis (``scanner_gradients``). ``eddy_cross``, ``eddy_b0`` and ``field_drift``
-    are those of ``scanner_line_terms``, which ``scan_volume`` serves."""
+    are those of ``scanner_line_terms``, which ``scan_volume`` serves. ``gradient_scale_error`` is how much stronger, relative,
+    the x, y and z gradients are than the file asks for (``gradient_gain``)."""
 
     gradient_delay_us: tuple[float, float, float] = (0.0, 0.0, 0.0)
     eddy: tuple[tuple[float, float], ...] = ()
@@ -70,8 +71,15 @@ class ScannerErrors:
     eddy_cross: tuple[tuple[str, str, float, float], ...] = ()
     eddy_b0: tuple[tuple[str, float, float], ...] = ()
     field_drift: FieldDrift | None = None
+    gradient_scale_error: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
+        scale = tuple(float(v) for v in self.gradient_scale_error)
+        if len(scale) != 3 or not all(abs(v) <= 0.5 for v in scale):
+            raise ValueError(
+                f"gradient_scale_error needs three relative errors within 0.5, got {scale}"
+            )
+        object.__setattr__(self, "gradient_scale_error", scale)
         delay = tuple(float(v) for v in self.gradient_delay_us)
         eddy = tuple((float(a), float(t)) for a, t in self.eddy)
         if len(delay) != 3 or not all(math.isfinite(v) for v in delay):
@@ -115,10 +123,16 @@ class ScannerErrors:
         g = self.gradient_nonlinearity
         if g is not None and not g.linear():
             out.append("gradient_nonlinearity")
+        if any(self.gradient_scale_error):
+            out.append("gradient_scale_error")
         return out + active_terms(self)
 
     def refuse_line_terms(self) -> None:
         """Raises on terms that the scan at hand would leave out."""
+        if any(self.gradient_scale_error):
+            raise ValueError(
+                "gradient_scale_error: served by scan, play, play_volume and scan_volume, not by this scan"
+            )
         if names := active_terms(self):
             raise ValueError(f"{', '.join(names)}: served by scan_volume, not by this scan")
 

@@ -17,6 +17,7 @@ mod protocol;
 mod rf_adc;
 mod rf_query;
 mod sampled;
+mod scaled;
 mod shapes;
 mod timeline;
 mod walk;
