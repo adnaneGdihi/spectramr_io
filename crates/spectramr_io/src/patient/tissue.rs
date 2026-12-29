@@ -44,7 +44,7 @@ pub(super) const fn a(v: f64) -> V {
 }
 
 /// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 69] = [
+pub const LABELS: [&str; 76] = [
     "background",
     "fat",
     "bone",
@@ -114,6 +114,13 @@ pub const LABELS: [&str; 69] = [
     "haemorrhage_chronic",
     "haemosiderin",
     "white_matter_disease",
+    "lung_nodule",
+    "pleural_effusion",
+    "lung_consolidation",
+    "lung_emphysema",
+    "lung_fibrosis",
+    "pulmonary_embolus",
+    "pericardial_effusion",
 ];
 
 #[derive(Clone, Copy)]

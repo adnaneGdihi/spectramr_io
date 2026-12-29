@@ -36,7 +36,7 @@ const FUNCTION: u64 = 1 << 20;
 /// The strongest beat of an irregular rhythm.
 pub const STRONGEST: f64 = 1.5;
 /// Share of the liver's excursion the heart follows, and its direction (y, z).
-const FOLLOWS: f64 = 0.6;
+pub(super) const FOLLOWS: f64 = 0.6;
 const TILT: [f64; 2] = [0.5, -0.87];
 
 /// Radius of the outer wall whose section is that of the diastolic one, grown by the shortening.

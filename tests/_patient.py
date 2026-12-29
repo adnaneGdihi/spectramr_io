@@ -17,6 +17,7 @@ GRIDS = {
     "neck": {"matrix": 128, "fov_mm": 200},
     "shoulder": {"matrix": 128, "fov_mm": 180},
     "fetus": {"matrix": 128, "fov_mm": 420},
+    "thorax": {"matrix": 128, "fov_mm": 420},
 }
 
 

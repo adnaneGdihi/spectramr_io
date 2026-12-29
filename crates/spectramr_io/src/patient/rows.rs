@@ -13,6 +13,7 @@ pub enum Anat {
     Neck,
     Shoulder(shoulder::Shoulder),
     Fetus,
+    Thorax(thorax::Thorax),
 }
 
 /// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
@@ -31,7 +32,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 10] = [
+pub(super) const ANATOMIES: [Anatomy; 11] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -125,8 +126,10 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),
     },
+    thorax::ANATOMY,
 ];
 
+#[derive(Clone, Copy)]
 pub(super) struct Pathology {
     pub name: &'static str,
     pub anatomy: &'static str,
@@ -138,7 +141,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 20] = [
+pub(super) const PATHOLOGIES: [Pathology; 27] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -299,6 +302,13 @@ pub(super) const PATHOLOGIES: [Pathology; 20] = [
         whole_organ: false,
         apply: vascular::haemorrhage,
     },
+    chest_disease::ROWS[0],
+    chest_disease::ROWS[1],
+    chest_disease::ROWS[2],
+    chest_disease::ROWS[3],
+    chest_disease::ROWS[4],
+    chest_disease::ROWS[5],
+    chest_disease::ROWS[6],
 ];
 
 /// Every valid `(anatomy, pathology, stage)`.
