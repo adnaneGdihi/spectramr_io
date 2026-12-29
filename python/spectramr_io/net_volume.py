@@ -62,7 +62,10 @@ def erase(layers: Any, cells: Any) -> tuple[Any, ...]:
         )
         near = (y >= y[index].amin() - reach) & (y <= y[index].amax() + reach)
         near &= (x >= x[index].amin() - reach) & (x <= x[index].amax() + reach)
-        other = (near & ~gone.flatten() & (m.labels.flatten() != code)).nonzero()[:, 0]
+        free = ~gone.flatten() & (m.labels.flatten() != code)
+        other = (near & free).nonzero()[:, 0]
+        if not len(other):  # a few cells in the middle of a wide vessel
+            other = free.nonzero()[:, 0]
         at = lambda i: torch.stack([y[i], x[i]], 1)  # noqa: E731
         source = other[torch.cdist(at(index), at(other)).argmin(1)]
         new = {}
@@ -102,7 +105,9 @@ def paint_nets(
         if not len(cells):
             raise ValueError(f"paint_nets: {name!r} does not meet the layers")
         if bool(taken.view(-1)[cells].any()):
-            raise ValueError(f"paint_nets: {name!r} runs into another vessel")
+            others = {**record.get("vessel_nets", {}), **nets}
+            met = [n for n, o in others.items() if n != name and bool(torch.isin(net_cells(o, layers), cells).any())]
+            raise ValueError(f"paint_nets: {name!r} runs into {' and '.join(map(repr, met)) or 'another vessel'}")
         taken.view(-1)[cells] = mask.view(-1)[cells] = True
     more = {
         "vessel_nets": {**record.get("vessel_nets", {}), **nets},

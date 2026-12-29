@@ -9,7 +9,7 @@ CUDA kernel.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
@@ -127,38 +127,54 @@ def herniated(
 
     maps, labels = sample(built)
     of = {d["pathology"]: d for d in built[0]["record"]["diseases"]}
+    # A slice beside the discs has no row of theirs.
+    painted = {int(s) for one in built for s in one["rows"].reshape(-1, _ROW)[:, _STATE] if s > 0}
     if of["disc_herniation"]["disc"] in of["disc_degeneration"]["discs"]:
-        rows = built[0]["rows"].reshape(-1, _ROW)
         table = built[0]["table"].reshape(-1, _COLS)
         tissues = int((table[:, _LESION] == 0).sum())
         nucleus = names.index("nucleus_pulposus")
         host = next(t for t in range(tissues) if int(table[t, _LABEL]) == nucleus)
         lost = names.index("disc_degenerated")
-        state = next(int(s) for s in rows[:, _STATE] if s > 0 and int(table[int(s) * tissues, _LABEL]) == lost)
-        ratio = float(table[state * tissues + host, _T2] / table[host, _T2])
-        out = labels == names.index("disc_herniation")
-        maps[:, _T2] = torch.where(out, maps[:, _T2] * ratio, maps[:, _T2])
+        for state in (s for s in painted if int(table[s * tissues, _LABEL]) == lost):
+            ratio = float(table[state * tissues + host, _T2] / table[host, _T2])
+            out = labels == names.index("disc_herniation")
+            maps[:, _T2] = torch.where(out, maps[:, _T2] * ratio, maps[:, _T2])
     return maps, labels
 
 
-#: rule and anatomy to ``(function, what the record says of it)``.
-INTERACTIONS: dict[str, dict[str, tuple[Callable, str]]] = {
+def _two_lesions(diseases: Mapping[str, tuple[str, ...]]) -> str:
+    """What :func:`combined` needs and these diseases lack; "" if nothing. Two that share the label of a lesion are refused with the patient."""
+    return "" if sum(map(bool, diseases.values())) > 1 else "two diseases with lesions"
+
+
+def _one_disc(diseases: Mapping[str, tuple[str, ...]]) -> str:
+    """As :func:`_two_lesions`, of :func:`herniated`."""
+    both = {"disc_degeneration", "disc_herniation"}
+    return "" if both <= set(diseases) else " and ".join(sorted(both))
+
+
+#: rule and anatomy to ``(function, what the record says of it, what it needs that these diseases lack)``.
+INTERACTIONS: dict[str, dict[str, tuple[Callable, str, Callable[[Mapping[str, tuple[str, ...]]], str]]]] = {
     "combined": {
         "brain": (
             combined,
             "the tumour displaces the other lesions, its core and rim replace them, and elsewhere the changes of "
             "several lesions multiply, up to the values of CSF (assumption)",
+            _two_lesions,
         ),
         "lumbar_spine": (
             herniated,
-            "the herniation of a degenerated disc has lost as much T2 as its nucleus (assumption)",
+            "the herniation of a degenerated disc has lost as much T2 as its nucleus; of other lesions that overlap, "
+            "the disease listed later wins (assumption)",
+            _one_disc,
         ),
     }
 }
 
 
-def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable, str]:
-    """The row of ``rule``; refuses by name what it does not serve."""
+def check_interaction(rule: str, anatomy: str, diseases: Mapping[str, tuple[str, ...]]) -> tuple[Callable, str]:
+    """The function of ``rule`` and what the record says of it. ``diseases`` of one patient have the labels of their lesions;
+    refuses by name what the rule does not serve."""
     if rule not in INTERACTIONS:
         raise ValueError(
             f"patient_twin: unknown interaction '{rule}'; known {sorted(INTERACTIONS)}, or None"
@@ -168,6 +184,12 @@ def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable,
         raise ValueError(
             f"patient_twin: interaction {rule!r} serves diseases of {sorted(rows)}, not of '{anatomy}'"
         )
-    if not several:
+    if len(diseases) < 2:
         raise ValueError("patient_twin: interaction needs a further disease; give it in also")
-    return rows[anatomy]
+    run, says, lacks = rows[anatomy]
+    if need := lacks(diseases):
+        raise ValueError(
+            f"patient_twin: interaction {rule!r} of a '{anatomy}' needs {need}, got {sorted(diseases)}; "
+            "leave interaction out and the disease listed later wins"
+        )
+    return run, says

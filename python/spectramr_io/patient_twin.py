@@ -308,7 +308,9 @@ def build_slices(
         raise TypeError(f"patient_twin: heart is a HeartFunction, got {spec.heart!r}")
     rule = None
     if spec.interaction is not None:
-        rule = check_interaction(spec.interaction, spec.anatomy, bool(spec.also))
+        named = (spec.pathology, *(d[0] for d in _further(spec.also)))
+        # A name that is not known is refused with the rest of the spec.
+        rule = check_interaction(spec.interaction, spec.anatomy, {n: LESION_LABELS.get(n, (n,)) for n in named})
     by_age = options_of(spec)
     aged = _scales(by_age.pop("tissue_scale", {}).items())
     if spec.lungs is not None:

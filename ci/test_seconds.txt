@@ -4,6 +4,7 @@
 64 tests/test_aorta_disease.py
 45 tests/test_aorta_published.py
 25 tests/test_aorta_scan.py
+70 tests/test_both_circulations.py
 49 tests/test_blood_flow.py
 12 tests/test_cine_field.py
 43 tests/test_cine_inflow.py
@@ -42,6 +43,7 @@
 20 tests/test_metal_implant.py
 31 tests/test_moving_volume.py
 5 tests/test_multi_domain_edges.py
+150 tests/test_net_speeds.py
 5 tests/test_npz_stream.py
 14 tests/test_organ_physics.py
 23 tests/test_patient_details.py

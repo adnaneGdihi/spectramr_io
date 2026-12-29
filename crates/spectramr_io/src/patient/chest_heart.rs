@@ -162,7 +162,8 @@ pub(super) fn draw(
     // The ways out of the ventricles, up to the valves of the arteries.
     let [aortic, pulmonary] = roots.map(|[x, y, z, _]| [x, y, z]);
     let from = along(along(left, LONG, ring + 14.0), ACROSS, 6.0);
-    let cone = along(along(hub, LONG, -14.0), ACROSS, 2.0);
+    // Far enough across that the way to the valve leaves the septum whole.
+    let cone = along(along(hub, LONG, -14.0), ACROSS, 8.0);
     let ways = [(from, aortic, 10.0), (cone, pulmonary, 12.0)];
     for (from, to, r) in ways {
         let wall = rod(from, to, r + 3.0);
