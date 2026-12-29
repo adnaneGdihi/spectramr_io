@@ -36,7 +36,7 @@ the lowest fields) no spread is refused for it.
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
 abdomen, 3 mm for the knee, the prostate and the shoulder, 4 mm for the breast, the lumbar spine, the neck and
-the fetus, 8 mm for the heart. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
+the fetus, 8 mm for the heart and the thorax. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
 these slices `slice_index` reaches as far as a volume does. All shape and folding ranges are
 assumptions.
 
@@ -60,6 +60,7 @@ assumptions.
 * **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
   spine, chest wall. Atria, valves and coronary arteries are [details](patient-structure.md#more-of-an-anatomy-patientspecdetails).
   `PatientSpec(lungs=LungBreath())` thins the lungs [as they fill](#lungs-that-fill-lungs).
+* **thorax** (0.006 to 3 T): axial, the whole chest from the liver to the neck as a volume; [its own page](patient-chest.md) has it, its diseases and the thoracic aorta.
 * **abdomen** (0.006 to 3 T): axial. Liver of two lobes with three vessels, spleen, kidneys with medulla
   and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No gallbladder, ribs or small bowel.
   `PatientSpec(details=("pancreas",))` draws the pancreas in the fat between liver, great vessels and spleen; every other
@@ -207,7 +208,7 @@ pools) and `interaction` are refused. `record["stations"]` holds the record of e
 | `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
 Dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
-[patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque.
+[patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque. Those of the chest and the aorta are in [patient-chest.md](patient-chest.md).
 
 `severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
 0 to 9) and `territory` act on stroke only. `hours` without `stage` is refused when the seed draws
@@ -868,7 +869,8 @@ named in `record["vessel_nets_left_out"]`, as in people who lack one; any other 
 cells along every axis, or the net is refused. `vessel_anatomy.COARSEST_MM` names the longest cell side and thickest layer that
 serve every seed: 0.86 mm for the circle of Willis, 2.65 mm for the aorta, 2.03 mm for the carotid bifurcation; `coarsest_mm(name, jets=)`
 with a stenosis. Also refused: a net
-whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
+whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The thoracic aorta, the arteries of the lungs and their diseases are in [patient-chest.md](patient-chest.md);
+what they brought serves every net: `Path(scale=)` tapers a vessel, `VesselNet(pulse=PulseWave(speed, rr_ms))` lets the beat arrive later along it, and `VesselNet(flaps=(Flap(...),))` parts it by a flap. The kidneys
 follow the breath, the ends of the renal arteries do not.
 
 | Checked | |

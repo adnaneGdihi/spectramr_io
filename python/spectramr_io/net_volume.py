@@ -231,7 +231,7 @@ def net_tube(
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
         wave = None
-        if by_part is not None:
+        if by_part is not None and vessel is not None:
             s = path.places_mm[-1] / 2 if jet.centre_mm is None else jet.centre_mm
             late = 0.0 if net.pulse is None else net.pulse.share(ways_mm(net)[jet.vessel] + s)
             groups = wave_of_groups(net, vessel, frames, late)

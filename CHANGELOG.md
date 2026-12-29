@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+- Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
+  beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
+- `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
+  aneurysm, dissection, coarctation and a narrow or two-leaflet valve, in the maps and in the flow. `pulmonary_embolism`: a clot in the net and the perfusion behind it.
+- Nets of vessels: calibres that taper (`Path(scale=)`), a beat that arrives later along the vessel (`PulseWave`), a flap with tears (`Flap`), and for `with_exchange` the jet
+  of a valve (`ValveJet`) and the helix of an arch (`ArchHelix`). A net without them keeps its bits.
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.

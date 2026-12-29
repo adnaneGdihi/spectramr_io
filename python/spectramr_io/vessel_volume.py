@@ -62,15 +62,7 @@ from spectramr_io.vessel_wall import Walls, with_walls
 from spectramr_io.vessel_waves import split
 from spectramr_io.volume_flow import VolumeFlow, stack_identity
 
-__all__ = [
-    "THROUGH",
-    "Path",
-    "add_cerebral_paths",
-    "as_blood",
-    "paint_vessels",
-    "slice_flow",
-    "vessel_flow",
-]
+__all__ = ["THROUGH", "Path", "add_cerebral_paths", "as_blood", "paint_vessels", "slice_flow", "vessel_flow"]
 
 #: Cells per diameter below which a painted vessel loses too much of its flow in a bend.
 _CELLS = 2.0
@@ -349,7 +341,7 @@ def vessel_flow(
         else:
             sign = math.copysign(1.0, vessel.direction[2])
             found.append(_through(layers, blood, name, sign, profile, own, z, turns))
-    record = {
+    record: dict[str, Any] = {
         "status": "assumption", "profile": profile,
         "vessels": {n: [table[n].systolic_cm_s, table[n].diastolic_cm_s, *table[n].direction] for n in tubes},
         "paths": {n: p.record() for n, p in paths.items()},

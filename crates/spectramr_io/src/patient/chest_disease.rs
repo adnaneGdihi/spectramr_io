@@ -63,13 +63,13 @@ const fn row(name: &'static str, max_pixel_mm: f64, whole_organ: bool, apply: Ap
 
 const ANY_PIXEL: f64 = f64::INFINITY;
 pub(super) const ROWS: [Pathology; N_CHEST_STATE] = [
-    row("lung_nodule", 3.2, false, nodule),
+    row("lung_nodule", 3.5, false, nodule),
     row("pleural_effusion", ANY_PIXEL, false, effusion),
     row("pneumonia", ANY_PIXEL, false, pneumonia),
     row("emphysema", ANY_PIXEL, true, emphysema),
     row("lung_fibrosis", ANY_PIXEL, true, fibrosis),
-    row("pulmonary_embolism", 3.2, false, embolism),
-    row("pericardial_effusion", 3.2, false, pericardial),
+    row("pulmonary_embolism", 3.5, false, embolism),
+    row("pericardial_effusion", 3.5, false, pericardial),
 ];
 
 fn chest<'a>(ctx: &Ctx<'a>) -> Result<&'a Thorax> {

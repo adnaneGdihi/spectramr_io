@@ -92,7 +92,7 @@ PEOPLE = (
         "lungs": Organ(("lung",), (2200, 5500), pieces=2), "myocardium": Organ(("myocardium",), (90, 260), side=(1, 0, 0)),
         "liver": Organ(("liver",), (400, 1600), side=(-1, 0, -1)), "spleen": Organ(("spleen",), (30, 350), side=(1, 1, -1)),
         "cord": Organ(("spinal_cord",), (5, 25), side=(0, 1, 0)),
-    }),
+    }, slices=81, matrix=192),  # coarser cells tear the walls of the atria, and thin vessels ring
 )  # fmt: skip
 
 

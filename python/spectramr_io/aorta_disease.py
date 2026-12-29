@@ -37,13 +37,14 @@ from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked, vessel_flow
 
 __all__ = [
-    "DISEASES", "WALL_VALUES", "DiseasedAorta", "aorta_flow", "diseased_aorta", "paint_aorta", "with_spindle",
+    "DISEASES", "WALL_VALUES", "DiseasedAorta", "aorta_flow", "diseased_aorta", "paint_aorta", "paint_wall", "with_spindle",
 ]  # fmt: skip
 
 #: T1 and T2 in ms, PD and ADC in mm^2/s at 3 T. ASSUMPTIONS.
 WALL_VALUES = {
     "aortic_flap": {"t1_ms": 1100.0, "t2_ms": 45.0, "pd": 0.75, "adc": 1.3e-3, "ppm": 0.0},
     "aortic_clot": {"t1_ms": 1150.0, "t2_ms": 60.0, "pd": 0.80, "adc": 1.0e-3, "ppm": 0.0},
+    "pulmonary_clot": {"t1_ms": 1150.0, "t2_ms": 60.0, "pd": 0.80, "adc": 1.0e-3, "ppm": 0.0},
 }
 #: Height in the thorax down to which a dissection reaches, mm.
 FLOOR_MM = -110.0
@@ -65,7 +66,7 @@ def with_spindle(
     part: str = "aorta",
 ) -> VesselNet:  # fmt: skip
     """``net`` whose ``part`` widens to ``diameter_mm`` at the place ``at_mm`` over ``length_mm``. Its axis goes ``towards`` a side
-    ``(x, y, z)`` by what the radius gains, times the length of that vector."""
+    ``(x, y, z)`` by what the radius gains, times the length of that vector. The other parts are pushed aside with its wall."""
     path = net.parts[part]
     s, at, _ = path.dense(2.0)
     more = diameter_mm / 2 - path.radius_mm * float(path.scale_at(at_mm))
@@ -75,9 +76,17 @@ def with_spindle(
             f"({diameter_mm - 2 * more:.1f} mm) and lie in its {s[-1]:.0f} mm, got {diameter_mm:g} mm"
         )
     bump = np.cos(math.pi / 2 * np.clip((s - at_mm) * 2 / length_mm, -1, 1)) ** 2
-    points = at + (more * bump)[:, None] * np.asarray(towards, dtype=np.float64)
-    wide = Path(points, path.radius_mm, path.scale_at(s) + more * bump / path.radius_mm)
-    return replace(net, parts={**net.parts, part: wide})
+    move = (more * bump)[:, None] * np.asarray(towards, dtype=np.float64)
+    parts = dict(net.parts)
+    for name, other in net.parts.items():
+        gap = other.points_mm[:, None] - at
+        near = np.linalg.norm(gap, axis=2).argmin(1)
+        off = gap[np.arange(len(near)), near]
+        # What begins on the axis moves with it.
+        out = off / np.maximum(np.linalg.norm(off, axis=1), path.radius_mm)[:, None]
+        parts[name] = replace(other, points_mm=other.points_mm + move[near] + (more * bump)[near, None] * out)
+    parts[part] = Path(at + move, path.radius_mm, path.scale_at(s) + more * bump / path.radius_mm)
+    return replace(net, parts=parts)
 
 
 def _between(severity: float, low: float, high: float) -> float:
@@ -100,6 +109,7 @@ def _abdominal(net: VesselNet, severity: float) -> DiseasedAorta:
     at, length = 0.5 * (top + bottom), bottom - top
     side = (0.45, -0.6, 0.0)
     inner, outer = (with_spindle(net, at, d, length, side) for d in (open_, wide))
+    inner = replace(inner, parts={**outer.parts, "aorta": inner.parts["aorta"]})
     said = {"diameter_mm": wide, "lumen_mm": open_, "at_mm": at, "length_mm": length}
     return DiseasedAorta(inner, outer=outer, record=said)
 
@@ -211,10 +221,17 @@ def _marked(layers: tuple, where: Any, tissue: str) -> tuple:
 def paint_aorta(layers: Any, sick: DiseasedAorta) -> tuple[Any, ...]:
     """``layers`` of a thorax or an abdomen with the aorta of ``sick``: its lumen as blood, its flap and its clot. Their cells are marked in ``lesion``
     and ``record["vessel_diseases"]`` says what there is."""
+    layers = _checked(layers)
+    return paint_wall(layers, sick, *_host(layers), "aortic_flap" if sick.outer is None else "aortic_clot")
+
+
+def paint_wall(
+    layers: Any, sick: DiseasedAorta, name: str, paint: Callable[[Any, VesselNet], tuple], tissue: str
+) -> tuple[Any, ...]:
+    """``layers`` with the net of ``sick`` painted by ``paint`` as ``name``, and as ``tissue`` what its healthy lumen holds beside it."""
     import torch
 
     layers = _checked(layers)
-    name, paint = _host(layers)
     whole = sick.outer or replace(sick.net, flaps=())
     grid, device = stack_grid(layers), layers[0].pd.device
 
@@ -226,7 +243,6 @@ def paint_aorta(layers: Any, sick: DiseasedAorta) -> tuple[Any, ...]:
 
     painted, wall = paint(layers, sick.net), cells(whole) & ~cells(sick.net)
     if bool(wall.any()):
-        tissue = "aortic_clot" if sick.outer is not None else "aortic_flap"
         painted = _marked(painted, wall, tissue)
     said = {**sick.record, "wall_ml": float(wall.sum()) * math.prod(grid.size_mm) * 1e-3}
     return tuple(
@@ -241,7 +257,8 @@ def aorta_flow(layers: Any, sick: DiseasedAorta, vessel: Any, **options: Any) ->
     from spectramr_io.vessel_separation import with_exchange
 
     name, _ = _host(_checked(layers))
-    flow = vessel_flow(layers, speeds={name: vessel}, **{"profile": "plug", **options})
+    options.setdefault("profile", "plug")
+    flow = vessel_flow(layers, speeds={name: vessel}, **options)
     for stream in sick.streams:
         flow = with_exchange(flow, layers, sick.net, stream)
     return flow

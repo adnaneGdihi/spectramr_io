@@ -30,7 +30,7 @@ from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked
 
 __all__ = [
-    "CALIBRES", "GROWTH", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "landmarks_mm", "paint_in_chest",
+    "CALIBRES", "GROWTH", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "cleared_chest", "aortic_speeds", "landmarks_mm", "paint_in_chest",
     "pulmonary_net", "thoracic_net", "whole_aorta_net", "wider",
 ]  # fmt: skip
 
@@ -207,7 +207,12 @@ def wider(path: Path, mm: Any) -> Path:
 
 
 def paint_in_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
-    """``layers`` of a thorax with ``nets`` in the place of the vessels that it draws, each within a wall of :data:`WALL_MM` that keeps
+    """``layers`` of a thorax with ``nets`` in the place of the vessels that it draws."""
+    return paint_nets(cleared_chest(layers, nets), nets)
+
+
+def cleared_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
+    """``layers`` of a thorax without the vessels that ``nets`` stand for, and without blood in a wall of :data:`WALL_MM` around each, that keeps
     it apart from the chambers of the heart and the vessels beside it."""
     import torch
 
@@ -228,7 +233,7 @@ def paint_in_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
             gone.view(-1)[index[index >= 0]] = True
     code = layers[0].label_names.index("blood")
     blood = torch.stack([m.labels == code for m in layers])
-    return paint_nets(erase(layers, gone & blood), nets)
+    return erase(layers, gone & blood)
 
 
 def add_thoracic_aorta(

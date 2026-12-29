@@ -47,9 +47,7 @@ class Vessel:
 
     def __post_init__(self) -> None:
         if (self.shape == "wave") != bool(len(self.wave)):
-            raise ValueError(
-                "a Vessel of shape 'wave' needs its wave, and no other shape takes one"
-            )
+            raise ValueError("a Vessel of shape 'wave' needs its wave, and no other shape takes one")
         if len(self.wave):
             own = tuple(float(v) for v in self.wave)
             if len(own) < 2 or not all(map(math.isfinite, own)) or max(own) != 1.0:

@@ -101,6 +101,14 @@ LESIONS = {
     "disc_herniation": Lesion("nucleus_pulposus"),
     "cuff_tear": Lesion("fluid"),
     "white_matter_disease": Lesion("white_matter"),
+    # Air spaces that are full or gone dephase less than those of the lung around.
+    "lung_nodule": Lesion("muscle"),
+    "lung_consolidation": Lesion("muscle"),
+    "lung_emphysema": Lesion("lung", 1.3),
+    "lung_fibrosis": Lesion("lung", 0.7),
+    "pleural_effusion": Lesion("fluid"),
+    "pericardial_effusion": Lesion("fluid"),
+    "pulmonary_embolus": Lesion("blood"),
 }
 
 

@@ -137,10 +137,10 @@ fn belly(scene: &mut Scene, wall: &Wall, down: f64, gas: f64, domes: &[([f64; 3]
     let (c, a) = domes[1];
     let dome = solid(c, a.map(|v| v - 1.0));
     let spleen = solid(wall.at(96.0, 38.0, -128.0 + down), [22.0, 34.0, 44.0]);
-    scene.paint(SPLEEN, free, vec![dome, spleen]);
+    scene.paint(SPLEEN, free, vec![cage, dome, spleen]);
     let at = wall.at(58.0, -14.0, -124.0 + down);
     let r = [36.0, 40.0, 46.0];
-    scene.paint(BOWEL, free, vec![dome, solid(at, r)]);
+    scene.paint(BOWEL, free, vec![cage, dome, solid(at, r)]);
     let inner = solid(at, r.map(|v| v - 4.0));
     let level = anterior(at[1] + gas * r[1]);
     scene.paint(GAS, mask(&[BOWEL]), vec![dome, inner, level]);

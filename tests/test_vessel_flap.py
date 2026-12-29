@@ -18,9 +18,9 @@ GRID = Grid((101, 27, 27), (-13.0, -13.0, -50.0), (1.0, 1.0, 1.0))
 TEARS = ((40.0, 10.0), (100.0, 10.0))
 
 
-def torn(tears=TEARS, **kw):
+def torn(tears=TEARS, false_share=0.6, thickness_mm=1.5, **kw):
     bent = Path([[0.0, 0.0, -70.0], [0.4, 0.0, 0.0], [0.0, 0.0, 70.0]], 11.0)
-    flap = Flap("a", 20.0, 120.0, **({"false_share": 0.6, "tears": tears, "thickness_mm": 1.5} | kw))
+    flap = Flap("a", 20.0, 120.0, false_share, tears=tears, thickness_mm=thickness_mm, **kw)
     return VesselNet({"a": bent}, flaps=(flap,))
 
 
