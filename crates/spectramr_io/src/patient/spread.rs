@@ -3,7 +3,7 @@
 
 use super::refuse;
 use super::relaxation::{from_3t, relaxation};
-use super::shape::{ROW, Scene};
+use super::shape::{ROW, Scene, painted_over};
 use super::states::{ACUTE, AGENT_R1, CV, RIM, STATES};
 use super::tissue::{N_TISSUE, TISSUES, V};
 use super::values::{CLIP, Course};
@@ -34,7 +34,7 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
     states.extend(
         rows.iter()
             .filter(|r| r[1] > 0.0)
-            .map(|r| (r[1] as usize, painted & r[2] as u64)),
+            .map(|r| (r[1] as usize, painted & painted_over(r))),
     );
     let of = if c.brain { relaxation } else { from_3t };
     for (i, tissues) in states {

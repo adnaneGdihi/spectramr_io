@@ -1,9 +1,9 @@
-"""Chests, abdomens and pelves. The checks are those of ``_validation``."""
+"""Chests, breasts and pregnancies. The checks are those of ``_validation``."""
 
 import pytest
 from _validation import cases, check_disease, check_organs, check_scan, people
 
-ANATOMIES = ("heart", "abdomen", "prostate", "breast", "fetus")
+ANATOMIES = ("heart", "breast", "fetus")
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

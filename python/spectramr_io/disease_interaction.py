@@ -20,8 +20,8 @@ __all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "multiplied
 #: the lesion.
 _COLS, _T2, _SCALED, _PPM, _LABEL, _LESION = 7, 1, slice(0, 4), 4, 5, 6
 #: A row of a scene (``patient/shape.rs``): its width and the columns of the tissue and the lesion state it paints
-#: and of the bits of the tissues it paints over.
-_ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
+#: and of the two words of 32 bits that hold the tissues it paints over.
+_ROW, _TISSUE, _STATE, _OVER = 60, 0, 1, (2, 3)
 #: Added to a lesion state that is written as a label.
 _MARK = 100
 #: The labels of a lesion that replaces the tissue and any other lesion.
@@ -67,7 +67,8 @@ def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
         if k and len(own):
             free = {state: int(spare[moving.index(state)]) for state in states}
             # A later lesion of a disease still paints over an earlier one.
-            own[:, _OVER] += sum(1 << t for t in free.values())
+            for word, column in enumerate(_OVER):
+                own[:, column] += sum(1 << t % 32 for t in free.values() if t // 32 == word)
             own[:, _TISSUE] = [free[int(s)] for s in own[:, _STATE]]
             own[:, _STATE] = -1.0
         out.append(np.concatenate([healthy, own]))
