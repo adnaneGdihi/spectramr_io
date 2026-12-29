@@ -4,9 +4,10 @@ A discrete Halbach array of the first order: rings of small magnets around a bor
 point dipole whose moment turns twice as fast as its place, so that the field in the bore points
 across it. The map is ``gamma (|B| - B_centre)`` of the sum over all dipoles. Its shape comes from the
 finite length, the finite number of magnets and the scatter of their strengths and directions; its
-size is set by the field of the scanner, not by a remanence. A shim is ``prescan``'s.
+size is set by the field of the scanner, not by a remanence. ``shim`` is a passive one, of small magnets in the bore; the
+shim coils are ``prescan``'s.
 
-Cells beyond 0.85 of the radius of the magnets, where no patient lies, take the field at that radius.
+Cells beyond 0.85 of the radius of the (shim) magnets, where no patient lies, take the field at that radius.
 
 Left out: the extension of a magnet, its permeability, iron, and temperatures that differ between
 the magnets, which change the shape of the map and not only its size.
@@ -20,9 +21,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from spectramr_io.nuclei import GAMMA_HZ_PER_T
+from spectramr_io.passive_shim import PassiveShim, shim_dipoles
 from spectramr_io.scanner_line_terms import FieldDrift
 
-__all__ = ["NDFEB_PPM_PER_C", "HalbachMagnet", "halbach_b0", "temperature_drift"]
+__all__ = ["NDFEB_PPM_PER_C", "SHIMMED_HEAD", "HalbachMagnet", "halbach_b0", "temperature_drift"]
 
 #: Change of the field of neodymium magnets, ppm per degree. Status ``source``: Huang, Leong and Wu,
 #: ISMRM 2022, abstract 4374, which gives -300 for samarium-cobalt.
@@ -35,7 +37,8 @@ _BORE = 0.85
 class HalbachMagnet:
     """``rings`` rings of ``magnets`` magnets at ``radius_mm``, evenly over ``length_mm``. ``strength_spread``
     is the relative standard deviation of the moments and ``angle_spread_deg`` that of their direction in the
-    plane, drawn from ``seed``. The defaults are assumptions for a bore of a head."""
+    plane, drawn from ``seed``. ``shim`` puts the tray of a ``PassiveShim`` into the bore, fitted to this very magnet. The defaults
+    are assumptions for a bore of a head."""
 
     radius_mm: float = 155.0
     length_mm: float = 500.0
@@ -45,6 +48,7 @@ class HalbachMagnet:
     angle_spread_deg: float = 0.0
     seed: int | None = None
     ppm_per_c: float = NDFEB_PPM_PER_C
+    shim: PassiveShim | None = None
 
     def __post_init__(self) -> None:
         for name in ("radius_mm", "length_mm"):
@@ -59,8 +63,16 @@ class HalbachMagnet:
             )
         if (self.strength_spread or self.angle_spread_deg) and self.seed is None:
             raise ValueError("HalbachMagnet: a spread of the magnets needs a seed")
+        if self.shim is not None and not isinstance(self.shim, PassiveShim):
+            raise TypeError(f"HalbachMagnet.shim must be a PassiveShim, got {self.shim!r}")
+        if self.shim is not None and self.shim.radius_mm > 0.95 * self.radius_mm:
+            raise ValueError("HalbachMagnet.shim must lie within 0.95 of radius_mm")
         if not math.isfinite(self.ppm_per_c):
             raise ValueError(f"HalbachMagnet.ppm_per_c must be finite, got {self.ppm_per_c!r}")
+
+
+#: The array with magnets that scatter by 1 %, shimmed: 170 ppm over a ball of 160 mm where the default leaves 4600.
+SHIMMED_HEAD = HalbachMagnet(strength_spread=0.01, seed=1, shim=PassiveShim())
 
 
 def _dipoles(magnet: HalbachMagnet, b0_axis: str) -> tuple[Any, Any]:
@@ -86,14 +98,22 @@ def _dipoles(magnet: HalbachMagnet, b0_axis: str) -> tuple[Any, Any]:
 
 def dipole_field(where: Any, magnet: HalbachMagnet, b0_axis: str) -> Any:
     """``(3, ...)`` field at ``where`` ``(3, ...)`` mm of moments of 1, in ``mu0 / 4 pi`` per mm^3."""
+    import numpy as np
     import torch
 
     points = where.to(torch.float64).flatten(1).clone()
     size = points[:2].square().sum(0).sqrt()
     # The corners of an image reach the magnets, where a point dipole has no finite field.
-    points[:2] *= (_BORE * magnet.radius_mm / size.clamp_min(1e-9)).clamp(max=1.0)
+    open_mm = _BORE * (magnet.radius_mm if magnet.shim is None else magnet.shim.radius_mm)
+    points[:2] *= (open_mm / size.clamp_min(1e-9)).clamp(max=1.0)
     out = torch.zeros_like(points)
-    for places, moments in zip(*_dipoles(magnet, b0_axis), strict=True):
+    array = _dipoles(magnet, b0_axis)
+    rings = list(zip(*array, strict=True))
+    if magnet.shim is not None:
+        places, moments = (np.ascontiguousarray(v).tobytes() for v in array)
+        tray = shim_dipoles(magnet.shim, (places, moments))
+        rings += zip(*(np.split(v, magnet.shim.rings) for v in tray), strict=True)
+    for places, moments in rings:
         p, m = (torch.as_tensor(v, device=points.device) for v in (places, moments))
         d = points[None] - p[:, :, None]
         r2 = d.square().sum(1, keepdim=True)

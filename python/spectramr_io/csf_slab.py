@@ -56,7 +56,7 @@ class CsfBreath:
 
 
 def add_fourth_ventricle(maps: TissueMaps) -> TissueMaps:
-    """``maps`` of a slice of a brain with the fourth ventricle, which the patient lacks, in the brain stem and cerebellum. The volume
+    """``maps`` of a slice of a brain with the fourth ventricle, which the patient lacks, in and behind the brain stem. The volume
     of the aqueduct enters it at the top and leaves evenly on the way down through the outlets."""
     from spectramr_io.csf_flow import _BEHIND, _checked
     from spectramr_io.vessel_flow import _positions
@@ -70,11 +70,20 @@ def add_fourth_ventricle(maps: TissueMaps) -> TissueMaps:
         )
     y, x = _positions(maps)
     behind = _BEHIND * float(maps.record["pial_semi_axes_mm"][1]) + _BEHIND_MM
-    disc = ((x / a) ** 2 + ((y - behind) / b) ** 2 <= left) & tissue_mask(
-        maps, "cerebellum_brainstem"
+    whole = (x / a) ** 2 + ((y - behind) / b) ** 2 <= left
+    # Low down the drawn stem has ended, and the ventricle lies in what is drawn between it and the cerebellum.
+    disc = whole & tissue_mask(
+        maps, "cerebellum_brainstem", "csf", "cortical_grey", "white_matter"
     )
+    if not bool(whole.any()):
+        size = 2 * b * math.sqrt(left)
+        raise ValueError(
+            f"add_fourth_ventricle: at {z:g} mm it is {size:.2g} mm from front to back and no cell lies in it; raise matrix or oversample"
+        )
     if not bool(disc.any()):
-        raise ValueError("add_fourth_ventricle: no cell of the brain stem lies in it; raise matrix")
+        raise ValueError(
+            f"add_fourth_ventricle: this head has neither brain nor CSF there at {z:g} mm; take a higher slice"
+        )
     values = {**values_of(maps, ("csf", "ventricle"), "csf"), "ppm": 0.0, "lesion": 0.0}
     note = {"centre_mm": [0.0, behind, middle], "semi_axes_mm": [a, b, c], "status": "assumption"}
     out = fill(maps, disc, values, "ventricle")

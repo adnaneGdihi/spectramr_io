@@ -126,7 +126,7 @@ def acquire_fluorine(
 def count_cells(
     scan: FluorineScan, region: Any, tube: Any, *, tube_mm: float, spins_per_cell: float, hours: float = 0.0
 ) -> dict[str, float]:  # fmt: skip
-    """The ``cells`` in ``region`` and their ``error`` (one standard deviation of the noise), from the summed signal of ``region`` over that of ``tube``, both bool ``(ny, nx)`` and wide enough to
+    """The ``cells`` in ``region`` and their ``error`` (one standard deviation, of the noise of both regions), from the summed signal of ``region`` over that of ``tube``, both bool ``(ny, nx)`` and wide enough to
     hold the blur of the image. ``tube_mm`` is the fluorine that a voxel of the tube region holds on the mean."""
     import torch
 
@@ -134,7 +134,10 @@ def count_cells(
     # With known coils the noise stays of mean zero, which a magnitude does not.
     flat = sense_combine(image, scan.coil_maps, 0).real
     rest = ~(region | tube) & (scan.fluorine_mm == 0)
-    seen, known, noise = torch.stack([flat[region].sum(), flat[tube].mean(), flat[rest].std()]).tolist()  # fmt: skip
+    values = [flat[region].sum(), flat[tube].mean(), flat[rest].std(), region.sum(), tube.sum()]
+    seen, known, noise, count, ruler = torch.stack([v.to(flat.dtype) for v in values]).tolist()
     label = 0.5 ** (hours / HALF_LIFE_H) * spins_per_cell / _AVOGADRO * 1e3
     scale = scan.voxel_ml * 1e-3 / label * tube_mm / known
-    return {"cells": seen * scale, "error": noise * math.sqrt(int(region.sum())) * abs(scale)}
+    # Of a ratio: that of the sum over the region, and that of the mean over the tube.
+    error = noise * math.hypot(math.sqrt(count), seen / (known * math.sqrt(ruler)))
+    return {"cells": seen * scale, "error": error * abs(scale)}

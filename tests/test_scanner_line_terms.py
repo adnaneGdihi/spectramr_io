@@ -124,8 +124,12 @@ def test_scans_that_leave_them_out_refuse_by_name():
     drifting = replace(HEAD, errors=ScannerErrors(field_drift=FieldDrift(1.0)))
     with pytest.raises(ValueError, match="field_drift: served by scan_volume"):
         play(volume_gre(), maps, drifting, matrix=(N, N), noise_seed=None)
-    with pytest.raises(ValueError, match="field_drift: served by scan_volume"):
-        scan(volume_gre(), maps, drifting, noise_seed=None)
+    # scan serves the drift (test_gradient_gain) and refuses the others, alone or beside it.
+    for more, name in (({"eddy_cross": (("x", "y", 0.02, 1.5),)}, "eddy_cross"), ({"eddy_b0": (("x", 0.1, 1.0),)}, "eddy_b0")):
+        for drift in (None, FieldDrift(1.0)):
+            errors = replace(ScannerErrors(field_drift=drift), **more)
+            with pytest.raises(ValueError, match=f"{name}.*: served by scan_volume, not"):
+                scan(volume_gre(), maps, replace(HEAD, errors=errors), noise_seed=None)
     bads: tuple[dict[str, Any], ...] = (
         {"eddy_cross": (("x", "x", 0.1, 1.0),)}, {"eddy_cross": (("x", "y", 2.0, 1.0),)},
         {"eddy_b0": (("w", 0.1, 1.0),)}, {"eddy_b0": (("x", 0.1, -1.0),)},

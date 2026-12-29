@@ -18,6 +18,7 @@ mod chest_wall;
 pub mod detail;
 mod diseases;
 pub mod draw;
+mod fetal_growth;
 mod fetal_organs;
 pub mod fetus;
 mod head;

@@ -74,6 +74,8 @@ class PulseqSequence:
     native: Any = field(repr=False, compare=False)
     #: What is transverse when an excitation starts is taken as gone.
     ideal_spoiling: bool = False
+    #: Gradients of x, y and z over those of the file (``gradient_gain``).
+    gradient_gain: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
     def timeline(self) -> list[AdcEvent]:
         """One :class:`AdcEvent` per ADC in play order."""

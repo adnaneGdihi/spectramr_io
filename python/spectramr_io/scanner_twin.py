@@ -28,9 +28,13 @@ from typing import Any
 from spectramr_io import _native, dispatch
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
+from spectramr_io.echo_error import EchoError
 from spectramr_io.fat_pulse import with_fat_pulse
 from spectramr_io.full_pulses import FullPulses, refuse_beside
+from spectramr_io.gradient_gain import with_gradient_scale
+from spectramr_io.interference import Interference
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.receive_band import ReceiveBand
 from spectramr_io.reception import coil_matrix, coupled, with_reception
 from spectramr_io.reception import refuse as refuse_reception
 from spectramr_io.scanner_errors import ScannerErrors, as_played
@@ -41,6 +45,7 @@ __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 #: The op's row in ``coverage.TENSOR_OPS``.
 SCAN = "scanner_twin:scan"
 PLAY = "scanner_twin:play"
+_RECEIVED = {"receive_band": ReceiveBand, "interference": Interference, "echo": EchoError}
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,10 @@ class ScannerCondition:
     ``noise_covariance`` and ``coil_coupling`` are square, one row a coil (``reception``); None is
     independent noise of equal size and coils that do not see each other. ``snr_exponent`` lets
     the SNR go as ``B^snr_exponent`` above 3 T, where ``noise_crossover_t`` alone gives about ``B``.
+
+    ``receive_band`` (:class:`~spectramr_io.receive_band.ReceiveBand`) colours the noise, ``interference``
+    (:class:`~spectramr_io.interference.Interference`) adds tones and spikes, and ``echo``
+    (:class:`~spectramr_io.echo_error.EchoError`) shifts the echo and turns its phase. None leaves each out.
     """
 
     field_t: float
@@ -83,8 +92,15 @@ class ScannerCondition:
     noise_covariance: Any = None
     coil_coupling: Any = None
     snr_exponent: float | None = None
+    receive_band: ReceiveBand | None = None
+    interference: Interference | None = None
+    echo: EchoError | None = None
 
     def __post_init__(self) -> None:
+        for name, kind in _RECEIVED.items():
+            v = getattr(self, name)
+            if v is not None and not isinstance(v, kind):
+                raise TypeError(f"{name} must be a {kind.__name__} or None, got {v!r}")
         for name in ("noise_covariance", "coil_coupling"):
             object.__setattr__(self, name, coil_matrix(name, getattr(self, name)))
         p = self.snr_exponent
@@ -135,6 +151,7 @@ class Scan:
     digitised: Digitised | None = None
     simulated: bool = True
     reception: dict[str, Any] | None = None
+    gradient_gain: tuple[float, float, float] | None = None
 
 
 def _seed(name: str, v: int | None) -> int | None:
@@ -260,6 +277,7 @@ def object_coils(
     return coupled(scanner, torch.from_numpy(host).to(maps.pd.device))
 
 
+@with_gradient_scale
 @with_reception("kspace")
 @with_fat_pulse("kspace")
 def scan(
@@ -289,18 +307,20 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
-    if scanner.errors is not None:
-        scanner.errors.refuse_line_terms()
-    beyond = [] if scanner.errors is None else scanner.errors.beyond_scan()
-    if beyond == ["slice_profile"] or (not beyond and getattr(maps, "r2_prime", None) is not None):
+    beyond = set() if scanner.errors is None else set(scanner.errors.beyond_scan())
+    closed = beyond <= {"slice_profile", "field_drift"}
+    asked = beyond or getattr(maps, "r2_prime", None) is not None or seq.gradient_gain != (1.0,) * 3
+    if closed and asked:
         if method != "auto":
             raise ValueError(
-                f"scan: with a slice profile or r2_prime method must be 'auto', got {method!r}"
+                "scan: with a slice profile, field_drift, gradient_scale_error or r2_prime method must be "
+                f"'auto', got {method!r}"
             )
         from spectramr_io.scanner_closed_slice import scan_slice
 
         return scan_slice(seq, maps, scanner, noise_seed=noise_seed, threads=threads)
     if scanner.errors is not None:
+        scanner.errors.refuse_line_terms()
         if names := scanner.errors.beyond_scan():
             raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")
         maps = as_played(maps, scanner.errors.fat_suppression)
@@ -394,8 +414,10 @@ class Played:
     merged: float | None = None
     fit_error: float | None = None
     reception: dict[str, Any] | None = None
+    gradient_gain: tuple[float, float, float] | None = None
 
 
+@with_gradient_scale
 @with_reception("signal")
 @with_fat_pulse("signal")
 def play(

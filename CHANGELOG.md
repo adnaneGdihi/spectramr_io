@@ -4,12 +4,40 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+### Changed data
+
+- **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and
+  fetus now have published volumes for their week (`record["womb_ml"]`); the fetus lies head down with a trunk, two arms and two legs, and the belly bulges over the womb. A volume reaches 260 mm.
+  The organs of `details=("fetal_organs",)` no longer cut each other or the skin: they are drawn within 5 percent of `fetal_organs_ml`, where the lungs lacked a fifth.
+- `course(also=[...])`: a lesion at the centre of a growing tumour or of another push was drawn up to 2.5 times too large. It goes round the room that the push opens and keeps its size.
+- `csf_slab.add_fourth_ventricle` paints the whole ventricle at every height it states, -58 to -32 mm. It refused -56 and -54 mm, and lost up to two thirds of its area where the brain stem ends. Slices above
+  about -44 mm keep their bits.
+- `fluorine.count_cells`: `error` holds the noise of the reference tube too. The number of cells keeps its bits.
+
+### Added
+
 - Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
   beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
 - `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
   aneurysm, dissection, coarctation and a narrow or two-leaflet valve, in the maps and in the flow. `pulmonary_embolism`: a clot in the net and the perfusion behind it.
-- Nets of vessels: calibres that taper (`Path(scale=)`), a beat that arrives later along the vessel (`PulseWave`), a flap with tears (`Flap`), and for `with_exchange` the jet
+- Nets of vessels: calibres that taper (`Path(scale=)`), a beat that arrives later along the vessel (`PulseWave`), a flap with tears that cost pressure (`Flap`), and for `with_exchange` the jet
   of a valve (`ValveJet`) and the helix of an arch (`ArchHelix`). A net without them keeps its bits.
+- Scanner effects, all off by default ([docs](docs/scanner-twin.md)): `ScannerCondition(receive_band=, interference=, echo=)` for coloured noise and a shaded readout, tones, mains harmonics
+  and spikes, an echo beside the centre of k-space and a random phase per scan or repeat; `ScannerErrors.gradient_scale_error`; `scanner_session` for the field and the gradient
+  gain from scan to scan. `scan`, `play`, `play_volume` and `scan_volume` serve them.
+- `scan` serves `field_drift`, which it refused.
+- `HalbachMagnet(shim=PassiveShim())` and the preset `SHIMMED_HEAD`, `snr_presets` (`snr0` of four scanners) and `sphere_fields` (B1 and loops of a water sphere, whose rim keeps its signal).
+- `PulseqSeq.scaled` and `sequence_periods(full=True)` in the native module.
+- `phosphorus.BODY_3T`: muscle, liver and heart at 3 T, the highest field at which a body is drawn; the field of the maps chooses. At 7 T nothing changes.
+- `patient_b0`, `patient_b0_spread` and `volume_b0` take `b0=`, the direction of the static field, for an open or upright magnet (`field_direction`). The default keeps its bits.
+- `tissue_ops.opened`: the cells of the room that `displace` opens.
+
+### Fixed
+
+- `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
+- Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.
+
+### Tests
 - Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
   (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
   (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.
