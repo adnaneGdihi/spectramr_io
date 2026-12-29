@@ -219,7 +219,7 @@ def paint_in_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
 
 def cleared_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
     """``layers`` of a thorax without the vessels that ``nets`` stand for, and without blood in a wall of :data:`WALL_MM` around each, that keeps
-    it apart from the chambers of the heart and the vessels beside it."""
+    it apart from the chambers of the heart and the vessels beside it. Nets that ``layers`` have already stay."""
     import torch
 
     layers = _checked(layers)
@@ -236,6 +236,8 @@ def cleared_chest(layers: Any, nets: dict[str, VesselNet]) -> tuple[Any, ...]:
         }  # fmt: skip
         for parts in (around, drawn):
             gone.view(-1)[net_cells(VesselNet(parts, fillet=net.fillet), layers)] = True
+    for net in record.get("vessel_nets", {}).values():
+        gone.view(-1)[net_cells(net, layers)] = False
     return erase(layers, gone & blood)
 
 

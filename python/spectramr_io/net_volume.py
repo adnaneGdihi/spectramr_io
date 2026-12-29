@@ -102,7 +102,9 @@ def paint_nets(
         if not len(cells):
             raise ValueError(f"paint_nets: {name!r} does not meet the layers")
         if bool(taken.view(-1)[cells].any()):
-            raise ValueError(f"paint_nets: {name!r} runs into another vessel")
+            others = {**record.get("vessel_nets", {}), **nets}
+            met = [n for n, o in others.items() if n != name and bool(torch.isin(net_cells(o, layers), cells).any())]
+            raise ValueError(f"paint_nets: {name!r} runs into {' and '.join(map(repr, met)) or 'another vessel'}")
         taken.view(-1)[cells] = mask.view(-1)[cells] = True
     more = {
         "vessel_nets": {**record.get("vessel_nets", {}), **nets},

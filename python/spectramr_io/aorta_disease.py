@@ -127,7 +127,8 @@ def _dissection(kind: str) -> Callable[[VesselNet, float], DiseasedAorta]:
         # The first tear lies where the flap leaves the wall, so that blood enters before the true lumen is narrow.
         tear = _between(severity, 16.0, 22.0)
         tears = ((start + 0.6 * tear, tear), (end - 9.0, 14.0))
-        flap = Flap("aorta", start, end, share, turn_deg=60.0 if kind == "A" else 40.0, tears=tears, **TEARS)
+        angle, turn = (10.0, 50.0) if kind == "A" else (0.0, 40.0)
+        flap = Flap("aorta", start, end, share, angle_deg=angle, turn_deg=turn, tears=tears, **TEARS)
         # A dissected aorta is wider than it was.
         way = path.places_mm
         rise = np.clip(np.minimum(way - start, end - way) / 20.0, 0.0, 1.0)
@@ -250,14 +251,14 @@ def paint_wall(
     )
 
 
-def aorta_flow(layers: Any, sick: DiseasedAorta, vessel: Any, **options: Any) -> Any:
+def aorta_flow(layers: Any, sick: DiseasedAorta, vessel: Any, *, speeds: Any = None, **options: Any) -> Any:
     """The ``vessel_flow`` of ``layers`` painted by :func:`paint_aorta`, with the beat ``vessel`` (``aorta_anatomy.aortic_speeds``) and the streams
-    of the disease."""
+    of the disease. ``speeds`` are those of other vessels, such as ``pulmonary_arteries``."""
     from spectramr_io.vessel_separation import with_exchange
 
     name, _ = _host(_checked(layers))
     options.setdefault("profile", "plug")
-    flow = vessel_flow(layers, speeds={name: vessel}, **options)
+    flow = vessel_flow(layers, speeds={**(speeds or {}), name: vessel}, **options)
     for stream in sick.streams:
         flow = with_exchange(flow, layers, sick.net, stream)
     return flow

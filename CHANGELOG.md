@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed data
 
+- **Every `thorax` changes.** The trunk and the arteries of the lungs, the ascending aorta and the fork of the airways lie a little elsewhere, so that a wall keeps the two circulations apart in every
+  patient and phase. `paint_in_chest` takes `thoracic_aorta` and `pulmonary_arteries` together, where it refused them, and one after the other, where `vessel_flow` failed later. Nets that meet are
+  refused by both names. `aorta_flow` takes the `speeds` of other vessels.
+- `interaction="combined"` refuses by name the diseases on which its rule has no effect: a `lumbar_spine` without both a herniation and a degeneration, which raised `KeyError`, and a brain with fewer than
+  two diseases with lesions, which was drawn as without the rule. A slab of a spine that begins beside the discs is drawn; it raised `StopIteration`.
 - **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and
   fetus now have published volumes for their week (`record["womb_ml"]`); the fetus lies head down with a trunk, two arms and two legs, and the belly bulges over the womb. A volume reaches 260 mm.
   The organs of `details=("fetal_organs",)` no longer cut each other or the skin: they are drawn within 5 percent of `fetal_organs_ml`, where the lungs lacked a fifth.
