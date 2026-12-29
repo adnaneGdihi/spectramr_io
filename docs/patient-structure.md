@@ -70,7 +70,7 @@ arteries move with the wall without a motion of their own. In the trunk of a fet
 
 `details=("true_shape",)` draws a brain, a lumbar spine or a neck whose parts lie where they do in a body, with the sizes that the
 plain one of the same seed has. It is another drawing, so its cells are not those of the plain anatomy. All diseases work on it.
-On a CPU it takes 3 (brain) to 5 (neck) times as long to draw as the plain one.
+On a CPU it takes 1.1 (neck) to 1.4 (brain) times as long to draw as the plain one.
 
 | Anatomy | What it draws | Limits |
 |---|---|---|
