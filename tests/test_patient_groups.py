@@ -27,8 +27,8 @@ SHARED = {"oedema", "renal_cyst", "marrow_oedema", "effusion"}
 COLUMNS = ("t1_ms", "t2_ms", "pd", "adc")
 
 
-def coarse(person, **kw):
-    spec = pt.PatientSpec(person.anatomy, "healthy", 1, details=person.details, **kw)
+def coarse(person):
+    spec = pt.PatientSpec(person.anatomy, "healthy", 1, details=person.details)
     step = min(person.reach_mm, 150) / 7
     return render_volume(
         spec, matrix=96, fov_mm=person.fov_mm, slices=15, slice_mm=step, field_t=3.0, oversample=1
