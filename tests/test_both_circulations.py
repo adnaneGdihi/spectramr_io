@@ -100,14 +100,13 @@ def test_both_flow_at_once_as_each_does_alone(seed, disease, device):
     layers = body(seed=seed, device=device)
     both = nets(layers[0].record, seed, disease)
     speeds = {n: aa.aortic_speeds(net) for n, net in both.items()}
-    beat = {"profile": "plug", "frames": 24}
     painted = aa.paint_in_chest(layers, both)
-    flow = vessel_flow(painted, speeds=speeds, **beat)
+    flow = vessel_flow(painted, speeds=speeds, profile="plug", frames=24)
     assert len(flow.cells.unique()) == len(flow.cells)
     rate, start = [], 0
     for name, net in both.items():
         alone = aa.paint_in_chest(layers, {name: net})
-        own = vessel_flow(alone, speeds={name: speeds[name]}, **beat)
+        own = vessel_flow(alone, speeds={name: speeds[name]}, profile="plug", frames=24)
         part = slice(start, start + len(own.cells))
         start += len(own.cells)
         assert torch.equal(flow.cells[part], own.cells) and torch.equal(flow.unit[:, part], own.unit)
