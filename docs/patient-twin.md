@@ -984,7 +984,7 @@ cells along every axis, or the net is refused. `vessel_anatomy.COARSEST_MM` name
 serve every seed: 0.86 mm for the circle of Willis, 2.65 mm for the aorta, 2.03 mm for the carotid bifurcation; `coarsest_mm(name, jets=)`
 with a stenosis. Also refused: a net
 whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The thoracic aorta, the arteries of the lungs and their diseases are in [patient-chest.md](patient-chest.md);
-what they brought serves every net: `Path(scale=)` tapers a vessel, `VesselNet(pulse=PulseWave(speed, rr_ms))` lets the beat arrive later along it, and `VesselNet(flaps=(Flap(...),))` parts it by a flap. The kidneys
+what they brought serves every net: `Path(scale=)` tapers a vessel, `VesselNet(pulse=PulseWave(speed, rr_ms))` lets the beat arrive later along it, `VesselNet(waves=, reservoir=(part, ...))` lets walls store blood over the beat, and `VesselNet(flaps=(Flap(...),))` parts it by a flap. The kidneys
 follow the breath, the ends of the renal arteries do not.
 
 | Checked | |

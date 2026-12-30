@@ -152,5 +152,6 @@
 7 tests/test_vessel_waves.py
 11 tests/test_volume_flow.py
 6 tests/test_volume_selector.py
+200 tests/test_wall_reservoir.py
 5 tests/test_writers.py
 8 tests/test_writers_npy.py

@@ -56,8 +56,13 @@ of 65 mm in the smallest chest with the widest vessels, more than 0.5 mm. Nets t
   sinotubular junction of 447 adults (doi:10.1186/1532-429X-16-9). That one draw scales the whole aorta, and that the suprarenal calibre holds at the diaphragm, are assumptions. So are the
   calibres of the branches.
 * **Shares**: 16, 7.6 and 8.7 % to the branches of the arch and 67 % down (six people of 28 years, doi:10.1186/1532-429X-15-S1-P239).
-* **Whole aorta**: the organs of the abdomen draw blood all through the beat. The walls hold none back, so the other branches bring it: those of the arch peak 1.54 times as high as in
-  `thoracic_net`, and run backwards at a tenth of that through diastole. Use `thoracic_net` for the arch.
+* **Whole aorta**: every end keeps the beat of its own organ, and the walls of the aorta hold what the ends do not take: `VesselNet(reservoir=("aorta",))`. They take blood up in systole and give all of it
+  back in diastole, alike in every ml of the aorta (one stiffness, Bramwell and Hill), so the divergence of the flow is minus the uptake there and 0 in the branches. For a man of 45 years, 5.6 l/min and 67 beats a
+  minute they hold 33 ml at most, 40 % of the stroke; with the stiffness of the pulse wave this is a pulse pressure of 52 mmHg. `record["nets"][name]["reservoir"]` gives these numbers.
+  The flow in diastole runs forward in the carotid and the brachiocephalic artery; that of the left subclavian artery only reverses briefly as the valve closes, and the aorta below the kidneys runs back a little.
+  The mean speed over the sections of the aorta is within 2 standard deviations of published 4-D flow at 23 of 24 levels (women of 19 to 28 years: descending aorta 28 % low).
+  ASSUMPTIONS: the branches store nothing; the arteries of an arm have the beat of the heart; the carotid artery has that of `VESSELS`, the brachiocephalic one a mixture of both. Not in it: the lumen is not drawn
+  wider, and no wave is reflected. `thoracic_net` has no reservoir and gives all its ends the beat of the heart, so its carotid and brachiocephalic arteries peak higher.
 * **Beat**: a peak at an eighth of the beat, the end of systole at a third, a short reversal. The shape is an assumption. Its peak is 422 ml/s at 5.6 l/min; calibre times speed gives 430 ml/s
   in the men of the same 191 adults. Women had 310 to 340 ml/s: give them `output_l_min` of 4.2 to 4.5.
 * **Pulse wave** (`PulseWave`, with `rr_ms`): the beat arrives later along the aorta, at 5.4, 7.2 or 9.4 m/s by age (doi:10.1002/jmri.28045). The mean flow is conserved; at one moment two
