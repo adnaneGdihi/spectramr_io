@@ -267,9 +267,9 @@ painted = paint_in_chest(chest, {"thoracic_aorta": net})
 A net ends with these layers. For the whole aorta, `trunk_layers` adds the abdomen down to 110 mm below its reference slice: `whole_aorta_net` then goes through the diaphragm, with the arteries of the organs. The pelvis keeps
 the still iliac vessels that it draws. Coronal and sagittal slices take no net.
 
-An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.73 s for a coronal and 1.23 s
-for a sagittal slice of 480 x 240, 0.09 s for an axial one of 240 x 240 under the diaphragm and 0.04 s elsewhere; before the trunk was joined 0.65, 1.09 and 0.03 s. More slices share the scenes, and
-further calls for the same body, field and phase skip the 0.06 s of measuring the joints. On a P100 these are 0.57, 1.14 and 0.01 s, before 0.48 and 0.95 s and 0.01 s.
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.68 s for a coronal and 1.10 s
+for a sagittal slice of 480 x 240, 0.05 s for an axial one of 240 x 240 under the diaphragm and 0.04 s elsewhere; before the trunk was joined 0.61, 1.05 and 0.03 s. More slices share the scenes, and
+further calls for the same body, field and phase skip the 0.06 s of measuring the joints. On a P100 these are 0.53, 1.10 and 0.01 s, before 0.46, 0.92 and 0.01 s.
 
 Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex, nor does a `female_pelvis` change the chest. Muscles step at a joint by the few mm of the table, and so do the
 vertebrae at the pelvis. With a `heart` for the thorax nothing is joined: ribs, lungs, stomach, spleen and bowel step. The upper limbs are missing.

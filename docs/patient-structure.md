@@ -51,7 +51,7 @@ leaves out; `list_details()` lists them. The draws of everything else stay as th
 | `patellar_cartilage` | knee | cartilage on the back of the patella |
 | `pancreas` | abdomen | the pancreas, in the place of fat only; it [follows the breath](patient-twin.md#anatomies) |
 | `true_shape` | abdomen, prostate | every organ [as a volume](patient-twin.md#an-abdomen-and-a-pelvis-of-true-shape-true_shape) that begins, ends and joins the next, with ribs, pelvis, ducts and vessels |
-| `joined` | abdomen, thorax, prostate, female_pelvis | the anatomy as a part of [one body](patient-twin.md#one-body-connected_body), which turns it on; drawn alone, a thorax then holds a mark of one tissue under its diaphragm |
+| `joined` | abdomen, thorax, prostate, female_pelvis | the anatomy, in the abdomen and the prostate with its `true_shape`, as a part of [one body](patient-twin.md#one-body-connected_body), which turns it on; drawn alone, a thorax then holds a mark of one tissue under its diaphragm |
 | `atria` | heart | both atria above the ventricles, with the roots of the aorta and the pulmonary trunk. They empty while the ventricles fill, between the mean volumes of 10.1186/s12968-020-00683-3 (left 68 and 24 ml) |
 | `valves` | heart | the four valves as thin discs in one plane, closed at every phase |
 | `coronary_arteries` | heart | left main, anterior descending, circumflex and right coronary artery in the grooves of the heart, with the lumens of 10.1161/01.cir.86.1.232 (3.7 to 1.9 mm along the anterior descending). Pixels of at most 1 mm |
