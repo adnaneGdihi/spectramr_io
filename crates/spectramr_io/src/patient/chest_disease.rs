@@ -7,7 +7,7 @@ use super::draw::{Rec, floats, put};
 use super::rows::Pathology;
 use super::shape::{Con, Prim, mask};
 use super::states::{HEALTHY, N_BEFORE_CHEST, State};
-use super::thorax::{FLOOR, Thorax, lung};
+use super::thorax::{Thorax, floor, lung};
 use super::tissue::*;
 use super::{Anat, Ctx};
 use crate::core::error::{Error, Result};
@@ -251,7 +251,7 @@ fn pericardial(ctx: &mut Ctx) -> Result<()> {
         q: h.turn,
         within: true,
     };
-    let cons = vec![t.wall.cage(-1.5), sac, super::chest_wall::above(FLOOR)];
+    let cons = vec![t.wall.cage(-1.5), sac, floor(&t.wall)];
     paint(ctx, PERICARDIAL, &[FAT, LUNG], cons);
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "sac_axes_mm", floats(&a));

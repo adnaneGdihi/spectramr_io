@@ -66,11 +66,11 @@ crates/spectramr_io/src/patient/cardiomyopathy.rs,60,cpu,impl,R-TWIN-003,Wall an
 crates/spectramr_io/src/patient/cartilage.rs,98,cpu,impl,R-TWIN-003,Focal cartilage damage
 crates/spectramr_io/src/patient/chest_disease.rs,264,cpu,impl,R-TWIN-003,Diseases of the lungs and the pericardium in the thorax
 crates/spectramr_io/src/patient/chest_heart.rs,189,cpu,impl,R-TWIN-003,The oblique heart of four chambers of the thorax and its beat
-crates/spectramr_io/src/patient/chest_vessels.rs,295,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
-crates/spectramr_io/src/patient/chest_wall.rs,235,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
+crates/spectramr_io/src/patient/chest_vessels.rs,297,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
+crates/spectramr_io/src/patient/chest_wall.rs,247,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
 crates/spectramr_io/src/patient/cleft.rs,63,cpu,impl,R-TWIN-003,The sulci of a brain as one constraint
 crates/spectramr_io/src/patient/cleft_tests.rs,72,cpu,test-support,R-TWIN-003,Width of the sulci and the waves of the kernel
-crates/spectramr_io/src/patient/detail.rs,109,cpu,impl,R-TWIN-003,Registry of structures drawn on request
+crates/spectramr_io/src/patient/detail.rs,128,cpu,impl,R-TWIN-003,Registry of structures drawn on request
 crates/spectramr_io/src/patient/detail_tests.rs,114,cpu,test-support,R-TWIN-003,Tests of details and diseases of shape
 crates/spectramr_io/src/patient/draw.rs,132,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
 crates/spectramr_io/src/patient/extra_axial.rs,170,cpu,impl,R-TWIN-003,Meningioma and subdural haematoma
@@ -90,7 +90,7 @@ crates/spectramr_io/src/patient/late.rs,222,cpu,impl,R-TWIN-003,Tissues and lesi
 crates/spectramr_io/src/patient/late_rows.rs,102,cpu,impl,R-TWIN-003,The rows of the later pathologies and of the hip
 crates/spectramr_io/src/patient/ligament.rs,175,cpu,impl,R-TWIN-003,"Ligaments, patellar cartilage and tears of the knee"
 crates/spectramr_io/src/patient/lumbar.rs,312,cpu,impl,R-TWIN-003,The analytic lumbar spine
-crates/spectramr_io/src/patient/mod.rs,379,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/mod.rs,387,cpu,owner,R-TWIN-003,Virtual patient
 crates/spectramr_io/src/patient/ms.rs,212,cpu,impl,R-TWIN-003,Multiple sclerosis
 crates/spectramr_io/src/patient/neck.rs,184,cpu,impl,R-TWIN-003,The analytic neck and its vessels
 crates/spectramr_io/src/patient/neck_disease.rs,144,cpu,impl,R-TWIN-003,"Thyroid nodule, lymph nodes and cord lesion"
@@ -98,13 +98,13 @@ crates/spectramr_io/src/patient/organs.rs,143,cpu,impl,R-TWIN-003,"Tissues and l
 crates/spectramr_io/src/patient/pancreas.rs,37,cpu,impl,R-TWIN-003,The pancreas of an abdomen
 crates/spectramr_io/src/patient/parts.rs,37,cpu,impl,R-TWIN-003,Tissues of the parts of a heart and of a fetus
 crates/spectramr_io/src/patient/pelvis.rs,166,cpu,impl,R-TWIN-003,Pelvis and soft tissue around the hips
-crates/spectramr_io/src/patient/prostate.rs,125,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
+crates/spectramr_io/src/patient/prostate.rs,133,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
 crates/spectramr_io/src/patient/reach.rs,160,cpu,impl,R-TWIN-003,The rows of a scene that can paint a slice or a line of it
 crates/spectramr_io/src/patient/reach_tests.rs,165,cpu,test-support,R-TWIN-003,A scene drawn line by line against the whole
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
 crates/spectramr_io/src/patient/render.rs,112,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
 crates/spectramr_io/src/patient/right.rs,178,cpu,impl,R-TWIN-003,Right ventricle that ejects what the left one does
-crates/spectramr_io/src/patient/rows.rs,324,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
+crates/spectramr_io/src/patient/rows.rs,456,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
 crates/spectramr_io/src/patient/shape.rs,434,cpu,impl,R-TWIN-003,The scene a patient is drawn from
 crates/spectramr_io/src/patient/shoulder.rs,214,cpu,impl,R-TWIN-003,The analytic shoulder and cuff tear
 crates/spectramr_io/src/patient/sizes.rs,129,cpu,impl,R-TWIN-003,Factors on the size of a head and its brain and ventricles
@@ -114,24 +114,24 @@ crates/spectramr_io/src/patient/stroke.rs,152,cpu,impl,R-TWIN-003,Ischaemic stro
 crates/spectramr_io/src/patient/structure.rs,47,cpu,impl,R-TWIN-003,Values of ligaments and tears
 crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit tests
 crates/spectramr_io/src/patient/tissue.rs,304,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
-crates/spectramr_io/src/patient/torso/abdomen.rs,182,cpu,impl,R-TWIN-003,"The abdomen of true shape, organ by organ"
+crates/spectramr_io/src/patient/torso/abdomen.rs,237,cpu,impl,R-TWIN-003,"The abdomen of true shape, organ by organ"
 crates/spectramr_io/src/patient/torso/change.rs,92,cpu,impl,R-TWIN-003,"What a disease changes in the size of an organ, and pairs that are refused"
-crates/spectramr_io/src/patient/torso/female.rs,162,cpu,impl,R-TWIN-003,The female pelvis
-crates/spectramr_io/src/patient/torso/gut.rs,134,cpu,impl,R-TWIN-003,"Stomach, duodenum, small bowel and colon"
+crates/spectramr_io/src/patient/torso/female.rs,167,cpu,impl,R-TWIN-003,The female pelvis
+crates/spectramr_io/src/patient/torso/gut.rs,177,cpu,impl,R-TWIN-003,"Stomach, duodenum, small bowel and colon"
 crates/spectramr_io/src/patient/torso/hepatic.rs,260,cpu,impl,R-TWIN-003,"Diseases of the liver, bile, pancreas and spleen"
 crates/spectramr_io/src/patient/torso/kidney.rs,123,cpu,impl,R-TWIN-003,"Kidneys, ureters and adrenals"
 crates/spectramr_io/src/patient/torso/limbs.rs,62,cpu,impl,R-TWIN-003,"Hips, thighs and their muscles"
-crates/spectramr_io/src/patient/torso/liver.rs,122,cpu,impl,R-TWIN-003,"Liver, its veins, gallbladder and duct"
-crates/spectramr_io/src/patient/torso/male.rs,194,cpu,impl,R-TWIN-003,The male pelvis and benign hyperplasia
-crates/spectramr_io/src/patient/torso/mod.rs,193,cpu,impl,R-TWIN-003,Shared helpers of the trunk of true shape
+crates/spectramr_io/src/patient/torso/liver.rs,138,cpu,impl,R-TWIN-003,"Liver, its veins, gallbladder and duct"
+crates/spectramr_io/src/patient/torso/male.rs,199,cpu,impl,R-TWIN-003,The male pelvis and benign hyperplasia
+crates/spectramr_io/src/patient/torso/mod.rs,199,cpu,impl,R-TWIN-003,Shared helpers of the trunk of true shape
 crates/spectramr_io/src/patient/torso/pancreas.rs,56,cpu,impl,R-TWIN-003,Pancreas and its duct
-crates/spectramr_io/src/patient/torso/pelvis.rs,257,cpu,impl,R-TWIN-003,"Bones, muscles and bladder that both pelves share"
+crates/spectramr_io/src/patient/torso/pelvis.rs,300,cpu,impl,R-TWIN-003,"Bones, muscles and bladder that both pelves share"
 crates/spectramr_io/src/patient/torso/renal.rs,190,cpu,impl,R-TWIN-003,Diseases of the kidney
-crates/spectramr_io/src/patient/torso/spine.rs,87,cpu,impl,R-TWIN-003,"Vertebrae, discs and processes"
+crates/spectramr_io/src/patient/torso/spine.rs,94,cpu,impl,R-TWIN-003,"Vertebrae, discs and processes"
 crates/spectramr_io/src/patient/torso/tissues.rs,247,cpu,impl,R-TWIN-003,Tissues and lesion states of the trunk of true shape
 crates/spectramr_io/src/patient/torso/uterine.rs,138,cpu,impl,R-TWIN-003,Diseases of the uterus and the ovaries
-crates/spectramr_io/src/patient/torso/wall.rs,174,cpu,impl,R-TWIN-003,"Outline, ribs and muscles of the abdominal wall"
-crates/spectramr_io/src/patient/thorax.rs,147,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
+crates/spectramr_io/src/patient/torso/wall.rs,204,cpu,impl,R-TWIN-003,"Outline, ribs and muscles of the abdominal wall"
+crates/spectramr_io/src/patient/thorax.rs,169,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
 crates/spectramr_io/src/patient/true_arch.rs,68,cpu,impl,R-TWIN-003,"Arches, nerves and ligaments of the true lumbar spine"
 crates/spectramr_io/src/patient/true_base.rs,187,cpu,impl,R-TWIN-003,"Cerebellum, brain stem, ventricles and eyes of the true brain"
 crates/spectramr_io/src/patient/true_brain.rs,259,cpu,impl,R-TWIN-003,The brain with its parts in place
@@ -164,7 +164,7 @@ crates/spectramr_io/src/pulseq/walk.rs,73,cpu,impl,R-TWIN-009,The running integr
 crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient waveform of one event as piecewise-linear pieces, in seconds from its block start"
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
 crates/spectramr_io/src/py/parcels.rs,97,cpu,glue,R-TWIN-007,Bindings of the parcels kernel
-crates/spectramr_io/src/py/patient.rs,260,cpu,glue,R-TWIN-003,Python bindings of patient
+crates/spectramr_io/src/py/patient.rs,267,cpu,glue,R-TWIN-003,Python bindings of patient
 crates/spectramr_io/src/py/patient_cuda.rs,187,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
@@ -186,8 +186,8 @@ python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving b
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,120,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
-python/spectramr_io/body_chest.py,74,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
-python/spectramr_io/body_joints.py,239,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
+python/spectramr_io/body_chest.py,84,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
+python/spectramr_io/body_joints.py,283,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
 python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
@@ -202,7 +202,7 @@ python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges 
 python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
-python/spectramr_io/connected_body.py,288,py,impl,R-TWIN-003,One body from several anatomies in one frame
+python/spectramr_io/connected_body.py,325,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/course_together.py,155,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat

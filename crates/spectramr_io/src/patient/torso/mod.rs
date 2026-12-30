@@ -1,5 +1,5 @@
 //! The abdomen and the pelvis as volumes: organs that begin, end and turn along z, drawn when a spec asks for the
-//! detail `true_shape` or a disease lies in one of them. Axes are those of `super::body`: x to the patient's left,
+//! detail `true_shape` or `joined`, or a disease lies in one of them. Axes are those of `super::body`: x to the patient's left,
 //! y to the back, z to the head. Lengths and places are assumptions, judged by the volumes they give.
 
 pub mod abdomen;
@@ -31,6 +31,12 @@ use super::shape::{Con, Prim, Scene, mask};
 use super::tissue::{BONE, MARROW};
 
 type P = [f64; 3];
+
+/// Where the parts of one body meet, mm: how far a prostate lies below the reference slice of an abdomen, how far a uterus
+/// lies above that prostate, and the height above the abdomen from which a thorax goes on. `connected_body` takes them.
+pub fn body_heights() -> (f64, f64, f64) {
+    (pelvis::BELOW, female::UP, wall::JOINT)
+}
 
 /// The blocks of a patient's draws that shape an abdomen and a pelvis.
 const ABDOMEN_DRAWS: u64 = super::detail::DRAWS + 16;

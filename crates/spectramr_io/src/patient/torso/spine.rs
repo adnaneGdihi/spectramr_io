@@ -1,7 +1,7 @@
 //! A lumbar spine with the lowest thoracic vertebrae: bodies, discs, arches and processes, the canal and the muscles
 //! along it.
 
-use super::{above, below, rod};
+use super::{P, above, below, rod};
 use crate::patient::body::*;
 use crate::patient::organs::{ANNULUS, NUCLEUS, VERTEBRAL};
 use crate::patient::shape::{Con, Scene, mask};
@@ -69,16 +69,23 @@ pub fn draw(scene: &mut Scene, size: f64, y: f64) {
     scene.paint(crate::patient::organs::CORD_WHITE, mask(&[CSF]), cord);
 }
 
+/// How far behind the middle of a body whose size is 1 the middle of its vertebrae lies.
+pub const DEPTH: f64 = 46.0;
+/// Where the psoas of that body is widest, in the frame of its abdomen.
+pub const PSOAS: P = [50.0, 32.0, -115.0];
+
 /// Psoas and quadratus lumborum: the first widens downwards and goes to the front.
-pub fn flanks(scene: &mut Scene, size: f64, y: f64) {
+/// A `joined` abdomen leaves the rest of the psoas to its pelvis.
+pub fn flanks(scene: &mut Scene, size: f64, y: f64, joined: bool) {
     let free = mask(&[FAT]);
     for side in [-1.0, 1.0] {
         let x = |v: f64| side * v * size;
-        let low = [x(50.0), y - 14.0, -115.0];
-        for (from, to, radii) in [
+        let low = [x(PSOAS[0]), y + (PSOAS[1] - DEPTH), PSOAS[2]];
+        let runs = [
             ([x(28.0), y + 4.0, 22.0], low, [7.0, 22.0]),
             (low, [x(66.0), y - 34.0, -190.0], [22.0, 23.0]),
-        ] {
+        ];
+        for &(from, to, radii) in &runs[..if joined { 1 } else { 2 }] {
             scene.paint(MUSCLE, free, vec![rod(from, to, radii)]);
         }
         let square = column(x(64.0), y + 15.0, 24.0 * size, 8.0);

@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - **Every connected body changes** (`connected_body`). Its chest is the `thorax`: two lungs over domed diaphragms, ribs, airways, great vessels. Abdomen, pelvis and neck have their `true_shape`, so that the liver goes on
   under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped; neck and head lie 45 mm further back. All anatomies breathe
   equally deep. `PatientSpec("heart", ...)` in `parts` puts the old chest back, for infarcts and the work of the heart.
+- **Every connected body changes around its two lower joints.** Ribs, lungs, stomach, spleen and bowel go on from the chest into the abdomen, where they stepped by 8 to 69 mm, and bowel, hip bones,
+  psoas and iliac vessels from the abdomen into the pelvis (17 to 29 mm before, now 2 to 5). The thorax fills 38 to 340 mm (62 before) and its layers in `chest_layers` begin there. With a `heart` for the thorax nothing changes.
 - **Every `thorax` changes behind and below.** The back is straight: near both ends the skin cut the spine. The inferior vena cava runs through the liver and beside the aorta, as in the
   `abdomen`; it ended at the dome.
 - **Every `thorax` changes.** The trunk and the arteries of the lungs, the ascending aorta and the fork of the airways lie a little elsewhere, so that a wall keeps the two circulations apart in every
@@ -39,6 +41,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- A connected body of a woman: `Body(seed, parts=(PatientSpec("female_pelvis", ...),))`, with every disease of that pelvis. `female_pelvis` now reaches 160 mm, 120 before.
+- `body_chest.trunk_layers`: chest and abdomen as layers of one stack, so that `whole_aorta_net` goes through the diaphragm with its flow.
+- `details=("joined",)` for `abdomen`, `thorax`, `prostate` and `female_pelvis`: an anatomy as a part of one body, which `connected_body` turns on.
 - `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
 - CUDA draws scenes with grids of their own in one launch (`patient.cu`), with rows that several of them share uploaded once.
 - The record of a `tumour` and of a `haemorrhage` holds `midline_shift_mm`, as those of the other masses of a brain do.

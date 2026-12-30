@@ -33,7 +33,7 @@ def stack(seed=1, body=None, **kw):
 def test_both_circulations_lie_in_the_chest_of_a_body(seed, phase):
     layers = chest_layers(stack(seed, phase=phase))
     record = layers[0].record
-    assert record["anatomy"] == "thorax" and len(layers) == 92
+    assert record["anatomy"] == "thorax" and len(layers) == 100
     blood = torch.stack([m.labels == m.label_names.index("blood") for m in layers]).flatten()
     nets = {
         "thoracic_aorta": aa.thoracic_net(record),

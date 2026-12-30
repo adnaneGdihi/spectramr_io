@@ -112,7 +112,7 @@ and that of muscle, an assumption, for the rest.
 ### An abdomen and a pelvis of true shape (`true_shape`)
 
 `PatientSpec("abdomen", "healthy", 3, details=("true_shape",))` and the same for `prostate` draw organs that begin, end, bend and join
-along z, for 150 mm on both sides of the reference slice. `female_pelvis` is drawn so without a detail, 120 mm up and down, and every disease below that needs such an organ
+along z, for 150 mm on both sides of the reference slice. `female_pelvis` is drawn so without a detail, up to 160 mm, and every disease below that needs such an organ
 turns the detail on by itself. Without it an abdomen and a prostate keep their bits.
 
 | Part | What is drawn |
@@ -215,20 +215,38 @@ patient's left, y to the back, z to the head, with its origin on the midline in 
 
 | Anatomy | Reference slice at z | Fills z |
 |---|---|---|
-| prostate (pelvis), `true_shape` | -220 | -300 to -110 |
-| abdomen, `true_shape` | 0 | -110 to 62 |
-| [thorax](patient-chest.md) | 190 | 62 to 340 |
+| prostate (pelvis), `true_shape`, `joined` | -220 | -300 to -110 |
+| `female_pelvis` in its place, `joined` | -156 | -300 to -110 |
+| abdomen, `true_shape`, `joined` | 0 | -110 to 38, and above that what lies under the diaphragm |
+| [thorax](patient-chest.md), `joined` | 190 | 38 to 340 |
 | neck, `true_shape`, 45 mm further back | 380 | 340 to 460 |
 | brain, with skull base and face, 45 mm further back | 560 | 460 to 635 |
 
 Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age; all diseases of a `thorax` go in. All tissues share the deviations of the seed.
-A slice at the reference height of the abdomen, the thorax or the prostate is that anatomy bit by bit.
+The body is that of a man; a `female_pelvis` in `parts` makes it that of a woman, `Body(3, parts=(pt.PatientSpec("female_pelvis", "fibroid", 3),))`. Both pelves together are refused.
+
+**One trunk** (`details=("joined",)`, which the body turns on by itself). The thorax draws all ribs, the lungs and the diaphragm down to 38 mm, below its last rib. It fills the room under the diaphragm with
+a mark, and `render_body` puts there what the abdomen draws at that height: liver, stomach, spleen, kidneys and their diseases, moved with the chest. The abdomen has then no ribs or lungs of its own.
+At the pelvis the abdomen draws the wings of the ilia, the psoas and the iliac vessels of the pelvis below it, and the pelvis draws the lower loops of the bowel of the abdomen.
 
 **Joints** (`body_joints`). Both sides are drawn at the height of a joint and measured: the skin, and from front to back the windpipe, the aorta and the spinal canal. Within 60 mm (40 at the
-neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines
-between places 10 mm apart. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. Over 12 seeds, in expiration and inspiration,
-steps are at most 8 mm for the aorta, 4 mm for the vena cava, 3 mm for the canal at the diaphragm and 5 mm for windpipe and canal at the neck. The skin differs in 0.4 to 1.6 % of the area. The liver of
-both sides overlaps by a Dice of 0.74 to 0.80 in expiration and 0.63 to 0.74 in inspiration. No kidney is cut.
+neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines between places 10 mm apart. Under the diaphragm the
+chest alone is stretched, over 100 mm. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. The mean distance
+between the outlines on both sides of a joint, over 6 seeds in expiration and inspiration, and that when each anatomy drew its own organs:
+
+| | Under the diaphragm | At the pelvis |
+|---|---|---|
+| ribs; hip bones | end above it (11 mm) | 1.5 mm (29) |
+| lungs | end above it (69 mm) | |
+| liver | 1.1 mm (14) | |
+| spleen | 0.6 mm (8) | |
+| stomach | below 0.1 mm (23) | |
+| bowel with what it holds | below 0.1 mm (24) | 3.9 mm (17) |
+| vessels | 0.6 mm | 4.9 mm (21) |
+| muscle | 4.0 mm | 3.5 mm (8) |
+| skin | 0.4 mm | 0.3 mm |
+
+The liver of a body has 2150 ml on average, more than published means: it fills the whole dome of the chest, which is wider than that of the abdomen alone.
 
 **Breath and beat.** Each anatomy draws a depth of breath of its own; a body breathes as deep as the least of them, so that diaphragm and liver move together. The heartbeat moves the chest.
 
@@ -246,14 +264,15 @@ net = thoracic_net(chest[0].record, seed=3)
 painted = paint_in_chest(chest, {"thoracic_aorta": net})
 ```
 
-A net ends with these layers: also `whole_aorta_net` is painted down to the diaphragm only, and the abdomen keeps the still vessels that it draws. Coronal and sagittal slices take no net.
+A net ends with these layers. For the whole aorta, `trunk_layers` adds the abdomen down to 110 mm below its reference slice: `whole_aorta_net` then goes through the diaphragm, with the arteries of the organs. The pelvis keeps
+the still iliac vessels that it draws. Coronal and sagittal slices take no net.
 
-An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.66 s for a coronal and 1.07 s
-for a sagittal slice of 480 x 240, 0.09 s for an axial one of 240 x 240; with the plain anatomies before, 0.43, 0.44 and 0.03 s. More slices share the scenes, and further calls for the same body, field and phase
-skip the 0.06 s of measuring the joints. On a P100 these are 0.60, 1.14 and 0.08 s, before 0.46, 0.46 and 0.03 s.
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.68 s for a coronal and 1.10 s
+for a sagittal slice of 480 x 240, 0.05 s for an axial one of 240 x 240 under the diaphragm and 0.04 s elsewhere; before the trunk was joined 0.61, 1.05 and 0.03 s. More slices share the scenes, and
+further calls for the same body, field and phase skip the 0.06 s of measuring the joints. On a P100 these are 0.53, 1.10 and 0.01 s, before 0.46, 0.92 and 0.01 s.
 
-Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex; the pelvis is that of a man. What is not named above is not joined: ribs, muscles, bowel, stomach, spleen
-and lungs step at a joint, what the stomach holds changes there, and a disease of the lungs ends at 62 mm, where the abdomen draws the last of the healthy lung behind the diaphragm. The upper limbs are missing.
+Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex, nor does a `female_pelvis` change the chest. Muscles step at a joint by the few mm of the table, and so do the
+vertebrae at the pelvis. With a `heart` for the thorax nothing is joined: ribs, lungs, stomach, spleen and bowel step. The upper limbs are missing.
 A fatty liver (two pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
 
 ## Pathologies
@@ -1726,7 +1745,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 120 mm (female pelvis), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee

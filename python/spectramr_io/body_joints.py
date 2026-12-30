@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import dispatch
 from spectramr_io.patient_twin import launch
 
 __all__ = ["BAND_MM", "MARKS", "Joint", "Outline", "Warp", "joint", "measure", "sampled"]
@@ -31,6 +32,8 @@ MARKS = {
 _FEW, _APART = 5, 4.0
 #: The height of a band in mm; one that holds less than this share of the width of the body takes the stretch of the widest.
 BAND_MM, _NARROW = 10.0, 0.3
+#: The distance of two places of :meth:`Joint.carried`, mm.
+_FINE_MM = 10.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -87,7 +90,7 @@ class Warp:
         """The place before ``y`` of the body, -1 in front of them all."""
         return np.searchsorted(self.body, y, side="right") - 1
 
-    def across(self, y: float) -> np.ndarray:
+    def across(self, y: Any) -> np.ndarray:
         """The scale and the shift of x at ``y`` of the body."""
         return np.array([np.interp(y, self.body, v) for v in (self.x_scale, self.x_shift)])
 
@@ -117,6 +120,8 @@ class Joint:
     bands: np.ndarray
     own: tuple[np.ndarray, np.ndarray]
     x: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
+    #: The part of the shared outline that the lower anatomy gives.
+    below: float = 0.5
 
     def warp(self, side: int, z: float) -> Warp | None:
         """The stretch of the lower (0) or the upper (1) anatomy at the height ``z``, None where there is none; beyond the joint it is that of the joint."""
@@ -124,6 +129,8 @@ class Joint:
         near = 1.0 - max(away, 0.0) / self.taper
         if near <= 0:
             return None
+        if side == 0 and self.below == 1.0:
+            return None  # the shared outline is its own
         w = near * near * (3 - 2 * near)  # smooth at both ends
         scale, shift = self.x[side]
         return Warp(
@@ -132,6 +139,19 @@ class Joint:
             1.0 + w * (scale - 1.0),
             w * shift,
         )
+
+    def carried(self, z: float) -> Warp:
+        """The stretch at the height ``z`` above the joint of what the lower anatomy has there, if it goes with the upper one: a place that the upper
+        one puts at ``z`` where it has another at the joint."""
+        here, joint = self.warp(1, z), self.warp(1, self.z)
+        assert joint is not None
+        long = self.bands[-1] - self.bands[0]
+        body = np.linspace(self.bands[0], self.bands[-1], round(long / _FINE_MM) + 1)
+        there = body if here is None else np.interp(body, here.body, here.own)
+        own = np.interp(there, joint.own, joint.body)
+        scale, shift = (1.0, 0.0) if here is None else here.across(body)
+        by, on = joint.across(own)
+        return Warp(body, own, scale / by, (shift - on) / by)
 
     def record(self) -> dict[str, Any]:
         return {"z_mm": self.z, "taper_mm": self.taper, "meet": ["skin", *self.names]}
@@ -186,7 +206,8 @@ def joint(
         for o, e, d in zip(both, own, back, strict=True)
     ]
     low, high = (mixed(*(e[i] for e in ends)) for i in (0, 1))
-    low, high = -_bridged(bands, -low), _bridged(bands, high)
+    if below != 1.0:
+        low, high = -_bridged(bands, -low), _bridged(bands, high)
     x = []
     for a, b in ends:
         scale = (b - a) / (high - low)
@@ -195,7 +216,7 @@ def joint(
         near = np.abs(np.flatnonzero(wide)[None] - np.arange(len(low))[:, None]).argmin(1)
         near = np.flatnonzero(wide)[near]
         x.append((scale[near], shift[near]))
-    return Joint(z, taper, tuple(names), bands, own, (x[0], x[1]))
+    return Joint(z, taper, tuple(names), bands, own, (x[0], x[1]), below)
 
 
 def sampled(
@@ -237,3 +258,26 @@ def sampled(
         lines = lines + torch.arange(height, device=dev)
         maps[which, lines], labels[which, lines] = m.movedim(1, 2), a
     return maps.movedim(2, 1), labels
+
+
+def put_in(maps: Any, labels: Any, on: list[int], mark: int, scenes: list[dict], warps: Sequence[Warp], line: tuple) -> None:
+    """Replaces the cells marked ``mark`` of the slices ``on`` by what ``scenes`` have there. On the CPU only the box that holds the marks is
+    drawn; on CUDA all of ``line`` is, as finding the box would wait for the device."""
+    import torch
+
+    (cells, (dy, dx), (oy, ox)), dev = line, labels.device
+    r0, c0, (r1, c1) = 0, 0, cells
+    if dispatch.by_backend(labels, {"cpu": True, "cuda": False}):
+        marked = (labels[on] == mark).numpy()
+        some = np.flatnonzero(marked.any((1, 2))).tolist()
+        if not some:
+            return
+        on, scenes, warps = [on[i] for i in some], [scenes[i] for i in some], [warps[i] for i in some]
+        rows, cols = (np.flatnonzero(marked.any(a)) for a in ((0, 2), (0, 1)))
+        r0, r1, c0, c1 = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+    box = ((r1 - r0, c1 - c0), (dy, dx), (oy + r0 * dy, ox + c0 * dx))
+    under, own = sampled(scenes, warps, [0.0] * len(on), box, dev)
+    k = torch.tensor(on, device=dev)
+    here = labels[k, r0:r1, c0:c1] == mark
+    maps[k, :, r0:r1, c0:c1] = torch.where(here[:, None], under, maps[k, :, r0:r1, c0:c1])
+    labels[k, r0:r1, c0:c1] = torch.where(here, own, labels[k, r0:r1, c0:c1])

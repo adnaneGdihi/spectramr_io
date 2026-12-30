@@ -278,8 +278,10 @@ pub(super) fn draw(
     for rod in rods(aorta, 3.0) {
         scene.paint(FAT, beside, vec![rod]);
     }
+    // Of a joined chest it goes on through the place of the abdomen.
+    let belly = if wall.joined { mask(&[LIVER]) } else { 0 };
     for rod in rods(aorta, 0.0) {
-        scene.paint(BLOOD, soft | mask(&[MYOCARDIUM]), vec![rod]);
+        scene.paint(BLOOD, soft | belly | mask(&[MYOCARDIUM]), vec![rod]);
     }
     keep("aorta", aorta);
     for (name, course) in BRANCHES {

@@ -74,14 +74,15 @@ def test_windpipe_and_cord_go_on_into_the_neck(breath):
 
 
 @pytest.mark.parametrize("breath", BREATHS)
-def test_the_liver_goes_on_under_the_dome_and_no_kidney_is_cut(breath):
+def test_the_liver_and_the_kidneys_go_on_under_the_dome(breath):
     for seed in SEEDS:
         (a, b), names = sides(seed, DIAPHRAGM, breath)
         p, q = (v == names.index("liver") for v in (a, b))
-        assert 2 * (p & q).sum() > 0.55 * (p.sum() + q.sum()), seed
-        assert not np.isin(a, [names.index(n) for n in ("renal_cortex", "renal_medulla")]).any(), (
-            seed
+        assert 2 * (p & q).sum() > 0.9 * (p.sum() + q.sum()), seed
+        p, q = (
+            np.isin(v, [names.index(n) for n in ("renal_cortex", "renal_medulla")]) for v in (a, b)
         )
+        assert 2 * (p & q).sum() >= 0.8 * (p.sum() + q.sum()), seed
 
 
 def test_every_station_breathes_as_deep_as_the_others():

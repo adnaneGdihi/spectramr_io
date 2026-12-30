@@ -28,11 +28,12 @@ pub fn build(
     dr: &mut Draws,
     scene: &mut Scene,
     record: &mut Record,
+    z: f64,
     phase: Phase,
     (spec, before): (&Spec, Before),
 ) -> Abdomen {
     if detail::has(spec, detail::TRUE_SHAPE) {
-        return solid_abdomen::build(dr, scene, record, phase, spec, &before.change);
+        return solid_abdomen::build(dr, scene, record, z, phase, spec, &before.change);
     }
     let size = dr.range(0.94, 1.06);
     let fat = dr.range(12.0, 26.0);

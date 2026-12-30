@@ -16,7 +16,7 @@ venae cavae, liver, stomach and spleen under the diaphragm.
 * The heartbeat empties the ventricles as that of the anatomy `heart` does, with a wall that keeps its volume, while the atria fill; the plane of the valves moves 12 mm to the apex.
 * The volumes of the atria are those of the `heart`. All other shapes, sizes and courses are assumptions.
 * Not drawn: arms, breasts, thymus, lymph nodes, fissures of the lungs, coronary and bronchial arteries. The leaflets do not open.
-* It is the chest of a [connected body](patient-twin.md#one-body-connected_body), which takes these nets too (`body_chest.chest_layers`).
+* It is the chest of a [connected body](patient-twin.md#one-body-connected_body), which takes these nets too (`body_chest.chest_layers`, and `trunk_layers` for the whole aorta).
 
 | Pathology | Features | `severity` sets |
 |---|---|---|

@@ -3,7 +3,8 @@
 The body has one frame in mm: x to the patient's left, y to the back, z to the head, and its origin on the midline in the reference slice of the
 abdomen, about the first lumbar vertebra. :data:`STATIONS` says at which z the reference slice of each anatomy lies and which part of
 the body it fills. Near a joint each side is stretched in plane until skin, spinal canal, aorta and windpipe meet (``body_joints``); the rest meets
-there as it is drawn. All heights are ASSUMPTIONS for an adult of about 1.75 m. ``docs/patient-twin.md`` lists the limits.
+there as it is drawn. The ribs, the lungs and the diaphragm are those of the thorax, and all that lies under the diaphragm is that of the abdomen,
+also above their joint. All heights are ASSUMPTIONS for an adult of about 1.75 m. ``docs/patient-twin.md`` lists the limits.
 """
 
 from __future__ import annotations
@@ -47,17 +48,27 @@ class Station:
 
 
 _SHAPE = ("true_shape",)
+_JOINED = (*_SHAPE, "joined")
+#: What a ``joined`` thorax holds under its diaphragm, where the abdomen goes in.
+_BELLY = "liver"
+#: Where a prostate lies below the abdomen, a uterus above that prostate, and the lower end of the thorax: what the scenes are drawn for.
+_PROSTATE_MM, _UTERUS_MM, _CHEST_MM = _native.patient_body_heights()
 #: From the feet up; the last one ends at :data:`TOP_MM`.
 STATIONS = (
-    Station("prostate", -220.0, -300.0, 160.0, (True, False), _SHAPE),
-    Station("abdomen", 0.0, -110.0, 160.0, (True, False), _SHAPE),
-    Station("thorax", STEP_MM, 62.0, 160.0, (True, True), meets=("aorta", "canal")),
+    Station("prostate", -_PROSTATE_MM, -300.0, 160.0, (True, False), _JOINED),
+    Station("abdomen", 0.0, -110.0, 160.0, (True, False), _JOINED),
+    # Below the last rib; the skin there is that of the abdomen.
+    Station("thorax", STEP_MM, _CHEST_MM, 160.0, (True, True), _JOINED[1:], 1.0, 100.0, ("aorta", "canal")),
     # The shoulders narrow to the neck above the arch of the aorta.
     Station("neck", 380.0, 340.0, 60.0, (False, False), _SHAPE, 0.0, 40.0, ("airway", "canal"), 45.0),
     Station("brain", 560.0, 460.0, 100.0, (False, False), ("sinuses",), back_mm=45.0),
 )  # fmt: skip
-#: What a part may put in the place of another: a ``heart`` has work, infarcts and coronary arteries, which a ``thorax`` lacks.
-INSTEAD = {"heart": ("thorax", Station("heart", STEP_MM, 90.0, 160.0, (True, True), ("atria",)))}
+#: What a part may put in the place of another: a ``heart`` has work, infarcts and coronary arteries, which a ``thorax`` lacks, and a body
+#: with a ``female_pelvis`` is that of a woman. Both pelves lie in one frame of bones, whose heights count from the middle of a prostate.
+INSTEAD = {
+    "heart": ("thorax", Station("heart", STEP_MM, 90.0, 160.0, (True, True), ("atria",))),
+    "female_pelvis": ("prostate", Station("female_pelvis", _UTERUS_MM - _PROSTATE_MM, -300.0, 160.0, (True, False), _JOINED[1:])),
+}
 TOP_MM = 635.0
 #: Rows run to the back in an axial slice and to the feet in the others; columns run to the left, or to the back in a sagittal one.
 PLANES = ("axial", "coronal", "sagittal")
@@ -67,7 +78,7 @@ PLANES = ("axial", "coronal", "sagittal")
 class Body:
     """The person ``seed``. ``parts`` holds a ``PatientSpec`` for each anatomy that is not the healthy one of the seed: with a disease, details, age
     or another option. All have the seed of the body, so that every tissue has the same values from head to pelvis at 3 T. A ``heart`` takes the
-    place of the ``thorax`` (:data:`INSTEAD`)."""
+    place of the ``thorax`` and a ``female_pelvis`` that of the ``prostate`` (:data:`INSTEAD`)."""
 
     seed: int
     parts: tuple[PatientSpec, ...] = ()
@@ -104,7 +115,11 @@ class Body:
         """The stations of this body, from the feet up."""
         given = {p.anatomy for p in self.parts}
         other = {o: s for n, (o, s) in INSTEAD.items() if n in given}
-        return tuple(other.get(s.anatomy, s) for s in STATIONS)
+        own = tuple(other.get(s.anatomy, s) for s in STATIONS)
+        if any(s.anatomy == "thorax" for s in own):
+            return own
+        # Without a thorax the abdomen has ribs and lungs of its own, and ends as it is drawn alone.
+        return tuple(replace(s, details=tuple(d for d in s.details if d != "joined")) for s in own)
 
     def spec(self, station: Station) -> PatientSpec:
         """What is drawn at ``station``."""
@@ -184,6 +199,20 @@ def _warp(joints: Sequence[Joint], station: int, z: float) -> Warp | None:
     return near.warp(side, z)
 
 
+def _belly(
+    body: Body, chest: int | None, where: Sequence[tuple[int, float]], scenes: Sequence[dict], joints: Sequence[Joint], field_t: float, phases: Sequence[tuple]
+) -> tuple[list[int], list[dict], list[Warp]]:  # fmt: skip
+    """Which of the slices ``where`` cut the thorax, station ``chest``, under the top of its diaphragm, and the abdomen there with its stretch."""
+    if chest is None:
+        return [], [], []
+    at = body.stations[chest].at_mm
+    on = [
+        i for i, (s, z) in enumerate(where) if s == chest and z - at < max(scenes[i]["record"]["diaphragm_top_mm"])
+    ]  # fmt: skip
+    heights = [where[i][1] for i in on]
+    return on, _scenes(body, [(chest - 1, z) for z in heights], field_t, phases), [joints[chest - 1].carried(z) for z in heights]
+
+
 def _axis(n: int, fov: float, oversample: int) -> tuple[int, float, float]:
     """Cells, their size, and the low edge of the first, as a patient's grid has them."""
     d = fov / n
@@ -208,7 +237,7 @@ def render_body(
     the body's frame. ``matrix`` and ``fov_mm`` are a number or ``(rows, columns)``; ``phase`` is ``(breath, beat)``, each from 0
     to 1: how full the lungs are, and how contracted the heart is (``heart_rhythm.contraction`` gives it at a time of the beat). Above the head and below
     the pelvis there is nothing. ``record["stations"]`` holds the record of each anatomy that the field of view cuts, in the frame of that anatomy, and
-    ``record["thorax"]`` the great vessels of the chest in that of the body; ``body_chest.chest_layers`` takes nets into it."""
+    ``record["thorax"]`` the great vessels of the chest in that of the body; ``body_chest`` takes nets into it."""
     import torch
 
     dev = dispatch.device_of(device=device, op=_OP)
@@ -249,12 +278,19 @@ def render_body(
     scenes = _scenes(body, where, field_t, phases)
     seen = zip(where, scenes, inside, strict=True)
     records = {stations[k].anatomy: one["record"] for (k, _), one, on in seen if on}
+    chest = next((k for k, s in enumerate(stations) if s.anatomy == "thorax"), None)
+    held, organs, carried = _belly(body, chest, where, scenes, joints, field_t, phases)
+    if chest and held:
+        records.setdefault(stations[chest - 1].anatomy, organs[0]["record"])
     warps = [_warp(joints, k, at) for k, at in where]
     backs = [stations[k].back_mm for k, _ in where]
     empty = torch.tensor([not on for on in inside], device=dev)
+    belly = _native.patient_labels().index(_BELLY)
     slabs = []
     for line in lines:
         maps, labels = body_joints.sampled(scenes, warps, backs, line, dev)
+        if held:
+            body_joints.put_in(maps, labels, held, belly, organs, carried, line)
         # Nothing is what lies outside the skin, whose T1 and T2 of 1 ms only keep a formula finite.
         air = torch.tensor([1.0, 1.0, 0.0, 0.0, 0.0, 0.0], device=dev).reshape(1, 6, 1, 1)
         maps = torch.where(empty.reshape(-1, 1, 1, 1), air, maps)
@@ -269,11 +305,12 @@ def render_body(
         "centre_mm": [x, y, z], "frame": "x left, y back, z head; origin at the reference slice of the abdomen",
         "heights": "assumption", "joints": [j.record() for j in joints], "stations": records,
     }  # fmt: skip
-    if "thorax" in records:
-        k = [s.anatomy for s in stations].index("thorax")
+    if chest and "thorax" in records:
+        k = chest
         at = stations[k].at_mm
         record["thorax"] = {
             "at_mm": at, "fills_mm": [stations[k].low_mm, stations[k + 1].low_mm],
+            "trunk_mm": [stations[k - 1].low_mm, stations[k + 1].low_mm],
             "great_vessels": vessels_in_body(records["thorax"], at, lambda z: _warp(joints, k, z)),
         }  # fmt: skip
     names = tuple(_native.patient_labels())
