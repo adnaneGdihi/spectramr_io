@@ -66,8 +66,9 @@ def encoding_centre(reference: Any, encoded: Any, field_t: float, readout: int) 
     t = (np.arange(math.ceil(last / step)) + 0.5) * step
     g = [f.gradients(step, start_s=at + step / 2, duration_s=t[-1] - t[0]) for f in (reference, encoded)]
     apart = g[1] - g[0]
-    axis = np.abs(t @ apart).argmax()
-    return float((t**2 @ apart)[axis] / (2.0 * (t @ apart)[axis]))
+    first, second = ((t[:, None] ** power * apart).sum(0) for power in (1, 2))
+    axis = np.abs(first).argmax()
+    return float(second[axis] / (2.0 * first[axis]))
 
 
 _GAINS = Kept(8)
