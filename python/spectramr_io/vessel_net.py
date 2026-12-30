@@ -69,7 +69,8 @@ class VesselNet:
     of the mean flow over the beat. The ends without one take what the others leave of the waveform of the net.
 
     ``pulse`` delays the waveform with the way from the start of the net (``pulse_wave``); ``flaps`` part the lumen of a
-    vessel in two (``vessel_flap``)."""
+    vessel in two (``vessel_flap``). ``reservoir`` names parts whose walls take up blood in systole and give it back in diastole
+    (``wall_reservoir``): then every end keeps its waveform, and one that names none has that of the net."""
 
     parts: Mapping[str, Path]
     inflow: Mapping[str, float] = field(default_factory=dict)
@@ -79,6 +80,7 @@ class VesselNet:
     waves: Mapping[str, Vessel] = field(default_factory=dict)
     pulse: PulseWave | None = None
     flaps: tuple[Flap, ...] = ()
+    reservoir: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.parts or not all(isinstance(p, Path) for p in self.parts.values()):
@@ -99,6 +101,10 @@ class VesselNet:
             )
         if len({f.swing for f in self.flaps}) > 1:
             raise ValueError("VesselNet: the flaps of a net have one swing")
+        if self.reservoir and not (self.waves and set(self.reservoir) <= set(self.parts)):
+            raise ValueError(
+                f"VesselNet: a reservoir names some of the parts {sorted(self.parts)} of a net with waves, got {self.reservoir}"
+            )
         starts, ends = self._free()
         if not starts or not ends:
             raise ValueError(
@@ -187,7 +193,9 @@ class VesselNet:
             "jets": [[j.vessel, j.narrowing, j.centre_mm, j.length_mm] for j in self.jets],
         } | ({"waves": {n: asdict(v) for n, v in self.waves.items()}} if self.waves else {}) | (
             {"pulse": asdict(self.pulse)} if self.pulse else {}
-        ) | ({"flaps": [asdict(f) for f in self.flaps]} if self.flaps else {})  # fmt: skip
+        ) | ({"flaps": [asdict(f) for f in self.flaps]} if self.flaps else {}) | (
+            {"reservoir": list(self.reservoir)} if self.reservoir else {}
+        )  # fmt: skip
 
     def least_mm(self) -> dict[str, float]:
         """The least diameter of each part."""
@@ -527,6 +535,15 @@ def solve(
     if net.swing:
         rest.append(net.swing * (through(source, free)[0] * full / taken - speed))
         carried.append(dict.fromkeys(ends, 0.0))
+    if net.reservoir:
+        # What enters goes into the walls of these parts, alike in every cell.
+        entering = source.clamp_min(0.0)
+        index = [list(net.parts).index(n) for n in net.reservoir]
+        own = torch.isin(cells.part, torch.tensor(index, device=cells.part.device)).to(source)
+        rest.append(through(entering - own * (entering.sum() / own.sum()))[0] * full / taken)
+        kept = {p: v if p in net.inflow else 0.0 for p, v in ends.items()}
+        carried[0] = {p: v - kept[p] for p, v in carried[0].items()}
+        carried.append(kept)
     by_wave = torch.stack([speed - sum(rest), *rest])
     return replace(flow, by_wave=by_wave, ends_by_wave=tuple(carried))
 

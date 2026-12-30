@@ -189,10 +189,11 @@ def net_tube(
 
     from spectramr_io.pulse_wave import delayed, ways_mm
     from spectramr_io.vessel_waves import one_wave, part_peaks, rows, wave_of_groups
+    from spectramr_io.wall_reservoir import held
 
-    if walls and (net.pulse or net.flaps):
+    if walls and (net.pulse or net.flaps or net.reservoir):
         raise ValueError(
-            f"vessel_flow: {name!r} has a pulse wave or a flap, which walls that move as one do not know; leave out walls"
+            f"vessel_flow: {name!r} has a pulse wave, a flap or a reservoir, which walls that move as one do not know; leave out walls"
         )
     grid = stack_grid(layers)
     flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
@@ -219,7 +220,9 @@ def net_tube(
         by_group, by_part = wave_of_groups(net, vessel, frames), flow.carried_by_wave()
         said["systolic_cm_s"] = part_peaks(net, by_part, vessel)
         # Of the whole net, so that a slice has the waveforms of the slab.
-        waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group)
+        waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group, reservoir=bool(net.reservoir))
+        if net.reservoir:
+            said["reservoir"] = held(net, vessel)
         waves = replace(waves, row=waves.row[here])
     elif net.pulse is not None and vessel is not None:
         by_group = wave_of_groups(net, vessel, frames)

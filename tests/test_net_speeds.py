@@ -119,27 +119,13 @@ def test_no_section_and_no_cell_is_faster_than_in_people(seed, name):
     rows = sections(net, cell_mm, beat, "plug" if beat is None else "laminar")
     found = {part: (mean, beside, top) for part, mean, beside, top in rows}
     for part, (mean, beside, top) in found.items():
-        assert mean.max() < bound(part) * (
-            sharper(net) if bound(part) == BOUNDS["arch"] else 1.0
-        ), part
+        assert mean.max() < bound(part), part
         if part.startswith("communicating"):  # hardly any blood passes, but for its mouths
             continue
         coarse = net.least_mm()[part] < 4 * cell_mm
         assert not len(beside) or beside.max() < whole * (FORK if coarse else STRAIGHT), part
         joined = {part, *(other for own, _, other, _ in net.joins() if own == part)}
         assert top < whole * FORK * max(found[n][0].max() for n in joined), part
-
-
-def sharper(net: VesselNet) -> float:
-    """How much higher the peak of the arch's branches is over their mean than that of the heart. In the whole aorta the organs draw blood all
-    through the beat, and with walls that do not give the other branches bring it: a limit of the model."""
-    if not net.waves:
-        return 1.0
-    rest = wave_of_groups(net, aa.aortic_speeds(net), 24)[0]
-    assert rest.min() > -0.2 * rest.max()
-    ratio = float(rest.max() / rest.mean() * np.mean(aa.WAVE))
-    assert ratio == pytest.approx(1.54, abs=0.02)
-    return ratio
 
 
 def test_a_net_that_narrows_without_branches_is_found():
