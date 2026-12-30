@@ -31,7 +31,7 @@ pub fn build(
     phase: Phase,
     (spec, before): (&Spec, Before),
 ) -> Abdomen {
-    if detail::has(spec, detail::TRUE_SHAPE) {
+    if detail::solid(spec) {
         return solid_abdomen::build(dr, scene, record, phase, spec, &before.change);
     }
     let size = dr.range(0.94, 1.06);

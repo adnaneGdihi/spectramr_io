@@ -7,10 +7,10 @@ use super::wall::{self, Build};
 use super::{ABDOMEN_DRAWS, above, below, gut, pancreas, pelvis, rod, spine};
 use crate::patient::abdomen::Abdomen;
 use crate::patient::body::*;
-use crate::patient::draw::{Draws, Rec, Record, floats, put};
-use crate::patient::shape::{Scene, mask};
+use crate::patient::draw::{Block, Draws, Rec, Record, floats, put};
+use crate::patient::shape::{Con, Scene, mask};
 use crate::patient::tissue::*;
-use crate::patient::{Phase, Spec};
+use crate::patient::{Phase, Spec, detail};
 
 /// What the diseases of an abdomen need to know of it.
 pub struct Organs {
@@ -27,6 +27,7 @@ pub struct Organs {
 }
 
 /// What a seed gives an abdomen; the first six are those of the plain one, so that both show the same person.
+#[derive(Clone, Copy)]
 struct Drawn {
     size: f64,
     fat: f64,
@@ -36,11 +37,12 @@ struct Drawn {
     kidneys: f64,
     spleen: f64,
     pancreas: f64,
+    joined: bool,
 }
 
 impl Drawn {
-    fn new(dr: &mut Draws, seed: u64) -> Self {
-        let mut own = Draws::own(seed, ABDOMEN_DRAWS);
+    fn new(dr: &mut Draws, spec: &Spec) -> Self {
+        let mut own = Draws::own(spec.seed, ABDOMEN_DRAWS);
         Drawn {
             size: dr.range(0.94, 1.06),
             fat: dr.range(12.0, 26.0),
@@ -50,6 +52,7 @@ impl Drawn {
             kidneys: own.range(0.95, 1.05),
             spleen: own.range(0.9, 1.1),
             pancreas: own.range(0.93, 1.07),
+            joined: detail::has(spec, detail::JOINED),
         }
     }
 }
@@ -62,12 +65,17 @@ pub fn build(
     spec: &Spec,
     change: &Change,
 ) -> Abdomen {
-    let drawn = Drawn::new(dr, spec.seed);
+    let drawn = Drawn::new(dr, spec);
     let breath = Breath::new(drawn.breathing, phase);
     let (kidneys, upper, build) = paint(scene, &drawn, &breath, change);
     let still = Breath::new(drawn.breathing, Phase::default());
     let mut rest = Scene::default();
-    let (rest_kidneys, _, _) = paint(&mut rest, &drawn, &still, change);
+    // A disease lies in one place, with a thorax above or without.
+    let alone = Drawn {
+        joined: false,
+        ..drawn
+    };
+    let (rest_kidneys, _, _) = paint(&mut rest, &alone, &still, change);
     let s = drawn.size;
     let liver = breath.carry([-74.0 * s, -8.0 * s, 10.0], 1.0);
     let middle = pancreas::course(s, &breath)[2];
@@ -114,14 +122,33 @@ fn paint(
         size: s,
         fat: d.fat,
         lift: breath.lift(),
+        joined: d.joined,
     };
     let depth = 46.0 * s;
     wall::draw(scene, &b);
-    wall::chest(scene, &b, breath);
+    if !b.joined {
+        wall::chest(scene, &b, breath);
+    }
     spine::draw(scene, s, depth);
-    spine::flanks(scene, s, depth);
-    crests(scene, &b);
-    trunks(scene, s);
+    spine::flanks(scene, s, depth, b.joined);
+    if b.joined {
+        let f = pelvis::Frame {
+            // A pelvis differs less from one person to the next.
+            size: 0.95 + 0.1 * (s - 0.94) / 0.12,
+            fat: b.fat,
+            lift: b.lift,
+            up: pelvis::BELOW,
+            joined: true,
+        };
+        pelvis::upper(scene, &f);
+    } else {
+        crests(scene, &b);
+    }
+    trunks(scene, s, b.joined);
+    if b.joined {
+        // The thorax goes on from here with all but the organs.
+        scene.paint(FAT, !mask(&[BACKGROUND]), vec![above(wall::JOINT)]);
+    }
     let size = Size {
         organ: d.organ,
         spleen: d.organ * d.spleen,
@@ -150,17 +177,35 @@ fn paint(
     scene.paint(BLOOD, free, vec![front]);
     kidney::adrenals(scene, s, breath);
     pancreas::draw(scene, s, d.organ * d.pancreas, breath);
-    gut::draw(scene, s, b.cavity(), breath, d.gas);
+    gut::draw(scene, &b, breath, d.gas);
     (kidneys, upper, b)
 }
 
+/// The bowel of the abdomen of `spec` in its joined pelvis, whose heights lie `up` higher.
+pub fn bowel_below(scene: &mut Scene, spec: &Spec, cavity: Con, breath: &Breath, up: f64) {
+    let d = Drawn::new(&mut Draws::new(spec.seed, Block::Anatomy), spec);
+    gut::below(scene, d.size, cavity, breath, d.gas, up);
+}
+
 /// Aorta and vena cava down to their forks, then the common iliac vessels.
-fn trunks(scene: &mut Scene, size: f64) {
+/// Those of a `joined` abdomen go on in its pelvis.
+fn trunks(scene: &mut Scene, size: f64, joined: bool) {
     let free = mask(&[FAT, MYOCARDIUM, LUNG]);
-    let aorta = vec![column(9.0, 18.0, 9.0, 9.0), above(-112.0)];
-    let cava = vec![column(-15.0, 20.0, 11.0, 9.0), above(-124.0), below(118.0)];
+    let forks = match joined {
+        true => [pelvis::AORTA[2] - 2.0, pelvis::CAVA[2] - 2.0],
+        false => [-112.0, -124.0],
+    };
+    let aorta = vec![column(9.0, 18.0, 9.0, 9.0), above(forks[0])];
+    let cava = vec![
+        column(-15.0, 20.0, 11.0, 9.0),
+        above(forks[1]),
+        below(118.0),
+    ];
     scene.paint(BLOOD, free, aorta);
     scene.paint(BLOOD, free, cava);
+    if joined {
+        return;
+    }
     for (from, x, radii) in [
         ([9.0, 18.0, -110.0], 50.0, [6.5, 5.5]),
         ([9.0, 18.0, -110.0], -40.0, [6.5, 5.5]),

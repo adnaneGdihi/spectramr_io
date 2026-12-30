@@ -3,7 +3,7 @@
 use super::change::Change;
 use super::pelvis::{self, Frame};
 use super::tissues::*;
-use super::{PELVIS_DRAWS, Pose, gut, place, rod};
+use super::{PELVIS_DRAWS, Pose, abdomen, gut, place, rod};
 use crate::core::error::{Error, Result};
 use crate::patient::body::*;
 use crate::patient::draw::{Draws, Rec, Record, floats, put};
@@ -11,7 +11,7 @@ use crate::patient::prostate::Prostate;
 use crate::patient::shape::{Scene, mask};
 use crate::patient::structure::LIGAMENT;
 use crate::patient::tissue::*;
-use crate::patient::{Anat, Ctx, Phase, Spec, sizes};
+use crate::patient::{Anat, Ctx, Phase, Spec, detail, sizes};
 
 /// The plain gland holds some 50 ml; without a man's age the mean here is some 32 ml, between the 19 ml of a man
 /// of 18 and the 41 ml of one of 89 (10.1111/bju.70169).
@@ -40,6 +40,7 @@ pub fn build(
         fat,
         lift: breath.lift(),
         up: 0.0,
+        joined: detail::has(spec, detail::JOINED),
     };
     pelvis::draw(scene, &f);
     pelvis::rectum(scene, &f, 0.0, gas);
@@ -66,7 +67,11 @@ pub fn build(
         (152.0, -14.0),
         (168.0, -44.0),
     ];
-    gut::loops(scene, size, f.cavity(), 0.0, &loops);
+    if f.joined {
+        abdomen::bowel_below(scene, spec, f.cavity(), &breath, pelvis::BELOW);
+    } else {
+        gut::loops(scene, size, f.cavity(), 0.0, &loops);
+    }
     let about = soft | mask(&[BOWEL, FLUID]);
     let wall = 3.0;
     scene.paint(MUSCLE, about, vec![solid(c, bladder.map(|v| v + wall))]);

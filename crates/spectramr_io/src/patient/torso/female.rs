@@ -3,13 +3,13 @@
 
 use super::pelvis::{self, Frame};
 use super::tissues::*;
-use super::{P, PELVIS_DRAWS, Pose, add, between, gut, rod};
+use super::{P, PELVIS_DRAWS, Pose, abdomen, add, between, gut, rod};
 use crate::patient::body::*;
 use crate::patient::draw::{Draws, Rec, Record, floats, put};
 use crate::patient::organs::MYOMETRIUM;
 use crate::patient::shape::{Scene, mask};
 use crate::patient::tissue::*;
-use crate::patient::{Phase, Spec};
+use crate::patient::{Phase, Spec, detail};
 use std::f64::consts::TAU;
 
 /// What the diseases of a female pelvis need to know of it.
@@ -61,10 +61,15 @@ pub fn build(
         fat,
         lift: breath.lift(),
         up: UP,
+        joined: detail::has(spec, detail::JOINED),
     };
     pelvis::draw(scene, &f);
     pelvis::rectum(scene, &f, 7.0, gas);
-    gut::loops(scene, size, f.cavity(), -UP, &LOOPS);
+    if f.joined {
+        abdomen::bowel_below(scene, spec, f.cavity(), &breath, pelvis::BELOW - UP);
+    } else {
+        gut::loops(scene, size, f.cavity(), -UP, &LOOPS);
+    }
 
     let soft = mask(&[FAT, MUSCLE, BOWEL, FLUID]);
     let bladder = [38.0, 25.0, 22.0].map(|v| v * full);

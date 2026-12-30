@@ -12,6 +12,9 @@ const NARROWS: [f64; 4] = [-0.10, -0.14, -0.05, -0.08];
 /// Those of the muscles outside it, which go on into the shoulders.
 const BODY_AXES: [f64; 2] = [152.0, 108.0];
 const BODY_NARROWS: [f64; 4] = [-0.02, -0.06, -0.04, -0.12];
+/// Both in a body: as wide at the neck, and at the costal margin as wide as the abdomen.
+const JOINED_NARROWS: [f64; 4] = [-0.156, -0.103, -0.086, -0.056];
+const JOINED_BODY: [f64; 4] = [-0.055, -0.036, -0.111, -0.073];
 /// The back beside the spine is straight, where the trunk narrows: middle and half-widths. Else the skin would cut the spine.
 const BACK: ([f64; 2], [f64; 2]) = ([0.0, 56.0], [80.0, 52.0]);
 /// Thickness and half-height of a rib, its cortex, the distance between two and the height of the first at the spine, mm.
@@ -45,6 +48,8 @@ pub(super) struct Wall {
     pub size: f64,
     pub lift: f64,
     pub fat: f64,
+    /// Whether an abdomen goes on below.
+    pub joined: bool,
 }
 
 impl Wall {
@@ -59,7 +64,18 @@ impl Wall {
 
     /// The inside of the rib cage, `d` mm wider.
     pub fn cage(&self, d: f64) -> Con {
-        self.loft(CAGE, NARROWS, d)
+        let along = if self.joined { JOINED_NARROWS } else { NARROWS };
+        self.loft(CAGE, along, d)
+    }
+
+    /// The surface of the muscles, `d` mm further out.
+    fn body(&self, d: f64) -> Con {
+        let along = if self.joined {
+            JOINED_BODY
+        } else {
+            BODY_NARROWS
+        };
+        self.loft(BODY_AXES, along, d)
     }
 
     pub fn at(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
@@ -68,8 +84,8 @@ impl Wall {
 
     /// Skin, muscle and bones; the cavity is left filled with fat.
     pub fn draw(&self, scene: &mut Scene) {
-        scene.paint(FAT, ANY, vec![self.loft(BODY_AXES, BODY_NARROWS, self.fat)]);
-        let muscle = self.loft(BODY_AXES, BODY_NARROWS, 0.0);
+        scene.paint(FAT, ANY, vec![self.body(self.fat)]);
+        let muscle = self.body(0.0);
         let back = |d: f64| {
             let ([x, y], [a, b]) = BACK;
             column(x, y * self.size, a * self.size + d, b * self.size + d)

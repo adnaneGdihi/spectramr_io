@@ -17,9 +17,12 @@ pub const VALVES: &str = "valves";
 pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
 pub const TRUE_SHAPE: &str = "true_shape";
+/// A pelvis, an abdomen or a thorax as a part of one body: the ribs, the lungs and the diaphragm are those of the thorax,
+/// what lies under it and the bowel in the pelvis are those of the abdomen. `connected_body` puts them together.
+pub const JOINED: &str = "joined";
 
 /// The name of each structure and an anatomy that has it.
-const DETAILS: [(&str, &str); 15] = [
+const DETAILS: [(&str, &str); 19] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -35,6 +38,10 @@ const DETAILS: [(&str, &str); 15] = [
     (TRUE_SHAPE, "brain"),
     (TRUE_SHAPE, "lumbar_spine"),
     (TRUE_SHAPE, "neck"),
+    (JOINED, "prostate"),
+    (JOINED, "female_pelvis"),
+    (JOINED, "abdomen"),
+    (JOINED, "thorax"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
@@ -113,6 +120,11 @@ pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<Stri
         .map(|d| d.0)
         .filter(|d| spec.details.iter().any(|s| s == d) || implied(d));
     Ok(chosen.map(str::to_owned).collect())
+}
+
+/// Whether an abdomen or a prostate is drawn with organs as volumes, which a part of a body always is.
+pub(super) fn solid(spec: &Spec) -> bool {
+    has(spec, TRUE_SHAPE) || has(spec, JOINED)
 }
 
 pub(super) fn has(spec: &Spec, detail: &str) -> bool {
