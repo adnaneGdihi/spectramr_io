@@ -68,11 +68,11 @@ extern "C" __global__ void sq_basis(double2* basis, const int* at, u32 occupied,
     }
 }
 
-// Adds the products of `lines` lines to out[coil][sample], weighted. `where` holds a line's first row
-// of `samples` and its first sample of `out`; no two lines of a launch share a sample. `mirror` is
-// that of `sq_sum`.
+// Adds the products of `lines` lines to out[coil][sample], weighted, or to `total` if there is one.
+// `where` holds a line's first row of `samples` and its first sample of `out`; no two lines of a launch
+// share a sample. `mirror` is that of `sq_sum`.
 extern "C" __global__ void sq_put(const double2* sums, const double* samples, const int* where,
-                                  float2* out, u32 lines, u32 first_coil, u32 nc, u32 skip,
+                                  float2* out, double2* total, u32 lines, u32 first_coil, u32 nc, u32 skip,
                                   u32 count, u32 all, double scale, double mirror) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= lines * nc * count) return;
@@ -81,7 +81,19 @@ extern "C" __global__ void sq_put(const double2* sums, const double* samples, co
     double w = v[3] * scale;
     if (w == 0.0) return;
     if (mirror != 0.0) w *= 2.0 * cos(TWO_PI_D * v[2] * mirror);
-    float2* o = out + (size_t)(first_coil + c) * all + where[2 * line + 1] + skip + m;
-    o->x += (float)(sums[idx].x * w);
-    o->y += (float)(sums[idx].y * w);
+    size_t to = (size_t)(first_coil + c) * all + where[2 * line + 1] + skip + m;
+    if (total) {
+        total[to].x += sums[idx].x * w;
+        total[to].y += sums[idx].y * w;
+        return;
+    }
+    out[to].x += (float)(sums[idx].x * w);
+    out[to].y += (float)(sums[idx].y * w);
+}
+
+extern "C" __global__ void sq_total(const double2* total, float2* out, u32 n) {
+    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i].x += (float)total[i].x;
+    out[i].y += (float)total[i].y;
 }

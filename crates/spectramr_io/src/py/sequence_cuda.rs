@@ -50,6 +50,7 @@ fn gpu_sequence_work(
         &p.program,
         &p.graph,
         &p.grid,
+        &p.poses,
         n_coils.max(1),
         occupied,
         direct,
@@ -216,6 +217,7 @@ fn gpu_sequence_play(
             "complex64",
             n_coils * p.program.samples(),
         )?,
+        total: 0,
     };
     py.detach(|| {
         let (prog, graph, grid) = (&p.program, &p.graph, &p.grid);
