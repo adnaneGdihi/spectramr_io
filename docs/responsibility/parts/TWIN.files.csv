@@ -66,7 +66,7 @@ crates/spectramr_io/src/patient/cleft_tests.rs,72,cpu,test-support,R-TWIN-003,Wi
 crates/spectramr_io/src/patient/detail.rs,109,cpu,impl,R-TWIN-003,Registry of structures drawn on request
 crates/spectramr_io/src/patient/detail_tests.rs,114,cpu,test-support,R-TWIN-003,Tests of details and diseases of shape
 crates/spectramr_io/src/patient/draw.rs,132,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
-crates/spectramr_io/src/patient/extra_axial.rs,150,cpu,impl,R-TWIN-003,Meningioma and subdural haematoma
+crates/spectramr_io/src/patient/extra_axial.rs,157,cpu,impl,R-TWIN-003,Meningioma and subdural haematoma
 crates/spectramr_io/src/patient/fetal_growth.rs,190,cpu,impl,R-TWIN-003,"The womb by week: volumes of the fetus, the placenta and the fluid, and the shapes that hold them"
 crates/spectramr_io/src/patient/fetal_organs.rs,119,cpu,impl,R-TWIN-003,The organs in the trunk of a fetus
 crates/spectramr_io/src/patient/fetus.rs,160,cpu,impl,R-TWIN-003,A pregnancy with the fetal head
@@ -130,9 +130,9 @@ crates/spectramr_io/src/patient/true_base.rs,187,cpu,impl,R-TWIN-003,"Cerebellum
 crates/spectramr_io/src/patient/true_brain.rs,259,cpu,impl,R-TWIN-003,The brain with its parts in place
 crates/spectramr_io/src/patient/true_neck.rs,175,cpu,impl,R-TWIN-003,"Larynx, vertebrae and arteries of the true neck"
 crates/spectramr_io/src/patient/true_spine.rs,266,cpu,impl,R-TWIN-003,The lumbar spine with its own curve
-crates/spectramr_io/src/patient/tumour.rs,104,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
+crates/spectramr_io/src/patient/tumour.rs,105,cpu,impl,R-TWIN-003,"A brain tumour with separate necrotic core, enhancing rim and vasogenic oedema (which follows white and deep grey mat..."
 crates/spectramr_io/src/patient/values.rs,220,cpu,impl,R-TWIN-003,A patient's material table
-crates/spectramr_io/src/patient/vascular.rs,205,cpu,impl,R-TWIN-003,A haemorrhage and the white-matter disease of a patient
+crates/spectramr_io/src/patient/vascular.rs,206,cpu,impl,R-TWIN-003,A haemorrhage and the white-matter disease of a patient
 crates/spectramr_io/src/patient/ventricle.rs,273,cpu,impl,R-TWIN-003,"The left ventricle in motion, an infarct in its wall, and its volumes"
 crates/spectramr_io/src/patient/ventricle_tests.rs,134,cpu,test-support,R-TWIN-003,The closed forms of the ventricle against sums
 crates/spectramr_io/src/patient/wall.rs,148,cpu,impl,R-TWIN-003,"The wall of a ventricle between rest and motion, painted and summed"
