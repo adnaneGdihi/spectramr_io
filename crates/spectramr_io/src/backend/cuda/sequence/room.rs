@@ -1,4 +1,4 @@
-//! The workspace of the matrix products (`lines.rs`), and how many cells a play takes at a time. The
+//! The workspace of the matrix products (`lines.rs`), and with it how many cells a play takes at a time. The
 //! coils times a waveform are made anew for every window of lines, so a play whose lines outgrow the
 //! window goes through its cells in shares small enough for all, or most, lines at once.
 
@@ -22,8 +22,11 @@ pub struct Room {
     pub window: usize,
     /// Rows, coils times samples, of the basis.
     pub rows: usize,
+    /// The most cells of a share.
     pub occupied: usize,
     pub lines: usize,
+    /// Bytes for the samples that the shares add up in; 0 where one holds all cells.
+    pub total_bytes: usize,
 }
 
 /// Device addresses of the workspace's regions.
@@ -34,6 +37,8 @@ pub struct At {
     pub table: u64,
     pub seen: u64,
     pub blas: u64,
+    /// complex128 `(coil, sample)`; 0 where the sums go into the output at once.
+    pub total: u64,
     pub end: u64,
 }
 
@@ -45,7 +50,7 @@ impl Room {
         let table = sums + aligned(self.rows * self.window * VALUE) as u64;
         let seen = table + aligned(self.lines * 8) as u64;
         let blas = seen + aligned(self.occupied * 8) as u64;
-        let end = blas + cublas::WORK_BYTES as u64;
+        let behind = blas + cublas::WORK_BYTES as u64;
         At {
             line,
             basis,
@@ -53,11 +58,12 @@ impl Room {
             table,
             seen,
             blas,
-            end,
+            total: if self.total_bytes == 0 { 0 } else { behind },
+            end: behind + self.total_bytes as u64,
         }
     }
 
-    pub fn of(p: &Program, g: &Graph, n_coils: usize, occupied: usize) -> Self {
+    fn of(p: &Program, g: &Graph, n_coils: usize, occupied: usize) -> Self {
         let (lines, longest) = sizes(p, g);
         let fit = |bytes: usize, by: usize, most: usize| {
             (bytes / (VALUE * by.max(1))).clamp(1, most.max(1))
@@ -69,6 +75,7 @@ impl Room {
             rows,
             occupied,
             lines,
+            total_bytes: 0,
         }
     }
 }
@@ -82,28 +89,33 @@ fn sizes(p: &Program, g: &Graph) -> (usize, usize) {
     (lines, longest.unwrap_or(1))
 }
 
-/// The cells of one share: all `occupied` ones, unless shares halve at least how often a basis is made.
-pub fn share(
+/// The workspace of a play of `occupied` cells: for all of them at once, unless shares halve at least how
+/// often a basis is made.
+pub fn plan(
     p: &Program,
     g: &Graph,
     motion: &Poses,
     concomitant: bool,
     n_coils: usize,
     occupied: usize,
-) -> usize {
+) -> Room {
     let whole = Room::of(p, g, n_coils, occupied);
     let least = (LINE_BYTES / (VALUE * whole.lines.max(1))).max(SHARE);
     if whole.window >= whole.lines || least >= occupied {
-        return occupied;
+        return whole;
     }
     let all_rows = n_coils * sizes(p, g).1;
     let bases = |room: Room| {
         let lines = Lines::of(p, g, motion, None, room.window, (concomitant, false));
         lines.bases(room.rows >= all_rows)
     };
-    match 2 * bases(Room::of(p, g, n_coils, least)) <= bases(whole) {
-        true => least,
-        false => occupied,
+    let part = Room {
+        total_bytes: n_coils * p.samples() * VALUE,
+        ..Room::of(p, g, n_coils, least)
+    };
+    match 2 * bases(part) <= bases(whole) {
+        true => part,
+        false => whole,
     }
 }
 
@@ -116,7 +128,9 @@ mod tests {
     fn cells_come_in_shares_where_lines_of_one_waveform_outgrow_the_window() {
         let of = |reads: &[(f64, f64)], occupied| {
             let (p, g) = play(reads);
-            share(&p, &g, &Poses::default(), false, 4, occupied)
+            let room = plan(&p, &g, &Poses::default(), false, 4, occupied);
+            assert_eq!(room.total_bytes > 0, room.occupied < occupied);
+            room.occupied
         };
         // Two coherences a readout: 512 lines, of which 16 thousand cells fit into the workspace.
         let lines: Vec<_> = (0..256).map(|i| (f64::from(i), 4.0)).collect();

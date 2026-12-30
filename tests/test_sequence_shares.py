@@ -3,14 +3,14 @@
 
 from dataclasses import replace
 
-import numpy as np
 import pytest
 import torch
 from spectramr_io import gpu, sequence_entries
 from spectramr_io import patient_twin as pt
-from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import parsed_sequence
+from test_sequence_products import moved, worst
 
 if not (torch.cuda.is_available() and gpu.available()):
     pytest.skip("no CUDA device", allow_module_level=True)
@@ -31,13 +31,6 @@ def patient():
     return pt.render_patient(
         pt.PatientSpec("hip", "healthy", 3), matrix=N, fov_mm=FOV[0], field_t=3.0, device="cuda"
     )
-
-
-def moved(seq):
-    n = excitations(seq)
-    shift, turn = np.zeros((n, 3)), np.zeros((n, 3))
-    shift[n // 2 :, 0], turn[n // 2 :, 2] = 2.0, 3.0
-    return ScannerErrors(motion=Motion(shift, turn))
 
 
 CASES = {
@@ -66,4 +59,4 @@ def test_the_shares_add_up_to_the_sum_over_the_cells(monkeypatch, case):
         m.setattr(sequence_entries, "_DIRECT", True)
         slow = play(seq, maps, scanner, **kw).signal
     assert int((slow != 0).any(0).sum()) == N * N // 24
-    assert float((fast - slow).abs().max() / slow.abs().max()) < BOUND
+    assert worst(fast, slow) < BOUND

@@ -17,7 +17,7 @@ mod steps;
 mod tables;
 mod waves;
 pub use play::play;
-use room::Room;
+pub use room::Room;
 pub use steps::Steps;
 pub use tables::{Tables, tables};
 use waves::Lines;
@@ -54,8 +54,9 @@ pub(crate) static MODULE: Module = Module {
 
 const BLOCK: u32 = 256;
 
-/// Bytes of the workspace a play needs, for the matrix products or the `direct` sum.
-pub fn work_bytes(
+/// How the matrix products of a play take its cells; None for `direct` sums, which need no plan.
+#[allow(clippy::too_many_arguments)]
+pub fn plan(
     p: &Program,
     g: &Graph,
     grid: &Grid,
@@ -63,13 +64,17 @@ pub fn work_bytes(
     n_coils: usize,
     occupied: usize,
     direct: bool,
-) -> usize {
-    if direct {
-        return direct::work_bytes(p, grid, n_coils);
-    }
+) -> Option<Room> {
     let field = grid.concomitant.is_some();
-    let share = room::share(p, g, motion, field, n_coils, occupied);
-    lines::work_bytes(p, g, n_coils, share, occupied)
+    (!direct).then(|| room::plan(p, g, motion, field, n_coils, occupied))
+}
+
+/// Bytes of the scratch `work` of a play with the `room` of [`plan`].
+pub fn work_bytes(p: &Program, grid: &Grid, n_coils: usize, room: Option<Room>) -> usize {
+    match room {
+        Some(room) => room.at(0).end as usize,
+        None => direct::work_bytes(p, grid, n_coils),
+    }
 }
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
@@ -110,9 +115,6 @@ pub struct Buffers {
     pub work: u64,
     pub status: u64,
     pub out: u64,
-    /// complex128 `(coil, sample)` in `work`, which takes the sums in place of `out` where the cells
-    /// come in shares; 0 else.
-    pub total: u64,
 }
 
 impl Buffers {
@@ -126,9 +128,11 @@ impl Buffers {
             ..self
         };
         match self.of {
-            0 => Self {
+            // A share of fewer cells than there are tissues follows its cells themselves.
+            of if of == 0 || self.evolved > occupied => Self {
                 rep: at,
                 evolved: occupied,
+                of: 0,
                 ..part
             },
             of => Self {

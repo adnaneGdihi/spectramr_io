@@ -5,7 +5,7 @@ use super::cuda_arg::{at_least, buf};
 use super::plane::err;
 use super::scanner_twin_cuda::ptr;
 use super::sequence::PySequencePlan;
-use crate::backend::cuda::sequence::{self as cuda, Buffers};
+use crate::backend::cuda::sequence::{self as cuda, Buffers, Room};
 use numpy::PyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -45,16 +45,19 @@ fn gpu_sequence_work(
     occupied: usize,
     direct: bool,
 ) -> usize {
-    let p = plan.get();
-    cuda::work_bytes(
-        &p.program,
-        &p.graph,
-        &p.grid,
-        &p.poses,
-        n_coils.max(1),
-        occupied,
-        direct,
-    )
+    room_and_work(plan.get(), n_coils, occupied, direct).1
+}
+
+/// The plan of a play and the bytes it takes: the one play is checked against and runs by.
+fn room_and_work(
+    p: &PySequencePlan,
+    n_coils: usize,
+    occupied: usize,
+    direct: bool,
+) -> (Option<Room>, usize) {
+    let (prog, n_coils) = (&p.program, n_coils.max(1));
+    let room = cuda::plan(prog, &p.graph, &p.grid, &p.poses, n_coils, occupied, direct);
+    (room, cuda::work_bytes(prog, &p.grid, n_coils, room))
 }
 
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
@@ -163,6 +166,7 @@ fn gpu_sequence_play(
         ),
         None => (at, 0),
     };
+    let (room, work_bytes) = room_and_work(p, n_coils, occupied, direct);
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
@@ -204,11 +208,7 @@ fn gpu_sequence_play(
         next: kept(next, "next", "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
         coef: kept(coef, "coef", "float32", 4 * (capacity + 1) * evolved)?,
-        work: at_least(
-            buf(work, "work", device, Some("|u1"))?,
-            gpu_sequence_work(plan, n_coils, occupied, direct),
-            "work",
-        )?,
+        work: at_least(buf(work, "work", device, Some("|u1"))?, work_bytes, "work")?,
         status: ptr(status, "status", device, "int32", 1)?,
         out: ptr(
             out,
@@ -217,7 +217,6 @@ fn gpu_sequence_play(
             "complex64",
             n_coils * p.program.samples(),
         )?,
-        total: 0,
     };
     py.detach(|| {
         let (prog, graph, grid) = (&p.program, &p.graph, &p.grid);
@@ -234,7 +233,7 @@ fn gpu_sequence_play(
             n_coils,
             capacity,
             readouts.as_deref(),
-            direct,
+            room,
             &p.spin_of,
             b,
         )

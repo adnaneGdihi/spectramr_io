@@ -316,10 +316,11 @@ def _scaled(net: VesselNet, pieces: dict, far: Any, held: Any) -> Any:
 def lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
     """The cells of ``grid``, carried on over the whole net, whose centre lies in the lumen. The last few are kept:
     painting a net, its blood at rest and its flow ask for the same one. Do not write into it."""
-    return _LUMENS.of(net, (grid, str(device)), lambda: _lumen(net, grid, device))
+    return _LUMENS.of(net, (grid, str(device)), lambda: make_lumen(net, grid, device))
 
 
-def _lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
+def make_lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
+    """:func:`lumen`, not kept: for a net that is asked for once."""
     import torch
 
     pieces = _pieces(net, device)

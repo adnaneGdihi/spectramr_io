@@ -28,7 +28,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `csf_slab.add_fourth_ventricle` paints the whole ventricle at every height it states, -58 to -32 mm. It refused -56 and -54 mm, and lost up to two thirds of its area where the brain stem ends. Slices above
   about -44 mm keep their bits.
 - `fluorine.count_cells`: `error` holds the noise of the reference tube too. The number of cells keeps its bits.
-- `vessel_flow` of a net on a CPU: the ways of the blood change by up to `1e-9` mm, as logarithms are now those of the native module.
+- `vessel_flow` of a net on a CPU: the ways of the blood change by some `1e-9` mm, as logarithms are now those of the native module.
 
 ### Added
 
@@ -60,7 +60,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 ### Fixed
 
 - `play` by cells on CUDA no longer slows down out of proportion on large matrices: 12.4 s to 1.1 s for a hip of 416 squared, 55 s to 2.4 s at 512 (4 coils, a P100). Its lines go through the cells in
-  shares. The samples of these scans keep their bits; the shares may move others by `5e-7` of the largest.
+  shares. The samples of these scans keep their bits; the shares may move others in the last bits (tested to `5e-7` of the largest).
 - `vessel_flow` of a net of vessels follows its blood in one kernel, on CPU and CUDA, and the lumen of a net is made once for its painting and its flow: 1.3 s to 0.16 s for both nets of a chest
   on a P100, 3.2 s to 0.5 s on 2 CPU cores.
 - `net_volume.erase` searches the nearest tissue among the cells beside blood, in the whole layer. It looked in a box around the cells and, deep in a wide vessel, could take tissue farther away than the nearest.

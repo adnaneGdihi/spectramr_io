@@ -8,22 +8,7 @@ use crate::backend::cuda::runtime::cublas;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::kernels::sequence::Graph;
-use crate::pulseq::Program;
 use std::f64::consts::FRAC_PI_2;
-
-/// Bytes of the workspace of [`Sums`] for shares of `share` of the `occupied` cells, and behind it the
-/// sums over the shares.
-pub fn work_bytes(p: &Program, g: &Graph, n_coils: usize, share: usize, occupied: usize) -> usize {
-    let total = match share < occupied {
-        true => total_bytes(p, n_coils),
-        false => 0,
-    };
-    Room::of(p, g, n_coils, share).at(0).end as usize + total
-}
-
-pub fn total_bytes(p: &Program, n_coils: usize) -> usize {
-    n_coils * p.samples() * VALUE
-}
 
 /// The lines of a play on the device: written one by one as the amplitudes pass, summed by window.
 pub struct Sums<'a> {
@@ -195,7 +180,7 @@ impl<'a> Sums<'a> {
                 Arg::P(f.b.samples),
                 Arg::P(table),
                 Arg::P(f.b.out),
-                Arg::P(f.b.total),
+                Arg::P(self.at.total),
                 u(same.len()),
                 u(c),
                 u(nc),

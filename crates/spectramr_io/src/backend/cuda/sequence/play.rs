@@ -1,9 +1,9 @@
 //! A play on the device: its cells in shares that the workspace has room for (`room.rs`), and in each the
 //! layers one pass after another.
 
-use super::room::{Room, share};
+use super::room::Room;
 use super::waves::Lines;
-use super::{BLOCK, Buffers, MODULE, Pass, Steps, lines, run};
+use super::{BLOCK, Buffers, MODULE, Pass, Steps, run};
 use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
@@ -12,8 +12,8 @@ use crate::pulseq::Program;
 
 /// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
 /// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`. `taken`
-/// names the readouts to sample, all by default; the samples of the others stay 0. `direct` sums the
-/// cells for every sample.
+/// names the readouts to sample, all by default; the samples of the others stay 0. `room` is that of
+/// [`super::plan`]; without it the cells are summed for every sample.
 #[allow(clippy::too_many_arguments)]
 pub fn play(
     p: &Program,
@@ -26,9 +26,9 @@ pub fn play(
     n_coils: usize,
     capacity: usize,
     taken: Option<&[bool]>,
-    direct: bool,
+    room: Option<Room>,
     spin_of: &[usize],
-    mut b: Buffers,
+    b: Buffers,
 ) -> Result<()> {
     let l = Launch::new(&MODULE, frame.0, frame.1)?;
     let cells = grid.cells.0 * grid.cells.1;
@@ -40,16 +40,12 @@ pub fn play(
     }
     l.zero(b.cycles, cells * 8)?;
     let field = grid.concomitant.is_some();
-    let cells_at_once = match direct {
-        true => b.occupied,
-        false => share(p, g, motion, field, n_coils, b.occupied),
-    };
-    let room = Room::of(p, g, n_coils, cells_at_once);
+    let cells_at_once = room.map_or(b.occupied, |r| r.occupied);
+    let total = room.map_or(0, |r| r.at(b.work).total);
     let with = (field, b.t2_prime != 0 || b.spread != 0);
-    let lines = (!direct).then(|| Lines::of(p, g, motion, taken, room.window, with));
-    if cells_at_once < b.occupied {
-        b.total = room.at(b.work).end;
-        l.zero(b.total, lines::total_bytes(p, n_coils))?;
+    let lines = room.map(|r| (Lines::of(p, g, motion, taken, r.window, with), r));
+    if let Some(r) = room.filter(|_| total != 0) {
+        l.zero(total, r.total_bytes)?;
     }
     let own = [Layer {
         flips: vec![1.0; p.periods.len()],
@@ -62,7 +58,7 @@ pub fn play(
             let pass = Pass {
                 layers: chunk,
                 combine,
-                lines: lines.as_ref().map(|l| (l, room)),
+                lines: lines.as_ref().map(|(l, r)| (l, *r)),
                 spin_of,
             };
             let part = b.part(from, cells_at_once);
@@ -71,9 +67,9 @@ pub fn play(
             )?;
         }
     }
-    if b.total != 0 {
+    if total != 0 {
         let n = n_coils * p.samples();
-        let mut a = [Arg::P(b.total), Arg::P(b.out), u(n)];
+        let mut a = [Arg::P(total), Arg::P(b.out), u(n)];
         l.run("sq_total", grid_checked(n)?, BLOCK, &mut a)?;
     }
     Ok(())

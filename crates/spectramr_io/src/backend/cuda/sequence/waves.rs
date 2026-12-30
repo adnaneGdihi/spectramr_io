@@ -131,15 +131,11 @@ impl Lines {
 
     /// How often the coils times a waveform are made. `kept`: those of one window serve the next.
     pub fn bases(&self, kept: bool) -> usize {
-        let (mut made, mut held) = (0, None);
-        for from in (0..self.all.len()).step_by(self.window) {
-            let to = (from + self.window).min(self.all.len());
-            for run in self.runs(from, to, |l| (l.like, 0)) {
-                made += usize::from(!kept || held != Some(run[0].like));
-                held = Some(run[0].like);
-            }
-        }
-        made
+        let new = self.all.iter().enumerate().filter(|(i, l)| l.like == *i);
+        // A window repeats at most the last waveform of the one before.
+        let windows = self.all.chunks(self.window).enumerate();
+        let again = windows.filter(|(w, part)| part.iter().any(|l| l.like < w * self.window));
+        new.count() + if kept { 0 } else { again.count() }
     }
 
     /// The runs of equal `key` of the lines `from..to` in the order of their slots.
