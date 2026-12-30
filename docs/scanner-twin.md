@@ -173,6 +173,22 @@ for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 e
 matrix takes up to 16 times as long: on 4 cores of 2016 the gradient echo takes 0.1, 1.2 and 42 s at 64, 128 and 288 squared.
 [`method="tissues"`](#methodtissues-a-patient-of-a-few-tissues) takes 1.3 s at 288.
 
+On CUDA the readouts are matrix products of cells times lines and samples times cells. When the lines of all cells outgrow the
+128 MB kept for them, the play goes through the cells in shares and adds their samples up in double precision. A hip of 4 cells per
+voxel, one core and 4 coils, on a P100:
+
+| Matrix | `"cells"`, s | all cells at once, s | `"tissues"`, s |
+|---|---|---|---|
+| 64 | 0.005 | 0.006 | 0.03 |
+| 128 | 0.02 | 0.03 | 0.05 |
+| 192 | 0.08 | 0.15 | 0.06 |
+| 288 | 0.38 | 1.2 | 0.10 |
+| 416 | 1.1 | 12.4 | 0.16 |
+| 512 | 2.4 | 55 | 0.25 |
+
+So `"tissues"` pays from about 192 squared, and at 512 it is 10 times as fast; its samples are within `4e-5` of the largest one of
+`"cells"` here.
+
 ### RF pulses in full: `pulses=FullPulses()`
 
 `play(..., pulses=FullPulses())` and `play_volume(..., pulses=FullPulses())` give every cell the rotation that the samples of

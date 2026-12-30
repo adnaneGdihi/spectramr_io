@@ -996,8 +996,8 @@ follow the breath, the ends of the renal arteries do not.
 | parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
 | the way of the blood through a fork against points walked in small steps | within 0.5 % |
 
-`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
-its cells cost. The waveforms of the branches make it 2.0 s instead of 1.3 s for the aorta in 48 layers on 7 CPU cores.
+`vessel_flow` of the aorta and the arteries of the lungs in a chest of 168 x 168 x 121 costs 0.16 s on a P100 and 0.5 s on 2 CPU cores, once
+for a patient; the scan costs what its cells cost. The waveforms of the branches add 0.7 s for the aorta in 48 layers on 7 CPU cores.
 
 ### Blood that turns about its vessel (`vessel_swirl`)
 

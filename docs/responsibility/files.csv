@@ -108,7 +108,7 @@ crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-
 crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,451,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.cu,36,cuda,impl,R-MASKCOIL-012,"Timestep cascade nesting: sampled bins per rung, the running AND over timesteps and the shortfall check"
 crates/spectramr_io/src/backend/cuda/masks/timestep.rs,41,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
-crates/spectramr_io/src/backend/cuda/mod.rs,101,cuda,glue,R-CUDART-001,CUDA backend module tree
+crates/spectramr_io/src/backend/cuda/mod.rs,103,cuda,glue,R-CUDART-001,CUDA backend module tree
 crates/spectramr_io/src/backend/cuda/nex/estimate.rs,94,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
 crates/spectramr_io/src/backend/cuda/nex/mod.rs,234,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/nex/nex.cu,261,cuda,impl,R-KERN-044,"Registered NEX average: cross-power, coarse and sub-pixel peak search, phase-ramp translation and the phase-aligned mean"
@@ -173,15 +173,17 @@ crates/spectramr_io/src/backend/cuda/saturation_matrix.cu,277,cuda,impl,R-TWIN-0
 crates/spectramr_io/src/backend/cuda/saturation_team.cu,287,cuda,impl,R-TWIN-021,Trains as the power of one pulse with a team of threads per cell on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,135,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,176,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
-crates/spectramr_io/src/backend/cuda/sequence.cu,230,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.rs,449,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence.cu,232,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.rs,432,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
 crates/spectramr_io/src/backend/cuda/sequence/direct.rs,93,cuda,glue,R-TWIN-002,The readouts as a sum over the cells for every sample: the reference of the matrix products
-crates/spectramr_io/src/backend/cuda/sequence/lines.cu,87,cuda,impl,R-TWIN-002,The readouts of the sequence engine as matrix products on CUDA
-crates/spectramr_io/src/backend/cuda/sequence/lines.rs,277,cuda,glue,R-TWIN-002,The workspace and launches of the matrix products of the readouts
+crates/spectramr_io/src/backend/cuda/sequence/lines.cu,99,cuda,impl,R-TWIN-002,The readouts of the sequence engine as matrix products on CUDA
+crates/spectramr_io/src/backend/cuda/sequence/lines.rs,213,cuda,glue,R-TWIN-002,The workspace and launches of the matrix products of the readouts
+crates/spectramr_io/src/backend/cuda/sequence/play.rs,80,cuda,glue,R-TWIN-002,A play on the device: its cells in shares and the passes over its layers
+crates/spectramr_io/src/backend/cuda/sequence/room.rs,131,cuda,glue,R-TWIN-002,The workspace of the matrix products and the shares of cells a play takes at a time
 crates/spectramr_io/src/backend/cuda/sequence/step.cu,191,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
 crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
 crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
-crates/spectramr_io/src/backend/cuda/sequence/waves.rs,250,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
+crates/spectramr_io/src/backend/cuda/sequence/waves.rs,271,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
 crates/spectramr_io/src/backend/cuda/solvers/bssfp.cu,239,cuda,impl,R-SOLVERS-013,Kernel of the phase-cycled bSSFP fits; the arithmetic of `cpu_bssfp.rs` and `bssfp_planet.rs`
 crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-001,Strides and the chunked reduction every solver module shares
 crates/spectramr_io/src/backend/cuda/solvers/complex.cuh,7,cuda,impl,R-SOLVERS-013,"Complex products of double2 for the kernels of qmri, krylov, sparsity and the basis fits"
@@ -280,6 +282,8 @@ crates/spectramr_io/src/backend/cuda/solvers/vec.cu,236,cuda,impl,R-SOLVERS-001,
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.cu,31,cuda,impl,R-CUDART-008,Folds a stage's per-item status into the device record: first error and first warning with their aux values
 crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel
+crates/spectramr_io/src/backend/cuda/streamline.cu,52,cuda,impl,R-TWIN-016,Streamlines through the cells of a vessel net on CUDA
+crates/spectramr_io/src/backend/cuda/streamline.rs,41,cuda,glue,R-TWIN-016,Launch of the streamline kernel
 crates/spectramr_io/src/backend/cuda/subject/acquired.cu,106,cuda,impl,R-TRPROJ-007,"AcquiredMeasurement: NaN and non-zero flags per line, the acquired-line mask and the item status"
 crates/spectramr_io/src/backend/cuda/subject/acquired.rs,113,cuda,impl,R-TRPROJ-007,Acquired-measurement copy and line flags body
 crates/spectramr_io/src/backend/cuda/subject/alias.rs,21,cuda,impl,R-TRDEV-014,Stages whose outputs are copies of one read
@@ -1069,7 +1073,7 @@ crates/spectramr_io/src/kernels/mkl/tests.rs,182,cpu,test-support,R-KERN-002,Uni
 crates/spectramr_io/src/kernels/mkl/tests_dft.rs,176,cpu,test-support,R-KERN-001,"MKL DFTI centred FFTs (mkl::dft, called directly so every shape is covered) against the in-crate transform, their independence from..."
 crates/spectramr_io/src/kernels/mkl/tests_eigh.rs,104,cpu,test-support,R-KERN-003,"MKL zheevr against the hand-written Eigh, at measured tolerances."
 crates/spectramr_io/src/kernels/mkl/tests_mix.rs,222,cpu,test-support,R-KERN-005,"MKL cgemm/zgemm mixing against the hand-written tiles, at measured tolerances, and its independence from threads, layout and buffer..."
-crates/spectramr_io/src/kernels/mod.rs,43,cpu,glue,R-KERN-055,Declares the kernel modules of the data plane
+crates/spectramr_io/src/kernels/mod.rs,44,cpu,glue,R-KERN-055,Declares the kernel modules of the data plane
 crates/spectramr_io/src/kernels/norm/map.rs,295,cpu,impl,R-KERN-036,The one elementwise normalization pass
 crates/spectramr_io/src/kernels/norm/mod.rs,226,cpu,owner,R-KERN-036,Intensity and k-space normalization
 crates/spectramr_io/src/kernels/norm/scale.rs,129,cpu,owner,R-KERN-037,"The k-space scale of KSpaceNormalizationSpec.compute_scale, by scale_domain"
@@ -1142,6 +1146,7 @@ crates/spectramr_io/src/kernels/sequence/tests.rs,435,cpu,test-support,R-TWIN-00
 crates/spectramr_io/src/kernels/shift.rs,197,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
 crates/spectramr_io/src/kernels/simd.rs,144,cpu,impl,R-SOLVERS-001,A register type and the dispatch to the widest one
 crates/spectramr_io/src/kernels/simd_x86.rs,131,cpu,impl,R-SOLVERS-001,Its AVX2 and AVX-512 forms
+crates/spectramr_io/src/kernels/streamline.rs,188,cpu,impl,R-TWIN-016,Streamlines through the cells of a vessel net in closed form
 crates/spectramr_io/src/kernels/svd.rs,298,cpu,owner,R-KERN-009,"LINPACK dsvdc (job 21) as f2c translated it in v3p/netlib/linpack/dsvdc.c, with the netlib BLAS it calls, statement for statement,..."
 crates/spectramr_io/src/kernels/svd_netlib.rs,72,cpu,impl,R-KERN-009,"The netlib BLAS level-1 routines dsvdc calls (kernels/svd.rs), on 1-based 4x4 arrays whose row and column 0 are unused, as f2c..."
 crates/spectramr_io/src/kernels/synth/burgers.rs,101,cpu,owner,R-KERN-050,_burgers_solve (pde_synthetic.py)
@@ -1453,7 +1458,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,329,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,331,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -1494,7 +1499,7 @@ crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA bindi
 crates/spectramr_io/src/py/scanner_twin.rs,207,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,161,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
 crates/spectramr_io/src/py/sequence.rs,588,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
-crates/spectramr_io/src/py/sequence_cuda.rs,266,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence_cuda.rs,268,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,169,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 crates/spectramr_io/src/py/sequence_states.rs,91,cpu,glue,R-TWIN-002,"The states, transitions, periods and readouts of a plan for spin_engine"
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
@@ -1508,6 +1513,7 @@ crates/spectramr_io/src/py/split_args.rs,236,py,owner,R-PYAPI-093,Strategy dict 
 crates/spectramr_io/src/py/split_guard.rs,143,py,owner,R-PYAPI-094,Python shims of the split guard and record digest
 crates/spectramr_io/src/py/split_rec.rs,101,py,impl,R-PYAPI-094,Python record to split record
 crates/spectramr_io/src/py/splits.rs,233,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
+crates/spectramr_io/src/py/streamline.rs,66,cpu,glue,R-TWIN-016,Bindings of the streamline kernel
 crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-TRDEV-013,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
 crates/spectramr_io/src/py/subject_run.rs,273,py,shim,R-TRDEV-013,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
 crates/spectramr_io/src/py/surface.rs,50,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers
@@ -2346,7 +2352,7 @@ python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real sc
 python/spectramr_io/connected_body.py,288,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/course_together.py,155,py,impl,R-TWIN-015,Several diseases of one brain over time
-python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
+python/spectramr_io/coverage.py,200,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
 python/spectramr_io/csf_slab.py,134,py,impl,R-TWIN-016,"Moving CSF of a slab, a fourth ventricle and breathing"
 python/spectramr_io/csm.py,160,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: the largest eigenvector of the box-filtered coil covariance.
@@ -2384,7 +2390,7 @@ python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the 
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/flow_pose.py,161,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,410,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
-python/spectramr_io/flow_trace.py,118,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
+python/spectramr_io/flow_trace.py,105,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
 python/spectramr_io/fluorine.py,143,py,impl,R-TWIN-048,Labelled cells and a reference tube in fluorine images
 python/spectramr_io/fmri/__init__.py,57,py,glue,R-FMRI-003,The public names of spectramr_io.fmri
 python/spectramr_io/fmri/design.py,80,py,owner,R-FMRI-002,"Design matrix from paradigm events, drift and confounds"
@@ -2452,7 +2458,7 @@ python/spectramr_io/mrd_stream/layout.py,82,py,impl,R-PYAPI-098,Message identifi
 python/spectramr_io/mrd_stream/messages.py,168,py,impl,R-PYAPI-098,Message records and their encoding.
 python/spectramr_io/mrd_stream/session.py,226,py,owner,R-PYAPI-098,TCP server and client.
 python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over time
-python/spectramr_io/net_volume.py,256,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
+python/spectramr_io/net_volume.py,251,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
@@ -2595,7 +2601,7 @@ python/spectramr_io/tumour_start.py,72,py,impl,R-TWIN-015,The cell density of a 
 python/spectramr_io/turbulence.py,172,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
 python/spectramr_io/vessel_anatomy.py,344,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
-python/spectramr_io/vessel_net.py,670,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_net.py,678,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,398,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_separation.py,188,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab

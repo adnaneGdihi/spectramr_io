@@ -12,15 +12,19 @@ crates/spectramr_io/src/backend/cuda/saturation_matrix.cu,277,cuda,impl,R-TWIN-0
 crates/spectramr_io/src/backend/cuda/saturation_team.cu,287,cuda,impl,R-TWIN-021,Trains as the power of one pulse with a team of threads per cell on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.cu,135,cuda,impl,R-TWIN-001,Spin-echo scan in closed form on CUDA
 crates/spectramr_io/src/backend/cuda/scanner_twin.rs,176,cuda,glue,R-TWIN-001,Scanner twin on a CUDA device (--features cuda)
-crates/spectramr_io/src/backend/cuda/sequence.cu,230,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
-crates/spectramr_io/src/backend/cuda/sequence.rs,449,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
+crates/spectramr_io/src/backend/cuda/sequence.cu,232,cuda,impl,R-TWIN-002,Any Pulseq sequence by extended phase graph on CUDA
+crates/spectramr_io/src/backend/cuda/sequence.rs,432,cuda,glue,R-TWIN-002,The sequence engine on a CUDA device (--features cuda)
 crates/spectramr_io/src/backend/cuda/sequence/direct.rs,93,cuda,glue,R-TWIN-002,The readouts as a sum over the cells for every sample: the reference of the matrix products
-crates/spectramr_io/src/backend/cuda/sequence/lines.cu,87,cuda,impl,R-TWIN-002,The readouts of the sequence engine as matrix products on CUDA
-crates/spectramr_io/src/backend/cuda/sequence/lines.rs,277,cuda,glue,R-TWIN-002,The workspace and launches of the matrix products of the readouts
+crates/spectramr_io/src/backend/cuda/sequence/lines.cu,99,cuda,impl,R-TWIN-002,The readouts of the sequence engine as matrix products on CUDA
+crates/spectramr_io/src/backend/cuda/sequence/lines.rs,213,cuda,glue,R-TWIN-002,The workspace and launches of the matrix products of the readouts
+crates/spectramr_io/src/backend/cuda/sequence/play.rs,80,cuda,glue,R-TWIN-002,A play on the device: its cells in shares and the passes over its layers
+crates/spectramr_io/src/backend/cuda/sequence/room.rs,131,cuda,glue,R-TWIN-002,The workspace of the matrix products and the shares of cells a play takes at a time
 crates/spectramr_io/src/backend/cuda/sequence/step.cu,191,cuda,impl,R-TWIN-002,One period of the sequence engine on CUDA: pulse and routes and what the readouts see
 crates/spectramr_io/src/backend/cuda/sequence/steps.rs,203,cuda,glue,R-TWIN-002,The routes of the state graph cut into chunks for the CUDA kernels
 crates/spectramr_io/src/backend/cuda/sequence/tables.rs,76,cuda,glue,R-TWIN-002,The host tables of the CUDA sequence engine
-crates/spectramr_io/src/backend/cuda/sequence/waves.rs,250,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
+crates/spectramr_io/src/backend/cuda/sequence/waves.rs,271,cuda,glue,R-TWIN-002,Which readout lines share a waveform and go through one GEMM
+crates/spectramr_io/src/backend/cuda/streamline.cu,52,cuda,impl,R-TWIN-016,Streamlines through the cells of a vessel net on CUDA
+crates/spectramr_io/src/backend/cuda/streamline.rs,41,cuda,glue,R-TWIN-016,Launch of the streamline kernel
 crates/spectramr_io/src/kernels/parcels.rs,408,cpu,impl,R-TWIN-007,Blood parcels through an excited slice pulse by pulse
 crates/spectramr_io/src/kernels/saturation/action.rs,105,cpu,impl,R-TWIN-021,Gaps and trains and the steady state by acting on states
 crates/spectramr_io/src/kernels/saturation/cell.rs,278,cpu,impl,R-TWIN-021,Rates and magnetisation of one cell over a saturation cycle
@@ -51,6 +55,7 @@ crates/spectramr_io/src/kernels/sequence/readout_by_cell.rs,299,cpu,test,R-TWIN-
 crates/spectramr_io/src/kernels/sequence/readout_lanes.rs,230,cpu,impl,R-TWIN-002,The course of sixteen cells side by side over the samples of a readout
 crates/spectramr_io/src/kernels/sequence/spins.rs,61,cpu,impl,R-TWIN-002,"The rotation that a pulse's samples make in every cell, applied to the states"
 crates/spectramr_io/src/kernels/sequence/tests.rs,435,cpu,test-support,R-TWIN-002,Unit tests
+crates/spectramr_io/src/kernels/streamline.rs,188,cpu,impl,R-TWIN-016,Streamlines through the cells of a vessel net in closed form
 crates/spectramr_io/src/patient/abdomen.rs,165,cpu,impl,R-TWIN-003,Abdomen and its liver pathologies
 crates/spectramr_io/src/patient/atrophy.rs,82,cpu,impl,R-TWIN-003,Shrinkage of a brain with dementia
 crates/spectramr_io/src/patient/before.rs,103,cpu,impl,R-TWIN-003,Changes of the healthy anatomy that a disease asks for
@@ -167,9 +172,10 @@ crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA bindi
 crates/spectramr_io/src/py/scanner_twin.rs,207,cpu,glue,R-TWIN-001,Python bindings of kernels/scanner_twin
 crates/spectramr_io/src/py/scanner_twin_cuda.rs,161,cuda,glue,R-TWIN-001,CUDA bindings of the scanner twin (--features cuda)
 crates/spectramr_io/src/py/sequence.rs,588,cpu,glue,R-TWIN-002,Python bindings of kernels/sequence
-crates/spectramr_io/src/py/sequence_cuda.rs,266,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
+crates/spectramr_io/src/py/sequence_cuda.rs,268,cuda,glue,R-TWIN-002,CUDA bindings of the sequence engine (--features cuda)
 crates/spectramr_io/src/py/sequence_lines.rs,169,cpu,glue,R-TWIN-002,The k and the gradients every readout of a sequence really played
 crates/spectramr_io/src/py/sequence_states.rs,91,cpu,glue,R-TWIN-002,"The states, transitions, periods and readouts of a plan for spin_engine"
+crates/spectramr_io/src/py/streamline.rs,66,cpu,glue,R-TWIN-016,Bindings of the streamline kernel
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/ablation.py,136,py,impl,R-TWIN-045,"Needles, thermometry scan and temperature change"
 python/spectramr_io/age_tables.py,122,py,impl,R-TWIN-003,"Head and tissue of children, hearts and prostates by age and sex"
@@ -218,7 +224,7 @@ python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the 
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/flow_pose.py,161,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,410,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
-python/spectramr_io/flow_trace.py,118,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
+python/spectramr_io/flow_trace.py,105,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
 python/spectramr_io/fluorine.py,143,py,impl,R-TWIN-048,Labelled cells and a reference tube in fluorine images
 python/spectramr_io/full_pulses.py,265,py,impl,R-TWIN-002,"RF pulses played from their samples: option, transmit channels, refusals and the rotations of a stack"
 python/spectramr_io/gated_volume.py,121,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
@@ -251,7 +257,7 @@ python/spectramr_io/measured_object.py,203,py,owner,R-TWIN-020,A measured image 
 python/spectramr_io/measured_search.py,121,py,impl,R-TWIN-020,The search of the multi-contrast fit
 python/spectramr_io/metal_implant.py,153,py,impl,R-TWIN-008,"Void, dipole field and dephasing of a metal implant in tissue maps"
 python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over time
-python/spectramr_io/net_volume.py,256,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
+python/spectramr_io/net_volume.py,251,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,170,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
 python/spectramr_io/patient_entries.py,108,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
@@ -360,7 +366,7 @@ python/spectramr_io/turbulence.py,172,py,impl,R-TWIN-016,Velocity spread behind 
 python/spectramr_io/vessel_anatomy.py,344,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
 python/spectramr_io/vessel_flap.py,165,py,impl,R-TWIN-016,A flap with tears that parts a vessel of a net
-python/spectramr_io/vessel_net.py,670,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
+python/spectramr_io/vessel_net.py,678,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it
 python/spectramr_io/vessel_path.py,398,py,impl,R-TWIN-016,A vessel along a path in space as a tube of cells that carry one volume flow
 python/spectramr_io/vessel_separation.py,188,py,impl,R-TWIN-016,Separation behind a fork and the jet through a neck
 python/spectramr_io/vessel_volume.py,448,py,impl,R-TWIN-016,The vessels of a stack of layers as tubes through the slab
