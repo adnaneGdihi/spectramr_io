@@ -15,6 +15,7 @@ from spectramr_io.sequence_options import (
     up,
     whole,
 )
+from spectramr_io.sequence_parts import PREPHASE_US
 from spectramr_io.sequence_registry import family
 from spectramr_io.sequence_trajectories import spiral_gradient, spoke_angles
 
@@ -76,8 +77,9 @@ def radial(
             back = -reach
         else:
             echo = start + w.after_pulse + te
-            prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
-            w.move(prephase, "te_ms", x=-w.read_pre * x, y=-w.read_pre * y, z=-slab)
+            prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, PREPHASE_US)
+            grows = te if prephase < PREPHASE_US else None
+            w.move(prephase, "te_ms", x=-w.read_pre * x, y=-w.read_pre * y, z=-slab, of_us=grows)
             w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
             w.read(angle=angle, phase_deg=phase, sampled=sampled)
             back = -w.read_post

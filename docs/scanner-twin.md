@@ -169,7 +169,9 @@ Limits:
   Flowing blood is `maps.flow` ([patient-twin.md](patient-twin.md#flowing-blood-blood_flow)), in a volume `flow=` ([below](#flowing-blood-in-a-volume)).
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
-for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
+for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes. Cells, lines and samples all grow with the matrix, so twice the
+matrix takes up to 16 times as long: on 4 cores of 2016 the gradient echo takes 0.1, 1.2 and 42 s at 64, 128 and 288 squared.
+[`method="tissues"`](#methodtissues-a-patient-of-a-few-tissues) takes 1.3 s at 288.
 
 ### RF pulses in full: `pulses=FullPulses()`
 
@@ -775,7 +777,9 @@ common family, which `play` and Pulseq interpreters read:
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
 `read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of
 length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
-option a family does not have is refused, and so is a timing the gradients cannot play.
+option a family does not have is refused, and so is a timing the gradients cannot play. The refusal of a gradient echo, a spin echo or a
+radial line names the least `te_ms` that plays: half a readout lasts `matrix dwell_us / 2`, 5.1 ms for 512 samples of 20 us, so many samples need a
+longer echo time or a shorter `dwell_us` (more bandwidth, more noise).
 A variable angle train is a list the caller chooses; no schedule is designed here. A 3-D file's
 samples go on their grid with `sequence_encoding.volume_kspace`.
 

@@ -51,6 +51,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
+- `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
+- A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
+- `vessel_flow` follows blood on CUDA without waiting for the device at every step.
 - `vessel_flow` no longer refuses a slab with the heart valve in it for a trace of blood that leaves and comes back beside the mouth of an artery.
 - `net_volume.erase` serves a few cells that have only blood near them, as a small clot in a wide artery; it raised `IndexError`.
 - `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
