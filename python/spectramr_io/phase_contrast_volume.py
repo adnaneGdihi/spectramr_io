@@ -22,6 +22,7 @@ import numpy as np
 
 from spectramr_io import _native, gated_volume
 from spectramr_io.eddy_order import in_turn, with_carried
+from spectramr_io.flow_moments import encoding_centre
 from spectramr_io.phase_contrast import (
     PhaseContrast,
     encoding_files,
@@ -108,6 +109,8 @@ def acquire_volume_phase_contrast(
         matrix=(ny, nx), fov_mm=first.fov_mm, slice_mm=float(slab_mm), partitions=nz, tr_ms=tr_ms,
         te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s,
     )  # fmt: skip
+    # Blood that slows down, as behind a narrow valve, then has the phase of its velocity there.
+    flow = replace(flow, placed_s=encoding_centre(files[0], files[1], float(first.field_t), nz // 2 * ny + ny // 2))
     gated = flow.heartbeat is not None and flow.frame is None
     if gated and views is None and not flow.heartbeat.regular:
         raise ValueError(
@@ -204,7 +207,7 @@ def acquire_volume_phase_contrast(
         "noise_seed": noise_seed, "first_moments_cycles_s_per_m": [m.tolist() for m in moments],
         "phases": "retrospective" if plan else "ideal_gating" if gated else "single",
         "views": views, "order": "interleaved" if turns else "segmented",
-        "velocity_frame": "patient_at_rest", "scan_s": plan and float(plan.times.max()) + len(files) * plan.step_s,
+        "velocity_frame": "patient_at_rest", "velocity_at_s": flow.placed_s, "scan_s": plan and float(plan.times.max()) + len(files) * plan.step_s,
         "rr_ms": None if flow.heartbeat is None else flow.heartbeat.rr_ms,
         "velocity_field": flow.record, "slab_mm": float(slab_mm), "method": method,
         "ideal_spoiling": ideal_spoiling if method == "closed" else None,

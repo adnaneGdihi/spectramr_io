@@ -11,7 +11,7 @@ over ``v TE`` where it comes in along the readout.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -37,6 +37,10 @@ class Edges:
     t_s: np.ndarray
     low: np.ndarray
     high: np.ndarray
+
+    def about(self, placed_s: float) -> Edges:
+        """The edges for cells that are at their place ``placed_s`` after the excitation."""
+        return replace(self, t_s=self.t_s - placed_s) if placed_s else self
 
     def lost(self, j: int, where_m: Any, v_m_s: Any, times: Any = 1.0) -> Any:
         """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` ``times`` as fast,

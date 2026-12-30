@@ -7,14 +7,14 @@ at ``r`` at the excitation and moves with ``v`` carries in sample ``n`` of reado
 .. math:: e(r) \exp(-2 \pi i\, v \cdot M_{1,jn})
 
 over the same cell at rest: ``e`` the enhancement of ``VolumeFlow.enhancement`` and ``M_1`` the first
-moment of the played gradients about the excitation, along all three axes, phase and partition
+moment of the played gradients about the excitation, or about ``VolumeFlow.placed_s`` after it, when the cell is at ``r``, along all three axes, phase and partition
 encoding included. It grows along a readout, which displaces blood by its velocity times the echo
 time; blood that leaves the field of view there gives no signal (``flow_edge``). A cell at rest has the factor 1, so a flow of zero changes no bit.
 
 :func:`closed_changes` sums the moving cells over the lines (``flow_sum``), line by line with gradient
 errors, concomitant fields and a patient whose pose changes every few lines; all heart phases share the object at rest. :func:`played_frames` weights the
 coil maps of the sequence engine as ``velocity_field`` does for a slice, a play per factor: the
-reference, and slow. Neither models acceleration or transverse
+reference, and slow. Neither models acceleration, but for what ``placed_s`` takes out of a velocity encoding, or transverse
 magnetisation that moves from one repetition to the next.
 """
 
@@ -48,7 +48,7 @@ from spectramr_io.flow_sum import (
     summed,
 )
 from spectramr_io.flow_sum import phasor as _phasor
-from spectramr_io.sequence_read import read_roles
+from spectramr_io.sequence_read import read_periods, read_roles
 from spectramr_io.tissue_ops import tissue_mask
 from spectramr_io.turbulence import spread_loss
 from spectramr_io.vessel_wall import TISSUE, filled
@@ -70,8 +70,8 @@ def check_flow(
     for f in flows:
         if not isinstance(f, VolumeFlow):
             raise TypeError(f"volume: flow must be a VolumeFlow, got {type(f).__name__}")
-        if f.cells is not flow.cells or f.unit is not flow.unit:
-            raise ValueError("volume: the flows of one scan must share their cells and velocities")
+        if f.cells is not flow.cells or f.unit is not flow.unit or f.placed_s != flow.placed_s:
+            raise ValueError("volume: the flows of one scan must share their cells, velocities and placed_s")
     shape = (len(layers), *first.pd.shape)
     if tuple(flow.shape) != shape or flow.cells.device != first.pd.device:
         raise ValueError(
@@ -254,11 +254,17 @@ def closed_changes(
 
     moments = echo_moments(seq, float(first.field_t), scanner.errors)[0][a["readouts"]]
     moments = carried_moments(scanner.errors, moments, a["t"], a["readouts"])
+    if flow.placed_s:
+        moments = moments - flow.placed_s * k[:, nx // 2].cpu().numpy()
     unit, vessel = flow.unit[:, own].double(), flow.vessel[own]
     flips = torch.deg2rad(a["flip"] * b1.flatten()[index].double())
     t1_s = cells.tissue[0] * 1e-3
+
+    def gaining(k: Any) -> Any:
+        return since_centre(k, on(a["t"]) - flow.placed_s)
+
     # All lines of these scans are read alike.
-    of, line = edges(seq, float(first.field_t)), int(a["readouts"][0])
+    of, line = edges(seq, float(first.field_t)).about(flow.placed_s), int(a["readouts"][0])
     beats = flow.frame is None and flow.heartbeat is not None and not flow.heartbeat.regular
     alike = not per_line or (poses is not None and moves_only(scanner))
     rows = lines_of(a["ky"], a["kz"], moments, device) if alike else None
@@ -315,17 +321,17 @@ def closed_changes(
                 totals.append(total)
         if alone:
             lost = lambda where, v: of.lost(line, where, v)  # noqa: E731
-            gained = since_centre(k, on(a["t"]))
+            gained = gaining(k)
             line_changes(
                 factor, cells, weights, k, on(moments), gained, unit, lost, posed, into, base
             )
         elif rows is None:
             place = lambda lines: _phasor(k[lines] @ cells.where)  # noqa: E731
             by_line(lambda lines: seen(lines, every) * place(lines), on(moments),
-                    since_centre(k, on(a["t"])), unit, vessel, weights, states, totals, base)  # fmt: skip
+                    gaining(k), unit, vessel, weights, states, totals, base)  # fmt: skip
         else:
             beat = on(np.hstack([f.waves_cm_s * (1e-2 * f.velocity_phase) for f in flows]).T)
-            gained = since_centre(k[:1], on(a["t"]))[0, :, 0]
+            gained = gaining(k[:1])[0, :, 0]
             first_line, tau = every[:1] * 0, on(a["dephasing"])
             values = [cells.b0_hz + cells.ppm_hz, 1.0 / cells.t2_s]
             values += [] if cells.t2_prime_s is None else [1.0 / cells.t2_prime_s]
@@ -427,6 +433,11 @@ def _factors(
     moments = echo_moments(seq, float(layers[0].field_t), errors)[0][lines]
     gains = readout_gains(seq, float(layers[0].field_t), errors)
     gains = [gains[j] for j in lines]
+    if flow.placed_s:
+        found = read_periods(seq, float(layers[0].field_t), errors)[2]
+        q = [np.asarray(found[j]["q"]) for j in lines]
+        moments = moments - flow.placed_s * np.stack([at[len(at) // 2] for at in q])
+        gains = [g - flow.placed_s * (at - at[len(at) // 2]) for g, at in zip(gains, q, strict=True)]
     if poses is not None:
         moments, gains = poses.turned(moments, gains, lines)
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3
@@ -437,7 +448,7 @@ def _factors(
         moments, gains = np.zeros_like(moments), [0 * g for g in gains]
     y, x = (v.flatten()[flow.cells % v.numel()] * 1e-3 for v in _positions(layers[0]))
     z = (flow.cells // layers[0].pd.numel() - len(layers) // 2) * float(layers[0].slice_mm) * 1e-3
-    of, where = edges(seq, float(layers[0].field_t)), torch.stack([x, y, z.to(x)])
+    of, where = edges(seq, float(layers[0].field_t)).about(flow.placed_s), torch.stack([x, y, z.to(x)])
     for i in range(len(more)):
         each = speed[i][flow.vessel] if flow.wall is None else flow.cell_cm_s(frames[i]) * 1e-2
         v = flow.unit.double() * each

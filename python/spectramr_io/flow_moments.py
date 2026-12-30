@@ -12,7 +12,7 @@ import numpy as np
 from spectramr_io._kept import Kept
 from spectramr_io.sequence_read import played_as, read_periods
 
-__all__ = ["echo_moments", "readout_gains", "readout_times", "since_centre"]
+__all__ = ["echo_moments", "encoding_centre", "readout_gains", "readout_times", "since_centre"]
 
 _MOMENTS = Kept(32)
 
@@ -56,6 +56,18 @@ def _echo_moments(
         moment = moment + time * total + dt * total - np.asarray(period["m1"])
         q, time = q + total, time + dt
     return out, roles
+
+
+def encoding_centre(reference: Any, encoded: Any, field_t: float, readout: int) -> float:
+    """When the velocity encoding of a pair of files has its middle, s after the excitation of ``readout``: ``M_2 / (2 M_1)``
+    of the difference of their gradients. About it a constant acceleration adds nothing to the difference of their phases."""
+    at, end = reference.timeline()[readout].t_excitation_s, readout_times(reference, field_t)[readout]
+    step, last = 1e-5, end[len(end) // 2]
+    t = (np.arange(math.ceil(last / step)) + 0.5) * step
+    g = [f.gradients(step, start_s=at + step / 2, duration_s=t[-1] - t[0]) for f in (reference, encoded)]
+    apart = g[1] - g[0]
+    axis = np.abs(t @ apart).argmax()
+    return float((t**2 @ apart)[axis] / (2.0 * (t @ apart)[axis]))
 
 
 _GAINS = Kept(8)
