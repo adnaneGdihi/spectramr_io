@@ -107,7 +107,10 @@ impl SpinEchoProtocol {
     pub(super) fn rf_us(&self) -> Result<i64> {
         let us = whole("pulse_ms", self.pulse_ms * 1e3, 2 * RASTER_US)?;
         if us > MAX_RF_US {
-            return Err(refuse(format!("pulse_ms must be at most {}", MAX_RF_US / 1000)));
+            return Err(refuse(format!(
+                "pulse_ms must be at most {}",
+                MAX_RF_US / 1000
+            )));
         }
         Ok(us)
     }

@@ -26,12 +26,7 @@ fn id_of(table: &mut Vec<String>, line: String) -> usize {
     }
 }
 
-pub(super) fn render(
-    blocks: &[Block],
-    fov_mm: (f64, f64),
-    slice_mm: f64,
-    rf_us: i64,
-) -> String {
+pub(super) fn render(blocks: &[Block], fov_mm: (f64, f64), slice_mm: f64, rf_us: i64) -> String {
     let (shape, integral) = sinc(rf_us);
     let (mut rf, mut trap, mut adc) = (Vec::new(), Vec::new(), Vec::new());
     let mut rows = String::new();
