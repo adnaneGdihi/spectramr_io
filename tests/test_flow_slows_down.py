@@ -16,12 +16,15 @@ from spectramr_io import patient_twin as pt
 from spectramr_io import vessel_flow as vf
 from spectramr_io import vessel_volume as vv
 from spectramr_io.flow_moments import encoding_centre, readout_times
+from spectramr_io.image_grid import centred_image
+from spectramr_io.patient_motion import Heartbeat
 from spectramr_io.patient_volume import render_volume
 from spectramr_io.phase_contrast import encoding_files, reconstruct_velocity
 from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
 from spectramr_io.pulseq import GAMMA_HZ_PER_T
 from spectramr_io.scanner_errors import Motion, ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.vessel_wall import Walls
 
 N, NZ, VOXEL, FINE = 12, 30, 3.0, 3
 CENTRE = NZ // 2 * N + N // 2
@@ -115,9 +118,7 @@ def of_particles(at):
         .permute(1, 0, 2)
         .reshape(4, NZ, N, N)
     )
-    return torch.fft.fftshift(
-        torch.fft.ifftn(torch.fft.ifftshift(k, dim=(1, 2, 3)), dim=(1, 2, 3)), dim=(1, 2, 3)
-    )
+    return centred_image(k, dims=(1, 2, 3))
 
 
 def scanned(flow, layers):
@@ -162,6 +163,21 @@ def test_a_jet_reads_as_particles_on_their_streamlines_do(monkeypatch):
     monkeypatch.setattr("spectramr_io.phase_contrast_volume.encoding_centre", lambda *a: 0.0)
     before = reconstruct_velocity(scanned(flow, layers))[0].double()
     assert away(before) > 5 * away(now) and fast(before) > 1.04 * fast(seen)
+
+
+def test_blood_that_moving_walls_let_in_is_placed_alike():
+    layers = render_volume(
+        pt.PatientSpec("brain", "healthy", 1, tissue_cv=0.0), matrix=16, fov_mm=48.0, slices=4, slice_mm=6.0, field_t=3.0,
+    )  # fmt: skip
+    layers = vv.paint_vessels(layers, {"p": vv.Path([[0, 0, -20], [0, 0, 20]], 9.0)})
+    flow = vv.vessel_flow(
+        layers, frames=4, speeds={"p": vf.Vessel(100.0, 20.0, (0, 0, 1))}, inflow=False,
+        heartbeat=Heartbeat(rr_ms=800.0), walls=Walls({"p": 0.2}),
+    )  # fmt: skip
+    assert flow.taken().placed_s == 0.0
+    late = flow.placed(2e-3)
+    assert late.placed_s == late.taken().placed_s == 2e-3
+    assert replace(late, frame=1).taken().placed_s == 2e-3
 
 
 @pytest.mark.parametrize("moves", [False, True])

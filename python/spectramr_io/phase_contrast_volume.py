@@ -104,13 +104,14 @@ def acquire_volume_phase_contrast(
     first = layers[0]
     if first.pd.shape != (ny * first.oversample, nx * first.oversample):
         raise ValueError(f"matrix {matrix} does not fit maps of {tuple(first.pd.shape)} cells")
+    centre = nz // 2 * ny + ny // 2
     files, moments, venc = encoding_files(
-        axes, reference, sequence, field_t=first.field_t, centre=nz // 2 * ny + ny // 2,
+        axes, reference, sequence, field_t=first.field_t, centre=centre,
         matrix=(ny, nx), fov_mm=first.fov_mm, slice_mm=float(slab_mm), partitions=nz, tr_ms=tr_ms,
         te_ms=te_ms, flip_deg=flip_deg, venc_cm_s=venc_cm_s,
     )  # fmt: skip
     # Blood that slows down, as behind a narrow valve, then has the phase of its velocity there.
-    flow = replace(flow, placed_s=encoding_centre(files[0], files[1], float(first.field_t), nz // 2 * ny + ny // 2))
+    flow = flow.placed(encoding_centre(files[0], files[1], float(first.field_t), centre))
     gated = flow.heartbeat is not None and flow.frame is None
     if gated and views is None and not flow.heartbeat.regular:
         raise ValueError(

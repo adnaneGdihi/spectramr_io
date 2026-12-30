@@ -321,6 +321,12 @@ class VolumeFlow:
             return self.wall.speed_cm_s(self.vessel, self.waves_cm_s, frame)
         return torch.tensor(self.axis_cm_s(frame), device=self.unit.device)[self.vessel]
 
+    def placed(self, placed_s: float) -> VolumeFlow:
+        """This flow with its blood at its place ``placed_s`` after each excitation, and the histories kept so far."""
+        out = replace(self, placed_s=placed_s)
+        out._last.update({k: v for k, v in self._last.items() if k != "taken"})
+        return out
+
     def taken(self) -> VolumeFlow:
         """The flow of the blood that moving walls let into the cells around the vessels, at this ``frame``."""
         if self.clock_s is not None:
@@ -331,6 +337,7 @@ class VolumeFlow:
             self._last["taken"] = replace(
                 self.wall.taken, waves_cm_s=self.waves_cm_s, heartbeat=self.heartbeat,
                 frame=self.frame, velocity_phase=self.velocity_phase, inflow=self.inflow,
+                placed_s=self.placed_s,
             )  # fmt: skip
         return self._last["taken"]
 

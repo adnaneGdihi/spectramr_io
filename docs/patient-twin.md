@@ -1197,6 +1197,9 @@ In the ascending aorta with `valve_stenosis` it is 2 % at a severity of 0.5 and 
 read up to three times their speed. A shorter TE makes it less. What remains of the acceleration, and the inflow history, are
 those of blood on a straight line from the place of the cell.
 
+**A slice keeps the velocity at the excitation** (`acquire_phase_contrast`): a jet in its plane reads too fast, as slabs did. Blood that
+crosses the slice is chosen at the excitation, and one layer does not hold the velocity it has later; scan a slab for a jet.
+
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
 and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):
 

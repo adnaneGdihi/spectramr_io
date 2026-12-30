@@ -1,11 +1,11 @@
 """Blood that has left the field of view along the readout by the time it is read. SIMULATED.
 
 The receiver filter of a scanner passes only what lies in the field of view along the readout, so blood
-that moved past its edge between the excitation and the readout gives no signal; without this it would
-fold to the opposite edge. Along a phase encoding it folds, as in a scan. Only readouts of a constant
-gradient have such an edge here; ramp-sampled and spiral ones let everything pass. Blood that is outside
-at the excitation already folds as resting tissue does, and none enters from outside: a vessel is dark
-over ``v TE`` where it comes in along the readout.
+that moved past its edge by the readout, from its place at the excitation or at the time of
+:meth:`Edges.about`, gives no signal; without this it would fold to the opposite edge. Along a phase
+encoding it folds, as in a scan. Only readouts of a constant gradient have such an edge here; ramp-sampled
+and spiral ones let everything pass. Blood whose place is outside already folds as resting tissue does,
+and none enters from outside: a vessel is dark over ``v TE`` where it comes in along the readout.
 """
 
 from __future__ import annotations
