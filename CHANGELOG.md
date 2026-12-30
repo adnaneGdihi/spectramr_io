@@ -19,6 +19,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   published 4-D flow. `net.parts` has seven names, and `pulmonary_right` and `pulmonary_left` end in the lower lobes with its share. The two lungs still take 54 and 46 %.
 - **The flow of `whole_aorta_net` changes** (its lumen does not). Its walls stored no blood, so the arteries of the arch brought the balance of the organs: they peaked 1.54 times too high and ran backwards
   in diastole. The walls now take blood up in systole and give it back in diastole (`VesselNet.reservoir`), and every end has a beat of its own. Nets without a `reservoir` keep their bits.
+  The legs take the measured 31 to 39 % of the blood below the diaphragm by age, where they had 20, and some of it runs back after systole: the aorta below the kidneys had 32 to 42 % of its published speed and has 65 to 76.
+- A `subdural_haematoma` with a given `severity` below 0.1 is thinner, down to 2 mm: at 0.02 it was 5.3 mm thick and moved the midline by 2.7 mm, now 2.9 and 1.5 mm. Drawn patients keep their bits.
+- `phosphorus`: an amount of 0 mM of a signal that a tissue does not hold is no line, at 3 T as at 7 T; a 3 T scan refused it. The record no longer lists such a line.
 - `interaction="combined"` refuses by name the diseases on which its rule has no effect: a `lumbar_spine` without both a herniation and a degeneration, which raised `KeyError`, and a brain with fewer than
   two diseases with lesions, which was drawn as without the rule. A slab of a spine that begins beside the discs is drawn; it raised `StopIteration`.
 - **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and

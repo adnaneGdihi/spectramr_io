@@ -133,7 +133,7 @@ def test_a_painted_net_moves_as_its_ends_ask(device):
 
 
 SLOW = pytest.mark.xfail(
-    reason="28 % below: the calibre and the beat of the module do not give 81 +- 6 cm/s here",
+    reason="23 % below: 81 +- 6 cm/s here asks for more of the ascending flow than runs down in people (test_aorta_legs)",
     strict=True,
 )
 LEVELS = [

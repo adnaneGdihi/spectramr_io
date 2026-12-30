@@ -68,7 +68,7 @@ crates/spectramr_io/src/patient/cleft_tests.rs,72,cpu,test-support,R-TWIN-003,Wi
 crates/spectramr_io/src/patient/detail.rs,109,cpu,impl,R-TWIN-003,Registry of structures drawn on request
 crates/spectramr_io/src/patient/detail_tests.rs,114,cpu,test-support,R-TWIN-003,Tests of details and diseases of shape
 crates/spectramr_io/src/patient/draw.rs,132,cpu,impl,R-TWIN-003,A patient's draws and the record of what was drawn
-crates/spectramr_io/src/patient/extra_axial.rs,157,cpu,impl,R-TWIN-003,Meningioma and subdural haematoma
+crates/spectramr_io/src/patient/extra_axial.rs,170,cpu,impl,R-TWIN-003,Meningioma and subdural haematoma
 crates/spectramr_io/src/patient/fetal_growth.rs,190,cpu,impl,R-TWIN-003,"The womb by week: volumes of the fetus, the placenta and the fluid, and the shapes that hold them"
 crates/spectramr_io/src/patient/fetal_organs.rs,119,cpu,impl,R-TWIN-003,The organs in the trunk of a fetus
 crates/spectramr_io/src/patient/fetus.rs,160,cpu,impl,R-TWIN-003,A pregnancy with the fetal head
@@ -173,7 +173,7 @@ crates/spectramr_io/src/py/sequence_states.rs,91,cpu,glue,R-TWIN-002,"The states
 python/spectramr_io/_kept.py,69,py,impl,R-TWIN-002,A bounded store of what depends on a parsed sequence and its geometry only
 python/spectramr_io/ablation.py,136,py,impl,R-TWIN-045,"Needles, thermometry scan and temperature change"
 python/spectramr_io/age_tables.py,122,py,impl,R-TWIN-003,"Head and tissue of children, hearts and prostates by age and sex"
-python/spectramr_io/aorta_anatomy.py,300,py,impl,R-TWIN-016,Nets of the thoracic and whole aorta and of the arteries of the lungs
+python/spectramr_io/aorta_anatomy.py,317,py,impl,R-TWIN-016,Nets of the thoracic and whole aorta and of the arteries of the lungs
 python/spectramr_io/aorta_disease.py,264,py,impl,R-TWIN-016,Diseases of the aorta in the maps and in the flow
 python/spectramr_io/aortic_streams.py,153,py,impl,R-TWIN-016,The jet of a valve and the helix of the arch without net flow
 python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving blood over that of blood at rest
@@ -357,7 +357,7 @@ python/spectramr_io/tumour_course.py,210,py,impl,R-TWIN-015,"A tumour over time:
 python/spectramr_io/tumour_growth.py,293,py,impl,R-TWIN-004,"A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it leaves behind"
 python/spectramr_io/tumour_start.py,72,py,impl,R-TWIN-015,The cell density of a tumour that the maps already hold
 python/spectramr_io/turbulence.py,172,py,impl,R-TWIN-016,Velocity spread behind a stenosis with the signal and the pressure it costs
-python/spectramr_io/vessel_anatomy.py,344,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
+python/spectramr_io/vessel_anatomy.py,345,py,impl,R-TWIN-016,"Circle of Willis, branching aorta and carotid bifurcation from published calibres"
 python/spectramr_io/vessel_disease.py,259,py,impl,R-TWIN-016,Aneurysm and plaque in a net of vessels
 python/spectramr_io/vessel_flap.py,165,py,impl,R-TWIN-016,A flap with tears that parts a vessel of a net
 python/spectramr_io/vessel_net.py,670,py,impl,R-TWIN-016,Lumen of vessels that branch and join and the conserved flow in it

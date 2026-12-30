@@ -2,6 +2,7 @@
 14 tests/test_age_and_organs.py
 60 tests/test_aorta_anatomy.py
 64 tests/test_aorta_disease.py
+30 tests/test_aorta_legs.py
 45 tests/test_aorta_published.py
 25 tests/test_aorta_scan.py
 49 tests/test_blood_flow.py
