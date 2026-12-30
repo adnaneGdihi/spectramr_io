@@ -215,22 +215,46 @@ patient's left, y to the back, z to the head, with its origin on the midline in 
 
 | Anatomy | Reference slice at z | Fills z |
 |---|---|---|
-| prostate (pelvis) | -220 | -300 to -110 |
-| abdomen | 0 | -110 to 90 |
-| heart (chest), with its atria | 190 | 90 to 330 |
-| neck | 380 | 330 to 460 |
-| brain, with skull base and face | 560 | 460 to 635 |
+| prostate (pelvis), `true_shape` | -220 | -300 to -110 |
+| abdomen, `true_shape` | 0 | -110 to 62 |
+| [thorax](patient-chest.md) | 190 | 62 to 340 |
+| neck, `true_shape`, 45 mm further back | 380 | 340 to 460 |
+| brain, with skull base and face, 45 mm further back | 560 | 460 to 635 |
 
-Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age. All tissues share the deviations of the seed.
-Within 60 mm of a joint both sides are stretched in the plane until their skins agree; the chest narrows to the neck. The breath moves the trunk and the heartbeat the chest.
-A slice at the reference height of the abdomen, the heart or the prostate is that anatomy bit by bit.
+Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age; all diseases of a `thorax` go in. All tissues share the deviations of the seed.
+A slice at the reference height of the abdomen, the thorax or the prostate is that anatomy bit by bit.
 
-An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. At 480 x 240 and an oversampling of 2 the median of 7 calls is 0.51 s
-on 4 CPU threads and 0.45 s on a V100 for a coronal slice (sampling: 0.13 and 0.09 s), 0.14 and 0.08 s for an axial one. More coronal slices share the scenes.
+**Joints** (`body_joints`). Both sides are drawn at the height of a joint and measured: the skin, and from front to back the windpipe, the aorta and the spinal canal. Within 60 mm (40 at the
+neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines
+between places 10 mm apart. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. Over 12 seeds, in expiration and inspiration,
+steps are at most 8 mm for the aorta, 4 mm for the vena cava, 3 mm for the canal at the diaphragm and 5 mm for windpipe and canal at the neck. The skin differs in 0.4 to 1.6 % of the area. The liver of
+both sides overlaps by a Dice of 0.74 to 0.80 in expiration and 0.63 to 0.74 in inspiration. No kidney is cut.
 
-Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex. Organs, vessels, the spine and the lungs are not joined: they end or step at a joint,
-and what an anatomy does not draw is missing (stomach, uterus, arms, legs, shoulders). An anatomy that is drawn along z without an end goes on so. A fatty liver (two
-pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
+**Breath and beat.** Each anatomy draws a depth of breath of its own; a body breathes as deep as the least of them, so that diaphragm and liver move together. The heartbeat moves the chest.
+
+**A `heart` instead of the thorax.** `Body(3, parts=(PatientSpec("heart", "infarct", 3),))` puts the anatomy `heart` in the place of the `thorax`: it has infarcts, a `HeartFunction` and coronary arteries,
+which a thorax lacks. Its lungs, liver and vessels do not go on into the abdomen. Both together are refused.
+
+**Vessels with flow.** `record["thorax"]["great_vessels"]` holds the courses of the great vessels in the frame of the body. `chest_layers` gives the chest of an axial stack as layers of a thorax, into which the nets
+of [`aorta_anatomy`](patient-chest.md) and their diseases go:
+
+```python
+from spectramr_io.body_chest import chest_layers
+
+chest = chest_layers(render_body(body, matrix=192, fov_mm=384, field_t=3.0, plane="axial", centre_mm=(0, 0, 190), slices=101, slice_mm=3, oversample=1))
+net = thoracic_net(chest[0].record, seed=3)
+painted = paint_in_chest(chest, {"thoracic_aorta": net})
+```
+
+A net ends with these layers: also `whole_aorta_net` is painted down to the diaphragm only, and the abdomen keeps the still vessels that it draws. Coronal and sagittal slices take no net.
+
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.66 s for a coronal and 1.07 s
+for a sagittal slice of 480 x 240, 0.09 s for an axial one of 240 x 240; with the plain anatomies before, 0.43, 0.44 and 0.03 s. More slices share the scenes, and further calls for the same body, field and phase
+skip the 0.06 s of measuring the joints. On a P100 these are 0.60, 1.14 and 0.08 s, before 0.46, 0.46 and 0.03 s.
+
+Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex; the pelvis is that of a man. What is not named above is not joined: ribs, muscles, bowel, stomach, spleen
+and lungs step at a joint, what the stomach holds changes there, and a disease of the lungs ends at 62 mm, where the abdomen draws the last of the healthy lung behind the diaphragm. The upper limbs are missing.
+A fatty liver (two pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
 
 ## Pathologies
 

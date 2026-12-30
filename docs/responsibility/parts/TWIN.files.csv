@@ -3,8 +3,8 @@ crates/spectramr_io/src/backend/cuda/parcels.cu,180,cuda,impl,R-TWIN-007,Blood p
 crates/spectramr_io/src/backend/cuda/parcels.rs,54,cuda,glue,R-TWIN-007,Launch of the parcels kernel
 crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
-crates/spectramr_io/src/backend/cuda/patient/mod.rs,73,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
-crates/spectramr_io/src/backend/cuda/patient/patient.cu,176,cuda,impl,R-TWIN-003,Virtual patient on CUDA
+crates/spectramr_io/src/backend/cuda/patient/mod.rs,72,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
+crates/spectramr_io/src/backend/cuda/patient/patient.cu,181,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.cu,115,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.rs,119,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
 crates/spectramr_io/src/backend/cuda/saturation_action.cu,220,cuda,impl,R-TWIN-021,One shaped pulse acting on a state on CUDA
@@ -61,8 +61,8 @@ crates/spectramr_io/src/patient/cardiomyopathy.rs,60,cpu,impl,R-TWIN-003,Wall an
 crates/spectramr_io/src/patient/cartilage.rs,98,cpu,impl,R-TWIN-003,Focal cartilage damage
 crates/spectramr_io/src/patient/chest_disease.rs,264,cpu,impl,R-TWIN-003,Diseases of the lungs and the pericardium in the thorax
 crates/spectramr_io/src/patient/chest_heart.rs,189,cpu,impl,R-TWIN-003,The oblique heart of four chambers of the thorax and its beat
-crates/spectramr_io/src/patient/chest_vessels.rs,293,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
-crates/spectramr_io/src/patient/chest_wall.rs,227,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
+crates/spectramr_io/src/patient/chest_vessels.rs,295,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
+crates/spectramr_io/src/patient/chest_wall.rs,235,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
 crates/spectramr_io/src/patient/cleft.rs,63,cpu,impl,R-TWIN-003,The sulci of a brain as one constraint
 crates/spectramr_io/src/patient/cleft_tests.rs,72,cpu,test-support,R-TWIN-003,Width of the sulci and the waves of the kernel
 crates/spectramr_io/src/patient/detail.rs,109,cpu,impl,R-TWIN-003,Registry of structures drawn on request
@@ -97,7 +97,7 @@ crates/spectramr_io/src/patient/prostate.rs,125,cpu,impl,R-TWIN-003,Pelvis and p
 crates/spectramr_io/src/patient/reach.rs,160,cpu,impl,R-TWIN-003,The rows of a scene that can paint a slice or a line of it
 crates/spectramr_io/src/patient/reach_tests.rs,165,cpu,test-support,R-TWIN-003,A scene drawn line by line against the whole
 crates/spectramr_io/src/patient/relaxation.rs,177,cpu,impl,R-TWIN-003,T1 and T2 of the tissues at any field
-crates/spectramr_io/src/patient/render.rs,99,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
+crates/spectramr_io/src/patient/render.rs,112,cpu,impl,R-TWIN-003,The slice grid and its CPU sampling
 crates/spectramr_io/src/patient/right.rs,178,cpu,impl,R-TWIN-003,Right ventricle that ejects what the left one does
 crates/spectramr_io/src/patient/rows.rs,324,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
 crates/spectramr_io/src/patient/shape.rs,434,cpu,impl,R-TWIN-003,The scene a patient is drawn from
@@ -159,8 +159,8 @@ crates/spectramr_io/src/pulseq/walk.rs,73,cpu,impl,R-TWIN-009,The running integr
 crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient waveform of one event as piecewise-linear pieces, in seconds from its block start"
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
 crates/spectramr_io/src/py/parcels.rs,97,cpu,glue,R-TWIN-007,Bindings of the parcels kernel
-crates/spectramr_io/src/py/patient.rs,257,cpu,glue,R-TWIN-003,Python bindings of patient
-crates/spectramr_io/src/py/patient_cuda.rs,197,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
+crates/spectramr_io/src/py/patient.rs,260,cpu,glue,R-TWIN-003,Python bindings of patient
+crates/spectramr_io/src/py/patient_cuda.rs,187,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
 crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
@@ -180,6 +180,8 @@ python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving b
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,120,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
+python/spectramr_io/body_chest.py,74,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
+python/spectramr_io/body_joints.py,239,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
 python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
@@ -194,7 +196,7 @@ python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges 
 python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
-python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
+python/spectramr_io/connected_body.py,288,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/course_together.py,155,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat
@@ -252,7 +254,7 @@ python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over t
 python/spectramr_io/net_volume.py,256,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,170,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
-python/spectramr_io/patient_entries.py,89,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
+python/spectramr_io/patient_entries.py,108,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,359,py,owner,R-TWIN-008,Field of the gas in a patient
