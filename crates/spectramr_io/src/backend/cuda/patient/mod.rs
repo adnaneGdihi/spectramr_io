@@ -13,8 +13,8 @@ pub(crate) static MODULE: Module = Module {
     kernels: &["pt_render"],
 };
 
-/// Numbers of a scene in `heads`: `Warp::flat`, the height, step and origin along `(y, x)`, the first row and their count.
-pub const SCENE: usize = 13;
+/// Numbers of a scene in `heads`: `Warp::flat`, the height, step and origin along `(y, x)`, the first row and their count, `Grid::slope`.
+pub const SCENE: usize = 15;
 
 /// Device pointers: `rows` and `heads` ([`SCENE`] each) float64, `table`
 /// float32, `maps` float32 `(scene, 6, cells)`, `labels` uint8 `(scene, cells)`.

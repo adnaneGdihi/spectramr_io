@@ -14,6 +14,8 @@ __all__ = ["grow_cpu", "grow_cuda", "render_cpu", "render_cuda"]
 
 #: Numbers of a row of a scene, ``shape::ROW``.
 _ROW = 60
+#: ``render::Grid::slope`` of a scene that names none.
+_LEVEL = (0.0, 0.0)
 
 
 def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
@@ -22,7 +24,7 @@ def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
     for one, m, marks in zip(built, maps, labels, strict=True):
         _native.patient_render_cpu(
             one["rows"], one["warp"].tolist(), one["table"], one["cells"], one["step"],
-            one["origin"], one["z"], m.reshape(-1).numpy(), marks.reshape(-1).numpy(),
+            one["origin"], one["z"], m.reshape(-1).numpy(), marks.reshape(-1).numpy(), one.get("slope", _LEVEL),
         )  # fmt: skip
 
 
@@ -49,6 +51,7 @@ def render_cuda(maps: Any, labels: Any, *, built: Sequence[dict], frame: tuple[i
                     *b["origin"],
                     first[id(b["rows"])],
                     len(b["rows"]) // _ROW,
+                    *b.get("slope", _LEVEL),
                 ]
                 for b in some
             ]

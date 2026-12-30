@@ -61,15 +61,22 @@ def measure(labels: Any, code: Callable[[str], int]) -> Outline:
         own = np.nonzero((held == code(label)) & ((at > right) & (at < left))[None])[0]
         if len(own) >= _FEW:
             marks[name] = float(np.median(at[own]))
-    return Outline(
-        at[rows], at[body[rows].argmax(1)] - step / 2, at[CELLS - 1 - body[rows, ::-1].argmax(1)] + step / 2, marks
-    )  # fmt: skip
+    low = at[body[rows].argmax(1)] - step / 2
+    high = at[CELLS - 1 - body[rows, ::-1].argmax(1)] + step / 2
+    return Outline(at[rows], _even(low), _even(high), marks)
+
+
+def _even(edge: np.ndarray) -> np.ndarray:
+    """``edge`` without the grain of the cells: the mean of five rows."""
+    out = edge.copy()
+    out[2:-2] = np.convolve(edge, np.ones(5) / 5, "valid")
+    return out
 
 
 @dataclass(frozen=True, eq=False)
 class Warp:
-    """The stretch of one anatomy at one height. The bands between the places ``body`` along y have their edges at ``own`` in the anatomy, and
-    band ``i`` maps ``x`` to ``x_scale[i] x + x_shift[i]``. The first and the last band go on without an end."""
+    """The stretch of one anatomy at one height. The places ``body`` along y lie at ``own`` in the anatomy, where ``x`` goes to ``x_scale x + x_shift``;
+    all of them go on in straight lines between two places. Before the first and behind the last, y goes on and x stays."""
 
     body: np.ndarray
     own: np.ndarray
@@ -77,25 +84,32 @@ class Warp:
     x_shift: np.ndarray
 
     def band(self, y: Any) -> Any:
-        """The band in which ``y`` of the body lies."""
-        return np.searchsorted(self.body[1:-1], y, side="right")
+        """The place before ``y`` of the body, -1 in front of them all."""
+        return np.searchsorted(self.body, y, side="right") - 1
 
-    def affine(self, i: int) -> tuple[float, float, float, float]:
-        """``(sx, tx, sy, ty)`` of band ``i``: the point ``p`` of the body is ``s p + t`` in the anatomy."""
+    def across(self, y: float) -> np.ndarray:
+        """The scale and the shift of x at ``y`` of the body."""
+        return np.array([np.interp(y, self.body, v) for v in (self.x_scale, self.x_shift)])
+
+    def along(self, i: int) -> tuple[float, float]:
+        """The scale and the shift of y in band ``i``."""
+        i = min(max(i, 0), len(self.body) - 2)
         (a, b), (p, q) = self.body[i : i + 2], self.own[i : i + 2]
-        sy = float((q - p) / (b - a))
-        return float(self.x_scale[i]), float(self.x_shift[i]), sy, float(p - sy * a)
+        scale = float((q - p) / (b - a))
+        return scale, float(p - scale * a)
 
     def to_body(self, x: float, y: float) -> tuple[float, float]:
         """Where the point ``(x, y)`` of the anatomy lies in the body."""
-        sx, tx, sy, ty = self.affine(int(np.searchsorted(self.own[1:-1], y, side="right")))
-        return (x - tx) / sx, (y - ty) / sy
+        scale, shift = self.along(int(np.searchsorted(self.own, y, side="right")) - 1)
+        at = (y - shift) / scale
+        sx, tx = self.across(at)
+        return float((x - tx) / sx), at
 
 
 @dataclass(frozen=True, eq=False)
 class Joint:
     """Two anatomies at the height ``z``, ``taper`` mm from which they are as drawn. The ``bands`` have their edges at one place in the body and at
-    another in each anatomy; ``x`` holds the scale and the shift in each band. The lower anatomy comes first."""
+    another in each anatomy; ``x`` holds the scale and the shift at each edge. The lower anatomy comes first."""
 
     z: float
     taper: float
@@ -121,6 +135,18 @@ class Joint:
 
     def record(self) -> dict[str, Any]:
         return {"z_mm": self.z, "taper_mm": self.taper, "meet": ["skin", *self.names]}
+
+
+def _bridged(at: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """``high`` without hollows: skin spans the notch where jaw and skull meet."""
+    on: list[int] = []
+    for i in range(len(at)):
+        while len(on) > 1 and (high[on[-1]] - high[on[-2]]) * (at[i] - at[on[-2]]) <= (
+            high[i] - high[on[-2]]
+        ) * (at[on[-1]] - at[on[-2]]):
+            on.pop()
+        on.append(i)
+    return np.interp(at, at[on], high[on])
 
 
 def joint(
@@ -154,12 +180,13 @@ def joint(
         np.linspace(a, b, max(1, round((b - a) / BAND_MM)) + 1)[:-1] for a, b in pairwise(shared)
     ] + [shared[-1:]])  # fmt: skip
     own = tuple(np.interp(bands, shared, p) for p in places)
-    # The skin at both sides in the middle of each band.
+    # The skin at both sides at each place.
     ends = [
-        [np.interp((e[1:] + e[:-1]) / 2 - d, o.y, v) for v in (o.low, o.high)]
+        [np.interp(e - d, o.y, v) for v in (o.low, o.high)]
         for o, e, d in zip(both, own, back, strict=True)
     ]
     low, high = (mixed(*(e[i] for e in ends)) for i in (0, 1))
+    low, high = -_bridged(bands, -low), _bridged(bands, high)
     x = []
     for a, b in ends:
         scale = (b - a) / (high - low)
@@ -179,32 +206,34 @@ def sampled(
 
     (rows, cols), (dy, dx), (oy, ox) = line
     at = oy + (np.arange(rows) + 0.5) * dy
-    # Pieces of equal height go in one launch: the scene, its first row and its affine map.
-    groups: dict[int, list[tuple[int, int, tuple[float, float, float, float]]]] = {}
+    # Pieces of equal height go in one launch: the scene, its first row and its grid.
+    groups: dict[int, list[tuple[int, int, dict]]] = {}
     for n, warp in enumerate(warps):
         if warp is None:
-            groups.setdefault(rows, []).append((n, 0, (1.0, 0.0, 1.0, 0.0)))
+            grid = {"cells": (rows, cols), "step": (dy, dx), "origin": (oy - backs[n], ox)}
+            groups.setdefault(rows, []).append((n, 0, grid))
             continue
         band = warp.band(at)
-        first = np.flatnonzero(np.diff(band, prepend=-1))
+        first = np.flatnonzero(np.diff(band, prepend=-2))
         for r0, r1 in zip(first, [*first[1:], rows], strict=True):
-            groups.setdefault(int(r1 - r0), []).append((n, int(r0), warp.affine(int(band[r0]))))
+            sy, ty = warp.along(int(band[r0]))
+            sx, tx = warp.across(at[r0])
+            by, on = warp.across(at[r1 - 1]) - (sx, tx)
+            by, on = (v / max(r1 - r0 - 1, 1) for v in (by, on))
+            grid = {
+                "cells": (int(r1 - r0), cols), "step": (dy * sy, dx * sx),
+                "origin": ((oy + r0 * dy) * sy + ty - backs[n], ox * sx + tx),
+                "slope": (float(ox * by + on), float(dx * by)),
+            }  # fmt: skip
+            groups.setdefault(int(r1 - r0), []).append((n, int(r0), grid))
     maps = torch.empty((len(scenes), rows, 6, cols), dtype=torch.float32, device=dev)
     labels = torch.empty((len(scenes), rows, cols), dtype=torch.uint8, device=dev)
     for height, held in groups.items():
-        jobs = [
-            {
-                **scenes[n], "cells": (height, cols), "step": (dy * sy, dx * sx),
-                "origin": ((oy + r0 * dy) * sy + ty - backs[n], ox * sx + tx),
-            }
-            for n, r0, (sx, tx, sy, ty) in held
-        ]  # fmt: skip
-        m, a = launch(jobs, dev)
-        if len(jobs) == len(scenes) and height == rows:
+        m, a = launch([{**scenes[n], **grid} for n, _, grid in held], dev)
+        if len(held) == len(scenes) and height == rows:
             return m, a
         which = torch.tensor([[n] for n, _, _ in held], device=dev)
-        at_rows = torch.tensor([[r0] for _, r0, _ in held], device=dev) + torch.arange(
-            height, device=dev
-        )
-        maps[which, at_rows], labels[which, at_rows] = m.movedim(1, 2), a
+        lines = torch.tensor([[r0] for _, r0, _ in held], device=dev)
+        lines = lines + torch.arange(height, device=dev)
+        maps[which, lines], labels[which, lines] = m.movedim(1, 2), a
     return maps.movedim(2, 1), labels

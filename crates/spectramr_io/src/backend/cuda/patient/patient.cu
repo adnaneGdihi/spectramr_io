@@ -7,7 +7,7 @@
 #define PT_ROW (PT_HEAD + PT_MAXC * PT_CON)
 #define PT_TISSUES 57
 #define PT_COLS 7
-#define PT_SCENE 13
+#define PT_SCENE 15
 
 // patient/shape.rs::holds_in_space: `d` from the first point of the constraint.
 __device__ bool pt_holds_in_space(const double* k, double d0, double d1, double d2) {
@@ -123,7 +123,8 @@ __device__ bool pt_holds(const double* k, double px, double py, double pz) {
 }
 
 // `nscene` scenes of ny x nx cells with one table; a head is the warp and the height of a scene, its
-// step and origin along y and x, its first row and their count. Maps are (scene, 6, ny, nx), labels (scene, ny, nx).
+// step and origin along y and x, its first row and their count, and the change of the x origin and
+// step from one line of cells to the next. Maps are (scene, 6, ny, nx), labels (scene, ny, nx).
 extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const double* heads,
                                      unsigned nscene, const float* table, unsigned ny, unsigned nx,
                                      float* maps, unsigned char* labels) {
@@ -139,7 +140,9 @@ extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const do
     const unsigned last = (unsigned)fmin(head[11] + head[12], (double)nrow);
     maps += scene * 6 * n;
     labels += scene * n;
-    double p[3] = {ox + ((double)(i % nx) + 0.5) * sx, oy + ((double)(i / nx) + 0.5) * sy, zmm};
+    double down = (double)(i / nx);
+    double p[3] = {ox + down * head[13] + ((double)(i % nx) + 0.5) * (sx + down * head[14]),
+                   oy + (down + 0.5) * sy, zmm};
     double q[3] = {p[0], p[1], p[2]};
     if (amp != 0.0) {
         double d0 = p[0] - cx, d1 = p[1] - cy, d2 = p[2] - cz;

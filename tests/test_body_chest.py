@@ -58,6 +58,7 @@ def test_the_aorta_of_a_body_carries_its_shares(device):
             speeds={"aorta_net": aa.aortic_speeds(net)},
         )
         carries = flow.record["nets"]["aorta_net"]["carries"]
+        assert ("reservoir" in flow.record["nets"]["aorta_net"]) == bool(net.reservoir)
         for name in ("brachiocephalic", "carotid_left", "subclavian_left"):
             assert carries[name] == pytest.approx(net.outflow[name], rel=0.05)
 

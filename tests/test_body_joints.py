@@ -158,3 +158,20 @@ def test_the_bands_of_a_slice_go_in_few_launches(monkeypatch):
         centre_mm=(0.0, 0.0, 165.0), device="cuda",
     )  # fmt: skip
     assert sum(seen) > 10 * len(seen)
+
+
+@pytest.mark.parametrize("seed", [2, 5, 6])
+def test_a_cut_that_grazes_the_neck_has_a_smooth_end(seed):
+    # Below the joint with the head the neck gets narrower with the height.
+    top = STATIONS[4].low_mm
+    for x in (-62.0, -60.0, -58.0, 58.0, 60.0, 62.0):
+        (cut,) = render_body(
+            Body(seed), matrix=(35, 120), fov_mm=(70.0, 240.0), field_t=3.0, plane="sagittal", centre_mm=(x, 20.0, top - 36.0), oversample=1
+        )  # fmt: skip
+        skin = np.pad(cut.labels.numpy() != 0, ((0, 0), (1, 1)))
+        skin = skin[skin.any(1)][1:]  # the first row only touches the skin
+        pieces = (np.diff(skin.astype(int), axis=1) == 1).sum(1)
+        assert pieces.max() == 1, (x, pieces)
+        ends = np.array([[r.argmax(), r[::-1].argmax()] for r in skin])
+        steps = np.abs(np.diff(ends, axis=0))[1:]  # there it is round
+        assert steps.max() <= 5, (x, steps.max())

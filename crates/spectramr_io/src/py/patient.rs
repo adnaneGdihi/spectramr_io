@@ -158,6 +158,7 @@ fn patient_build<'py>(
 }
 
 #[pyfunction]
+#[pyo3(signature = (rows, warp, table, cells, step, origin, z, maps, labels, slope = (0.0, 0.0)))]
 #[allow(clippy::too_many_arguments)]
 fn patient_render_cpu(
     py: Python<'_>,
@@ -170,12 +171,14 @@ fn patient_render_cpu(
     z: f64,
     mut maps: PyReadwriteArray1<'_, f32>,
     mut labels: PyReadwriteArray1<'_, u8>,
+    slope: (f64, f64),
 ) -> PyResult<()> {
     no_overlap(py, table.as_any(), maps.as_any())?;
     let grid = Grid {
         cells,
         step,
         origin,
+        slope,
         z,
     };
     let [cx, cy, cz, radius, amp, width] = warp;

@@ -17,6 +17,8 @@ pub struct Grid {
     pub step: (f64, f64),
     /// Position of the low edge of cell 0, mm `(y, x)`.
     pub origin: (f64, f64),
+    /// Change of the origin and of the step along x from one row to the next, mm; those above are of row 0.
+    pub slope: (f64, f64),
     pub z: f64,
 }
 
@@ -29,14 +31,18 @@ impl Grid {
             cells: (ny * os, nx * os),
             step: (dy / os as f64, dx / os as f64),
             origin: (-((ny / 2) as f64 + 0.5) * dy, -((nx / 2) as f64 + 0.5) * dx),
+            slope: (0.0, 0.0),
             z,
         }
     }
 
     /// The centre of cell `(row, col)` as `(x, y, z)`.
     pub fn centre(&self, row: usize, col: usize) -> [f64; 3] {
+        let at = row as f64;
         [
-            self.origin.1 + (col as f64 + 0.5) * self.step.1,
+            self.origin.1
+                + at * self.slope.0
+                + (col as f64 + 0.5) * (self.step.1 + at * self.slope.1),
             self.origin.0 + (row as f64 + 0.5) * self.step.0,
             self.z,
         ]

@@ -225,8 +225,9 @@ Each anatomy is the patient of the same seed, and `parts` puts in one with a dis
 A slice at the reference height of the abdomen, the thorax or the prostate is that anatomy bit by bit.
 
 **Joints** (`body_joints`). Both sides are drawn at the height of a joint and measured: the skin, and from front to back the windpipe, the aorta and the spinal canal. Within 60 mm (40 at the
-neck) both are stretched in the plane until these agree; along y in pieces between them, along x in bands of 10 mm. `record["joints"]` names what met. Over 12 seeds, in expiration and inspiration,
-steps are at most 8 mm for the aorta, 4 mm for the vena cava, 3 mm for the canal at the diaphragm and 5 mm for windpipe and canal at the neck. The skin differs in 1 to 3 % of the area. The liver of
+neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines
+between places 10 mm apart. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. Over 12 seeds, in expiration and inspiration,
+steps are at most 8 mm for the aorta, 4 mm for the vena cava, 3 mm for the canal at the diaphragm and 5 mm for windpipe and canal at the neck. The skin differs in 0.4 to 1.6 % of the area. The liver of
 both sides overlaps by a Dice of 0.74 to 0.80 in expiration and 0.63 to 0.74 in inspiration. No kidney is cut.
 
 **Breath and beat.** Each anatomy draws a depth of breath of its own; a body breathes as deep as the least of them, so that diaphragm and liver move together. The heartbeat moves the chest.
