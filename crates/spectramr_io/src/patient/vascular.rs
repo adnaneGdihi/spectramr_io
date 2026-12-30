@@ -3,6 +3,7 @@
 //! patient keeps its values. Sizes and places are assumptions.
 
 use super::draw::{Rec, floats, put};
+use super::extra_axial::record_push;
 use super::organs::N_ORGAN_STATE;
 use super::shape::{Con, Prim, Warp, mask};
 use super::states::{N_FIRST_STATE, State};
@@ -153,7 +154,7 @@ pub fn haemorrhage(ctx: &mut Ctx) -> Result<()> {
     put(ctx.record, "radius_mm", Rec::F(radius));
     put(ctx.record, "oedema_radius_mm", Rec::F(outer));
     put(ctx.record, "centre_mm", floats(&centre));
-    put(ctx.record, "displacement_mm", Rec::F(warp.amp));
+    record_push(ctx.record, warp);
     Ok(())
 }
 

@@ -4,7 +4,7 @@
 
 use super::body::mark;
 use super::brain::{Brain, INTRACRANIAL};
-use super::draw::{Rec, floats, put, sided, yes};
+use super::draw::{Rec, Record, floats, put, sided, yes};
 use super::late::MENINGIOMA;
 use super::shape::{Con, Warp};
 use super::tissue::*;
@@ -38,13 +38,17 @@ pub(super) fn push_aside(ctx: &mut Ctx, name: &str, warp: Warp) -> Result<()> {
         ));
     }
     ctx.scene.warp = warp;
-    put(ctx.record, "displacement_mm", Rec::F(warp.amp));
-    // The largest shift of the plane between the hemispheres in the reference slice.
+    record_push(ctx.record, warp);
+    Ok(())
+}
+
+/// Record how far `warp` moves tissue at most, and how far it moves the plane between the hemispheres in the reference slice.
+pub(super) fn record_push(record: &mut Record, warp: Warp) {
     let shift = (-12..=12)
         .map(|i| warp.carried([0.0, 5.0 * f64::from(i), 0.0])[0].abs())
         .fold(0.0, f64::max);
-    put(ctx.record, "midline_shift_mm", Rec::F(shift));
-    Ok(())
+    put(record, "displacement_mm", Rec::F(warp.amp));
+    put(record, "midline_shift_mm", Rec::F(shift));
 }
 
 /// A solid mass with a broad base on the dura of the convexity.

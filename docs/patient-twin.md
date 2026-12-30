@@ -261,8 +261,8 @@ A fatty liver (two pools) and `interaction` are refused. `record["stations"]` ho
 |---|---|---|---|
 | `multiple_sclerosis` | brain | 3 to 20 ovoid lesions, 3 to 15 mm, periventricular (perpendicular to the ventricle), juxtacortical, infratentorial [33]; lesion 0 is on slice 0 | count and size |
 | `stroke` | brain | one of ACA, MCA, PCA, vertebrobasilar, one side; acute (0 to 9 h), subacute, chronic | size |
-| `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect; `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
-| `haemorrhage` | brain | a haematoma of the `stage` `hyperacute`, `acute`, `early_subacute`, `late_subacute` or `chronic`, with the values of `blood_products`, oedema and, unless chronic, mass effect | radius, 8 to 22 mm |
+| `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect (`midline_shift_mm`); `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
+| `haemorrhage` | brain | a haematoma of the `stage` `hyperacute`, `acute`, `early_subacute`, `late_subacute` or `chronic`, with the values of `blood_products`, oedema and, unless chronic, mass effect (`midline_shift_mm`) | radius, 8 to 22 mm |
 | `white_matter_disease` | brain | caps and bands along the lateral ventricles and up to 24 deep foci; a milder patient has a part of what the same seed has when severe | width of the bands, 0.5 to 7 mm, and foci |
 | `cartilage_damage` | knee | 1 to 3 focal defects filled with fluid, degenerated cartilage around and below | depth (fraction of thickness) and width (4 to 20 mm) |
 | `infarct` [50] | heart | a wedge of the LAD, LCx or RCA territory from the cavity outwards; acute with oedema around it, or a chronic scar. The wall keeps moving and a scar does not thin it unless the spec has a `HeartFunction` ("The work of the heart") | width and transmurality, 50 to 100 percent |
