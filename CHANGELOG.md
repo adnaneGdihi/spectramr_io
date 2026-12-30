@@ -49,7 +49,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
-- `play` by cells on a CPU sums cells side by side: 1.8 to 2.4 times as fast as before on a processor with AVX2, with the same samples to the bit.
+- `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
 - A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
 - `vessel_flow` follows blood on CUDA without waiting for the device at every step.
 - `net_volume.erase` serves a few cells that have only blood near them, as a small clot in a wide artery; it raised `IndexError`.
