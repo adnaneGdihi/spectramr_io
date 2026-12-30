@@ -14,6 +14,7 @@ from spectramr_io import lung_ventilation as lv
 from spectramr_io import lung_xenon as lx
 from spectramr_io import patient_twin as pt
 from spectramr_io import sequence_library as sl
+from spectramr_io.image_grid import centred_image
 from spectramr_io.lung_breath import LungBreath
 from spectramr_io.lung_regions import LungRegion
 from spectramr_io.nuclei import XENON
@@ -117,3 +118,20 @@ def test_refusals():
     p = lx.XenonProtocol(te_ms=2.97)
     with pytest.raises(ValueError, match="nearly in line"):
         lx.gas_exchange(lx.acquire_xenon(chest(), SCANNER, noise_seed=None, protocol=p))
+
+
+def test_the_blood_is_not_read_from_the_brightness_of_the_dissolved_image():
+    """With less blood that image gets darker or brighter with the echo time; ``gas_exchange`` gives the blood that is left."""
+    left, m = 0.46, chest()
+    full = pool((lx.lung_mask(m, "test")).float()) > 0.99
+    bright = []
+    for te in (None, 1.7, 2.7):
+        p = lx.XenonProtocol(te_ms=te)
+        image, blood = [], []
+        for regions in ((), (LungRegion((0.0, 0.0), 900.0, blood=left),)):
+            scan = lx.acquire_xenon(m, SCANNER, noise_seed=None, regions=regions, protocol=p)
+            image.append(centred_image(scan.dissolved).abs().square().sum(0).sqrt()[full])
+            blood.append(lx.gas_exchange(scan)["blood_to_gas"][full])
+        assert float((blood[1] / blood[0]).median()) == pytest.approx(left, rel=0.03)
+        bright.append(float((image[1] / image[0]).median()))
+    assert 0.93 < bright[0] < 0.98 and bright[1] > 1.2 and bright[2] < 0.9
