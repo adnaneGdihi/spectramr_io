@@ -196,7 +196,7 @@ python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges 
 python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
-python/spectramr_io/connected_body.py,287,py,impl,R-TWIN-003,One body from several anatomies in one frame
+python/spectramr_io/connected_body.py,288,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/course_together.py,155,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/csf_flow.py,225,py,impl,R-TWIN-016,Cerebrospinal fluid that moves with the heartbeat

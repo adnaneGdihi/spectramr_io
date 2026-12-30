@@ -205,7 +205,8 @@ def render_body(
     phase: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[TissueMaps, ...]:
     """``slices`` maps of the body in ``plane`` (:data:`PLANES`), ``slice_mm`` apart, slice ``slices // 2`` through ``centre_mm`` ``(x, y, z)`` of
-    the body's frame. ``matrix`` and ``fov_mm`` are a number or ``(rows, columns)``; ``phase`` is ``(breath, beat)``. Above the head and below
+    the body's frame. ``matrix`` and ``fov_mm`` are a number or ``(rows, columns)``; ``phase`` is ``(breath, beat)``, each from 0
+    to 1: how full the lungs are, and how contracted the heart is (``heart_rhythm.contraction`` gives it at a time of the beat). Above the head and below
     the pelvis there is nothing. ``record["stations"]`` holds the record of each anatomy that the field of view cuts, in the frame of that anatomy, and
     ``record["thorax"]`` the great vessels of the chest in that of the body; ``body_chest.chest_layers`` takes nets into it."""
     import torch
