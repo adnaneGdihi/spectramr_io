@@ -78,9 +78,13 @@ impl SpinEchoProtocol {
         let ref_end = ref_start + 2 * ss.rise + RF_US;
         let slack = (ref_start - crush.dur() - first_end).min(pre_start - ref_end - crush.dur());
         if slack < 0 {
+            // Both gaps grow by half of what the echo time does.
+            let least = te + 2 * RASTER_US * ((-slack + RASTER_US - 1) / RASTER_US);
             return Err(refuse(format!(
-                "te_ms {} is too short for this matrix, dwell and slice",
-                self.te_ms
+                "te_ms {} is too short for this matrix, dwell and slice, which take {}; \
+                 a shorter dwell_us takes less",
+                self.te_ms,
+                least as f64 * 1e-3
             )));
         }
         let d = slack / RASTER_US * RASTER_US;
