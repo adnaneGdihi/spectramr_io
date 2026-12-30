@@ -33,9 +33,9 @@ the outlines of a person instead:
 
 ```python
 from spectramr_io.fat_spectrum import FAT_TRAIN
-from spectramr_io.measured_head import head_from_t1w, object_from_shares, play_shares
+from spectramr_io.measured_head import head_from_t1w, object_from_shares
 from spectramr_io.receive_band import ReceiveBand
-from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.scanner_twin import ScannerCondition, play
 from spectramr_io.sequence_library import parsed_sequence
 
 ny, nx, fov, dwell_us = 396, 768, (226.8, 440.0), 6.0
@@ -50,7 +50,7 @@ scanner = ScannerCondition(
     3.0, 4, coil_seed=1, snr0=18.0, noise_covariance=[[1.0 if i == j else 0.3 for i in range(4)] for j in range(4)],
     receive_band=ReceiveBand(filter_hz=0.76e6 / dwell_us, filter_order=4),
 )
-play_shares(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, method="tissues")
+play(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, method="tissues")
 ```
 
 What decides whether such a scan looks like a real one, in the order of its effect:

@@ -24,7 +24,6 @@ __all__ = [
     "fat_lines",
     "line_parts",
     "play_lines",
-    "sum_of_plays",
 ]
 
 #: Resonance of water on the scale of the lines, ppm.
@@ -147,7 +146,7 @@ def line_parts(maps: Any, lines: Sequence[FatLine] = FAT_LINES) -> list[Any]:
     the water with the first line, then the fat alone, once per further line."""
     lines = _checked(lines)
     if isinstance(maps, Slab):
-        raise ValueError("play_lines: a Slab is served by scan(fat_lines(maps))")
+        raise ValueError("play_lines: a Slab is served by play(fat_lines(maps, lines)) or scan")
     if isinstance(maps, TissueMaps):
         return _split(maps, lines)
     return [list(part) for part in zip(*(_split(m, lines) for m in maps), strict=True)]
@@ -160,29 +159,10 @@ def play_lines(
     """``run(seq, maps, scanner, noise_seed=..., **play)`` with the fat of ``maps`` in ``lines``. ``run`` is ``scanner_twin.play``
     (the default, one slice) or ``scanner_volume.play_volume`` (a sequence of layers). It costs a play per line; the noise and the
     converter come once. Returns what ``run`` returns."""
+    from spectramr_io.reception import sum_of_plays
     from spectramr_io.scanner_twin import play as play_slice
 
     run = play_slice if run is None else run
     return sum_of_plays(
         run, seq, maps, line_parts(maps, lines), scanner, noise_seed=noise_seed, **play
     )
-
-
-def sum_of_plays(
-    run: Any, seq: Any, maps: Any, parts: Sequence[Any], scanner: Any, *, noise_seed: int | None, **play: Any
-) -> Any:  # fmt: skip
-    """What ``run`` returns for ``maps``, played as ``parts`` that add up to them, with one reception, noise and converter."""
-    from spectramr_io.reception import with_reception
-    from spectramr_io.scanner_twin import _convert
-
-    @with_reception("signal")
-    def whole(seq: Any, maps: Any, scanner: Any, *, noise_seed: int | None, **play: Any) -> Any:
-        first, *others = parts
-        exact = replace(scanner, digitiser=None)
-        out = run(seq, first, exact, noise_seed=noise_seed, **play)
-        signal = out.signal
-        for part in others:
-            signal = signal + run(seq, part, exact, noise_seed=None, **play).signal
-        return _convert(replace(out, signal=signal), scanner)
-
-    return whole(seq, maps, scanner, noise_seed=noise_seed, **play)

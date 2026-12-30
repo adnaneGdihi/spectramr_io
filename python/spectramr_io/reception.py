@@ -16,7 +16,7 @@ received.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import wraps
 from typing import Any
@@ -27,7 +27,7 @@ from spectramr_io.interference import picked_up
 from spectramr_io.readout_clock import read_clock
 from spectramr_io.receive_band import coloured, received
 
-__all__ = ["coil_matrix", "coupled", "covariance_factor", "white", "with_reception"]
+__all__ = ["coil_matrix", "coupled", "covariance_factor", "sum_of_plays", "white", "with_reception"]
 
 #: The fields of ``ScannerCondition`` that act between the magnetisation and the converter.
 FIELDS = ("noise_covariance", "coil_coupling", "receive_band", "interference", "echo")
@@ -152,6 +152,29 @@ def with_reception(name: str) -> Callable[[Callable[..., Any]], Callable[..., An
         return scanned
 
     return wrap
+
+
+def sum_of_plays(
+    run: Callable[..., Any], seq: Any, maps: Any, parts: Sequence[Any], scanner: Any, *, noise_seed: int | None,
+    name: str = "signal", **kw: Any,
+) -> Any:  # fmt: skip
+    """What ``run`` returns for ``maps``, played as ``parts`` that add up to them: the coils, the interference, the noise and
+    the converter of ``scanner`` come once. ``name`` is the field of the result that holds the samples."""
+    from spectramr_io.scanner_twin import _convert
+
+    @with_reception(name)
+    def whole(seq: Any, maps: Any, scanner: Any, *, noise_seed: int | None, **kw: Any) -> Any:
+        exact = replace(scanner, digitiser=None)
+        first, *others = parts
+        out = run(seq, first, exact, noise_seed=noise_seed, **kw)
+        # Without a reception to serve, ``name`` may have been left to its default by a caller that does not know ``run``.
+        field = "kspace" if hasattr(out, "kspace") else "signal"
+        total = getattr(out, field)
+        for part in others:
+            total = total + getattr(run(seq, part, exact, noise_seed=None, **kw), field)
+        return _convert(replace(out, **{field: total}), scanner)
+
+    return whole(seq, maps, scanner, noise_seed=noise_seed, **kw)
 
 
 def _received(name: str, run: Any, seq: Any, maps: Any, scanner: Any, *args: Any, **kw: Any) -> Any:

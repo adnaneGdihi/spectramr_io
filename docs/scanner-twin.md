@@ -458,7 +458,7 @@ play_lines(seq, layers, scanner, run=play_volume, matrix=(nz, ny, nx), slab_mm=4
 Shifts and ratios are those of liver fat in Hamilton et al. 2011 (10.1002/nbm.1622, abstract read), which gives 8.6 % of the fat
 beside water; how that divides between 4.2 and 5.3 ppm is recalled. The pulse leaves 0.085 of such fat.
 
-`fat_lines` returns a `Slab` with a layer per line, which `scan` adds, `play_lines` the sum of one play per line (six in place of one)
+`fat_lines` returns a `Slab` with a layer per line, which `scan` and `play` add, `play_lines` the sum of one play per line (six in place of one)
 with one noise and one converter. Neither changes what the maps are elsewhere: without a call fat stays one line. An ideal
 `fat_suppression` number takes a share of all lines (`tissue_maps.fat_cells`), a `FatPulse` acts on each at its shift.
 Left out: a T1 of each line, the coupling of the lines, and other fats than that of the liver; `FatLine` rows of your own replace the

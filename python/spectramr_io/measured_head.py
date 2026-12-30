@@ -1,8 +1,7 @@
 """A real head as the object of the simulator: the shares of five tissues in every voxel, from one T1-weighted volume.
 
 :func:`head_from_t1w` finds the brain and the head and divides out the shading; :meth:`MeasuredHead.shares` cuts a slice of any
-thickness and grid; :func:`object_from_shares` gives each tissue its values at the field of the scan, and :func:`play_shares` plays
-them. Outlines are those of a person, so the folds, the sulci and the mixing in a thick slice are real; the contrast is SIMULATED.
+thickness and grid; :func:`object_from_shares` gives each tissue its values at the field of the scan, for ``play`` and ``scan``. Outlines are those of a person, so the folds, the sulci and the mixing in a thick slice are real; the contrast is SIMULATED.
 
 The split is a threshold on brightness, not a segmentation for measuring volumes: deep grey matter reads as partly white, and bone
 and air are both empty. Give :func:`object_from_shares` the classes of a segmentation of your own where that matters.
@@ -13,18 +12,18 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
-from spectramr_io.fat_spectrum import FatLine, fat_lines, sum_of_plays
+from spectramr_io.fat_spectrum import FatLine, fat_lines
+from spectramr_io.labelled_head import FAT_PPM
 from spectramr_io.measured_labels import class_values
+from spectramr_io.measured_object import _oversample
 from spectramr_io.tissue_maps import Slab, TissueMaps, slab
 
-__all__ = ["SHARE_NAMES", "MeasuredHead", "head_from_t1w", "object_from_shares", "play_shares"]
+__all__ = ["SHARE_NAMES", "MeasuredHead", "head_from_t1w", "object_from_shares"]
 
 #: The classes of :meth:`MeasuredHead.shares`, in order.
 SHARE_NAMES = ("white_matter", "cortical_grey", "csf", "fat", "muscle")
-#: Chemical shift of fat, as in the patient twin.
-_FAT_PPM = -3.4
 #: The masks and the shading are found on cells of this size.
 _COARSE_MM = 2.0
 
@@ -114,9 +113,9 @@ def _plane(volume: Any, voxel: Sequence[float], z: float, y: Any, x: Any) -> Any
     at = z / voxel[0]
     low = math.floor(at)
     inside = [i for i in (low, low + 1) if 0 <= i < volume.shape[1]]
-    flat = sum(volume[:, i].float() * (1 - abs(at - i)) for i in inside)
     if not inside:
         return volume.new_zeros((volume.shape[0], len(y), len(x)), dtype=torch.float32)
+    flat = sum(volume[:, i].float() * (1 - abs(at - i)) for i in inside)
     rows, cols = (
         2 * p / (s * (m - 1)) - 1
         for p, s, m in zip((y, x), voxel[1:], volume.shape[2:], strict=True)
@@ -258,6 +257,13 @@ def object_from_shares(
         if not set(extra) <= {"t1", "t2", "pd", "adc"}:
             raise ValueError(f"object_from_shares: tissue_values of {name!r} has {sorted(extra)}")
         rows.append({**class_values(name, field_t), **extra})
+    if not all(
+        math.isfinite(v) and v >= 0 and (v > 0 or q == "adc")
+        for r in given.values()
+        for q, v in r.items()
+    ):
+        raise ValueError("object_from_shares: tissue_values must be positive")
+    oversample = _oversample(oversample)
     shares = shares.float()
     label = torch.where(shares.sum(0) > 0.5, shares.argmax(0) + 1, 0).to(torch.uint8)
     known = all(r["adc"] is not None for r in rows)
@@ -272,31 +278,14 @@ def object_from_shares(
     }
     layers = []
     for name, share, row in zip(names, shares, rows, strict=True):
-        full = lambda v, like=share: torch.full_like(like, float(v))  # noqa: E731
+        full = lambda v, like=share: torch.full_like(like, v or 0.0)  # noqa: E731
         layers.append(
             TissueMaps(
-                t1_ms=full(row["t1"]), t2_ms=full(row["t2"]), pd=share * float(row["pd"]) * len(names),
-                adc=full(row["adc"] or 0.0), ppm=full(_FAT_PPM if name == "fat" else 0.0), labels=label, lesion=full(0.0),
+                t1_ms=full(row["t1"]), t2_ms=full(row["t2"]), pd=share * (row["pd"] or 0.0) * len(names),
+                adc=full(row["adc"]), ppm=full(FAT_PPM if name in ("fat", "marrow") else 0.0), labels=label, lesion=full(0.0),
                 adc_known=known, field_t=float(field_t), fov_mm=(float(fov_mm[0]), float(fov_mm[1])), slice_mm=float(slice_mm),
                 label_names=("background", *names), record=record, oversample=oversample,
             )
         )  # fmt: skip
     whole = replace(slab(layers), record=record)
-    if fat is None:
-        return whole
-    split = fat_lines(whole, fat)
-    return split if isinstance(split, Slab) else slab([split])
-
-
-def play_shares(seq: Any, maps: Slab, scanner: Any, *, noise_seed: int | None, **play: Any) -> Any:
-    """``scanner_twin.play`` of an object of :func:`object_from_shares`: the plays of its tissues, added. The noise and the converter
-    come once. ``scan`` takes such an object as it is, for a sequence with one echo per excitation."""
-    from spectramr_io.scanner_twin import play as play_slice
-
-    if not isinstance(maps, Slab):
-        raise TypeError("play_shares: needs the Slab of object_from_shares; play takes TissueMaps")
-    # A Slab is the mean of its layers.
-    parts = [
-        replace(m, pd=m.pd / len(maps.layers)) for m in maps.layers if bool((m.pd > 0).any())
-    ] or [maps.layers[0]]
-    return sum_of_plays(play_slice, seq, maps, parts, scanner, noise_seed=noise_seed, **play)
+    return whole if fat is None else cast(Slab, fat_lines(whole, fat))

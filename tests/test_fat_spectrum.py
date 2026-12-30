@@ -226,7 +226,8 @@ def test_the_coils_receive_the_sum_once():
         FIELD, 2, coil_seed=1, noise_covariance=((1.0, 0.4), (0.4, 1.0)),
         receive_band=ReceiveBand(filter_hz=20e3), echo=EchoError(shift=(1.0, 0.0, 0.0)),
     )  # fmt: skip
-    seq, kw = gradient_echo(5.0), {"matrix": MATRIX, "noise_seed": 7}
+    seq = gradient_echo(5.0)
+    kw: Any = {"matrix": MATRIX, "noise_seed": 7}
     got, want = play_lines(seq, half(), scanner, lines=one, **kw), play(seq, half(), scanner, **kw)
     assert apart(got.signal, want.signal) < 1e-5
     assert got.reception == want.reception
@@ -237,7 +238,7 @@ def test_refusals():
         fat_lines(uniform(), FAT_LINES[:3])
     with pytest.raises(ValueError, match="split already"):
         line_parts(line_parts(uniform())[1])
-    with pytest.raises(ValueError, match=r"scan\(fat_lines"):
+    with pytest.raises(ValueError, match=r"play\(fat_lines"):
         play_lines(spin_echo(), fat_lines(uniform()), ONE, matrix=MATRIX, noise_seed=None)
     several: Any = [uniform()]
     with pytest.raises(TypeError, match="over the slices"):

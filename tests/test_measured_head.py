@@ -17,7 +17,6 @@ from spectramr_io.measured_head import (
     SHARE_NAMES,
     head_from_t1w,
     object_from_shares,
-    play_shares,
 )
 from spectramr_io.measured_labels import class_values
 from spectramr_io.scanner_twin import ScannerCondition, play
@@ -117,7 +116,7 @@ def test_a_play_is_the_sum_of_the_tissues(found, device):
     maps = object_from_shares(cut(found).to(device), field_t=3.0, fov_mm=FOV, slice_mm=5.0)
     seq = gradient_echo()
     kw: Any = {"matrix": (64, 64), "method": "tissues"}
-    got = play_shares(seq, maps, ONE, noise_seed=None, **kw)
+    got = play(seq, maps, ONE, noise_seed=None, **kw)
     want = sum(play(seq, m, ONE, noise_seed=None, **kw).signal for m in maps.layers) / len(
         maps.layers
     )
@@ -128,13 +127,11 @@ def test_one_noise_and_one_converter(found):
     maps = object_from_shares(cut(found), field_t=3.0, fov_mm=FOV, slice_mm=5.0)
     seq = gradient_echo()
     kw: Any = {"matrix": (64, 64), "method": "tissues"}
-    clean, noisy = (play_shares(seq, maps, ONE, noise_seed=s, **kw) for s in (None, 3))
+    clean, noisy = (play(seq, maps, ONE, noise_seed=s, **kw) for s in (None, 3))
     alone = play(seq, replace(maps.layers[0], pd=maps.layers[0].pd * 0), ONE, noise_seed=3, **kw)
     left = noisy.signal - clean.signal
     assert float((left - alone.signal).abs().max() / alone.signal.abs().max()) < 1e-3
-    coarse = play_shares(
-        seq, maps, replace(ONE, digitiser=Digitiser(bits=8)), noise_seed=None, **kw
-    )
+    coarse = play(seq, maps, replace(ONE, digitiser=Digitiser(bits=8)), noise_seed=None, **kw)
     assert len(torch.unique(coarse.signal.real)) <= 256
 
 
@@ -163,5 +160,8 @@ def test_refusals(found):
         object_from_shares(s, tissue_values={"liver": {"t1": 1.0}}, **given)
     with pytest.raises(ValueError, match="t3"):
         object_from_shares(s, tissue_values={"fat": {"t3": 1.0}}, **given)
-    with pytest.raises(TypeError, match="Slab"):
-        play_shares(None, None, ONE, noise_seed=None)
+    for bad in (0.0, -1.0, float("nan")):
+        with pytest.raises(ValueError, match="positive"):
+            object_from_shares(s, tissue_values={"fat": {"t2": bad}}, **given)
+    with pytest.raises(ValueError, match="oversample"):
+        object_from_shares(s, oversample=0, **given)
