@@ -169,16 +169,14 @@ def _table(tissue: str, field_t: float) -> tuple[dict[str, Line], str | None, st
 def _with(tissue: str, concentrations: Mapping | None, field_t: float) -> dict[str, Line]:
     """The lines of ``tissue`` with the amounts of ``concentrations``; a signal that it does not hold is that of the brain,
     and unknown at 3 T. None of such a signal, 0 mM, is no line at any field."""
-    out = dict(_table(tissue, field_t)[0])
-    held, own = bool(out) or tissue in _NONE, set(out)
-    for name, mm in checked_amounts(tissue, concentrations, LINES, "phosphorus", held=held).items():
-        if name not in own:
-            if mm == 0:
-                continue
-            if field_t != FIELD_T:
-                raise ValueError(
-                    f"phosphorus: unknown metabolite {name!r} of {tissue!r} at {field_t:g} T, where its T1 and width are not held; "
-                    f"known: {sorted(own)}"
-                )
-        out[name] = out.get(name, LINES[name])._replace(mm=mm)
+    own = _table(tissue, field_t)[0]
+    out, held = dict(own), bool(own) or tissue in _NONE
+    given = checked_amounts(tissue, concentrations, LINES, "phosphorus", held=held, own=own)
+    for name, mm in given.items():
+        if name not in own and field_t != FIELD_T:
+            raise ValueError(
+                f"phosphorus: unknown metabolite {name!r} of {tissue!r} at {field_t:g} T, where its T1 and width are not held; "
+                f"known: {sorted(own)}"
+            )
+        out[name] = own.get(name, LINES[name])._replace(mm=mm)
     return out

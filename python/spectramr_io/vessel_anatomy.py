@@ -202,7 +202,8 @@ def aortic_net(
 ) -> VesselNet:  # fmt: skip
     """The abdominal aorta where the abdomen of a patient of ``body_size`` ``size`` draws it, with ``coeliac``,
     ``mesenteric``, ``renal_left``, ``renal_right``, ``iliac_left`` and ``iliac_right``. The iliac arteries begin about
-    95 mm below the renal ones. These take ``legs`` of the flow. The arteries of the organs have the :data:`ORGAN_WAVES`."""
+    95 mm below the renal ones. These take ``legs`` of the flow, by default an
+    ASSUMPTION for the smaller flow of this net alone; ``aorta_anatomy.LEGS`` has the measured shares. The arteries of the organs have the :data:`ORGAN_WAVES`."""
     known = {"male": (11.9, 1.8), "female": (10.3, 1.5)}
     organs = {
         "coeliac": {"male": (7.19, 1.38), "female": (6.60, 1.05)},

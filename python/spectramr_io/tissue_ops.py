@@ -4,7 +4,7 @@ spacing, stacking, blurring, painting and the displacement of a growing mass."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -108,10 +108,11 @@ def refuse_unknown(maps: TissueMaps, given: Mapping[str, Any] | None, op: str) -
 
 
 def checked_amounts(
-    tissue: str, concentrations: Mapping[str, Mapping[str, float]] | None, known: Mapping[str, Any], op: str, *, held: bool,
+    tissue: str, concentrations: Mapping[str, Mapping[str, float]] | None, known: Mapping[str, Any], op: str, *, held: bool, own: Container[str],
 ) -> dict[str, float]:  # fmt: skip
     """The mM that ``concentrations`` ``{tissue: {name: mM}}`` gives ``tissue``, whose names are those of ``known``. A tissue that is neither given nor
-    ``held``, an unknown name and an amount below 0 are refused in the name of ``op``."""
+    ``held``, an unknown name and an amount below 0 are refused in the name of ``op``. 0 mM of a name that
+    is not among the tissue's ``own`` is none, and left out."""
     given = (concentrations or {}).get(tissue)
     if given is None and not held:
         raise ValueError(
@@ -122,7 +123,7 @@ def checked_amounts(
             raise ValueError(f"{op}: unknown metabolite {name!r}; known: {sorted(known)}")
         if not (math.isfinite(mm) and mm >= 0):
             raise ValueError(f"{op}: {name} in {tissue} must be at least 0 mM, got {mm}")
-    return {name: float(mm) for name, mm in (given or {}).items()}
+    return {name: float(mm) for name, mm in (given or {}).items() if mm > 0 or name in own}
 
 
 def tissue_mask(maps: TissueMaps, *names: str) -> Any:

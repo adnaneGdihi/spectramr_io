@@ -11,12 +11,13 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from _aorta import body, through
+from _aorta import through
 from spectramr_io import aorta_anatomy as aa
 from spectramr_io.vessel_anatomy import aortic_net
 from spectramr_io.vessel_net import solve
 from spectramr_io.vessel_waves import wave_of_groups
-from test_aorta_published import PUBLISHED, SMALL
+from test_aorta_published import PUBLISHED, SMALL, beat_of_people
+from test_wall_reservoir import whole
 
 YOUNG = 23.5
 #: The highest flow of the descending aorta over that of the ascending one: 283.9 of 432.9 ml/s in ten men and nine women of 25 years, over four planes
@@ -29,14 +30,10 @@ BELOW = {("male", YOUNG): (59.7, 8.5), ("female", YOUNG): (57.3, 8.5), ("male", 
 ORGANS = {"coeliac": 14.0, "mesenteric": 16.0, "renal_left": 11.5, "renal_right": 11.5}
 
 
-def net_of(sex, age):
-    return aa.whole_aorta_net(body(step=5.0, slices=3)[0].record, sex=sex, age=age)
-
-
 @cache
 def beat_of(sex, age):
     """``(share of the highest ascending flow that runs down, highest mean speed below the kidneys)`` at the output of these people."""
-    net = net_of(sex, age)
+    net = whole(sex, age)
     flow, path = solve(net, SMALL, "cpu", profile="plug"), net.parts["aorta"]
     mark, end = aa.landmarks_mm(path), float(path.places_mm[-1])
     fork = (mark["ascending"] + mark["arch"]) / 2
@@ -47,9 +44,7 @@ def beat_of(sex, age):
     carried = np.array(
         [through(replace(flow, speed=g), "aorta", [*up, *down, *below]) for g in flow.by_wave]
     )
-    wide = np.interp(age, aa.AGES, aa.CALIBRES[sex]["ascending"][0])
-    peak = math.pi * (wide / 20) ** 2 * PUBLISHED[sex, age]["ascending"][0]
-    beat = aa.aortic_speeds(net, output_l_min=peak * float(np.mean(aa.WAVE)) * 60 / 1000)
+    beat = beat_of_people(net, sex, age)
     top = np.abs(wave_of_groups(net, beat, 24).T @ carried).max(0)
     area = math.pi * (path.radius_mm * path.scale_at(below)) ** 2
     speed = top[6:] * flow.reference_mm2 / area
@@ -58,7 +53,7 @@ def beat_of(sex, age):
 
 @pytest.mark.parametrize(("age", "share"), [(YOUNG, 0.9 / 2.9), (75.0, 0.9 / 2.3)])
 def test_the_legs_take_the_measured_share_and_the_rest_keeps_its_own(age, share):
-    out, belly = net_of("female", age).outflow, aortic_net(1.0).outflow
+    out, belly = whole("female", age).outflow, aortic_net(1.0).outflow
     legs = sum(v for n, v in out.items() if n.startswith("iliac"))
     down = sum(out[n] for n in belly)
     assert legs / down == pytest.approx(share)
@@ -69,7 +64,7 @@ def test_the_legs_take_the_measured_share_and_the_rest_keeps_its_own(age, share)
 
 
 def test_blood_runs_back_after_systole_on_the_way_to_the_legs_alone():
-    waves = net_of("male", 44.5).waves
+    waves = whole("male", 44.5).waves
     legs = np.array(waves["iliac_left"].wave)
     assert waves["iliac_right"] == waves["iliac_left"]
     assert -legs[legs < 0].sum() / legs[legs > 0].sum() == pytest.approx(0.138)
@@ -95,7 +90,7 @@ def test_the_one_level_that_stays_slow_asks_for_more_blood_than_runs_down():
     sixth more than was measured in ``DOWN``, the men of their age do not. At the measured share they are inside two standard deviations by a hair."""
     asked = {}
     for sex in ("male", "female"):
-        path = net_of(sex, YOUNG).parts["aorta"]
+        path = whole(sex, YOUNG).parts["aorta"]
         start = aa.landmarks_mm(path)["isthmus"]
         s = np.linspace(start, start + 160, 81)
         area = np.mean((path.scale_at(s)) ** 2)  # over the ascending section

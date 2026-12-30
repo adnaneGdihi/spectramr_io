@@ -10,6 +10,8 @@ torch = pytest.importorskip("torch")
 
 from spectramr_io import phosphorus as ph
 from spectramr_io import spectroscopy as sp
+from spectramr_io.deuterium import DeuteriumPulse
+from spectramr_io.metabolites import TISSUES, tissue_metabolites
 from spectramr_io.nuclei import WATER_PROTONS_MM
 from spectramr_io.scanner_twin import ScannerCondition
 from test_spectroscopy import BOX, DEVICES, uniform
@@ -76,7 +78,10 @@ def test_the_amounts_of_a_body_come_back_from_its_first_sample(tissue, device):
     assert {row["doi"] for row in out.record["tissues"][tissue].values()} == {amounts}
 
 
-@pytest.mark.parametrize("anatomy, tissue, pcr_over_atp", [("knee", "muscle", 4.02), ("abdomen", "liver", 0.0), ("heart", "myocardium", 1.78)])
+@pytest.mark.parametrize(
+    "anatomy, tissue, pcr_over_atp",
+    [("knee", "muscle", 4.02), ("abdomen", "liver", 0.0), ("heart", "myocardium", 1.78)],
+)
 def test_a_drawn_body_has_its_lines_at_three_tesla(anatomy, tissue, pcr_over_atp):
     """A body is drawn up to 3 T, so its amounts must come back there."""
     from _patient import render
@@ -88,7 +93,9 @@ def test_a_drawn_body_has_its_lines_at_three_tesla(anatomy, tissue, pcr_over_atp
     three = replace(SCANNER, field_t=3.0)
     out = sp.single_voxel(maps, three, ph.PulseAcquire(samples=512, tr_ms=60_000.0), **where)
     row = out.record["tissues"][tissue]
-    assert out.truth.get("PCr", 0.0) / out.truth["ATP-gamma"] == pytest.approx(pcr_over_atp, rel=0.01)
+    assert out.truth.get("PCr", 0.0) / out.truth["ATP-gamma"] == pytest.approx(
+        pcr_over_atp, rel=0.01
+    )
     assert {v["t1_doi"] for v in row.values()} == {ph.BODY_3T[tissue][1]}
     for name, line in ph.BODY_3T[tissue][0].items():
         seven = ph.BODY[tissue][0][name]
@@ -147,3 +154,13 @@ def test_some_of_a_signal_without_a_line_is_refused_at_three_tesla_alone():
         seq.pools("liver", ph.PHOSPHORUS.gamma_mhz_t * 3.0, given)
     seven = seq.pools("liver", ph.PHOSPHORUS.gamma_mhz_t * 7.0, given)
     assert {p.name: p.mm for p in seven}["PCr"] == 1.0
+
+
+def test_none_of_a_signal_that_a_tissue_does_not_hold_is_no_line_of_any_nucleus():
+    none = {"blood": {"Glc": 0.0}}
+    assert not DeuteriumPulse().held("blood", none)
+    assert DeuteriumPulse().pools("blood", 20.0, none) == []
+    assert not tissue_metabolites("blood", {"blood": {"Lac": 0.0}})
+    # An own signal set to 0 stays in the record.
+    name = next(iter(TISSUES["white_matter"]))
+    assert tissue_metabolites("white_matter", {"white_matter": {name: 0.0}})[name].mm == 0.0
