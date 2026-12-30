@@ -222,9 +222,9 @@ def test_shift_and_volume_of_a_subdural_haematoma_agree_with_measured_ones(detai
         assert 1.6 < shift < 9.7
 
 
-def falx(pathology, seed, severity=None):
+def falx(pathology, seed, severity=None, **options):
     """x of the falx in each row of the reference slice, mm; nan where there is none."""
-    spec = pt.PatientSpec("brain", pathology, seed, severity=severity, details=("true_shape",))
+    spec = pt.PatientSpec("brain", pathology, seed, severity=severity, details=("true_shape",), **options)
     maps = render(spec, matrix=224)
     x = coords(maps)[1]
     on = label(maps, "dura") & (abs(x) < 20) & (abs(coords(maps)[0]) < 60)
@@ -232,15 +232,23 @@ def falx(pathology, seed, severity=None):
     return np.where(count > 0, (x * on).sum(1) / np.maximum(count, 1), np.nan), maps.record
 
 
-@pytest.mark.parametrize("pathology", ["meningioma", "abscess"])
+@pytest.mark.parametrize("pathology", ["meningioma", "abscess", "tumour", "haemorrhage"])
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_a_mass_moves_the_falx_by_no_more_than_it_records(pathology, seed):
+    options = {"stage": "acute"} if pathology == "haemorrhage" else {}
     was, _ = falx("healthy", seed)
     shifts = []
     for severity in (0.3, 0.6, 0.9):
-        now, record = falx(pathology, seed, severity)
+        now, record = falx(pathology, seed, severity, **options)
         shifts.append(record["midline_shift_mm"])
         # The falx has a gap at the corpus callosum, where the shift may be larger.
         assert np.nanmax(abs(now - was)) < shifts[-1] + 0.7
         assert shifts[-1] < record["displacement_mm"]
-    assert shifts == sorted(shifts) and shifts[-1] > 1.0
+    assert shifts == sorted(shifts)
+    # Deep in a hemisphere a tumour of 25 mm radius pushes by under 4 mm, and little of it may reach the midline.
+    assert shifts[-1] > (0.0 if pathology == "tumour" else 1.0)
+
+
+def test_an_old_haemorrhage_shifts_nothing():
+    _, record = falx("haemorrhage", 0, 0.9, stage="chronic")
+    assert record["displacement_mm"] == record["midline_shift_mm"] == 0

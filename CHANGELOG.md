@@ -24,6 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- The record of a `tumour` and of a `haemorrhage` holds `midline_shift_mm`, as those of the other masses of a brain do.
 - Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
   beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
 - `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
