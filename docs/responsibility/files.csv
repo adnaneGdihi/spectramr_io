@@ -2317,6 +2317,8 @@ python/spectramr_io/balanced_history.py,90,py,impl,R-TWIN-007,Signal of moving b
 python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood over the beats of an irregular rhythm
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,120,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
+python/spectramr_io/body_chest.py,74,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
+python/spectramr_io/body_joints.py,207,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
 python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
@@ -2339,7 +2341,7 @@ python/spectramr_io/compare_geometry.py,219,py,impl,R-TWIN-073,Places and edges 
 python/spectramr_io/compare_image.py,180,py,impl,R-TWIN-072,"Contrast, ghost, histogram, spectrum and phase figures of an image"
 python/spectramr_io/compare_noise.py,166,py,impl,R-TWIN-071,"Noise figures, SNR from two repeats and the snr0 that gives it"
 python/spectramr_io/compare_table.py,113,py,impl,R-TWIN-074,Figures of a real scan and its simulation with their status
-python/spectramr_io/connected_body.py,269,py,impl,R-TWIN-003,One body from several anatomies in one frame
+python/spectramr_io/connected_body.py,287,py,impl,R-TWIN-003,One body from several anatomies in one frame
 python/spectramr_io/contrast_signal.py,221,py,impl,R-TWIN-020,Signal of a protocol and the frozen-contrast check
 python/spectramr_io/course_together.py,155,py,impl,R-TWIN-015,Several diseases of one brain over time
 python/spectramr_io/coverage.py,197,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
@@ -2628,9 +2630,9 @@ tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the 
 tests/test_validate_abdomen.py,18,py,test-support,R-TWIN-003,Validation of abdomens
 tests/test_validate_pelvis.py,18,py,test-support,R-TWIN-003,Validation of pelves
 crates/spectramr_io/src/patient/thorax.rs,147,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
-crates/spectramr_io/src/patient/chest_wall.rs,227,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
+crates/spectramr_io/src/patient/chest_wall.rs,235,cpu,impl,R-TWIN-003,"Ribs, sternum, shoulder blades, spine and airways of the thorax"
 crates/spectramr_io/src/patient/chest_heart.rs,189,cpu,impl,R-TWIN-003,The oblique heart of four chambers of the thorax and its beat
-crates/spectramr_io/src/patient/chest_vessels.rs,293,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
+crates/spectramr_io/src/patient/chest_vessels.rs,295,cpu,impl,R-TWIN-003,"Courses of the aorta, the arteries and the veins of the thorax"
 crates/spectramr_io/src/patient/chest_disease.rs,264,cpu,impl,R-TWIN-003,Diseases of the lungs and the pericardium in the thorax
 python/spectramr_io/pulse_wave.py,72,py,impl,R-TWIN-016,The beat that arrives later along a vessel net
 python/spectramr_io/vessel_flap.py,165,py,impl,R-TWIN-016,A flap with tears that parts a vessel of a net

@@ -15,7 +15,8 @@ venae cavae, liver, stomach and spleen under the diaphragm.
 * Breathing lowers the diaphragm by 6 to 15 mm and the heart by a share of that; `lungs=LungBreath()` thins the lungs as they fill.
 * The heartbeat empties the ventricles as that of the anatomy `heart` does, with a wall that keeps its volume, while the atria fill; the plane of the valves moves 12 mm to the apex.
 * The volumes of the atria are those of the `heart`. All other shapes, sizes and courses are assumptions.
-* Not drawn: arms, breasts, thymus, lymph nodes, fissures of the lungs, coronary and bronchial arteries. The leaflets do not open. `connected_body` still takes its chest from `heart`.
+* Not drawn: arms, breasts, thymus, lymph nodes, fissures of the lungs, coronary and bronchial arteries. The leaflets do not open.
+* It is the chest of a [connected body](patient-twin.md#one-body-connected_body), which takes these nets too (`body_chest.chest_layers`).
 
 | Pathology | Features | `severity` sets |
 |---|---|---|

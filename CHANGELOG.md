@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed data
 
+- **Every connected body changes** (`connected_body`). Its chest is the `thorax`: two lungs over domed diaphragms, ribs, airways, great vessels. Abdomen, pelvis and neck have their `true_shape`, so that the liver goes on
+  under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped by up to 60 mm; neck and head lie 45 mm further back. All anatomies breathe
+  equally deep. `PatientSpec("heart", ...)` in `parts` puts the old chest back, for infarcts and the work of the heart.
+- **Every `thorax` changes behind and below.** The back is straight: near both ends the skin cut the spine. The inferior vena cava runs through the liver and beside the aorta, as in the
+  `abdomen`; it ended at the dome.
 - **Every `thorax` changes.** The trunk and the arteries of the lungs, the ascending aorta and the fork of the airways lie a little elsewhere, so that a wall keeps the two circulations apart in every
   patient and phase. `paint_in_chest` takes `thoracic_aorta` and `pulmonary_arteries` together, where it refused them, and one after the other, where `vessel_flow` failed later. Nets that meet are
   refused by both names. `aorta_flow` takes the `speeds` of other vessels.
@@ -24,6 +29,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
 - Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
   beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
 - `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
