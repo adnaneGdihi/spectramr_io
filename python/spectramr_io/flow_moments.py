@@ -12,7 +12,7 @@ import numpy as np
 from spectramr_io._kept import Kept
 from spectramr_io.sequence_read import played_as, read_periods
 
-__all__ = ["echo_moments", "encoding_centre", "readout_gains", "readout_times", "since_centre"]
+__all__ = ["echo_moments", "encoding_centre", "moments_about", "readout_gains", "readout_times", "since_centre"]
 
 _MOMENTS = Kept(32)
 
@@ -92,6 +92,21 @@ def readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarr
     them."""
     key = float(field_t), played_as(errors)
     return _GAINS.of(seq.native, key, lambda: _readout_gains(seq, key[0], errors))
+
+
+def moments_about(
+    placed_s: float, seq: Any, field_t: float, errors: Any, lines: np.ndarray
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """:func:`echo_moments` and :func:`readout_gains` of the readouts ``lines`` about ``placed_s`` after the excitation."""
+    moments, gains = echo_moments(seq, field_t, errors)[0][lines], readout_gains(seq, field_t, errors)
+    gains = [gains[j] for j in lines]
+    if not placed_s:
+        return moments, gains
+    found = read_periods(seq, field_t, errors)[2]
+    k = [np.asarray(found[j]["q"]) for j in lines]
+    middle = [at[len(at) // 2] for at in k]
+    gains = [g - placed_s * (at - mid) for g, at, mid in zip(gains, k, middle, strict=True)]
+    return moments - placed_s * np.stack(middle), gains
 
 
 def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:

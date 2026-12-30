@@ -7,8 +7,8 @@ at ``r`` at the excitation and moves with ``v`` carries in sample ``n`` of reado
 .. math:: e(r) \exp(-2 \pi i\, v \cdot M_{1,jn})
 
 over the same cell at rest: ``e`` the enhancement of ``VolumeFlow.enhancement`` and ``M_1`` the first
-moment of the played gradients about the excitation, or about ``VolumeFlow.placed_s`` after it, when the cell is at ``r``, along all three axes, phase and partition
-encoding included. It grows along a readout, which displaces blood by its velocity times the echo
+moment of the played gradients about the excitation, or about ``VolumeFlow.placed_s`` after it, when the
+cell is at ``r``, along all three axes, phase and partition encoding included. It grows along a readout, which displaces blood by its velocity times the echo
 time; blood that leaves the field of view there gives no signal (``flow_edge``). A cell at rest has the factor 1, so a flow of zero changes no bit.
 
 :func:`closed_changes` sums the moving cells over the lines (``flow_sum``), line by line with gradient
@@ -34,7 +34,7 @@ from spectramr_io.flow_edge import edges, split
 from spectramr_io.flow_moments import (
     _balanced,
     echo_moments,
-    readout_gains,
+    moments_about,
     since_centre,
 )
 from spectramr_io.flow_pose import line_changes, moves_only, poses_of, still_poses
@@ -48,7 +48,7 @@ from spectramr_io.flow_sum import (
     summed,
 )
 from spectramr_io.flow_sum import phasor as _phasor
-from spectramr_io.sequence_read import read_periods, read_roles
+from spectramr_io.sequence_read import read_roles
 from spectramr_io.tissue_ops import tissue_mask
 from spectramr_io.turbulence import spread_loss
 from spectramr_io.vessel_wall import TISSUE, filled
@@ -430,14 +430,7 @@ def _factors(
     from spectramr_io.vessel_flow import _positions
 
     events = seq.timeline()
-    moments = echo_moments(seq, float(layers[0].field_t), errors)[0][lines]
-    gains = readout_gains(seq, float(layers[0].field_t), errors)
-    gains = [gains[j] for j in lines]
-    if flow.placed_s:
-        found = read_periods(seq, float(layers[0].field_t), errors)[2]
-        q = [np.asarray(found[j]["q"]) for j in lines]
-        moments = moments - flow.placed_s * np.stack([at[len(at) // 2] for at in q])
-        gains = [g - flow.placed_s * (at - at[len(at) // 2]) for g, at in zip(gains, q, strict=True)]
+    moments, gains = moments_about(flow.placed_s, seq, float(layers[0].field_t), errors, lines)
     if poses is not None:
         moments, gains = poses.turned(moments, gains, lines)
     t1_s = torch.stack([m.t1_ms for m in layers]).flatten()[flow.cells].double() * 1e-3

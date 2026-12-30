@@ -43,7 +43,7 @@ class Edges:
         return replace(self, t_s=self.t_s - placed_s) if placed_s else self
 
     def lost(self, j: int, where_m: Any, v_m_s: Any, times: Any = 1.0) -> Any:
-        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` ``times`` as fast,
+        """``(n,)`` bool: the cells whose place is ``where_m`` ``(3, n)`` that a ``v_m_s`` ``times`` as fast,
         a number or ``(..., n)``, has carried out of the field of view by readout ``j``."""
         import torch
 
