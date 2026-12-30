@@ -7,7 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 ### Changed data
 
 - **Every connected body changes** (`connected_body`). Its chest is the `thorax`: two lungs over domed diaphragms, ribs, airways, great vessels. Abdomen, pelvis and neck have their `true_shape`, so that the liver goes on
-  under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped by up to 60 mm; neck and head lie 45 mm further back. All anatomies breathe
+  under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped; neck and head lie 45 mm further back. All anatomies breathe
   equally deep. `PatientSpec("heart", ...)` in `parts` puts the old chest back, for infarcts and the work of the heart.
 - **Every `thorax` changes behind and below.** The back is straight: near both ends the skin cut the spine. The inferior vena cava runs through the liver and beside the aorta, as in the
   `abdomen`; it ended at the dome.
