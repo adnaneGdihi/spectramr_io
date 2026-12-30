@@ -9,6 +9,7 @@ fitted. No result here supports a diagnostic statement.
 |---|---|---|
 | `measured_object.object_from_image` | one image | frozen: other sequences are refused |
 | `measured_labels.object_from_labels` | one image and tissue labels or probabilities | follows the class values of the tissue table |
+| `measured_head.head_from_t1w` | one T1-weighted head volume | follows the tissue table; the voxels hold shares of five tissues |
 | `measured_fit.fit_contrasts` | several registered images | follows the fitted T1 and T2, at the images' field |
 
 ```python
@@ -24,6 +25,70 @@ obj = object_from_labels(
 result = scan(seq, obj.maps, ScannerCondition(3.0, 1, coil_seed=None), noise_seed=None)
 # result.kspace * obj.unit is in the units of the input image.
 ```
+
+## A real head, matched to a real scan (`measured_head`)
+
+The drawn brain of `patient_twin` has sharp borders, and its scans hold more fine detail than those of a person. `measured_head` takes
+the outlines of a person instead:
+
+```python
+from spectramr_io.fat_spectrum import FAT_TRAIN
+from spectramr_io.measured_head import head_from_t1w, object_from_shares, play_shares
+from spectramr_io.receive_band import ReceiveBand
+from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.sequence_library import parsed_sequence
+
+ny, nx, fov, dwell_us = 396, 768, (226.8, 440.0), 6.0
+head = head_from_t1w(volume, voxel_mm)                      # (z, y, x), to the vertex, to the back, across
+shares = head.shares(45.0, slice_mm=5.0, fov_mm=fov, shape=(2 * ny, 2 * nx), turned=True)
+maps = object_from_shares(shares, field_t=3.0, fov_mm=fov, slice_mm=5.0, oversample=2, fat=FAT_TRAIN)
+seq = parsed_sequence(
+    "fast_spin_echo", matrix=(ny, nx), fov_mm=fov, slice_mm=5.0, tr_ms=6190.0, te_ms=112.86, echo_train=22,
+    echo_spacing_ms=10.26, refocus_deg=180.0, view_order="linear", dummies=1, dwell_us=dwell_us, pulse_ms=2.0,
+)
+scanner = ScannerCondition(
+    3.0, 4, coil_seed=1, snr0=18.0, noise_covariance=[[1.0 if i == j else 0.3 for i in range(4)] for j in range(4)],
+    receive_band=ReceiveBand(filter_hz=0.76e6 / dwell_us, filter_order=4),
+)
+play_shares(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, method="tissues")
+```
+
+What decides whether such a scan looks like a real one, in the order of its effect:
+
+* **The acquired matrix and slice, not the stored pixels.** Stored images are often interpolated to half the acquired pixel.
+* **`turned`.** Head scans usually read from front to back and encode phase from left to right.
+* **The order of the train** (`view_order`), the fat (`FAT_TRAIN`), and the noise. Measure real noise in the middle of the readout: at its
+  oversampled edges the filter of the receiver has taken most of it.
+
+Checked against public data, nothing fitted to the scans that were compared. Heads are 6 of the 11 people at 3 T of Zenodo 15374450, the raw scans
+are 32 T2-weighted brains of 396 lines at 3 T of fastMRI, a slice of each. Medians:
+
+| Figure | Real | From a real head | Drawn brain |
+|---|---|---|---|
+| energy at 4 to 5 cycles/cm along the readout, over that at 1 to 2 | -18.4 dB | -16.9 dB | -16.0 dB |
+| the same at 7 to 8 cycles/cm | -28.5 dB | -28.2 dB | -19.4 dB |
+| energy at 7 to 8 cycles/cm along the phase encoding, both halves | -18.8, -18.0 dB | -21.2, -19.5 dB | -14.9, -15.3 dB |
+| turn of the coil phase from left to right | 0.13 rad/cm | 0.15 rad/cm | |
+| the same from front to back | 0.14 rad/cm | 0.05 rad/cm | |
+
+The tissue signals, from the T2-weighted (echo time 80 ms) and the fluid-suppressed scan (125 ms) of the same 11 people whose T1-weighted
+scan gave the shares, against the signal equation:
+
+| Signal over that of white matter | Real | Simulated |
+|---|---|---|
+| fat, T2-weighted | 1.83 | 1.65 with `FAT_TRAIN`, 0.67 with one T2 |
+| fat, fluid-suppressed | 3.09 | 2.25 with `FAT_TRAIN`, 0.50 with one T2 |
+| grey matter, T2-weighted | 1.40 | 1.42 |
+| grey matter, fluid-suppressed | 1.17 | 1.40 |
+| fluid in the ventricles, T2-weighted (5 people) | 3.1 | 2.2 |
+
+Known differences: grey matter in a fluid-suppressed scan is too bright; the T2-weighted scans of these people show more fluid than
+their repetition time allows, as a pulse that restores the fluid at the end of the train would do, which is not played; the scalp of
+the raw scans is about 2.5 times as bright as simulated, in other people than those of the heads; the phase turns less from
+front to back, which an echo that comes late by up to a sample would explain (`EchoError`).
+
+`head_from_t1w` splits tissues by brightness. It is not a segmentation for measuring volumes, and it needs a T1-weighted gradient echo with
+the scalp, axes and voxel size right. The grid of `shares` should be at least twice the matrix.
 
 ## Protocols
 

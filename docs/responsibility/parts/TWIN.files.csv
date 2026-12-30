@@ -243,6 +243,7 @@ python/spectramr_io/lung_xenon.py,194,py,impl,R-TWIN-046,Xenon gas exchange from
 python/spectramr_io/macromolecules.py,69,py,impl,R-TWIN-043,Broad lines under a proton spectrum
 python/spectramr_io/many_fields.py,36,py,impl,R-TWIN-044,One play for many receive factors
 python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
+python/spectramr_io/measured_head.py,302,py,impl,R-TWIN-020,"A real head as shares of its tissues, and their play"
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
 python/spectramr_io/measured_labels.py,249,py,impl,R-TWIN-020,Density of a measured image from tissue classes
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain

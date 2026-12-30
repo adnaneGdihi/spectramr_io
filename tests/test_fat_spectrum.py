@@ -15,6 +15,7 @@ torch = pytest.importorskip("torch")
 from _patient import render
 from spectramr_io import patient_twin as pt
 from spectramr_io.digitiser import Digitiser
+from spectramr_io.echo_error import EchoError
 from spectramr_io.fat_pulse import FatPulse, pulse_weight
 from spectramr_io.fat_spectrum import (
     FAT_LINES,
@@ -24,6 +25,7 @@ from spectramr_io.fat_spectrum import (
     line_parts,
     play_lines,
 )
+from spectramr_io.receive_band import ReceiveBand
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.scanner_volume import play_volume
@@ -215,6 +217,19 @@ def test_the_converter_comes_once():
     seq, digital = gradient_echo(5.0), replace(ONE, digitiser=Digitiser())
     out = play_lines(seq, uniform(), digital, matrix=MATRIX, noise_seed=1)
     assert out.digitised is not None
+
+
+def test_the_coils_receive_the_sum_once():
+    """Correlated coils, a receive filter and a late echo act on the sum of the lines as on the play of one."""
+    one = (replace(FAT_LINES[0], share=0.25), replace(FAT_LINES[0], share=0.75, name="rest"))
+    scanner = ScannerCondition(
+        FIELD, 2, coil_seed=1, noise_covariance=((1.0, 0.4), (0.4, 1.0)),
+        receive_band=ReceiveBand(filter_hz=20e3), echo=EchoError(shift=(1.0, 0.0, 0.0)),
+    )  # fmt: skip
+    seq, kw = gradient_echo(5.0), {"matrix": MATRIX, "noise_seed": 7}
+    got, want = play_lines(seq, half(), scanner, lines=one, **kw), play(seq, half(), scanner, **kw)
+    assert apart(got.signal, want.signal) < 1e-5
+    assert got.reception == want.reception
 
 
 def test_refusals():

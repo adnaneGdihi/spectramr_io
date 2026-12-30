@@ -31,6 +31,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- `measured_head`: a real head as the object, from a T1-weighted volume: `head_from_t1w`, the shares of five tissues in a slice of any thickness, `object_from_shares` and `play_shares`.
 - `fat_spectrum.FAT_TRAIN`: fat that decays in two parts, as in the train of a fast spin echo; a `FatLine` can have its own `t2_ms`.
 - `fast_spin_echo` reads a slice in `view_order="linear"` too, the order of clinical T2-weighted scans; it needed `partitions`. The default stays `radial`.
 - `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
@@ -60,6 +61,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
+- `fat_spectrum.play_lines` serves a scanner with `noise_covariance`, `coil_coupling`, `receive_band`, `interference` or `echo`, which it refused.
 - `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
 - A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
 - `vessel_flow` follows blood on CUDA without waiting for the device at every step.

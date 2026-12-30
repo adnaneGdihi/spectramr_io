@@ -473,7 +473,7 @@ apart at 1.5 T (Nikiforaki et al. 2020, 10.1186/s41747-020-00175-0, table 1):
 | fast | 0.40 | 45 ms |
 | slow | 0.60 | 191 ms |
 
-`play_lines(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, lines=FAT_TRAIN)` for a train, `fat_lines(maps, FAT_TRAIN)` for `scan`.
+`play_lines(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, lines=FAT_TRAIN)` plays it.
 At an echo time of 113 ms it leaves 0.36 of the fat; the single T2 of the tissue table, 48 ms at 3 T, leaves 0.10. That other spacings and fields
 have the same parts is an assumption. Nothing turns it on by itself: fat keeps the T2 of the table.
 
