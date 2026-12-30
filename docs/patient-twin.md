@@ -1184,10 +1184,21 @@ lines; a line has the samples and the noise of the full scan, the others are 0, 
 the pattern. `method="closed"` (default) is `scan_volume` with `ideal_spoiling`, `"played"` the sequence
 engine: far slower, and exact about what a short TR leaves of the last echo.
 
-The truth is the velocity at the place where the blood is **at the excitation**. The image shows blood
-where it is when its place is encoded: along the readout it is displaced by `v_x TE` (2.8 mm for 80 cm/s
-at 3.5 ms), along the phase and partition directions by the velocity times the time of those lobes, about
-1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
+The truth is the velocity at the place where the blood is **in the middle of the velocity encoding**, some 1.7 ms after the
+excitation (`record["velocity_at_s"]`). About that moment a constant acceleration adds nothing to the phase that is decoded. The
+image shows blood where it is when its place is encoded: along the readout it is displaced from there by `v_x` times the time
+left to the echo, along the phase and partition directions by the velocity times 1 to 1.5 ms. A comparison voxel by voxel at the
+wall of a vessel in the plane sees this displacement, and so does one in a jet.
+
+**Jets read too fast, on a scanner too.** Behind a narrow valve blood slows down on its way, and it is seen further on than where its
+velocity was encoded. In a jet of 3.5 m/s that widens over 80 mm, at a TE of 5 ms, particles that follow their streamlines read
+12 to 18 % above the truth in the 98th percentile of the speed; the scan agrees with them within 2 % (`tests/test_flow_slows_down.py`).
+In the ascending aorta with `valve_stenosis` it is 2 % at a severity of 0.5 and 7 % at 1, and single cells at the edge of the jet
+read up to three times their speed. A shorter TE makes it less. What remains of the acceleration, and the inflow history, are
+those of blood on a straight line from the place of the cell.
+
+**A slice keeps the velocity at the excitation** (`acquire_phase_contrast`): a jet in its plane reads too fast, as slabs did. Blood that
+crosses the slice is chosen at the excitation, and one layer does not hold the velocity it has later; scan a slab for a jet.
 
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
 and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):

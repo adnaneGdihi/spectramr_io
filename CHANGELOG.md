@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed data
 
+- **Every flow scan of a slab changes** (`acquire_volume_phase_contrast`). Blood had the phase of its velocity at the excitation, although it slows down until its velocity is encoded: behind a narrow valve the
+  98th percentile of the speed read 6 to 12 % above that of blood on its real way. A cell now is at its place in the middle of the velocity encoding (`VolumeFlow.placed_s`, `record["velocity_at_s"]`), which
+  leaves 2 % or less. Flow scans of a slice (`acquire_phase_contrast`) and every other scan of moving blood keep their bits, and a jet in the plane of a slice still reads too fast.
 - **Every connected body changes** (`connected_body`). Its chest is the `thorax`: two lungs over domed diaphragms, ribs, airways, great vessels. Abdomen, pelvis and neck have their `true_shape`, so that the liver goes on
   under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped; neck and head lie 45 mm further back. All anatomies breathe
   equally deep. `PatientSpec("heart", ...)` in `parts` puts the old chest back, for infarcts and the work of the heart.
