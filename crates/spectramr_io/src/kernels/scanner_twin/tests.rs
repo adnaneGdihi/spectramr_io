@@ -18,6 +18,7 @@ fn scan_plan(b_value: f64, tr_ms: f64, te_ms: f64) -> Plan {
         b_axis: Axis::Y,
         max_grad_mt_m: 40.0,
         max_slew_t_m_s: 150.0,
+        pulse_ms: 3.0,
     };
     let text = write_spin_echo(&p).unwrap();
     let t = timeline(&read(text.as_bytes()).unwrap()).unwrap();

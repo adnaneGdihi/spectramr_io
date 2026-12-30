@@ -13,7 +13,7 @@ __all__ = ["PREPHASE_US", "balanced_train", "band_pulses", "inverted", "partitio
 #: Half the transition of a Hamming window over the duration, which bounds the sidelobes of the sinc.
 _EDGE = 1.65
 _SAMPLE_US = 2
-#: The longest prephaser: a longer echo time then waits.
+#: What a prephaser lasts, unless its moments need longer: a longer echo time then waits.
 PREPHASE_US = 1500
 
 
@@ -35,8 +35,9 @@ def spoiled_line(
     w.pulse(flip, phase, "e", offset_mm=offset_mm)
     w.after_excitation()
     echo = start + w.rise + w.rf_us // 2 + te_us
-    prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, PREPHASE_US)
-    grows = te_us if prephase < PREPHASE_US else None
+    needs = w.lasting(PREPHASE_US, w.read_pre, w.ky_most, most + w.half)
+    prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, needs)
+    grows = te_us if prephase < needs else None
     w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half, of_us=grows)
     w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
     # A dummy keeps the readout gradient: every repetition must have one net moment.

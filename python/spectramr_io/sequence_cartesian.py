@@ -146,7 +146,7 @@ def _fast_spin_echo(
         if ti_ms is not None:
             w.pulse(180.0, 0.0, "i", select=selective)
             if partitions is None:
-                w.move(2000, "ti_ms", z=2 * w.spoil)
+                w.move(w.lasting(2000, 2 * w.spoil), "ti_ms", z=2 * w.spoil)
             else:
                 w.spoiler(2 * nz)
             until(w, start, raster("ti_ms", ti_ms), "ti_ms")

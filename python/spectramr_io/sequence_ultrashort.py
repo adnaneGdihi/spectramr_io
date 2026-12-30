@@ -89,7 +89,8 @@ def _ultrashort_echo(
         # Whole turns of the slice from pulse to pulse, with the gradient of the next one.
         ahead = select if i < skip or second else -select
         back = -reach * math.cos(angle), -reach * math.sin(angle)
-        w.move(REWIND_US, "tr_ms", x=back[0], y=back[1], z=w.spoil - ahead)
+        rewind = w.lasting(REWIND_US, *back, w.spoil + abs(ahead))
+        w.move(rewind, "tr_ms", x=back[0], y=back[1], z=w.spoil - ahead)
         until(w, start, tr, "tr_ms")
 
 

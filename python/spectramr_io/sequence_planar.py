@@ -9,16 +9,21 @@ from spectramr_io.sequence_blocks import Writer, until
 from spectramr_io.sequence_options import dummy_count, raster
 
 __all__ = [
-    "RAMP_US", "gradient_planar", "planar_lead", "planar_train", "refocused_planar", "repeated",
+    "gradient_planar", "planar_lead", "planar_train", "ramp_of", "refocused_planar", "repeated",
 ]  # fmt: skip
 
 _BLIP_US = 300
-RAMP_US = 1500
+_RAMP_US = 1500
 
 
 def planar_lead(w: Writer) -> float:
     """us from the start of the train to the centre of k-space."""
     return w.centre * (w.read_us + _BLIP_US) + w.to_echo
+
+
+def ramp_of(w: Writer, *more: float) -> int:
+    """us of the moments on either side of a refocusing pulse, or longer when they or ``more`` need it."""
+    return w.lasting(_RAMP_US, w.read_pre, w.ky(w.rows[0]), w.crush - w.half, w.crush, *more)
 
 
 def planar_train(
@@ -43,7 +48,8 @@ def gradient_planar(
     """One excitation and its train, a gradient echo ``te`` us after it."""
     start = w.time
     w.pulse(flip, 0.0, "e", offset_mm=offset_mm)
-    w.move(RAMP_US, "te_ms", x=-w.read_pre, y=w.ky(w.rows[0]), z=(kz[0] if kz else 0.0) - w.half)
+    y, z = w.ky(w.rows[0]), (kz[0] if kz else 0.0) - w.half
+    w.move(w.lasting(_RAMP_US, w.read_pre, y, z), "te_ms", x=-w.read_pre, y=y, z=z)
     planar_train(w, start + w.after_pulse + te, sampled=sampled, kz=kz, still_mm=still_mm)
 
 
@@ -54,14 +60,15 @@ def refocused_planar(
 ) -> None:  # fmt: skip
     """One excitation, a 180 at ``te / 2`` and the train about the spin echo. ``lobe`` plays a gradient on
     either side of the 180."""
-    middle = w.time + w.after_pulse
+    middle, after = w.time + w.after_pulse, w.crush + (kz[0] if kz else 0.0)
+    ramp = ramp_of(w, after)
     w.pulse(flip, 0.0, "e", offset_mm=offset_mm)
     # Before the 180 every moment has the opposite sign.
-    w.move(RAMP_US, "te_ms", x=w.read_pre, y=-w.ky(w.rows[0]), z=w.crush - w.half)
+    w.move(ramp, "te_ms", x=w.read_pre, y=-w.ky(w.rows[0]), z=w.crush - w.half)
     lobe()
     until(w, middle, te // 2 - w.after_pulse, "te_ms")
     w.pulse(180.0, 90.0, "r", offset_mm=offset_mm)
-    w.move(RAMP_US, "te_ms", z=w.crush + (kz[0] if kz else 0.0))
+    w.move(ramp, "te_ms", z=after)
     lobe()
     planar_train(w, middle + te, sampled=sampled, kz=kz, still_mm=still_mm)
 

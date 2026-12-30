@@ -1,8 +1,11 @@
 //! The writer's protocol, its option checks and refusals.
 
 use super::GAMMA_HZ_PER_T;
-use super::design::Limits;
+use super::design::{Limits, RASTER_US};
 use crate::core::error::{Error, Result};
+
+/// The pulses are written with one sample per us.
+const MAX_RF_US: i64 = 100_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -42,6 +45,8 @@ pub struct SpinEchoProtocol {
     pub b_axis: Axis,
     pub max_grad_mt_m: f64,
     pub max_slew_t_m_s: f64,
+    /// Length of both pulses.
+    pub pulse_ms: f64,
 }
 
 pub(super) fn refuse(msg: impl Into<String>) -> Error {
@@ -76,6 +81,7 @@ impl SpinEchoProtocol {
             ("dwell_us", self.dwell_us),
             ("max_grad_mt_m", self.max_grad_mt_m),
             ("max_slew_t_m_s", self.max_slew_t_m_s),
+            ("pulse_ms", self.pulse_ms),
         ] {
             crate::core::error::positive(name, v)?;
         }
@@ -95,6 +101,15 @@ impl SpinEchoProtocol {
             return Err(refuse("dummies must be at most 1024"));
         }
         Ok(())
+    }
+
+    /// The pulses in us, their centre on the raster.
+    pub(super) fn rf_us(&self) -> Result<i64> {
+        let us = whole("pulse_ms", self.pulse_ms * 1e3, 2 * RASTER_US)?;
+        if us > MAX_RF_US {
+            return Err(refuse(format!("pulse_ms must be at most {}", MAX_RF_US / 1000)));
+        }
+        Ok(us)
     }
 
     pub(super) fn limits(&self) -> Limits {

@@ -1,6 +1,6 @@
 //! A block list rendered as a signed 1.5.0 text file.
 
-use super::design::{RF_US, Trap, sinc};
+use super::design::{Trap, sinc};
 use super::md5::md5_hex;
 use std::fmt::Write;
 
@@ -26,8 +26,13 @@ fn id_of(table: &mut Vec<String>, line: String) -> usize {
     }
 }
 
-pub(super) fn render(blocks: &[Block], fov_mm: (f64, f64), slice_mm: f64) -> String {
-    let (shape, integral) = sinc();
+pub(super) fn render(
+    blocks: &[Block],
+    fov_mm: (f64, f64),
+    slice_mm: f64,
+    rf_us: i64,
+) -> String {
+    let (shape, integral) = sinc(rf_us);
     let (mut rf, mut trap, mut adc) = (Vec::new(), Vec::new(), Vec::new());
     let mut rows = String::new();
     let mut total = 0;
@@ -38,7 +43,7 @@ pub(super) fn render(blocks: &[Block], fov_mm: (f64, f64), slice_mm: f64) -> Str
             let use_ = if refocus { 'r' } else { 'e' };
             id_of(
                 &mut rf,
-                format!("{amp} 1 2 0 {} {delay} 0 0 0 0 {use_}", RF_US / 2),
+                format!("{amp} 1 2 0 {} {delay} 0 0 0 0 {use_}", rf_us / 2),
             )
         });
         let g = b.grad.map(|g| {
