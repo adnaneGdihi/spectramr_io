@@ -64,7 +64,8 @@ def _follow(flow: NetFlow, cell: Any, place: Any, sign: float, inside: Any) -> t
         ends |= on < 0
         passed = passed + first
         out = ~ends & ~inside[on] & live
-        total[index[out]], last[index[out]] = passed[out], on[out]
+        # Not by the mask `out`, whose size the host would wait for at every step on CUDA.
+        total[index], last[index] = torch.where(out, passed, total[index]), torch.where(out, on, last[index])
         live = live & ~ends & ~out
         cell = torch.where(live, on, cell)
         if step % _LOOK == 0:

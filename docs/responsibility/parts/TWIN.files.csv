@@ -46,7 +46,9 @@ crates/spectramr_io/src/kernels/sequence/layers.rs,75,cpu,impl,R-TWIN-002,Layers
 crates/spectramr_io/src/kernels/sequence/mod.rs,333,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/kernels/sequence/pose.rs,115,cpu,impl,R-TWIN-002,Rigid motion
 crates/spectramr_io/src/kernels/sequence/propagate.rs,318,cpu,impl,R-TWIN-002,"The state amplitudes of a block of cells, carried through every period"
-crates/spectramr_io/src/kernels/sequence/readout.rs,177,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
+crates/spectramr_io/src/kernels/sequence/readout.rs,274,cpu,impl,R-TWIN-002,The samples of one readout from a block of cells
+crates/spectramr_io/src/kernels/sequence/readout_by_cell.rs,299,cpu,test,R-TWIN-002,"The definition of a readout, one cell after another, for the tests"
+crates/spectramr_io/src/kernels/sequence/readout_lanes.rs,230,cpu,impl,R-TWIN-002,The course of sixteen cells side by side over the samples of a readout
 crates/spectramr_io/src/kernels/sequence/spins.rs,61,cpu,impl,R-TWIN-002,"The rotation that a pulse's samples make in every cell, applied to the states"
 crates/spectramr_io/src/kernels/sequence/tests.rs,435,cpu,test-support,R-TWIN-002,Unit tests
 crates/spectramr_io/src/patient/abdomen.rs,165,cpu,impl,R-TWIN-003,Abdomen and its liver pathologies
@@ -216,7 +218,7 @@ python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the 
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
 python/spectramr_io/flow_pose.py,161,py,impl,R-TWIN-016,Flowing blood in a patient that moves rigidly between the excitations
 python/spectramr_io/flow_sum.py,410,py,impl,R-TWIN-016,Sum over moving blood cells in tiles with fitted rows and samples and its line-by-line form
-python/spectramr_io/flow_trace.py,117,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
+python/spectramr_io/flow_trace.py,118,py,impl,R-TWIN-016,"Way of the blood of a vessel net through its slab, followed from face to face"
 python/spectramr_io/fluorine.py,143,py,impl,R-TWIN-048,Labelled cells and a reference tube in fluorine images
 python/spectramr_io/full_pulses.py,265,py,impl,R-TWIN-002,"RF pulses played from their samples: option, transmit channels, refusals and the rotations of a stack"
 python/spectramr_io/gated_volume.py,121,py,impl,R-TWIN-016,When each line of a phase-contrast volume over real beats is read
@@ -300,7 +302,7 @@ python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one s
 python/spectramr_io/scanner_steady.py,250,py,impl,R-TWIN-002,The steady state of one repetition and the way to it
 python/spectramr_io/scanner_twin.py,501,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,511,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
-python/spectramr_io/sequence_blocks.py,378,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
+python/spectramr_io/sequence_blocks.py,388,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_cardiac.py,102,py,impl,R-TWIN-040,Pulseq writers of late gadolinium and MOLLI
 python/spectramr_io/sequence_cartesian.py,174,py,impl,R-TWIN-002;R-TWIN-040,"Gradient-echo, balanced and fast spin-echo writers of one slice or slab"
 python/spectramr_io/sequence_diffusion.py,137,py,impl,R-TWIN-040,Pulseq writers of diffusion-weighted echo planar and stimulated echoes
@@ -315,9 +317,9 @@ python/spectramr_io/sequence_library.py,85,py,impl,R-TWIN-002;R-TWIN-040,"Pulseq
 python/spectramr_io/sequence_limits.py,167,py,impl,R-TWIN-042,Report and refusal of the estimates for a sequence file
 python/spectramr_io/sequence_multi_echo.py,71,py,impl,R-TWIN-040,Pulseq writer of a Dixon scan
 python/spectramr_io/sequence_multislice.py,83,py,impl,R-TWIN-040,Pulseq writers of interleaved slices
-python/spectramr_io/sequence_noncartesian.py,133,py,impl,R-TWIN-040,The radial and spiral gradient echoes
+python/spectramr_io/sequence_noncartesian.py,135,py,impl,R-TWIN-040,The radial and spiral gradient echoes
 python/spectramr_io/sequence_options.py,63,py,impl,R-TWIN-040,The checks of the options that the sequence writers share
-python/spectramr_io/sequence_parts.py,96,py,impl,R-TWIN-040,What the writers of several families share
+python/spectramr_io/sequence_parts.py,99,py,impl,R-TWIN-040,What the writers of several families share
 python/spectramr_io/sequence_pathway.py,97,py,impl,R-TWIN-002,k and b of a coherence pathway and the pulses of a file
 python/spectramr_io/sequence_planar.py,82,py,impl,R-TWIN-040,The echo-planar trains of several families
 python/spectramr_io/sequence_prepared.py,77,py,impl,R-TWIN-040,Pulseq writers of MPRAGE and MP2RAGE

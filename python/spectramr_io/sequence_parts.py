@@ -8,11 +8,13 @@ from spectramr_io.rf_design import RFPulse, multiband
 from spectramr_io.sequence_blocks import TBW, Writer, windowed_sinc
 from spectramr_io.sequence_options import raster, whole
 
-__all__ = ["balanced_train", "band_pulses", "inverted", "partition_count", "spoiled_line"]
+__all__ = ["PREPHASE_US", "balanced_train", "band_pulses", "inverted", "partition_count", "spoiled_line"]
 
 #: Half the transition of a Hamming window over the duration, which bounds the sidelobes of the sinc.
 _EDGE = 1.65
 _SAMPLE_US = 2
+#: The longest prephaser: a longer echo time then waits.
+PREPHASE_US = 1500
 
 
 def partition_count(given: int | None) -> int:
@@ -33,8 +35,9 @@ def spoiled_line(
     w.pulse(flip, phase, "e", offset_mm=offset_mm)
     w.after_excitation()
     echo = start + w.rise + w.rf_us // 2 + te_us
-    prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
-    w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
+    prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, PREPHASE_US)
+    grows = te_us if prephase < PREPHASE_US else None
+    w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half, of_us=grows)
     w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
     # A dummy keeps the readout gradient: every repetition must have one net moment.
     w.read(phase_deg=phase + 0.36 * kz * still_mm, sampled=sampled)
