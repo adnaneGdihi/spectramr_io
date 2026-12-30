@@ -11,10 +11,11 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from scipy import ndimage
+from spectramr_io import _native
 from spectramr_io import aorta_anatomy as aa
 from spectramr_io import patient_twin as pt
 from spectramr_io.body_chest import trunk_layers
-from spectramr_io.connected_body import STATIONS, Body, render_body
+from spectramr_io.connected_body import INSTEAD, STATIONS, Body, render_body
 from spectramr_io.vessel_volume import vessel_flow
 
 JOINT = next(s for s in STATIONS if s.anatomy == "thorax").low_mm
@@ -71,6 +72,26 @@ def test_no_organ_steps_where_abdomen_and_pelvis_meet(sex, breath):
         # 17, 29 and 21 mm when each side drew its own; the bones are the ilia here
         for organ, most in (("gut", 6.0), ("ribs", 3.0), ("blood", 7.0)):
             assert step_mm(held(low, organ), held(high, organ)) < most, (seed, organ)
+
+
+@pytest.mark.parametrize("anatomy", ["abdomen", "prostate"])
+def test_a_part_of_a_body_is_drawn_as_far_as_a_true_shape(anatomy):
+    how: dict[str, Any] = {"matrix": 64, "fov_mm": 400, "field_t": 3.0, "slice_index": 5}
+    (part, solid) = (
+        pt.render_patient(pt.PatientSpec(anatomy, "healthy", 1, details=d), **how)
+        for d in (("joined",), ("true_shape", "joined"))
+    )
+    assert (
+        torch.equal(part.labels, solid.labels) and part.record["details"] == solid.record["details"]
+    )
+
+
+def test_the_stations_lie_where_the_scenes_are_drawn_for():
+    prostate, uterus, chest = _native.patient_body_heights()
+    at = {s.anatomy: s for s in (*STATIONS, *(s for _, s in INSTEAD.values()))}
+    assert at["abdomen"].at_mm - at["prostate"].at_mm == prostate
+    assert at["female_pelvis"].at_mm - at["prostate"].at_mm == uterus
+    assert at["thorax"].low_mm == chest
 
 
 def test_the_organs_have_the_volumes_of_an_adult():

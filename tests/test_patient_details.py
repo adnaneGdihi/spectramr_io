@@ -76,13 +76,23 @@ def test_a_patient_without_details_is_drawn_as_before(anatomy, pathology):
 def test_a_detail_changes_the_patient_and_leaves_its_draws(detail, anatomy):
     plain = pt.PatientSpec(anatomy, "healthy", 4)
     more = pt.PatientSpec(anatomy, "healthy", 4, details=(detail,))
-    heights = {"brain": (28, 4.0), "knee": (16, 3.0), "abdomen": (8, 6.0), "heart": (48, 3.0), "fetus": (24, 6.0), "prostate": (12, 6.0),
-               "lumbar_spine": (12, 5.0), "neck": (16, 6.0), "female_pelvis": (12, 6.0), "thorax": (28, 10.0)}[
-        anatomy
-    ]
+    heights = {
+        "brain": (28, 4.0),
+        "knee": (16, 3.0),
+        "abdomen": (8, 6.0),
+        "heart": (48, 3.0),
+        "fetus": (24, 6.0),
+        "prostate": (12, 6.0),
+        "lumbar_spine": (12, 5.0),
+        "neck": (16, 6.0),
+        "female_pelvis": (12, 6.0),
+        "thorax": (28, 10.0),
+    }[anatomy]
     a, b = (volume(s, *heights, matrix=128) for s in (plain, more))
     assert any(not torch.equal(x.labels, y.labels) for x, y in zip(a, b, strict=True))
-    assert b[0].record["details"] == [detail] and "details" not in a[0].record
+    # A part of a body has the organs of its true shape.
+    solid = ["true_shape"] if detail == "joined" and anatomy in ("abdomen", "prostate") else []
+    assert b[0].record["details"] == [*solid, detail] and "details" not in a[0].record
     c = volume(more, *heights, matrix=128)
     assert all(torch.equal(x.t1_ms, y.t1_ms) for x, y in zip(b, c, strict=True))
     # A tissue that both have keeps its values.

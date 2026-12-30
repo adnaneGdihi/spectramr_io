@@ -29,7 +29,7 @@ pub struct Female {
 const BODY: P = [22.5, 19.5, 27.5];
 const OVARY_AXES: P = [9.5, 11.0, 16.0];
 /// The slice at 0 lies this far above the middle of a prostate.
-const UP: f64 = 64.0;
+pub const UP: f64 = 64.0;
 /// Heights and depths of the loops of bowel above the pelvis.
 const LOOPS: [(f64, f64); 7] = [
     (100.0, -56.0),
@@ -48,7 +48,7 @@ pub fn build(
     phase: Phase,
     spec: &Spec,
 ) -> Female {
-    let size = dr.range(0.95, 1.05);
+    let size = pelvis::size(dr);
     let fat = dr.range(20.0, 34.0);
     let organ = dr.range(0.88, 1.12);
     let half_lining = dr.range(2.0, 4.5);

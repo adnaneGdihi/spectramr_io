@@ -4,6 +4,7 @@
 use super::spine::PSOAS;
 use super::{P, Pose, above, add, below, bone, limbs, rod};
 use crate::patient::body::*;
+use crate::patient::draw::Draws;
 use crate::patient::organs::{ANNULUS, VERTEBRAL};
 use crate::patient::shape::{ANY, Con, Scene, mask};
 use crate::patient::tissue::*;
@@ -20,11 +21,16 @@ pub struct Frame {
     pub joined: bool,
 }
 
-/// How far below the reference slice of an abdomen the middle of a prostate lies, as in `connected_body`.
+/// How far below the reference slice of an abdomen the middle of a prostate lies.
 pub const BELOW: f64 = 220.0;
 
 /// The centre of the left hip joint.
 pub const HIP: P = [96.0, -4.0, 24.0];
+
+/// The size of a pelvis: the first draw of either sex, and of the abdomen for the pelvis below it.
+pub fn size(dr: &mut Draws) -> f64 {
+    dr.range(0.95, 1.05)
+}
 
 impl Frame {
     /// A point of the frame on the side `s` (1 left, -1 right) of the body.

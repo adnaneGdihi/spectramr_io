@@ -112,7 +112,8 @@ pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<Stri
     }
     let implied = |detail: &str| {
         let held = |p: &Part| HOLDS.contains(&(p.row.name, detail));
-        parts.iter().any(held)
+        // A part of a body has organs as volumes; an anatomy that has no other lacks the row.
+        parts.iter().any(held) || (detail == TRUE_SHAPE && has(spec, JOINED))
     };
     let chosen = DETAILS
         .iter()
@@ -120,11 +121,6 @@ pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<Stri
         .map(|d| d.0)
         .filter(|d| spec.details.iter().any(|s| s == d) || implied(d));
     Ok(chosen.map(str::to_owned).collect())
-}
-
-/// Whether an abdomen or a prostate is drawn with organs as volumes, which a part of a body always is.
-pub(super) fn solid(spec: &Spec) -> bool {
-    has(spec, TRUE_SHAPE) || has(spec, JOINED)
 }
 
 pub(super) fn has(spec: &Spec, detail: &str) -> bool {

@@ -16,8 +16,10 @@ pub struct Build {
     pub joined: bool,
 }
 
-/// Just above the height at which `connected_body` puts a thorax on a joined abdomen.
-pub const JOINT: f64 = 38.01;
+/// The height at which a thorax goes on a joined abdomen, below its last rib.
+pub const JOINT: f64 = 38.0;
+/// Where the abdomen, drawn at the joint itself too, holds its organs only.
+pub const ABOVE_JOINT: f64 = 38.01;
 
 /// Height of the waist.
 const WAIST: f64 = -60.0;
@@ -56,7 +58,7 @@ impl Build {
     /// The inside of the rib cage of a joined thorax at the joint, wider than the cavity at the reference slice.
     fn margin(&self) -> Con {
         Con::Loft {
-            c: [0.0, -9.0 * self.size - self.lift / 2.0, JOINT],
+            c: [0.0, -9.0 * self.size - self.lift / 2.0, ABOVE_JOINT],
             a: [133.0 * self.size, 77.0 * self.size + self.lift / 2.0],
             along: [-0.35, 0.0, -0.35, 0.0],
             power: 2.0,

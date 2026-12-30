@@ -24,7 +24,7 @@ pub fn build(
     phase: Phase,
     (spec, before): (&Spec, Before),
 ) -> Result<Prostate> {
-    if detail::solid(spec) {
+    if detail::has(spec, detail::TRUE_SHAPE) {
         return male::build(dr, scene, record, phase, spec, &before.change);
     }
     let size = dr.range(0.95, 1.05);

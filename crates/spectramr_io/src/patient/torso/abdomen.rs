@@ -8,7 +8,7 @@ use super::{ABDOMEN_DRAWS, above, below, gut, pancreas, pelvis, rod, spine};
 use crate::patient::abdomen::Abdomen;
 use crate::patient::body::*;
 use crate::patient::draw::{Block, Draws, Rec, Record, floats, put};
-use crate::patient::shape::{Con, Scene, mask};
+use crate::patient::shape::{ANY, Con, Scene, mask};
 use crate::patient::tissue::*;
 use crate::patient::{Phase, Spec, detail};
 
@@ -37,6 +37,8 @@ struct Drawn {
     kidneys: f64,
     spleen: f64,
     pancreas: f64,
+    /// The size of the pelvis of the same person.
+    pelvis: f64,
     joined: bool,
 }
 
@@ -52,6 +54,7 @@ impl Drawn {
             kidneys: own.range(0.95, 1.05),
             spleen: own.range(0.9, 1.1),
             pancreas: own.range(0.93, 1.07),
+            pelvis: pelvis::size(&mut Draws::new(spec.seed, Block::Anatomy)),
             joined: detail::has(spec, detail::JOINED),
         }
     }
@@ -61,13 +64,14 @@ pub fn build(
     dr: &mut Draws,
     scene: &mut Scene,
     record: &mut Record,
+    z: f64,
     phase: Phase,
     spec: &Spec,
     change: &Change,
 ) -> Abdomen {
     let drawn = Drawn::new(dr, spec);
     let breath = Breath::new(drawn.breathing, phase);
-    let (kidneys, upper, build) = paint(scene, &drawn, &breath, change);
+    let (kidneys, upper, build) = paint(scene, &drawn, &breath, change, Some(z));
     let still = Breath::new(drawn.breathing, Phase::default());
     let mut rest = Scene::default();
     // A disease lies in one place, with a thorax above or without.
@@ -75,7 +79,7 @@ pub fn build(
         joined: false,
         ..drawn
     };
-    let (rest_kidneys, _, _) = paint(&mut rest, &alone, &still, change);
+    let (rest_kidneys, _, _) = paint(&mut rest, &alone, &still, change, None);
     let s = drawn.size;
     let liver = breath.carry([-74.0 * s, -8.0 * s, 10.0], 1.0);
     let middle = pancreas::course(s, &breath)[2];
@@ -110,12 +114,13 @@ pub fn build(
 }
 
 /// Everything from the skin inwards. What is painted first keeps its place, but for the kidneys, which press into
-/// the liver and the spleen.
+/// the liver and the spleen. The scene is for the height `z`, or for all.
 fn paint(
     scene: &mut Scene,
     d: &Drawn,
     breath: &Breath,
     change: &Change,
+    z: Option<f64>,
 ) -> ([Kidney; 2], Upper, Build) {
     let s = d.size;
     let b = Build {
@@ -124,30 +129,11 @@ fn paint(
         lift: breath.lift(),
         joined: d.joined,
     };
-    let depth = 46.0 * s;
-    wall::draw(scene, &b);
-    if !b.joined {
-        wall::chest(scene, &b, breath);
-    }
-    spine::draw(scene, s, depth);
-    spine::flanks(scene, s, depth, b.joined);
-    if b.joined {
-        let f = pelvis::Frame {
-            // A pelvis differs less from one person to the next.
-            size: 0.95 + 0.1 * (s - 0.94) / 0.12,
-            fat: b.fat,
-            lift: b.lift,
-            up: pelvis::BELOW,
-            joined: true,
-        };
-        pelvis::upper(scene, &f);
-    } else {
-        crests(scene, &b);
-    }
-    trunks(scene, s, b.joined);
-    if b.joined {
+    if b.joined && z.is_some_and(|z| z >= wall::ABOVE_JOINT) {
         // The thorax goes on from here with all but the organs.
-        scene.paint(FAT, !mask(&[BACKGROUND]), vec![above(wall::JOINT)]);
+        scene.paint(FAT, ANY, vec![b.shell(0.0)]);
+    } else {
+        frame(scene, &b, d.pelvis, breath);
     }
     let size = Size {
         organ: d.organ,
@@ -179,6 +165,30 @@ fn paint(
     pancreas::draw(scene, s, d.organ * d.pancreas, breath);
     gut::draw(scene, &b, breath, d.gas);
     (kidneys, upper, b)
+}
+
+/// The wall, the bones, the muscles along them and the trunks of the great vessels.
+fn frame(scene: &mut Scene, b: &Build, pelvis: f64, breath: &Breath) {
+    let depth = spine::DEPTH * b.size;
+    wall::draw(scene, b);
+    if !b.joined {
+        wall::chest(scene, b, breath);
+    }
+    spine::draw(scene, b.size, depth);
+    spine::flanks(scene, b.size, depth, b.joined);
+    if b.joined {
+        let f = pelvis::Frame {
+            size: pelvis,
+            fat: b.fat,
+            lift: b.lift,
+            up: pelvis::BELOW,
+            joined: true,
+        };
+        pelvis::upper(scene, &f);
+    } else {
+        crests(scene, b);
+    }
+    trunks(scene, b.size, b.joined);
 }
 
 /// The bowel of the abdomen of `spec` in its joined pelvis, whose heights lie `up` higher.

@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io import dispatch
 from spectramr_io.patient_twin import launch
 
 __all__ = ["BAND_MM", "MARKS", "Joint", "Outline", "Warp", "joint", "measure", "sampled"]
@@ -257,3 +258,26 @@ def sampled(
         lines = lines + torch.arange(height, device=dev)
         maps[which, lines], labels[which, lines] = m.movedim(1, 2), a
     return maps.movedim(2, 1), labels
+
+
+def put_in(maps: Any, labels: Any, on: list[int], mark: int, scenes: list[dict], warps: Sequence[Warp], line: tuple) -> None:
+    """Replaces the cells marked ``mark`` of the slices ``on`` by what ``scenes`` have there. On the CPU only the box that holds the marks is
+    drawn; on CUDA all of ``line`` is, as finding the box would wait for the device."""
+    import torch
+
+    (cells, (dy, dx), (oy, ox)), dev = line, labels.device
+    r0, c0, (r1, c1) = 0, 0, cells
+    if dispatch.by_backend(labels, {"cpu": True, "cuda": False}):
+        marked = (labels[on] == mark).numpy()
+        some = np.flatnonzero(marked.any((1, 2))).tolist()
+        if not some:
+            return
+        on, scenes, warps = [on[i] for i in some], [scenes[i] for i in some], [warps[i] for i in some]
+        rows, cols = (np.flatnonzero(marked.any(a)) for a in ((0, 2), (0, 1)))
+        r0, r1, c0, c1 = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+    box = ((r1 - r0, c1 - c0), (dy, dx), (oy + r0 * dy, ox + c0 * dx))
+    under, own = sampled(scenes, warps, [0.0] * len(on), box, dev)
+    k = torch.tensor(on, device=dev)
+    here = labels[k, r0:r1, c0:c1] == mark
+    maps[k, :, r0:r1, c0:c1] = torch.where(here[:, None], under, maps[k, :, r0:r1, c0:c1])
+    labels[k, r0:r1, c0:c1] = torch.where(here, own, labels[k, r0:r1, c0:c1])

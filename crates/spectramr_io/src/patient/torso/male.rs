@@ -26,7 +26,7 @@ pub fn build(
     change: &Change,
 ) -> Result<Prostate> {
     // The draws of the plain pelvis, in its order.
-    let size = dr.range(0.95, 1.05);
+    let size = pelvis::size(dr);
     let fat = dr.range(16.0, 28.0);
     let known = if spec.gland.is_some() { 1.0 } else { GLAND };
     let gland = dr.range(0.9, 1.15) * sizes::gland(spec)? * known;

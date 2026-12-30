@@ -66,15 +66,15 @@ pub fn draw(scene: &mut Scene, b: &Build, breath: &Breath, size: &Size, change: 
     let lobe = Pose::new(at([14.0, -44.0, 52.0]), [0.95, 0.05, 0.28], 0.0);
     let left = lobe.solid([0.0; 3], [27.0 * k, 32.0 * k, 72.0 * k]);
     let under = visceral([0.0, -40.0, 20.0]);
-    let mut lobe_in = vec![cavity, left, under];
-    // The diaphragm of a thorax lies higher.
-    lobe_in.extend((!b.joined).then_some(left_dome));
-    scene.paint(LIVER, free, lobe_in);
-    let middle = lobe.solid([0.0; 3], [27.0 * k, 32.0 * k, 72.0 * k]);
-    scene.paint(LIVER, free, vec![cavity, dome, middle, under]);
     if b.joined {
+        // The diaphragm of a thorax lies higher.
+        scene.paint(LIVER, free, vec![cavity, left, under]);
         let cap = lobe.solid([0.0; 3], [56.0, 32.0 * k, 72.0 * k]);
         scene.paint(LIVER, free, vec![cavity, cap, under, middle_up]);
+    } else {
+        for roof in [left_dome, dome] {
+            scene.paint(LIVER, free, vec![cavity, left, under, roof]);
+        }
     }
     let caudate = solid(at([-12.0, 6.0, 44.0]), [15.0 * k, 11.0 * k, 24.0 * k]);
     scene.paint(LIVER, free, vec![caudate]);

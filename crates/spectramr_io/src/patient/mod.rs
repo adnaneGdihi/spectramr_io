@@ -60,6 +60,7 @@ mod structure;
 pub mod thorax;
 pub mod tissue;
 mod torso;
+pub use torso::body_heights;
 mod true_arch;
 mod true_base;
 mod true_brain;
