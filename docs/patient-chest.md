@@ -55,12 +55,16 @@ of 65 mm in the smallest chest with the widest vessels, more than 0.5 mm. Nets t
 * **Calibres** taper (`Path.scale`) from the ring to the infrarenal aorta: means by sex and age of 191 healthy adults (doi:10.1016/j.jocmr.2024.101083); ring and
   sinotubular junction of 447 adults (doi:10.1186/1532-429X-16-9). That one draw scales the whole aorta, and that the suprarenal calibre holds at the diaphragm, are assumptions. So are the
   calibres of the branches.
-* **Shares**: 16, 7.6 and 8.7 % to the branches of the arch and 67 % down (six people of 28 years, doi:10.1186/1532-429X-15-S1-P239).
+* **Shares**: 16, 7.6 and 8.7 % to the branches of the arch and 67 % down (six people of 28 years, doi:10.1186/1532-429X-15-S1-P239). In `whole_aorta_net` the legs take 31 % of what runs down at 24 years
+  and 39 % from 60 on: 0.9 of 2.9 l/min in eleven young people (doi:10.1114/1.1476016) and 0.9 of 2.3 at 50 to 70 years (doi:10.1016/s0021-9150(03)00099-6). `aortic_net(legs=)` is the share; alone it keeps its assumed 20 %, as at the smaller flow of that net more blood to the legs would leave the coeliac and the mesenteric artery slower than in Doppler.
 * **Whole aorta**: every end keeps the beat of its own organ, and the walls of the aorta hold what the ends do not take: `VesselNet(reservoir=("aorta",))`. They take blood up in systole and give all of it
   back in diastole, alike in every ml of the aorta (one stiffness, Bramwell and Hill), so the divergence of the flow is minus the uptake there and 0 in the branches. For a man of 45 years, 5.6 l/min and 67 beats a
-  minute they hold 33 ml at most, 40 % of the stroke; with the stiffness of the pulse wave this is a pulse pressure of 52 mmHg. `record["nets"][name]["reservoir"]` gives these numbers.
-  The flow in diastole runs forward in the carotid and the brachiocephalic artery; that of the left subclavian artery only reverses briefly as the valve closes, and the aorta below the kidneys runs back a little.
-  The mean speed over the sections of the aorta is within 2 standard deviations of published 4-D flow at 23 of 24 levels (women of 19 to 28 years: descending aorta 28 % low).
+  minute they hold 31 ml at most, 36 % of the stroke; with the stiffness of the pulse wave this is a pulse pressure of 47 mmHg. `record["nets"][name]["reservoir"]` gives these numbers.
+  The flow in diastole runs forward in the carotid and the brachiocephalic artery; that of the left subclavian artery only reverses briefly as the valve closes, and in the arteries of the legs 13.8 % of what ran forward
+  runs back after systole (nine people, doi:10.1002/jmri.1880030411), over a quarter of the beat (assumed).
+  The mean speed over the sections of the aorta is within 2 standard deviations of published 4-D flow at 23 of 24 levels; the descending aorta is 9 to 23 % slow. The one level outside is that of women of 19 to
+  28 years, 62 against 81 +- 6 cm/s. Speed times section of the same table asks there that 76 % of the peak of the ascending aorta runs down (men of that age 70 %, men and women of 65 years 68 %, women of 45 years 75 %); measured were 66 % in 19 people of 25 years
+  (doi:10.1002/jmri.70405) and 62 % in 15 of 51 (doi:10.1007/s10554-016-0938-5), and the net has 62 to 66 %. Below the kidneys the blood is 24 to 35 % slow, 1.2 to 2.3 standard deviations. What the legs take the organs lack: at 45 years the renal arteries bring 527 ml/min each (659 with 20 % to the legs; measured 413 +- 122), and coeliac and mesenteric artery peak at 123 and 144 cm/s, inside the ranges of Doppler.
   ASSUMPTIONS: the branches store nothing; the arteries of an arm have the beat of the heart; the carotid artery has that of `VESSELS`, the brachiocephalic one a mixture of both. Not in it: the lumen is not drawn
   wider, and no wave is reflected. `thoracic_net` has no reservoir and gives all its ends the beat of the heart, so its carotid and brachiocephalic arteries peak higher.
 * **Beat**: a peak at an eighth of the beat, the end of systole at a third, a short reversal. The shape is an assumption. Its peak is 422 ml/s at 5.6 l/min; calibre times speed gives 430 ml/s
@@ -113,7 +117,7 @@ regions = perfusion_behind(sick)  # for lung_xenon: less blood in this lung, mor
 ```
 
 The clot fills 40 to 85 % of the artery over 60 mm, past the first branch, and takes the same share from every lobe of that lung. That a lung conducts blood as the open share of its artery, and that the output of the heart stays, are assumptions; the
-flow of the net and the regions hold the same shares. No branches behind the lobes, so no clot at a segment and no wedge of dark lung.
+flow of the net and the regions hold the same shares. Read the loss from `gas_exchange`: the dissolved image itself may get darker or brighter ([why](patient-branches.md)). No branches behind the lobes, so no clot at a segment and no wedge of dark lung.
 
 ### What a scan gives back
 

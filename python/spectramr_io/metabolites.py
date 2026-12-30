@@ -172,7 +172,7 @@ def tissue_metabolites(
     relaxation of the tissue, or of white matter where it has none. A tissue that is in no list is refused by name."""
     held = tissue in TISSUES or tissue in EMPTY
     out = dict(TISSUES.get(tissue, {}))
-    for name, mm in checked_amounts(tissue, concentrations, SPINS, "spectroscopy", held=held).items():
+    for name, mm in checked_amounts(tissue, concentrations, SPINS, "spectroscopy", held=held, own=TISSUES.get(tissue, {})).items():
         base = out.get(name, _RELAXED[name])
         out[name] = replace(base, mm=mm, status="given", doi=None, note="")
     return out

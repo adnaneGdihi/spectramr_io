@@ -9,11 +9,13 @@ arteries, as nets of vessels in the ``thorax`` of a patient. SIMULATED.
   22 and 26 mm, 16 and 19, 17 and 19); those of the lobes are ASSUMPTIONS that no division makes the section smaller.
 * **Flow.** 16 % of the output goes to the brachiocephalic, 7.6 % to the left carotid, 8.7 % to the left subclavian artery and 67 % down
   the descending aorta (six people of 28 years at rest, doi:10.1186/1532-429X-15-S1-P239). The coronary arteries are left out. Of a whole aorta the
-  arteries of the abdomen share those 67 % as ``vessel_anatomy.aortic_net`` divides them. The right lung takes 54 %, as in 126 adults (Wehrum 2016, doi:10.1186/s12968-016-0252-3).
+  legs take 31 % of those 67 at 24 years and 39 from 60 on: 0.9 of the 2.9 l/min above the coeliac trunk in eleven people of about 24 years (Taylor 2002, doi:10.1114/1.1476016)
+  and 0.9 of 2.3 at 50 to 70 (Cheng 2003, doi:10.1016/s0021-9150(03)00099-6). The organs share the rest as ``vessel_anatomy.aortic_net`` divides it. The right lung takes 54 %, as in 126 adults (Wehrum 2016, doi:10.1186/s12968-016-0252-3).
   Upper lobes 47.7 and lower lobes 45.6 % of the blood of the lungs (scintigraphy of 11 people, Bailey, J. Nucl. Med. 2013;54(suppl. 2):625), so the middle lobe 6.7; that
   each side divides upper and lower alike, and that the lingula has a third of its lobe, are ASSUMPTIONS.
 * **Beat.** :data:`WAVE`: the peak at an eighth of the beat, the end of systole at a third, and a short reversal as the valve closes. ASSUMPTION, as
-  full as makes the mean speeds of the sections those of the 191 adults above.
+  full as makes the mean speeds of the sections those of the 191 adults above. On the way to the legs the blood runs back after systole, by 13.8 % of what ran forward (nine people, just
+  below the renal arteries; Mostbeck 1993, doi:10.1002/jmri.1880030411); that this takes a quarter of the beat is an ASSUMPTION.
 * **Course.** That of the drawn thorax (``record["great_vessels"]``), an ASSUMPTION.
 """
 
@@ -34,7 +36,7 @@ from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked
 
 __all__ = [
-    "AGES", "CALIBRES", "JUNCTION", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "cleared_chest", "landmarks_mm", "paint_in_chest",
+    "AGES", "CALIBRES", "JUNCTION", "LEGS", "LEGS_BACK", "SHARES", "WAVE", "add_pulmonary_arteries", "add_thoracic_aorta", "aortic_speeds", "cleared_chest", "landmarks_mm", "paint_in_chest",
     "pulmonary_net", "thoracic_net", "whole_aorta_net", "wider",
 ]  # fmt: skip
 
@@ -57,6 +59,10 @@ CALIBRES = {
 JUNCTION = {"male": 25.0 / 26.7, "female": 21.8 / 25.5}
 #: Of the flow through the valve, per cent.
 SHARES = {"brachiocephalic": 16.0, "carotid_left": 7.6, "subclavian_left": 8.7, "aorta": 67.0}
+#: Of the flow down the descending aorta, the share that passes the kidneys to the legs, at these ages in years.
+LEGS = ((23.6, 0.9 / 2.9), (60.0, 0.9 / 2.3))
+#: What runs back in the arteries of the legs over what runs forward.
+LEGS_BACK = 0.138
 #: Diameters of the branches in mm, mean and standard deviation. ASSUMPTIONS.
 BRANCHES = {"brachiocephalic": (11.8, 1.4), "carotid_left": (7.2, 0.8), "subclavian_left": (9.0, 0.9)}
 #: Those of the trunk and the arteries of the lungs.
@@ -182,13 +188,23 @@ def _arch_waves() -> dict[str, Vessel]:
     return {"carotid_left": head, "brachiocephalic": Vessel(1.0, 0.0, (0, 0, 1), "wave", wave=tuple(both / both.max()))}
 
 
+def _leg_wave() -> Vessel:
+    """The beat on the way to the legs: the systole of :data:`WAVE`, then a quarter of the beat in which :data:`LEGS_BACK` of it runs back."""
+    wave = np.maximum(WAVE, 0.0)
+    after, steps = int(np.flatnonzero(wave)[-1]) + 1, len(WAVE) // 4
+    back = np.sin(np.pi * np.arange(1, steps + 1) / (steps + 1))
+    wave[after : after + steps] = -LEGS_BACK * wave.sum() * back / back.sum()
+    return Vessel(1.0, 0.0, (0, 0, -1), "wave", wave=tuple(wave.tolist()))
+
+
 def whole_aorta_net(
     record: Any, seed: int | None = None, *, sex: str = "male", age: float = 45.0, rr_ms: float | None = None, **more: Any
 ) -> VesselNet:  # fmt: skip
     """:func:`thoracic_net` going on as ``vessel_anatomy.aortic_net``: from the valve to the iliac arteries, in the frame of the thorax. The two aortas meet
     at the diaphragm, where the abdomen (its slice 190 mm below that of the thorax) puts its own. Its walls are a ``reservoir``, so each end keeps the beat of its own organ."""
     chest = thoracic_net(record, seed, sex=sex, age=age, rr_ms=rr_ms)
-    belly = aortic_net(float(record["body_size"]), seed, sex=sex)
+    ages, taken = zip(*LEGS, strict=True)
+    belly = aortic_net(float(record["body_size"]), seed, sex=sex, legs=float(np.interp(age, ages, taken)))
     drawn, own = _courses(record)["aorta"], belly.parts["aorta"].points_mm
     move = np.array([*(drawn[-1] - own[0])[:2], -STEP_MM])
     down = np.vstack([drawn, own[-1:] + move])
@@ -201,7 +217,8 @@ def whole_aorta_net(
     shares = {n: v for n, v in SHARES.items() if n != "aorta"} | {
         n: left * v for n, v in belly.outflow.items()
     }
-    waves = {**_arch_waves(), **belly.waves}
+    legs = _leg_wave()
+    waves = {**_arch_waves(), **belly.waves, "iliac_left": legs, "iliac_right": legs}
     more.setdefault("reservoir", ("aorta",))
     return VesselNet(parts, outflow=shares, waves=waves, pulse=chest.pulse, **more)
 
