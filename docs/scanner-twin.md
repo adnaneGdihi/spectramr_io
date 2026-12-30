@@ -792,7 +792,7 @@ common family, which `play` and Pulseq interpreters read:
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
 `read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of
-length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
+length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five; its `pulse_ms` is 3). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
 option a family does not have is refused, and so is a timing the gradients cannot play. The refusal of a gradient echo, a spin echo or a
 radial line names the least `te_ms` that plays: half a readout lasts `matrix dwell_us / 2`, 5.1 ms for 512 samples of 20 us, so many samples need a
 longer echo time or a shorter `dwell_us` (more bandwidth, more noise).
@@ -821,6 +821,25 @@ kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 A file with several images labels its readouts, and `sequence_encoding.played_images(signal, code, matrix, fov_mm, label)`
 returns `{value: (kspace, sampled)}`: `ECO` the echoes of `dixon`, `SET` the images of `mp2rage`, `late_gadolinium` and `molli` and
 the two halves of `ultrashort_echo`, `SLC` the slice group of `multislice_echo_planar`, `REP` the frame of `fingerprinting`.
+
+### Slices and pixels below a millimetre
+
+No size is built in: patients and sequences take any `matrix`, `fov_mm` and `slice_mm`, and what limits them is the time the
+gradients need. A slice of thickness `d` needs a moment of some `1 / d`, pixels of size `p` one of `1 / (2 p)`. The gradients
+between a pulse and its readout last 1.5 ms, or as long as the largest of these moments needs, so a longer `te_ms` makes room.
+
+| Scan within 40 mT/m and 150 T/m/s | Needs |
+|---|---|
+| Pixels of 0.3 mm, slice of 3 mm | nothing more |
+| Pixels of 0.2 mm, slice of 3 mm | `te_ms` for a prephaser of 1.8 ms |
+| A single slice of 1.2 mm | nothing more (pulse of 2 ms) |
+| A single slice of 0.5 mm | `pulse_ms` of 5 or more, and a prephaser of 2.7 ms |
+| A volume of partitions of 0.35 to 1 mm (`partitions`) | nothing more: the slab is thick |
+
+`snr0` holds for 1 mm^3, so small voxels are as noisy as they should be: 0.5 mm cubes have an eighth of the signal to noise.
+Finer cells sharpen the borders of organs, vessels and lesions; tissue inside an organ gets no more structure than its
+`details` and textures draw. A lone slice of a patient has no extent through the plane, so its thickness sets noise and
+gradients but not partial volume: use `render_volume` for that.
 
 ### Fewer lines and several slices at a time
 

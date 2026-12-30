@@ -135,6 +135,7 @@ fn pulseq_write_spin_echo(
     b_axis: &str,
     max_grad_mt_m: f64,
     max_slew_t_m_s: f64,
+    pulse_ms: f64,
 ) -> PyResult<String> {
     let p = SpinEchoProtocol {
         tr_ms,
@@ -149,6 +150,7 @@ fn pulseq_write_spin_echo(
         b_axis: Axis::from_name(b_axis).map_err(err)?,
         max_grad_mt_m,
         max_slew_t_m_s,
+        pulse_ms,
     };
     py.detach(|| write_spin_echo(&p)).map_err(err)
 }

@@ -4,21 +4,32 @@ of the rows of ``w.rows``, once or every ``tr_ms``."""
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 
 from spectramr_io.sequence_blocks import Writer, until
 from spectramr_io.sequence_options import dummy_count, raster
 
 __all__ = [
-    "RAMP_US", "gradient_planar", "planar_lead", "planar_train", "refocused_planar", "repeated",
+    "gradient_planar", "planar_lead", "planar_train", "ramp_of", "refocused_planar", "repeated",
 ]  # fmt: skip
 
 _BLIP_US = 300
-RAMP_US = 1500
+_RAMP_US = 1500
 
 
-def planar_lead(w: Writer) -> float:
+def _blip_us(w: Writer, kz: Sequence[float]) -> int:
+    steps = (b - a for a, b in pairwise(kz))
+    return w.lasting(_BLIP_US, w.ky(w.g.acceleration) - w.ky(0), *steps)
+
+
+def planar_lead(w: Writer, kz: Sequence[float] = ()) -> float:
     """us from the start of the train to the centre of k-space."""
-    return w.centre * (w.read_us + _BLIP_US) + w.to_echo
+    return w.centre * (w.read_us + _blip_us(w, kz)) + w.to_echo
+
+
+def ramp_of(w: Writer, after: float) -> int:
+    """us of the moments on either side of a refocusing pulse, ``after`` that on z behind it."""
+    return w.lasting(_RAMP_US, w.read_pre, w.ky(w.rows[0]), w.crush - w.half, after)
 
 
 def planar_train(
@@ -26,14 +37,15 @@ def planar_train(
 ) -> None:
     """Every row in alternating directions, the centre of k-space at the time ``echo_us``. ``kz`` holds the
     partition moment of each row, which the blips step between; the receiver turns with it as a spin at ``still_mm``."""
-    w.wait(int(echo_us - planar_lead(w) - w.time) // 10 * 10, "te_ms")
+    w.wait(int(echo_us - planar_lead(w, kz) - w.time) // 10 * 10, "te_ms")
+    blip = _blip_us(w, kz)
     for i in range(len(w.rows)):
         w.read(
             sign=1 - 2 * (i % 2), sampled=sampled, phase_deg=0.36 * kz[i] * still_mm if kz else 0.0
         )
         if i < len(w.rows) - 1:
             dz = kz[i + 1] - kz[i] if kz else 0.0
-            w.move(_BLIP_US, "the blip", y=w.ky(w.g.acceleration) - w.ky(0), z=dz)
+            w.move(blip, "the blip", y=w.ky(w.g.acceleration) - w.ky(0), z=dz)
 
 
 def gradient_planar(
@@ -43,7 +55,8 @@ def gradient_planar(
     """One excitation and its train, a gradient echo ``te`` us after it."""
     start = w.time
     w.pulse(flip, 0.0, "e", offset_mm=offset_mm)
-    w.move(RAMP_US, "te_ms", x=-w.read_pre, y=w.ky(w.rows[0]), z=(kz[0] if kz else 0.0) - w.half)
+    y, z = w.ky(w.rows[0]), (kz[0] if kz else 0.0) - w.half
+    w.stretch(_RAMP_US, "te_ms", x=-w.read_pre, y=y, z=z)
     planar_train(w, start + w.after_pulse + te, sampled=sampled, kz=kz, still_mm=still_mm)
 
 
@@ -54,14 +67,15 @@ def refocused_planar(
 ) -> None:  # fmt: skip
     """One excitation, a 180 at ``te / 2`` and the train about the spin echo. ``lobe`` plays a gradient on
     either side of the 180."""
-    middle = w.time + w.after_pulse
+    middle, after = w.time + w.after_pulse, w.crush + (kz[0] if kz else 0.0)
+    ramp = ramp_of(w, after)
     w.pulse(flip, 0.0, "e", offset_mm=offset_mm)
     # Before the 180 every moment has the opposite sign.
-    w.move(RAMP_US, "te_ms", x=w.read_pre, y=-w.ky(w.rows[0]), z=w.crush - w.half)
+    w.move(ramp, "te_ms", x=w.read_pre, y=-w.ky(w.rows[0]), z=w.crush - w.half)
     lobe()
     until(w, middle, te // 2 - w.after_pulse, "te_ms")
     w.pulse(180.0, 90.0, "r", offset_mm=offset_mm)
-    w.move(RAMP_US, "te_ms", z=w.crush + (kz[0] if kz else 0.0))
+    w.move(ramp, "te_ms", z=after)
     lobe()
     planar_train(w, middle + te, sampled=sampled, kz=kz, still_mm=still_mm)
 
