@@ -135,6 +135,7 @@ mod split_guard;
 mod split_rec;
 mod splits;
 mod staged;
+mod streamline;
 #[cfg(feature = "cuda")]
 mod subject_cuda;
 #[cfg(feature = "cuda")]
@@ -218,6 +219,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm::register(m)?;
     norm_map::register(m)?;
     parcels::register(m)?;
+    streamline::register(m)?;
     patient::register(m)?;
     #[cfg(feature = "cuda")]
     patient_cuda::register(m)?;
