@@ -698,7 +698,7 @@ k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train
 per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
 neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
 
-`view_order` (3-D only) picks the order: `radial`, the one above and the default, or `linear`,
+`view_order` picks the order: `radial`, the one above and the default, or `linear`,
 which ranks the lines by signed `ky` (ties by `kz`) so that the echo number rises with `ky` and wraps
 once. `radial` alternates echoes before and after `te_ms`, so with `te_ms` mid-train its T2 filter
 steps up and down near the centre of k-space and leaves ripple in flat regions, which `linear`
@@ -709,7 +709,12 @@ What `linear` costs: the filter is one-sided along `ky`, so the complex image ge
 (3 to 12 % of the real part there, under 1 % with `radial`) that a magnitude image folds into edges
 along `ky`; the wrap is a step at high `ky`; and `te_ms` cannot be the first or last echo, where the
 wrap would fall on the centre (refused). Use `radial` for a `te_ms` near either end of the train.
-Both orders agree with `play_volume`. The 2-D train of the family reads radially only.
+Both orders agree with `play_volume`.
+
+A slice takes both orders too. Clinical scanners read their T2-weighted slices linearly: in public raw data of a 3 T brain
+protocol (396 lines, echo 11 of 10.26 ms at the centre), the lines before and after the 18th differ by 9 % in amplitude and no
+other neighbours do, which is the wrap of `linear` for a train of 22. The header names no train length; that 22 is
+derived from the wrap. For protocols of 320 lines at 1.5 T the same test found no border above its noise.
 
 The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
 

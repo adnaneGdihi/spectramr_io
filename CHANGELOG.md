@@ -45,6 +45,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `body_chest.trunk_layers`: chest and abdomen as layers of one stack, so that `whole_aorta_net` goes through the diaphragm with its flow.
 - `details=("joined",)` for `abdomen`, `thorax`, `prostate` and `female_pelvis`: an anatomy as a part of one body, which `connected_body` turns on.
 - `spin_echo` takes `pulse_ms` (3 as before), for slices below 1.1 mm. The docs state what [resolution below a millimetre](docs/scanner-twin.md#slices-and-pixels-below-a-millimetre) needs.
+- `fast_spin_echo` reads a slice in `view_order="linear"` too, the order of clinical T2-weighted scans; it needed `partitions`. The default stays `radial`.
 - `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
 - CUDA draws scenes with grids of their own in one launch (`patient.cu`), with rows that several of them share uploaded once.
 - The record of a `tumour` and of a `haemorrhage` holds `midline_shift_mm`, as those of the other masses of a brain do.

@@ -99,6 +99,19 @@ def test_the_linear_order_reads_its_centre_at_the_echo_time_and_rises_with_ky():
         assert np.count_nonzero(~np.isin(steps, [0, 1])) == 1  # the one wrap
 
 
+def test_a_slice_read_linearly_wraps_where_a_clinical_train_was_seen_to():
+    # 396 lines in trains of 22 with the centre at echo 11: the border seen in raw data lies after the first 18 lines.
+    seq = read_pulseq(write_sequence(
+        "fast_spin_echo", matrix=(396, 32), fov_mm=(226.82, 440.0), slice_mm=5.0, dwell_us=20.0, tr_ms=6190.0,
+        te_ms=112.86, echo_train=22, echo_spacing_ms=10.26, view_order="linear", dummies=0,
+    ).encode())  # fmt: skip
+    ky = [round(float(e.k[16, 1]) * 0.22682) + 198 for e in seq.timeline()]
+    echo = np.empty(396, int)
+    echo[ky] = np.tile(np.arange(1, 23), 18)
+    assert echo.tolist() == [22] * 18 + [e for e in range(1, 22) for _ in range(18)]
+    assert echo[198] == 11
+
+
 def _ripple(view_order, n=32, nz=8, depth=24.0):
     """Standard deviation in the core of a flat ellipsoid of its image over the one without T2
     decay (which holds the truncation ripple), over the mean. 16 echoes, TE at the eighth."""
@@ -285,7 +298,6 @@ def test_what_the_writer_cannot_play_is_refused_by_name():
         ({"view_order": "spiral"}, "unknown view_order"),
         ({"view_order": "linear", "te_ms": 10.0}, "view_order linear needs te_ms"),
         ({"view_order": "linear", "te_ms": 80.0}, "view_order linear needs te_ms"),
-        ({"view_order": "linear", "partitions": None}, "needs partitions"),
     ):
         with pytest.raises(ValueError, match=match):
             text(**options)
