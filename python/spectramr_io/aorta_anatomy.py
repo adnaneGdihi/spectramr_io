@@ -28,7 +28,7 @@ import numpy as np
 from spectramr_io.net_volume import erase, net_cells, paint_nets
 from spectramr_io.pulse_wave import SPEED_M_S, PulseWave
 from spectramr_io.vessel_anatomy import _draw, _nearest, aortic_net
-from spectramr_io.vessel_flow import Vessel
+from spectramr_io.vessel_flow import VESSELS, Vessel, waveform
 from spectramr_io.vessel_net import VesselNet
 from spectramr_io.vessel_path import Path
 from spectramr_io.vessel_volume import _checked
@@ -171,11 +171,22 @@ def _pulse(age: float, seed: Any, rr_ms: float | None) -> PulseWave | None:
     return PulseWave(_draw(seed, "pulse_wave")(mean, sd), rr_ms)
 
 
+def _arch_waves() -> dict[str, Vessel]:
+    """The beat in the arteries of the head and the arms. The carotid artery has that of ``VESSELS``; the brachiocephalic one brings the right carotid and
+    the right subclavian artery, taken as large as the left ones. That of an arm has the beat of the heart, without flow in diastole: an ASSUMPTION."""
+    head = replace(VESSELS["common_carotid"], direction=(0, 0, 1))
+    steps = np.arange(len(WAVE)) / len(WAVE)
+    shapes = (np.array([waveform(head, s) for s in steps]), np.array(WAVE))
+    shares = (SHARES["carotid_left"], SHARES["subclavian_left"])
+    both = sum(q * w / w.mean() for q, w in zip(shares, shapes, strict=True))
+    return {"carotid_left": head, "brachiocephalic": Vessel(1.0, 0.0, (0, 0, 1), "wave", wave=tuple(both / both.max()))}
+
+
 def whole_aorta_net(
     record: Any, seed: int | None = None, *, sex: str = "male", age: float = 45.0, rr_ms: float | None = None, **more: Any
 ) -> VesselNet:  # fmt: skip
     """:func:`thoracic_net` going on as ``vessel_anatomy.aortic_net``: from the valve to the iliac arteries, in the frame of the thorax. The two aortas meet
-    at the diaphragm, where the abdomen (its slice 190 mm below that of the thorax) puts its own."""
+    at the diaphragm, where the abdomen (its slice 190 mm below that of the thorax) puts its own. Its walls are a ``reservoir``, so each end keeps the beat of its own organ."""
     chest = thoracic_net(record, seed, sex=sex, age=age, rr_ms=rr_ms)
     belly = aortic_net(float(record["body_size"]), seed, sex=sex)
     drawn, own = _courses(record)["aorta"], belly.parts["aorta"].points_mm
@@ -190,7 +201,9 @@ def whole_aorta_net(
     shares = {n: v for n, v in SHARES.items() if n != "aorta"} | {
         n: left * v for n, v in belly.outflow.items()
     }
-    return VesselNet(parts, outflow=shares, waves=belly.waves, pulse=chest.pulse, **more)
+    waves = {**_arch_waves(), **belly.waves}
+    more.setdefault("reservoir", ("aorta",))
+    return VesselNet(parts, outflow=shares, waves=waves, pulse=chest.pulse, **more)
 
 
 #: The slice of the abdomen lies this far below that of the thorax, as in ``connected_body``.

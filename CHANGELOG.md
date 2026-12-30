@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - **Every net of the arteries of the lungs changes** (`pulmonary_net`, `add_pulmonary_arteries`, `embolised`). One artery without a branch took all the blood of a lung and tapered to 3.2 mm of radius, where the
   blood reached 7 m/s. The arteries of the upper and middle lobes and of the lingula now leave on the way, each with its share, and no section gets faster than in people; speeds near the fork match
   published 4-D flow. `net.parts` has seven names, and `pulmonary_right` and `pulmonary_left` end in the lower lobes with its share. The two lungs still take 54 and 46 %.
+- **The flow of `whole_aorta_net` changes** (its lumen does not). Its walls stored no blood, so the arteries of the arch brought the balance of the organs: they peaked 1.54 times too high and ran backwards
+  in diastole. The walls now take blood up in systole and give it back in diastole (`VesselNet.reservoir`), and every end has a beat of its own. Nets without a `reservoir` keep their bits.
 - `interaction="combined"` refuses by name the diseases on which its rule has no effect: a `lumbar_spine` without both a herniation and a degeneration, which raised `KeyError`, and a brain with fewer than
   two diseases with lesions, which was drawn as without the rule. A slab of a spine that begins beside the discs is drawn; it raised `StopIteration`.
 - **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and
@@ -49,6 +51,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
+- `vessel_flow` no longer refuses a slab with the heart valve in it for a trace of blood that leaves and comes back beside the mouth of an artery.
 - `net_volume.erase` serves a few cells that have only blood near them, as a small clot in a wide artery; it raised `IndexError`.
 - `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
 - Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.

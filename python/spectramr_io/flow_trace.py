@@ -93,7 +93,7 @@ def way(flow: NetFlow, cells: Any, inside: Any, *, onward: bool) -> Any:
 
 
 def comes_back(flow: NetFlow, inside: Any) -> float:
-    """The share of the blood entering the cells ``inside`` that had been there before."""
+    """The blood entering the cells ``inside`` that had been there before, as a share of the blood that passes through them."""
     import torch
 
     entries: dict[int, tuple] = {}
@@ -102,7 +102,8 @@ def comes_back(flow: NetFlow, inside: Any) -> float:
         border = inside & (on >= 0) & ~inside[on]
         enters = flow.speed[2, side] * (1.0 if side == 0 else -1.0) * border
         entries[side] = enters.clamp_min(0.0), (-enters).clamp_min(0.0)
-    total = sum(v[0].sum() for v in entries.values())
+    # From a slab that holds the start of the net the blood only leaves.
+    total = torch.maximum(*(sum(v[i].sum() for v in entries.values()) for i in (0, 1)))
     back = torch.zeros_like(total)
     for side, (enters, leaves) in entries.items():
         # Only a side where blood also leaves can send it back.
