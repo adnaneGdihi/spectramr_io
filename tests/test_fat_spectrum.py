@@ -15,8 +15,17 @@ torch = pytest.importorskip("torch")
 from _patient import render
 from spectramr_io import patient_twin as pt
 from spectramr_io.digitiser import Digitiser
+from spectramr_io.echo_error import EchoError
 from spectramr_io.fat_pulse import FatPulse, pulse_weight
-from spectramr_io.fat_spectrum import FAT_LINES, fat_lines, line_parts, play_lines
+from spectramr_io.fat_spectrum import (
+    FAT_LINES,
+    FAT_TRAIN,
+    FatLine,
+    fat_lines,
+    line_parts,
+    play_lines,
+)
+from spectramr_io.receive_band import ReceiveBand
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.scanner_volume import play_volume
@@ -123,6 +132,35 @@ def test_off_is_the_object_as_it_was():
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_fat_in_a_train_decays_in_two_parts(device):
+    """Echo by echo the closed form of the two parts, as a slab and as a sum of plays; water keeps its T2."""
+    assert sum(v.share for v in FAT_TRAIN) == pytest.approx(1.0)
+    fat = fat_lines(uniform(device=device), FAT_TRAIN)
+
+    def left(te):
+        seq = parsed_sequence("spin_echo", matrix=MATRIX, fov_mm=FOV, slice_mm=5.0, tr_ms=4000.0, te_ms=te, dwell_us=20.0)  # fmt: skip
+        return float(scan(seq, fat, ONE, noise_seed=None).kspace.abs().max())
+
+    want = [sum(v.share * math.exp(-te / v.t2_ms) for v in FAT_TRAIN if v.t2_ms) for te in (20.0, 45.0, 200.0)]  # fmt: skip
+    got = [left(te) for te in (20.0, 45.0, 200.0)]
+    assert [g / got[0] for g in got] == pytest.approx([w / want[0] for w in want], rel=1e-2)
+    maps = half(device)
+    parts = line_parts(maps, FAT_TRAIN)
+    water = ~fat_cells(maps)
+    assert all(torch.equal(p.t2_ms[water], maps.t2_ms[water]) for p in parts)
+    assert parts[1].record["fat_lines"]["slow"][3] == 191.0
+    seq = spin_echo()
+    whole = scan(seq, fat_lines(maps, FAT_TRAIN), ONE, noise_seed=None).kspace
+    assert apart(whole, sum(scan(seq, p, ONE, noise_seed=None).kspace for p in parts)) < 1e-5
+
+
+@pytest.mark.parametrize("t2", [0.0, -5.0, math.inf, math.nan])
+def test_a_line_needs_a_t2_that_is_a_time(t2):
+    with pytest.raises(ValueError, match="t2_ms"):
+        fat_lines(uniform(), (FatLine("only", 1.3, 1.0, "assumption", t2),))
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_a_fat_pulse_spares_the_lines_beside_water(device):
     parts = line_parts(uniform(device=device))
     scanner = replace(ONE, errors=ScannerErrors(fat_suppression=FatPulse(every_ms=70.0)))
@@ -181,12 +219,26 @@ def test_the_converter_comes_once():
     assert out.digitised is not None
 
 
+def test_the_coils_receive_the_sum_once():
+    """Correlated coils, a receive filter and a late echo act on the sum of the lines as on the play of one."""
+    one = (replace(FAT_LINES[0], share=0.25), replace(FAT_LINES[0], share=0.75, name="rest"))
+    scanner = ScannerCondition(
+        FIELD, 2, coil_seed=1, noise_covariance=((1.0, 0.4), (0.4, 1.0)),
+        receive_band=ReceiveBand(filter_hz=20e3), echo=EchoError(shift=(1.0, 0.0, 0.0)),
+    )  # fmt: skip
+    seq = gradient_echo(5.0)
+    kw: Any = {"matrix": MATRIX, "noise_seed": 7}
+    got, want = play_lines(seq, half(), scanner, lines=one, **kw), play(seq, half(), scanner, **kw)
+    assert apart(got.signal, want.signal) < 1e-5
+    assert got.reception == want.reception
+
+
 def test_refusals():
     with pytest.raises(ValueError, match="add up to 1"):
         fat_lines(uniform(), FAT_LINES[:3])
     with pytest.raises(ValueError, match="split already"):
         line_parts(line_parts(uniform())[1])
-    with pytest.raises(ValueError, match=r"scan\(fat_lines"):
+    with pytest.raises(ValueError, match=r"play\(fat_lines"):
         play_lines(spin_echo(), fat_lines(uniform()), ONE, matrix=MATRIX, noise_seed=None)
     several: Any = [uniform()]
     with pytest.raises(TypeError, match="over the slices"):

@@ -14,7 +14,7 @@ from __future__ import annotations
 import cmath
 import math
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from spectramr_io.image_grid import centred_image
@@ -127,6 +127,7 @@ def acquire_xenon(
     """Both images of one slice with lungs. ``maps`` and ``scanner`` are those of protons; ``maps.slice_mm`` is the thickness that is excited."""
     import torch
 
+    from spectramr_io.reception import sum_of_plays
     from spectramr_io.scanner_twin import play
 
     one_slice(maps, "lung_xenon", protons=True)
@@ -141,19 +142,21 @@ def acquire_xenon(
     # What reaches the red cells passes the barrier; both are fed by the gas of their own place.
     blood = blood * factor["blood"]
     unit = gas.polarisation * XENON.polarised_share(maps.field_t) / XENON.strength
-    seen = replace(XENON.scanner(scanner), digitiser=None)
+    seen = XENON.scanner(scanner)
 
-    def image(share: Any, t1_ms: float, t2_ms: float, ppm: float, seq: Any, seed: int | None) -> Any:  # fmt: skip
-        body = XENON.pool(maps, share * unit, t1_ms=t1_ms, t2_ms=t2_ms, ppm=ppm)
-        played = play(seq, body, seen, matrix=p.matrix, noise_seed=seed)
+    def pool(share: Any, t1_ms: float, t2_ms: float, ppm: float = 0.0) -> Any:
+        return XENON.pool(maps, share * unit, t1_ms=t1_ms, t2_ms=t2_ms, ppm=ppm)
+
+    def image(pools: list[Any], seq: Any, seed: int | None) -> Any:
+        played = sum_of_plays(play, seq, pools[0], pools, seen, matrix=p.matrix, noise_seed=seed)
         return cartesian(played.signal, played.k, p.matrix, maps.fov_mm)
 
     seeds = [scan_seed(noise_seed, "lung_xenon", i) for i in range(2)]
     first, second = p.sequence(maps, gas=True), p.sequence(maps, gas=False)
     # Magnetisation that does not come back is a T1 without end.
-    of_gas = image(xenon, 1e9, t2[0], 0.0, first, seeds[0])
-    dissolved = image(xenon * barrier, gas.refill_ms, t2[1], 0.0, second, seeds[1])
-    dissolved = dissolved + image(xenon * blood, gas.refill_ms, t2[2], BLOOD_PPM, second, None)
+    of_gas = image([pool(xenon, 1e9, t2[0])], first, seeds[0])
+    held = [pool(xenon * barrier, gas.refill_ms, t2[1]), pool(xenon * blood, gas.refill_ms, t2[2], BLOOD_PPM)]  # fmt: skip
+    dissolved = image(held, second, seeds[1])
     healthy = gas.concentration_mm()
     record = {
         "simulated": "SIMULATED", "gas": asdict(gas), "protocol": asdict(p), "t2_star_ms": t2,

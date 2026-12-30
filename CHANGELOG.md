@@ -45,6 +45,9 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `body_chest.trunk_layers`: chest and abdomen as layers of one stack, so that `whole_aorta_net` goes through the diaphragm with its flow.
 - `details=("joined",)` for `abdomen`, `thorax`, `prostate` and `female_pelvis`: an anatomy as a part of one body, which `connected_body` turns on.
 - `spin_echo` takes `pulse_ms` (3 as before), for slices below 1.1 mm. The docs state what [resolution below a millimetre](docs/scanner-twin.md#slices-and-pixels-below-a-millimetre) needs.
+- `measured_head`: a real head as the object, from a T1-weighted volume: `head_from_t1w`, the shares of five tissues in a slice of any thickness, and `object_from_shares`.
+- `play` takes a `Slab`: the layers are played one by one and averaged, with one noise and one converter. It refused it.
+- `fat_spectrum.FAT_TRAIN`: fat that decays in two parts, as in the train of a fast spin echo; a `FatLine` can have its own `t2_ms`.
 - `fast_spin_echo` reads a slice in `view_order="linear"` too, the order of clinical T2-weighted scans; it needed `partitions`. The default stays `radial`.
 - `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
 - CUDA draws scenes with grids of their own in one launch (`patient.cu`), with rows that several of them share uploaded once.
@@ -80,6 +83,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `net_volume.erase` searches the nearest tissue among the cells beside blood, in the whole layer. It looked in a box around the cells and, deep in a wide vessel, could take tissue farther away than the nearest.
 - Pixels below 0.25 mm and slices below 1 mm: the gradients between a pulse and its readout were held to 1.5 ms (an inversion's spoiler to 2 ms), so `gradient_echo`, `radial`, `dixon`, `steam`, `spiral`, the
   echo-planar and other families refused them at every `te_ms`. They now last as long as their moments need, and so do the blips of a train. Files that could be written before keep every byte.
+- `fat_spectrum.play_lines` and `sodium.acquire_sodium` serve a scanner with `noise_covariance`, `coil_coupling`, `receive_band`, `interference` or `echo`, which they refused.
+- `lung_xenon.acquire_xenon`: the interference of the scanner was in the dissolved image twice, once for each pool, and its `digitiser` was left out without a word. Scans without either keep their bits.
 - `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
 - A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
 - `vessel_flow` follows blood on CUDA without waiting for the device at every step.

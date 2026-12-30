@@ -14,11 +14,13 @@ from spectramr_io import lung_ventilation as lv
 from spectramr_io import lung_xenon as lx
 from spectramr_io import patient_twin as pt
 from spectramr_io import sequence_library as sl
+from spectramr_io.digitiser import Digitiser
 from spectramr_io.image_grid import centred_image
+from spectramr_io.interference import Interference, InterferenceLine
 from spectramr_io.lung_breath import LungBreath
 from spectramr_io.lung_regions import LungRegion
 from spectramr_io.nuclei import XENON
-from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.scanner_twin import ScannerCondition, play
 from test_spectroscopy import DEVICES
 
 SCANNER = ScannerCondition(1.5, 4, coil_seed=1)
@@ -70,6 +72,25 @@ def test_the_mean_of_a_noisy_scan(device):
     assert float(ratio) == pytest.approx(0.43, rel=0.15)
     again = lx.acquire_xenon(chest(device), SCANNER, noise_seed=4)
     assert torch.equal(again.dissolved, scan.dissolved) and torch.equal(again.gas, scan.gas)
+
+
+def test_interference_and_converter_come_once():
+    """The dissolved image holds the tone of one play, though it adds two pools."""
+    tone = Interference(5, (InterferenceLine(300.0, 40.0),))
+    loud, maps = replace(SCANNER, interference=tone), chest()
+    clean = lx.acquire_xenon(maps, SCANNER, noise_seed=None)
+    scan = lx.acquire_xenon(maps, loud, noise_seed=None)
+    p = clean.protocol
+    empty = XENON.pool(maps, maps.pd * 0, t1_ms=1e3, t2_ms=1.0, ppm=0.0)
+    alone = play(
+        p.sequence(maps, gas=False), empty, XENON.scanner(loud), matrix=p.matrix, noise_seed=None
+    )
+    want = lx.cartesian(alone.signal, alone.k, p.matrix, maps.fov_mm)
+    assert torch.allclose(
+        scan.dissolved - clean.dissolved, want, atol=1e-3 * float(want.abs().max())
+    )
+    coarse = lx.acquire_xenon(maps, replace(SCANNER, digitiser=Digitiser(bits=4)), noise_seed=None)
+    assert not torch.equal(coarse.dissolved, clean.dissolved)
 
 
 def test_the_gas_is_used_up_line_by_line():

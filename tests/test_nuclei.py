@@ -160,6 +160,13 @@ def test_the_noise_is_added_once_and_follows_its_seed():
     assert float(std) == pytest.approx(float(np.mean(a.noise_std)), rel=0.1)
 
 
+def test_correlated_coils_receive_both_pools_once():
+    maps, seq = brain(), echo(**SODIUM.limits())
+    scanner = replace(SCANNER, n_coils=2, coil_seed=1, noise_covariance=np.eye(2) * 0.5 + 0.5)
+    clean, noisy = (na.acquire_sodium(play, seq, maps, scanner, matrix=(32, 32), noise_seed=s).signal for s in (None, 3))
+    assert float(torch.corrcoef(noisy - clean).abs()[0, 1]) == pytest.approx(0.5, abs=0.1)
+
+
 def test_a_spin_echo_scan_and_a_volume():
     limits: Any = SODIUM.limits()
     seq = sl.parsed_sequence("spin_echo", matrix=(32, 32), fov_mm=(224.0, 224.0), slice_mm=10.0, tr_ms=200.0,

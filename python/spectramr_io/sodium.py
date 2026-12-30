@@ -163,14 +163,11 @@ def acquire_sodium(
     """``run(seq, maps, scanner, noise_seed=..., **options)`` of the sodium of ``maps``: ``run`` is ``scan``, ``play``, ``scan_volume`` or
     ``play_volume``, ``maps`` the proton maps it takes (a slice or a sequence of slices), ``scanner`` the scanner as for protons.
     Build ``seq`` with ``SODIUM.limits()``; a gradient echo with a short echo time sees the most."""
-    from spectramr_io.scanner_twin import Scan, _convert
+    from spectramr_io.reception import sum_of_plays
 
     one = isinstance(maps, TissueMaps)
     pools = [sodium_pools(m, concentrations=concentrations) for m in ([maps] if one else maps)]
     fast, slow = zip(*pools, strict=True)
-    exact = replace(SODIUM.scanner(scanner), digitiser=None)
-    total = run(seq, fast[0] if one else fast, exact, noise_seed=noise_seed, **options)
-    rest = run(seq, slow[0] if one else slow, exact, noise_seed=None, **options)
-    name = "kspace" if isinstance(total, Scan) else "signal"
-    joined = replace(total, **{name: getattr(total, name) + getattr(rest, name)})
-    return _convert(joined, scanner)
+    parts = [part[0] if one else part for part in (fast, slow)]
+    name = "signal" if "matrix" in options else "kspace"  # a play needs a matrix, a scan takes none
+    return sum_of_plays(run, seq, parts[0], parts, SODIUM.scanner(scanner), noise_seed=noise_seed, name=name, **options)  # fmt: skip

@@ -217,7 +217,7 @@ python/spectramr_io/edited_spectra.py,111,py,owner,R-TWIN-043,MEGA-PRESS scan an
 python/spectramr_io/eeg_fmri.py,273,py,owner,R-TWIN-049,"EEG with artefacts, their removal and the alpha rhythm"
 python/spectramr_io/elastic_wave.py,248,py,owner,R-TWIN-044,"Shear wave, its scan and its stiffness map"
 python/spectramr_io/fat_pulse.py,210,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
-python/spectramr_io/fat_spectrum.py,136,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
+python/spectramr_io/fat_spectrum.py,168,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
 python/spectramr_io/fibre_layout.py,128,py,impl,R-TWIN-013,Directions of the fibre populations of a brain
 python/spectramr_io/first_pass.py,228,py,impl,R-TWIN-013,First pass of a contrast bolus through a brain
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
@@ -245,10 +245,11 @@ python/spectramr_io/lesion_insert.py,182,py,owner,R-TWIN-014,"A lesion with any 
 python/spectramr_io/lung_breath.py,68,py,impl,R-TWIN-003,Lung density along the breath
 python/spectramr_io/lung_regions.py,52,py,impl,R-TWIN-046;R-TWIN-047,Regions of the lungs that work less well
 python/spectramr_io/lung_ventilation.py,104,py,owner,R-TWIN-047,Proton images of free breathing and fractional ventilation
-python/spectramr_io/lung_xenon.py,194,py,impl,R-TWIN-046,Xenon gas exchange from a one-point Dixon scan
+python/spectramr_io/lung_xenon.py,197,py,impl,R-TWIN-046,Xenon gas exchange from a one-point Dixon scan
 python/spectramr_io/macromolecules.py,69,py,impl,R-TWIN-043,Broad lines under a proton spectrum
 python/spectramr_io/many_fields.py,36,py,impl,R-TWIN-044,One play for many receive factors
 python/spectramr_io/measured_fit.py,206,py,impl,R-TWIN-020,"T1, T2 and density from several contrasts"
+python/spectramr_io/measured_head.py,291,py,impl,R-TWIN-020,"A real head as shares of its tissues, and their play"
 python/spectramr_io/measured_identify.py,86,py,impl,R-TWIN-020,What a set of protocols determines
 python/spectramr_io/measured_labels.py,249,py,impl,R-TWIN-020,Density of a measured image from tissue classes
 python/spectramr_io/measured_maps.py,84,py,owner,R-TWIN-013,Tissue maps of a measured brain
@@ -306,7 +307,7 @@ python/spectramr_io/scanner_running.py,270,py,impl,R-TWIN-002,"The lines of a sc
 python/spectramr_io/scanner_sequence.py,230,py,impl,R-TWIN-002,What the closed form of scanner_closed takes from a .seq file
 python/spectramr_io/scanner_states.py,68,py,impl,R-TWIN-002,Many states of one slice played together
 python/spectramr_io/scanner_steady.py,250,py,impl,R-TWIN-002,The steady state of one repetition and the way to it
-python/spectramr_io/scanner_twin.py,501,py,impl,R-TWIN-001,The scanner twin
+python/spectramr_io/scanner_twin.py,556,py,impl,R-TWIN-001,The scanner twin
 python/spectramr_io/scanner_volume.py,511,py,impl,R-TWIN-001,"A sequence played through a stack of layers along z, with the errors of scanner_errors"
 python/spectramr_io/sequence_blocks.py,388,py,impl,R-TWIN-002;R-TWIN-040,The blocks of a Cartesian Pulseq file
 python/spectramr_io/sequence_cardiac.py,102,py,impl,R-TWIN-040,Pulseq writers of late gadolinium and MOLLI
