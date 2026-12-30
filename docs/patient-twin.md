@@ -249,7 +249,7 @@ A net ends with these layers: also `whole_aorta_net` is painted down to the diap
 
 An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.69 s for a coronal and 0.91 s
 for a sagittal slice of 480 x 240, 0.10 s for an axial one of 240 x 240; with the plain anatomies before, 0.49, 0.49 and 0.04 s. More slices share the scenes, and further calls for the same body, field and phase
-skip the 0.06 s of measuring the joints.
+skip the 0.06 s of measuring the joints. On a P100 these are 0.55, 0.81 and 0.07 s, before 0.43, 0.43 and 0.03 s.
 
 Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex; the pelvis is that of a man. What is not named above is not joined: ribs, muscles, bowel, stomach, spleen
 and lungs step at a joint, what the stomach holds changes there, and a disease of the lungs ends at 62 mm, where the abdomen draws the last of the healthy lung behind the diaphragm. The upper limbs are missing.

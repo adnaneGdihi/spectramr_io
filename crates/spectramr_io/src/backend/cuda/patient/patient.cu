@@ -7,6 +7,7 @@
 #define PT_ROW (PT_HEAD + PT_MAXC * PT_CON)
 #define PT_TISSUES 57
 #define PT_COLS 7
+#define PT_SCENE 13
 
 // patient/shape.rs::holds_in_space: `d` from the first point of the constraint.
 __device__ bool pt_holds_in_space(const double* k, double d0, double d1, double d2) {
@@ -121,20 +122,21 @@ __device__ bool pt_holds(const double* k, double px, double py, double pz) {
     return (u * u + v * v + z * z <= 1.0) == (k[0] == 0.0);
 }
 
-// `nscene` scenes of `nrow` rows each on one grid with one table; a head is the warp and the height
-// of a scene. Maps are (scene, 6, ny, nx), labels (scene, ny, nx).
+// `nscene` scenes of ny x nx cells with one table; a head is the warp and the height of a scene, its
+// step and origin along y and x, its first row and their count. Maps are (scene, 6, ny, nx), labels (scene, ny, nx).
 extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const double* heads,
                                      unsigned nscene, const float* table, unsigned ny, unsigned nx,
-                                     double sy, double sx, double oy, double ox, float* maps,
-                                     unsigned char* labels) {
+                                     float* maps, unsigned char* labels) {
     unsigned long long n = (unsigned long long)ny * nx;
     unsigned long long at_cell = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (at_cell >= n * nscene) return;
     unsigned long long scene = at_cell / n, i = at_cell % n;
-    const double* head = heads + scene * 7;
+    const double* head = heads + scene * PT_SCENE;
     const double cx = head[0], cy = head[1], cz = head[2], radius = head[3], amp = head[4],
-                 width = head[5], zmm = head[6];
-    rows += scene * nrow * PT_ROW;
+                 width = head[5], zmm = head[6], sy = head[7], sx = head[8], oy = head[9],
+                 ox = head[10];
+    const unsigned first = (unsigned)head[11];
+    const unsigned last = (unsigned)fmin(head[11] + head[12], (double)nrow);
     maps += scene * 6 * n;
     labels += scene * n;
     double p[3] = {ox + ((double)(i % nx) + 0.5) * sx, oy + ((double)(i / nx) + 0.5) * sy, zmm};
@@ -156,7 +158,7 @@ extern "C" __global__ void pt_render(const double* rows, unsigned nrow, const do
         }
     }
     unsigned tissue = 0, state = 0;
-    for (unsigned k = 0; k < nrow; ++k) {
+    for (unsigned k = first; k < last; ++k) {
         const double* row = rows + (unsigned long long)k * PT_ROW;
         unsigned long long over = (unsigned long long)row[2] | (unsigned long long)row[3] << 32;
         if ((over & (1ull << tissue)) == 0) continue;

@@ -11,6 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from scipy import ndimage
+from spectramr_io import _native
 from spectramr_io import body_joints as bj
 from spectramr_io.connected_body import STATIONS, Body, render_body
 
@@ -144,3 +145,16 @@ def test_a_mark_that_one_side_lacks_is_left_out():
         (0.0, 0.0),
     )
     assert j.record()["meet"] == ["skin"]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_the_bands_of_a_slice_go_in_few_launches(monkeypatch):
+    seen, real = [], _native.gpu_patient_render
+    monkeypatch.setattr(
+        _native, "gpu_patient_render", lambda *a: (seen.append(len(a[3])), real(*a))[1]
+    )
+    render_body(
+        Body(3), matrix=(96, 96), fov_mm=(960.0, 480.0), field_t=3.0, plane="sagittal",
+        centre_mm=(0.0, 0.0, 165.0), device="cuda",
+    )  # fmt: skip
+    assert sum(seen) > 10 * len(seen)

@@ -127,8 +127,8 @@ crates/spectramr_io/src/backend/cuda/parcels.cu,180,cuda,impl,R-TWIN-007,Blood p
 crates/spectramr_io/src/backend/cuda/parcels.rs,54,cuda,glue,R-TWIN-007,Launch of the parcels kernel
 crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
-crates/spectramr_io/src/backend/cuda/patient/mod.rs,73,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
-crates/spectramr_io/src/backend/cuda/patient/patient.cu,176,cuda,impl,R-TWIN-003,Virtual patient on CUDA
+crates/spectramr_io/src/backend/cuda/patient/mod.rs,72,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
+crates/spectramr_io/src/backend/cuda/patient/patient.cu,178,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
 crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,220,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
 crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,127,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Coil maps: loading the k-space, the box filter, unit RSS, and the RSS maps"
@@ -1466,7 +1466,7 @@ crates/spectramr_io/src/py/nufft_cuda.rs,264,py,shim,R-KERN-039,CUDA NUFFT bindi
 crates/spectramr_io/src/py/nufft_toeplitz.rs,197,py,shim,R-KERN-041,"Python bindings of the Toeplitz normal operator: CPU kernel and apply, CUDA data_ptr entries"
 crates/spectramr_io/src/py/parcels.rs,97,cpu,glue,R-TWIN-007,Bindings of the parcels kernel
 crates/spectramr_io/src/py/patient.rs,257,cpu,glue,R-TWIN-003,Python bindings of patient
-crates/spectramr_io/src/py/patient_cuda.rs,197,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
+crates/spectramr_io/src/py/patient_cuda.rs,187,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/percentile.rs,49,py,shim,R-PYAPI-030;R-KERN-035,Production bindings of numpy's linear percentile: percentile_numpy and the index plan the CUDA path gathers.
 crates/spectramr_io/src/py/philips.rs,67,py,shim,R-CORE-145;R-CORE-146,Python shims of the Philips readers
 crates/spectramr_io/src/py/plane.rs,329,py,owner,R-PYAPI-002,"Shared plumbing of the data-plane bindings (`math.rs`, `arith.rs`, `sample.rs`, `precision.rs`): numpy float16 as an element type, d..."
@@ -2318,7 +2318,7 @@ python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood ov
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,120,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
 python/spectramr_io/body_chest.py,74,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
-python/spectramr_io/body_joints.py,207,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
+python/spectramr_io/body_joints.py,210,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
 python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
@@ -2457,7 +2457,7 @@ python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier 
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,170,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
-python/spectramr_io/patient_entries.py,89,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
+python/spectramr_io/patient_entries.py,105,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,359,py,owner,R-TWIN-008,Field of the gas in a patient

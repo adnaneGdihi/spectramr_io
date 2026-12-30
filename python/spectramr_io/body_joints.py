@@ -174,34 +174,37 @@ def joint(
 def sampled(
     scenes: list[dict], warps: Sequence[Warp | None], backs: Sequence[float], line: tuple, dev: Any
 ) -> tuple[Any, Any]:
-    """``launch`` of ``line``, ``(cells, step, origin)`` in the body, through every scene. Scenes that a joint stretches are sampled band by band."""
+    """``launch`` of ``line``, ``(cells, step, origin)`` in the body, through every scene. Scenes that a joint stretches are sampled in bands."""
     import torch
 
     (rows, cols), (dy, dx), (oy, ox) = line
     at = oy + (np.arange(rows) + 0.5) * dy
-    # The scenes and their affine maps by the rows, from and to, that one launch samples.
-    groups: dict[tuple[int, int], list[tuple[int, tuple[float, float, float, float]]]] = {}
+    # Pieces of equal height go in one launch: the scene, its first row and its affine map.
+    groups: dict[int, list[tuple[int, int, tuple[float, float, float, float]]]] = {}
     for n, warp in enumerate(warps):
         if warp is None:
-            groups.setdefault((0, rows), []).append((n, (1.0, 0.0, 1.0, 0.0)))
+            groups.setdefault(rows, []).append((n, 0, (1.0, 0.0, 1.0, 0.0)))
             continue
         band = warp.band(at)
         first = np.flatnonzero(np.diff(band, prepend=-1))
         for r0, r1 in zip(first, [*first[1:], rows], strict=True):
-            groups.setdefault((int(r0), int(r1)), []).append((n, warp.affine(int(band[r0]))))
-    maps = torch.empty((len(scenes), 6, rows, cols), dtype=torch.float32, device=dev)
+            groups.setdefault(int(r1 - r0), []).append((n, int(r0), warp.affine(int(band[r0]))))
+    maps = torch.empty((len(scenes), rows, 6, cols), dtype=torch.float32, device=dev)
     labels = torch.empty((len(scenes), rows, cols), dtype=torch.uint8, device=dev)
-    for (r0, r1), held in groups.items():
+    for height, held in groups.items():
         jobs = [
             {
-                **scenes[n], "cells": (r1 - r0, cols), "step": (dy * sy, dx * sx),
+                **scenes[n], "cells": (height, cols), "step": (dy * sy, dx * sx),
                 "origin": ((oy + r0 * dy) * sy + ty - backs[n], ox * sx + tx),
             }
-            for n, (sx, tx, sy, ty) in held
+            for n, r0, (sx, tx, sy, ty) in held
         ]  # fmt: skip
         m, a = launch(jobs, dev)
-        if len(groups) == 1:
+        if len(jobs) == len(scenes) and height == rows:
             return m, a
-        which = torch.tensor([n for n, _ in held], device=dev)
-        maps[which, :, r0:r1], labels[which, r0:r1] = m, a
-    return maps, labels
+        which = torch.tensor([[n] for n, _, _ in held], device=dev)
+        at_rows = torch.tensor([[r0] for _, r0, _ in held], device=dev) + torch.arange(
+            height, device=dev
+        )
+        maps[which, at_rows], labels[which, at_rows] = m.movedim(1, 2), a
+    return maps.movedim(2, 1), labels

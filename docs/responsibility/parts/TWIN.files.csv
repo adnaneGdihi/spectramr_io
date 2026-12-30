@@ -3,8 +3,8 @@ crates/spectramr_io/src/backend/cuda/parcels.cu,180,cuda,impl,R-TWIN-007,Blood p
 crates/spectramr_io/src/backend/cuda/parcels.rs,54,cuda,glue,R-TWIN-007,Launch of the parcels kernel
 crates/spectramr_io/src/backend/cuda/patient/growth.cu,100,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
 crates/spectramr_io/src/backend/cuda/patient/growth.rs,144,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
-crates/spectramr_io/src/backend/cuda/patient/mod.rs,73,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
-crates/spectramr_io/src/backend/cuda/patient/patient.cu,176,cuda,impl,R-TWIN-003,Virtual patient on CUDA
+crates/spectramr_io/src/backend/cuda/patient/mod.rs,72,cuda,glue,R-TWIN-003,The CUDA path of the patient twin
+crates/spectramr_io/src/backend/cuda/patient/patient.cu,178,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.cu,115,cuda,impl,R-TWIN-021,Water magnetisation under saturation with exchanging pools on CUDA
 crates/spectramr_io/src/backend/cuda/saturation.rs,119,cuda,glue,R-TWIN-021,Launch of the saturation kernel in chunks
 crates/spectramr_io/src/backend/cuda/saturation_action.cu,220,cuda,impl,R-TWIN-021,One shaped pulse acting on a state on CUDA
@@ -158,7 +158,7 @@ crates/spectramr_io/src/pulseq/wave.rs,97,cpu,impl,R-TWIN-009,"The gradient wave
 crates/spectramr_io/src/pulseq/write.rs,237,cpu,impl,R-TWIN-009,The spin-echo family writer
 crates/spectramr_io/src/py/parcels.rs,97,cpu,glue,R-TWIN-007,Bindings of the parcels kernel
 crates/spectramr_io/src/py/patient.rs,257,cpu,glue,R-TWIN-003,Python bindings of patient
-crates/spectramr_io/src/py/patient_cuda.rs,197,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
+crates/spectramr_io/src/py/patient_cuda.rs,187,cuda,glue,R-TWIN-003,CUDA binding of the patient sampler (--features cuda)
 crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of pulseq
 crates/spectramr_io/src/py/saturation.rs,142,cpu,glue,R-TWIN-021,Python bindings of the saturation kernel
 crates/spectramr_io/src/py/saturation_cuda.rs,70,cuda,glue,R-TWIN-021,CUDA binding of the saturation kernel
@@ -179,7 +179,7 @@ python/spectramr_io/beat_ways.py,73,py,impl,R-TWIN-016,Speed and way of blood ov
 python/spectramr_io/blood_flow.py,267,py,owner,R-TWIN-016,Flowing blood
 python/spectramr_io/blood_products.py,120,py,owner,R-TWIN-062,"Tissue that a magnetic field finds: blood by its age, calcium and iron"
 python/spectramr_io/body_chest.py,74,py,impl,R-TWIN-003,The chest of a connected body as layers for nets of vessels
-python/spectramr_io/body_joints.py,207,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
+python/spectramr_io/body_joints.py,210,py,impl,R-TWIN-003,How two anatomies of a body meet at a joint
 python/spectramr_io/body_metabolites.py,43,py,impl,R-TWIN-043,"Metabolites of breast, muscle, marrow, neck and fetus"
 python/spectramr_io/body_perfusion.py,79,py,impl,R-TWIN-013,Uptake and blood flow of the organs and lesions of a trunk
 python/spectramr_io/brain_iron.py,75,py,owner,R-TWIN-064,Iron of the deep grey nuclei
@@ -252,7 +252,7 @@ python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over t
 python/spectramr_io/net_volume.py,253,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
 python/spectramr_io/patient_course.py,170,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"
-python/spectramr_io/patient_entries.py,89,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
+python/spectramr_io/patient_entries.py,105,py,glue,R-TWIN-003,The entries of the patient_twin:* ops of coverage.TENSOR_OPS
 python/spectramr_io/patient_field.py,50,py,impl,R-TWIN-008,"The off-resonance that the tissue makes, given to its maps"
 python/spectramr_io/patient_motion.py,318,py,owner,R-TWIN-007,Breathing and heartbeat during a scan
 python/spectramr_io/patient_susceptibility.py,359,py,owner,R-TWIN-008,Field of the gas in a patient
