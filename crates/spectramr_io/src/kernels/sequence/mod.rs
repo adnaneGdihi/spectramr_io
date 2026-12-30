@@ -28,6 +28,9 @@ mod pose;
 mod propagate;
 mod reach;
 mod readout;
+#[cfg(test)]
+mod readout_by_cell;
+mod readout_lanes;
 mod spins;
 #[cfg(test)]
 mod tests;
@@ -253,13 +256,16 @@ pub fn play_spins(
         (nc * n).max(1),
         threads,
         |first, run| -> Result<()> {
+            let mut phases = readout::PhasesX::default();
             for (u, out) in run.chunks_mut((nc * n).max(1)).enumerate() {
                 let y0 = units[first + u];
                 let rows = y0..(y0 + rows).min(h);
                 let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, warp, rows)?;
                 if !b.is_empty() {
+                    let mut steps = readout::Steps::default();
                     b.run(p, graph, grid, spins, |block, i, phase| {
-                        readout::add(p, graph, grid, block, i, phase, coils, out);
+                        let kept = (&mut phases, &mut steps);
+                        readout::add(p, graph, grid, block, i, phase, coils, kept, out);
                     });
                 }
             }
