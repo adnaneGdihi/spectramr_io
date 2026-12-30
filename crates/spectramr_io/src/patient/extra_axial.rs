@@ -109,14 +109,27 @@ const FLOOR: f64 = -48.0;
 /// The inner face of the crescent is so much flatter than the skull.
 const ENDS: f64 = 1.25;
 
+/// The thinnest haematoma, mm, and the severity from which on the thickness follows the drawn range.
+const THIN: f64 = 2.0;
+const DRAWN_FROM: f64 = 0.1;
+
+/// The thickness of a subdural haematoma, mm: no patient is drawn below [`DRAWN_FROM`], where it goes on to a thin layer.
+fn thickness(severity: f64) -> f64 {
+    let drawn = |s: f64| 5.0 + 15.0 * s;
+    if severity >= DRAWN_FROM {
+        return drawn(severity);
+    }
+    THIN + (drawn(DRAWN_FROM) - THIN) * severity / DRAWN_FROM
+}
+
 /// Blood between the dura and the brain of one side, above the tentorium: a crescent that ends before the midline.
 /// Its volume and the shift of the midline follow 10.1007/s00062-022-01162-1 (0.8 mm for every 10 ml).
 pub(super) fn subdural(ctx: &mut Ctx) -> Result<()> {
     let b = brain(ctx, "subdural_haematoma")?;
-    let severity = ctx.severity(0.1, 0.9);
+    let severity = ctx.severity(DRAWN_FROM, 0.9);
     let stage = ctx.stage(&STAGES);
     let side = ctx.draws.side();
-    let thick = 5.0 + 15.0 * severity;
+    let thick = thickness(severity);
     let skull = b.inner_skull;
     let far = 1.5 * skull[0];
     let warp = Warp {

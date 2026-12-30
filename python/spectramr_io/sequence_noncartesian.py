@@ -15,7 +15,7 @@ from spectramr_io.sequence_options import (
     up,
     whole,
 )
-from spectramr_io.sequence_parts import PREPHASE_US
+from spectramr_io.sequence_parts import prephase
 from spectramr_io.sequence_registry import family
 from spectramr_io.sequence_trajectories import spiral_gradient, spoke_angles
 
@@ -76,14 +76,14 @@ def radial(
             w.ray(angle, samples, flat, phase_deg=phase, sampled=sampled)
             back = -reach
         else:
-            echo = start + w.after_pulse + te
-            prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, PREPHASE_US)
-            grows = te if prephase < PREPHASE_US else None
-            w.move(prephase, "te_ms", x=-w.read_pre * x, y=-w.read_pre * y, z=-slab, of_us=grows)
-            w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
+            pre = -w.read_pre
+            prephase(
+                w, start + w.after_pulse + te, te, x=pre * x, y=pre * y, z=-slab, most=(pre, slab)
+            )
             w.read(angle=angle, phase_deg=phase, sampled=sampled)
             back = -w.read_post
-        w.move(REWIND_US, "the rewinder", x=back * x, y=back * y, z=w.spoil)
+        # ``back`` whole, so that every spoke lasts alike.
+        w.stretch(REWIND_US, "the rewinder", x=back * x, y=back * y, z=w.spoil, most=(back,))
         until(w, start, tr, "tr_ms")
 
 
@@ -131,5 +131,5 @@ def spiral(
         w.move(gap, "te_ms", z=-w.half)
         w.arbitrary(*waves[k], samples if i >= skip else 0, phase_deg=phase)
         back = -nets[k]
-        w.move(REWIND_US, "the rewinder", x=back.real, y=back.imag, z=w.spoil)
+        w.stretch(REWIND_US, "the rewinder", x=back.real, y=back.imag, z=w.spoil)
         until(w, start, tr, "tr_ms")

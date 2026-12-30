@@ -12,7 +12,14 @@ pub struct Build {
     pub size: f64,
     pub fat: f64,
     pub lift: f64,
+    /// Whether a thorax goes on above, which has the ribs, the lungs and the diaphragm.
+    pub joined: bool,
 }
+
+/// The height at which a thorax goes on a joined abdomen, below its last rib.
+pub const JOINT: f64 = 38.0;
+/// Where the abdomen, drawn at the joint itself too, holds its organs only.
+pub const ABOVE_JOINT: f64 = 38.01;
 
 /// Height of the waist.
 const WAIST: f64 = -60.0;
@@ -48,6 +55,16 @@ impl Build {
         }
     }
 
+    /// The inside of the rib cage of a joined thorax at the joint, wider than the cavity at the reference slice.
+    fn margin(&self) -> Con {
+        Con::Loft {
+            c: [0.0, -9.0 * self.size - self.lift / 2.0, ABOVE_JOINT],
+            a: [133.0 * self.size, 77.0 * self.size + self.lift / 2.0],
+            along: [-0.35, 0.0, -0.35, 0.0],
+            power: 2.0,
+        }
+    }
+
     /// What lies inside the wall.
     pub fn cavity(&self) -> Con {
         self.cage(WALL)
@@ -75,9 +92,22 @@ const CARTILAGES: [(f64, f64); 4] = [(70.0, 0.6), (102.0, 0.5), (130.0, 0.5), (1
 
 /// Fat, muscle, ribs and the cavity, which is left filled with fat.
 pub fn draw(scene: &mut Scene, b: &Build) {
-    let s = b.size;
     scene.paint(FAT, ANY, vec![b.shell(0.0)]);
     scene.paint(MUSCLE, mask(&[FAT]), vec![b.shell(b.fat)]);
+    if b.joined {
+        scene.paint(FAT, mask(&[MUSCLE]), vec![b.cavity()]);
+        // It narrows to the rib cage of the thorax, above the reference slice.
+        let margin = above(0.0);
+        scene.paint(MUSCLE, mask(&[FAT]), vec![b.cavity(), margin]);
+        scene.paint(FAT, mask(&[MUSCLE]), vec![b.cavity(), margin, b.margin()]);
+    } else {
+        ribs(scene, b);
+    }
+}
+
+/// The ribs, their cartilages, the sternum, and the cavity inside them.
+fn ribs(scene: &mut Scene, b: &Build) {
+    let s = b.size;
     let wall = mask(&[MUSCLE]);
     for (z, front) in RIBS {
         // Between two planes that fall to the front, in the wall only.

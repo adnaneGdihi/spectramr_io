@@ -17,9 +17,12 @@ pub const VALVES: &str = "valves";
 pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
 pub const TRUE_SHAPE: &str = "true_shape";
+/// A pelvis, an abdomen or a thorax as a part of one body: the ribs, the lungs and the diaphragm are those of the thorax,
+/// what lies under it and the bowel in the pelvis are those of the abdomen. `connected_body` puts them together.
+pub const JOINED: &str = "joined";
 
 /// The name of each structure and an anatomy that has it.
-const DETAILS: [(&str, &str); 15] = [
+const DETAILS: [(&str, &str); 19] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -35,6 +38,10 @@ const DETAILS: [(&str, &str); 15] = [
     (TRUE_SHAPE, "brain"),
     (TRUE_SHAPE, "lumbar_spine"),
     (TRUE_SHAPE, "neck"),
+    (JOINED, "prostate"),
+    (JOINED, "female_pelvis"),
+    (JOINED, "abdomen"),
+    (JOINED, "thorax"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
@@ -105,7 +112,8 @@ pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<Stri
     }
     let implied = |detail: &str| {
         let held = |p: &Part| HOLDS.contains(&(p.row.name, detail));
-        parts.iter().any(held)
+        // A part of a body has organs as volumes; an anatomy that has no other lacks the row.
+        parts.iter().any(held) || (detail == TRUE_SHAPE && has(spec, JOINED))
     };
     let chosen = DETAILS
         .iter()

@@ -2,7 +2,6 @@
 
 /// Gradient raster, us; also the block raster.
 pub(super) const RASTER_US: i64 = 10;
-pub(super) const RF_US: i64 = 3000;
 /// Time-bandwidth product of the sinc pulses.
 pub(super) const TBW: f64 = 4.0;
 
@@ -65,10 +64,10 @@ impl Trap {
 
 /// Signed samples of a Hamming-windowed sinc at the centres of a 1 us RF raster, and their
 /// integral in seconds.
-pub(super) fn sinc() -> (Vec<f64>, f64) {
-    let s: Vec<f64> = (0..RF_US)
+pub(super) fn sinc(rf_us: i64) -> (Vec<f64>, f64) {
+    let s: Vec<f64> = (0..rf_us)
         .map(|i| {
-            let x = (i as f64 + 0.5 - 0.5 * RF_US as f64) / RF_US as f64;
+            let x = (i as f64 + 0.5 - 0.5 * rf_us as f64) / rf_us as f64;
             let a = std::f64::consts::PI * TBW * x;
             (a.sin() / a) * (0.54 + 0.46 * (std::f64::consts::TAU * x).cos())
         })

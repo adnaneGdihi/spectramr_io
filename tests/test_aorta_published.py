@@ -63,15 +63,19 @@ def healthy(**kw):
     return aa.thoracic_net(body(step=5.0, slices=3)[0].record, **kw)
 
 
+def beat_of_people(net, sex, age):
+    """The beat at the output that these people had: their ascending aorta times the speed in it. The other levels are the test."""
+    wide = np.interp(age, aa.AGES, aa.CALIBRES[sex]["ascending"][0])
+    peak = math.pi * (wide / 20) ** 2 * PUBLISHED[sex, age]["ascending"][0]  # ml/s
+    return aa.aortic_speeds(net, output_l_min=peak * float(np.mean(aa.WAVE)) * 60 / 1000)
+
+
 @lru_cache(maxsize=8)
 def speeds(sex, age):
     """The mean speed of each segment at the peak of the beat."""
     net = healthy(sex=sex, age=age)
     flow, mark = solve(net, SMALL, "cpu", profile="plug"), aa.landmarks_mm(net.parts["aorta"])
-    # The output is what these people had: their ascending aorta times the speed in it. The other levels are the test.
-    wide = np.interp(age, aa.AGES, aa.CALIBRES[sex]["ascending"][0])
-    peak = math.pi * (wide / 20) ** 2 * PUBLISHED[sex, age]["ascending"][0]  # ml/s
-    beat = aa.aortic_speeds(net, output_l_min=peak * float(np.mean(aa.WAVE)) * 60 / 1000)
+    beat = beat_of_people(net, sex, age)
     speed, a = flow.unit.norm(dim=0) * beat.systolic_cm_s, flow.cells.along_mm
     first = (mark["ascending"] + mark["arch"]) / 2 + 10  # where the brachiocephalic artery leaves
     cuts = [mark["junction"], first, mark["isthmus"], mark["isthmus"] + 160, mark["isthmus"] + 250]

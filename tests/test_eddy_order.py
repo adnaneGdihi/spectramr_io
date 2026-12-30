@@ -260,14 +260,20 @@ def test_blood_turns_by_the_moment_that_is_played_in_every_sample(way, device):
         ))
         for state in ("reference", "encoded")
     ]  # fmt: skip
+    # A slab has its blood in place in the middle of the velocity encoding, a slice at the excitation.
+    late = scan.record.get("velocity_at_s", 0.0)
+    assert (late > 0) == (way != "slice")
+
+    def moment(rows, errors):
+        k, m1 = integrated(rows, errors)
+        return m1 - late * k
+
     if way == "interleaved":
-        m1 = integrated([r for turn in zip(*rows, strict=True) for r in turn], errors)[
-            1
-        ]
+        m1 = moment([r for turn in zip(*rows, strict=True) for r in turn], errors)
         m1 = np.stack([m1[::2], m1[1::2]])
     else:
-        m1 = np.stack([integrated(r, errors)[1] for r in rows])
-    nominal = np.stack([integrated(r, ScannerErrors())[1] for r in rows])
+        m1 = np.stack([moment(r, errors) for r in rows])
+    nominal = np.stack([moment(r, ScannerErrors()) for r in rows])
     turned, plain = scans
     strong = np.abs(plain) > 0.02 * np.abs(plain).max()
     got = (turned / np.where(strong, plain, 1.0))[strong]

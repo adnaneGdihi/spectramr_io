@@ -32,6 +32,7 @@ pub mod scanner_twin;
 pub mod sequence;
 pub mod solvers;
 pub mod status;
+pub mod streamline;
 pub mod subject;
 pub mod traj;
 pub mod transforms;
@@ -77,6 +78,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &saturation::MODULE,
     &saturation::TEAM,
     &parcels::MODULE,
+    &streamline::MODULE,
 ];
 
 /// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.

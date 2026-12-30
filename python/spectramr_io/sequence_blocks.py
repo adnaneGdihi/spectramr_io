@@ -72,6 +72,7 @@ class Writer:
         self._chain = 0
         #: The ids of the moments played before; most repetitions play the same.
         self._moves: dict[tuple[int, float, float, float], tuple[int, ...]] = {}
+        self._lasting: dict[tuple[int, float], int] = {}
         self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
         self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
         #: Four whole turns across the slice, so that an ideal slice is fully spoiled.
@@ -119,6 +120,11 @@ class Writer:
     def centre(self) -> int:
         """The index in ``rows`` of ky = 0."""
         return self.rows.index(self.g.matrix[0] // 2)
+
+    @cached_property
+    def ky_most(self) -> float:
+        """The largest phase-encoding moment of the scan."""
+        return max(abs(self.ky(row)) for row in self.rows)
 
     def _width(self, pulse: RFPulse | None) -> float:
         """The gradient (Hz/m) that spreads the band of ``pulse`` over the slice."""
@@ -242,7 +248,7 @@ class Writer:
                 continue
             ramp, amp = self._trapezoid(us, area)
             if abs(amp) > self.grad:
-                need = max(self._shortest(up(max(us, 0)), a) for a in areas)
+                need = self.lasting(up(max(us, 0)), *areas)
                 least = "" if of_us is None else f": {what} of at least {(of_us + need - us) * 1e-3:g}, or a shorter dwell_us"
                 raise ValueError(
                     f"{what}: {us} us are too short for a moment of {area:.0f} cycles/m on {axis} within "
@@ -258,19 +264,30 @@ class Writer:
         ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
         return ramp, area * 1e6 / (us - ramp) if ramp > 0 and 2 * ramp <= us else math.inf
 
-    def _shortest(self, us: int, area: float) -> int:
-        """The least time from ``us`` on that the moment ``area`` fits in."""
-        while abs(self._trapezoid(us, area)[1]) > self.grad:
-            us += RASTER
-        return us
+    def lasting(self, us: int, *areas: float) -> int:
+        """``us``, or the shortest time that every moment of ``areas`` needs, as those of thin slices and small pixels do.
+        Give the largest moments of the scan, so that all its repetitions last alike."""
+        key = us, max(map(abs, areas))
+        if (got := self._lasting.get(key)) is None:
+            while abs(self._trapezoid(us, key[1])[1]) > self.grad:
+                us += RASTER
+            got = self._lasting[key] = us
+        return got
+
+    def stretch(
+        self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0, *, most: Iterable[float] = ()
+    ) -> None:  # fmt: skip
+        """``move`` that lasts longer than ``us`` where its moments, or the larger ones ``most`` that other
+        repetitions play, need it."""
+        self.move(self.lasting(us, x, y, z, *most), what, x=x, y=y, z=z)
 
     def spoiler(
-        self, turns: float, us: int = 3000, y: float = 0.0, z: float = 0.0, most: float = 0.0
+        self, turns: float, us: int = 3000, y: float | None = None, z: float = 0.0, most: float = 0.0
     ) -> None:
-        """``turns`` times ``spoil`` on z in ``us``, or in the shortest time a thinner slice needs,
-        with the moments ``y, z`` of a rewinder that has up to ``most`` on z."""
-        us = self._shortest(us, turns * self.spoil + most)
-        self.move(us, "the spoiler", y=y, z=turns * self.spoil + z)
+        """``turns`` times ``spoil`` on z in ``us``, or in the shortest time a thinner slice or a smaller pixel needs,
+        with the moments ``y, z`` of a rewinder of the phase encoding that has up to ``most`` on z."""
+        reach = turns * self.spoil + most, 0.0 if y is None else self.ky_most
+        self.stretch(us, "the spoiler", y=y or 0.0, z=turns * self.spoil + z, most=reach)
 
     def wait(self, us: int, what: str) -> None:
         if us < 0:

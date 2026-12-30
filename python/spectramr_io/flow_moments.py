@@ -1,4 +1,4 @@
-"""First moments of the played gradients about the excitation: at the middle sample of each readout and
+"""First moments of the played gradients about the excitation or, by :func:`moments_about`, a later time: at the middle sample of each readout and
 at every other. ``blood_flow``, ``velocity_field`` and ``scanner_flow`` take the phase of moving blood
 from them, and ``flow_edge`` its way since the excitation."""
 
@@ -12,7 +12,14 @@ import numpy as np
 from spectramr_io._kept import Kept
 from spectramr_io.sequence_read import played_as, read_periods
 
-__all__ = ["echo_moments", "readout_gains", "readout_times", "since_centre"]
+__all__ = [
+    "echo_moments",
+    "encoding_centre",
+    "moments_about",
+    "readout_gains",
+    "readout_times",
+    "since_centre",
+]
 
 _MOMENTS = Kept(32)
 
@@ -58,13 +65,42 @@ def _echo_moments(
     return out, roles
 
 
+#: With the encoded file, so that its id names no other.
+_CENTRES = Kept(8)
+
+
+def encoding_centre(reference: Any, encoded: Any, field_t: float, readout: int) -> float:
+    """When the velocity encoding of a pair of files has its middle, s after the excitation of ``readout``: ``M_2 / (2 M_1)``
+    of the difference of their gradients. About it a constant acceleration adds nothing to the difference of their phases."""
+    key = (id(encoded.native), float(field_t), int(readout))
+    make = lambda: (encoded.native, _encoding_centre(reference, encoded, field_t, readout))  # noqa: E731
+    return _CENTRES.of(reference.native, key, make)[1]
+
+
+def _encoding_centre(reference: Any, encoded: Any, field_t: float, readout: int) -> float:
+    at, end = (
+        reference.timeline()[readout].t_excitation_s,
+        readout_times(reference, field_t)[readout],
+    )
+    step, last = 1e-5, end[len(end) // 2]
+    t = (np.arange(math.ceil(last / step)) + 0.5) * step
+    g = [
+        f.gradients(step, start_s=at + step / 2, duration_s=t[-1] - t[0])
+        for f in (reference, encoded)
+    ]
+    apart = g[1] - g[0]
+    first, second = ((t[:, None] ** power * apart).sum(0) for power in (1, 2))
+    axis = np.abs(first).argmax()
+    return float(second[axis] / (2.0 * first[axis]))
+
+
 _GAINS = Kept(8)
 
 
 def since_centre(k: Any, t: Any) -> Any:
-    """What the first moment about the excitation gains between the middle sample of a readout, where
+    """What the first moment gains between the middle sample of a readout, where
     :func:`echo_moments` is taken, and every other: ``int G t dt`` of ``k`` ``(..., sample, axis)`` in
-    cycles/m at the times ``t`` ``(..., sample)`` in s since the excitation."""
+    cycles/m at the times ``t`` ``(..., sample)`` in s since the time that it is taken about."""
     import torch
 
     mid, t = t.shape[-1] // 2, t[..., None]
@@ -79,6 +115,24 @@ def readout_gains(seq: Any, field_t: float, errors: Any = None) -> list[np.ndarr
     them."""
     key = float(field_t), played_as(errors)
     return _GAINS.of(seq.native, key, lambda: _readout_gains(seq, key[0], errors))
+
+
+def moments_about(
+    placed_s: float, seq: Any, field_t: float, errors: Any, lines: np.ndarray
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """:func:`echo_moments` and :func:`readout_gains` of the readouts ``lines`` about ``placed_s`` after the excitation."""
+    moments, gains = (
+        echo_moments(seq, field_t, errors)[0][lines],
+        readout_gains(seq, field_t, errors),
+    )
+    gains = [gains[j] for j in lines]
+    if not placed_s:
+        return moments, gains
+    found = read_periods(seq, field_t, errors)[2]
+    k = [np.asarray(found[j]["q"]) for j in lines]
+    middle = [at[len(at) // 2] for at in k]
+    gains = [g - placed_s * (at - mid) for g, at, mid in zip(gains, k, middle, strict=True)]
+    return moments - placed_s * np.stack(middle), gains
 
 
 def readout_times(seq: Any, field_t: float) -> list[np.ndarray]:

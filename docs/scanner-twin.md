@@ -173,6 +173,22 @@ for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 e
 matrix takes up to 16 times as long: on 4 cores of 2016 the gradient echo takes 0.1, 1.2 and 42 s at 64, 128 and 288 squared.
 [`method="tissues"`](#methodtissues-a-patient-of-a-few-tissues) takes 1.3 s at 288.
 
+On CUDA the readouts are matrix products of cells times lines and samples times cells. When the lines of all cells outgrow the
+128 MB kept for them, the play goes through the cells in shares and adds their samples up in double precision. A hip of 4 cells per
+voxel, one core and 4 coils, on a P100:
+
+| Matrix | `"cells"`, s | all cells at once, s | `"tissues"`, s |
+|---|---|---|---|
+| 64 | 0.005 | 0.006 | 0.03 |
+| 128 | 0.02 | 0.03 | 0.05 |
+| 192 | 0.08 | 0.15 | 0.06 |
+| 288 | 0.38 | 1.2 | 0.10 |
+| 416 | 1.1 | 12.4 | 0.16 |
+| 512 | 2.4 | 55 | 0.25 |
+
+So `"tissues"` pays from about 192 squared, and at 512 it is 10 times as fast; its samples are within `4e-5` of the largest one of
+`"cells"` here.
+
 ### RF pulses in full: `pulses=FullPulses()`
 
 `play(..., pulses=FullPulses())` and `play_volume(..., pulses=FullPulses())` give every cell the rotation that the samples of
@@ -458,11 +474,24 @@ play_lines(seq, layers, scanner, run=play_volume, matrix=(nz, ny, nx), slab_mm=4
 Shifts and ratios are those of liver fat in Hamilton et al. 2011 (10.1002/nbm.1622, abstract read), which gives 8.6 % of the fat
 beside water; how that divides between 4.2 and 5.3 ppm is recalled. The pulse leaves 0.085 of such fat.
 
-`fat_lines` returns a `Slab` with a layer per line, which `scan` adds, `play_lines` the sum of one play per line (six in place of one)
+`fat_lines` returns a `Slab` with a layer per line, which `scan` and `play` add, `play_lines` the sum of one play per line (six in place of one)
 with one noise and one converter. Neither changes what the maps are elsewhere: without a call fat stays one line. An ideal
 `fat_suppression` number takes a share of all lines (`tissue_maps.fat_cells`), a `FatPulse` acts on each at its shift.
-Left out: a T1 and T2 of each line (all have those of the fat), their coupling (the slow decay of fat in a fast spin echo),
-and other fats than that of the liver; `FatLine` rows of your own replace the table.
+Left out: a T1 of each line, the coupling of the lines, and other fats than that of the liver; `FatLine` rows of your own replace the
+table, with a `t2_ms` where a line has its own.
+
+**Fat in a fast spin echo.** Refocusing pulses close together hold off the coupling, and part of the fat then decays slowly. One T2 cannot
+give this. `lines=FAT_TRAIN` splits the fat in two parts at one shift, as measured in healthy fat under the skin with echoes 13.4 ms
+apart at 1.5 T (Nikiforaki et al. 2020, 10.1186/s41747-020-00175-0, table 1):
+
+| Part | Share | T2 |
+|---|---|---|
+| fast | 0.40 | 45 ms |
+| slow | 0.60 | 191 ms |
+
+`play_lines(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, lines=FAT_TRAIN)` plays it.
+At an echo time of 113 ms it leaves 0.36 of the fat; the single T2 of the tissue table, 48 ms at 3 T, leaves 0.10. That other spacings and fields
+have the same parts is an assumption. Nothing turns it on by itself: fat keeps the T2 of the table.
 
 ### What moves with the patient
 
@@ -682,7 +711,7 @@ k-space, `ky` and `kz` each in units of its half width, and cut into `echo_train
 per shot. The innermost group is read at echo `te_ms / echo_spacing_ms`, the next at its
 neighbours, the earlier of two first. The effective echo time is therefore `te_ms`.
 
-`view_order` (3-D only) picks the order: `radial`, the one above and the default, or `linear`,
+`view_order` picks the order: `radial`, the one above and the default, or `linear`,
 which ranks the lines by signed `ky` (ties by `kz`) so that the echo number rises with `ky` and wraps
 once. `radial` alternates echoes before and after `te_ms`, so with `te_ms` mid-train its T2 filter
 steps up and down near the centre of k-space and leaves ripple in flat regions, which `linear`
@@ -693,7 +722,12 @@ What `linear` costs: the filter is one-sided along `ky`, so the complex image ge
 (3 to 12 % of the real part there, under 1 % with `radial`) that a magnitude image folds into edges
 along `ky`; the wrap is a step at high `ky`; and `te_ms` cannot be the first or last echo, where the
 wrap would fall on the centre (refused). Use `radial` for a `te_ms` near either end of the train.
-Both orders agree with `play_volume`. The 2-D train of the family reads radially only.
+Both orders agree with `play_volume`.
+
+A slice takes both orders too. Clinical scanners read their T2-weighted slices linearly: in public raw data of a 3 T brain
+protocol (396 lines, echo 11 of 10.26 ms at the centre), the lines before and after the 18th differ by 9 % in amplitude and no
+other neighbours do, which is the wrap of `linear` for a train of 22. The header names no train length; that 22 is
+derived from the wrap. For protocols of 320 lines at 1.5 T the same test found no border above its noise.
 
 The graph is not `kernels/epg.rs`, which serves one refocusing angle from equilibrium on the CPU.
 
@@ -776,7 +810,7 @@ common family, which `play` and Pulseq interpreters read:
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
 `read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of
-length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
+length `pulse_ms` in place of the sinc (all but `spin_echo` take the last five; its `pulse_ms` is 3). Offsets and designed pulses need [full pulses](#rf-pulses-in-full-pulsesfullpulses). An
 option a family does not have is refused, and so is a timing the gradients cannot play. The refusal of a gradient echo, a spin echo or a
 radial line names the least `te_ms` that plays: half a readout lasts `matrix dwell_us / 2`, 5.1 ms for 512 samples of 20 us, so many samples need a
 longer echo time or a shorter `dwell_us` (more bandwidth, more noise).
@@ -805,6 +839,25 @@ kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
 A file with several images labels its readouts, and `sequence_encoding.played_images(signal, code, matrix, fov_mm, label)`
 returns `{value: (kspace, sampled)}`: `ECO` the echoes of `dixon`, `SET` the images of `mp2rage`, `late_gadolinium` and `molli` and
 the two halves of `ultrashort_echo`, `SLC` the slice group of `multislice_echo_planar`, `REP` the frame of `fingerprinting`.
+
+### Slices and pixels below a millimetre
+
+No size is built in: patients and sequences take any `matrix`, `fov_mm` and `slice_mm`, and what limits them is the time the
+gradients need. A slice of thickness `d` needs a moment of some `1 / d`, pixels of size `p` one of `1 / (2 p)`. The gradients
+between a pulse and its readout last 1.5 ms, or as long as the largest of these moments needs, so a longer `te_ms` makes room.
+
+| Scan within 40 mT/m and 150 T/m/s | Needs |
+|---|---|
+| Pixels of 0.3 mm, slice of 3 mm | nothing more |
+| Pixels of 0.2 mm, slice of 3 mm | `te_ms` for a prephaser of 1.8 ms |
+| A single slice of 1.2 mm | nothing more (pulse of 2 ms) |
+| A single slice of 0.5 mm | `pulse_ms` of 5 or more, and a prephaser of 2.7 ms |
+| A volume of partitions of 0.35 to 1 mm (`partitions`) | nothing more: the slab is thick |
+
+`snr0` holds for 1 mm^3, so small voxels are as noisy as they should be: 0.5 mm cubes have an eighth of the signal to noise.
+Finer cells sharpen the borders of organs, vessels and lesions; tissue inside an organ gets no more structure than its
+`details` and textures draw. A lone slice of a patient has no extent through the plane, so its thickness sets noise and
+gradients but not partial volume: use `render_volume` for that.
 
 ### Fewer lines and several slices at a time
 

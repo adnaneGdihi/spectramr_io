@@ -12,7 +12,7 @@ use super::heart::FOLLOWS;
 use super::rows::Anatomy;
 use super::shape::{Con, Scene, mask};
 use super::tissue::*;
-use super::{Anat, Phase, Spec, relaxation};
+use super::{Anat, Phase, Spec, detail, relaxation};
 use crate::core::error::Result;
 
 pub struct Thorax {
@@ -32,9 +32,11 @@ pub(super) const ANATOMY: Anatomy = Anatomy {
 };
 
 /// The lowest and the highest point of the lungs, mm.
-pub(super) const FLOOR: f64 = -128.0;
+const FLOOR: f64 = -128.0;
 const APEX: f64 = 138.0;
 const DIAPHRAGM: f64 = 3.0;
+/// The lower border of the lungs in a body at the middle of the chest, and how much lower it is per mm to the back.
+const BORDER: [f64; 2] = [-125.0, 0.25];
 /// Thickness of the tissue between a lung and the ribs.
 const PLEURA: f64 = 1.5;
 /// Domes of the diaphragm: right, left, and the middle under the heart.
@@ -44,11 +46,22 @@ const DOMES: [([f64; 3], [f64; 3]); 3] = [
     ([8.0, -14.0, -146.0], [78.0, 66.0, 90.0]),
 ];
 
+/// Above the lower end of the lungs.
+pub(super) fn floor(wall: &Wall) -> Con {
+    if !wall.joined {
+        return above(FLOOR);
+    }
+    Con::Plane {
+        n: [0.0, -BORDER[1], -1.0],
+        d: -BORDER[0],
+    }
+}
+
 /// One of the lungs without what lies in it: `side` -1 on the patient's right.
 pub(super) fn lung(wall: &Wall, side: f64) -> Vec<Con> {
     let c = wall.at(side * 62.0, 6.0, -20.0);
     let a = [96.0 * wall.size, 112.0 * wall.size, APEX + 20.0];
-    vec![wall.cage(-PLEURA), above(FLOOR), solid(c, a)]
+    vec![wall.cage(-PLEURA), floor(wall), solid(c, a)]
 }
 
 fn build(
@@ -56,7 +69,7 @@ fn build(
     scene: &mut Scene,
     record: &mut Record,
     phase: Phase,
-    _spec: &Spec,
+    spec: &Spec,
 ) -> Result<Thorax> {
     let size = dr.range(0.94, 1.06);
     let fat = dr.range(8.0, 20.0);
@@ -66,6 +79,7 @@ fn build(
         size,
         lift: breath.lift(),
         fat,
+        joined: detail::has(spec, detail::JOINED),
     };
     wall.draw(scene);
     let free = mask(&[FAT]);
@@ -89,8 +103,16 @@ fn build(
     for (c, a) in domes {
         scene.paint(FAT, mask(&[MUSCLE]), vec![wall.cage(0.0), solid(c, a)]);
     }
-    belly(scene, &wall, down, gas, &domes);
+    if !wall.joined {
+        belly(scene, &wall, down, gas, &domes);
+    }
     wall.spine(scene);
+    if wall.joined {
+        // One tissue, which marks where the abdomen puts its organs.
+        for (c, a) in domes {
+            scene.paint(LIVER, free, vec![wall.cage(0.0), solid(c, a)]);
+        }
+    }
 
     let sunk = -FOLLOWS * down;
     let aorta = chest_vessels::aorta(&wall, sunk);

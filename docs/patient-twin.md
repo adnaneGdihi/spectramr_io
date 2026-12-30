@@ -112,7 +112,7 @@ and that of muscle, an assumption, for the rest.
 ### An abdomen and a pelvis of true shape (`true_shape`)
 
 `PatientSpec("abdomen", "healthy", 3, details=("true_shape",))` and the same for `prostate` draw organs that begin, end, bend and join
-along z, for 150 mm on both sides of the reference slice. `female_pelvis` is drawn so without a detail, 120 mm up and down, and every disease below that needs such an organ
+along z, for 150 mm on both sides of the reference slice. `female_pelvis` is drawn so without a detail, up to 160 mm, and every disease below that needs such an organ
 turns the detail on by itself. Without it an abdomen and a prostate keep their bits.
 
 | Part | What is drawn |
@@ -215,20 +215,38 @@ patient's left, y to the back, z to the head, with its origin on the midline in 
 
 | Anatomy | Reference slice at z | Fills z |
 |---|---|---|
-| prostate (pelvis), `true_shape` | -220 | -300 to -110 |
-| abdomen, `true_shape` | 0 | -110 to 62 |
-| [thorax](patient-chest.md) | 190 | 62 to 340 |
+| prostate (pelvis), `true_shape`, `joined` | -220 | -300 to -110 |
+| `female_pelvis` in its place, `joined` | -156 | -300 to -110 |
+| abdomen, `true_shape`, `joined` | 0 | -110 to 38, and above that what lies under the diaphragm |
+| [thorax](patient-chest.md), `joined` | 190 | 38 to 340 |
 | neck, `true_shape`, 45 mm further back | 380 | 340 to 460 |
 | brain, with skull base and face, 45 mm further back | 560 | 460 to 635 |
 
 Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age; all diseases of a `thorax` go in. All tissues share the deviations of the seed.
-A slice at the reference height of the abdomen, the thorax or the prostate is that anatomy bit by bit.
+The body is that of a man; a `female_pelvis` in `parts` makes it that of a woman, `Body(3, parts=(pt.PatientSpec("female_pelvis", "fibroid", 3),))`. Both pelves together are refused.
+
+**One trunk** (`details=("joined",)`, which the body turns on by itself). The thorax draws all ribs, the lungs and the diaphragm down to 38 mm, below its last rib. It fills the room under the diaphragm with
+a mark, and `render_body` puts there what the abdomen draws at that height: liver, stomach, spleen, kidneys and their diseases, moved with the chest. The abdomen has then no ribs or lungs of its own.
+At the pelvis the abdomen draws the wings of the ilia, the psoas and the iliac vessels of the pelvis below it, and the pelvis draws the lower loops of the bowel of the abdomen.
 
 **Joints** (`body_joints`). Both sides are drawn at the height of a joint and measured: the skin, and from front to back the windpipe, the aorta and the spinal canal. Within 60 mm (40 at the
-neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines
-between places 10 mm apart. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. Over 12 seeds, in expiration and inspiration,
-steps are at most 8 mm for the aorta, 4 mm for the vena cava, 3 mm for the canal at the diaphragm and 5 mm for windpipe and canal at the neck. The skin differs in 0.4 to 1.6 % of the area. The liver of
-both sides overlaps by a Dice of 0.74 to 0.80 in expiration and 0.63 to 0.74 in inspiration. No kidney is cut.
+neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines between places 10 mm apart. Under the diaphragm the
+chest alone is stretched, over 100 mm. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. The mean distance
+between the outlines on both sides of a joint, over 6 seeds in expiration and inspiration, and that when each anatomy drew its own organs:
+
+| | Under the diaphragm | At the pelvis |
+|---|---|---|
+| ribs; hip bones | end above it (11 mm) | 1.5 mm (29) |
+| lungs | end above it (69 mm) | |
+| liver | 1.1 mm (14) | |
+| spleen | 0.6 mm (8) | |
+| stomach | below 0.1 mm (23) | |
+| bowel with what it holds | below 0.1 mm (24) | 3.9 mm (17) |
+| vessels | 0.6 mm | 4.9 mm (21) |
+| muscle | 4.0 mm | 3.5 mm (8) |
+| skin | 0.4 mm | 0.3 mm |
+
+The liver of a body has 2150 ml on average, more than published means: it fills the whole dome of the chest, which is wider than that of the abdomen alone.
 
 **Breath and beat.** Each anatomy draws a depth of breath of its own; a body breathes as deep as the least of them, so that diaphragm and liver move together. The heartbeat moves the chest.
 
@@ -246,14 +264,15 @@ net = thoracic_net(chest[0].record, seed=3)
 painted = paint_in_chest(chest, {"thoracic_aorta": net})
 ```
 
-A net ends with these layers: also `whole_aorta_net` is painted down to the diaphragm only, and the abdomen keeps the still vessels that it draws. Coronal and sagittal slices take no net.
+A net ends with these layers. For the whole aorta, `trunk_layers` adds the abdomen down to 110 mm below its reference slice: `whole_aorta_net` then goes through the diaphragm, with the arteries of the organs. The pelvis keeps
+the still iliac vessels that it draws. Coronal and sagittal slices take no net.
 
-An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.66 s for a coronal and 1.07 s
-for a sagittal slice of 480 x 240, 0.09 s for an axial one of 240 x 240; with the plain anatomies before, 0.43, 0.44 and 0.03 s. More slices share the scenes, and further calls for the same body, field and phase
-skip the 0.06 s of measuring the joints. On a P100 these are 0.60, 1.14 and 0.08 s, before 0.46, 0.46 and 0.03 s.
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.68 s for a coronal and 1.10 s
+for a sagittal slice of 480 x 240, 0.05 s for an axial one of 240 x 240 under the diaphragm and 0.04 s elsewhere; before the trunk was joined 0.61, 1.05 and 0.03 s. More slices share the scenes, and
+further calls for the same body, field and phase skip the 0.06 s of measuring the joints. On a P100 these are 0.53, 1.10 and 0.01 s, before 0.46, 0.92 and 0.01 s.
 
-Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex; the pelvis is that of a man. What is not named above is not joined: ribs, muscles, bowel, stomach, spleen
-and lungs step at a joint, what the stomach holds changes there, and a disease of the lungs ends at 62 mm, where the abdomen draws the last of the healthy lung behind the diaphragm. The upper limbs are missing.
+Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex, nor does a `female_pelvis` change the chest. Muscles step at a joint by the few mm of the table, and so do the
+vertebrae at the pelvis. With a `heart` for the thorax nothing is joined: ribs, lungs, stomach, spleen and bowel step. The upper limbs are missing.
 A fatty liver (two pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
 
 ## Pathologies
@@ -290,7 +309,7 @@ A fatty liver (two pools) and `interaction` are refused. `record["stations"]` ho
 | `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
 | `meningioma` | brain | a ball with a broad base on the inside of the skull; it pushes the brain (`midline_shift_mm`) and not the bone. Oedema around it in two of five patients | diameter, 18 to 47 mm (median of 42: 28.5 mm, 10.1002/brb3.2769) |
-| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, above the tentorium, of a `stage` as in `haemorrhage`; the brain and the falx move away from it by `midline_shift_mm`, about half the thickness. That is 3.3 mm at 24 ml, 6.7 mm at 94 ml and 8.7 mm at 146 ml; 57 patients had 5.6 +- 4.0 mm at the foramen of Monro and 0.8 mm more for every 10 ml (10.1007/s00062-022-01162-1), so between patients the shift grows here about half as fast. The falx moves as one with the brain, and in a real head it bends | thickness, 6 to 19 mm |
+| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, above the tentorium, of a `stage` as in `haemorrhage`; the brain and the falx move away from it by `midline_shift_mm`, about half the thickness. That is 3.3 mm at 24 ml, 6.7 mm at 94 ml and 8.7 mm at 146 ml; 57 patients had 5.6 +- 4.0 mm at the foramen of Monro and 0.8 mm more for every 10 ml (10.1007/s00062-022-01162-1), so between patients the shift grows here about half as fast. A `severity` below 0.1, which no drawn patient has, goes on to a layer of 2 mm that shifts the midline by 1 mm. The falx moves as one with the brain, and in a real head it bends | thickness, 6 to 19 mm |
 | `abscess` | brain | pus with a low ADC (0.63e-3 mm^2/s in 10.1007/s002340050726) in a smooth wall of 2.2 mm, oedema, mass effect with its `midline_shift_mm` | diameter, 16 to 34 mm |
 | `metastases` | brain | 3 to 10 balls where white matter meets the cortex, the larger ones in oedema; lesion 0 is on slice 0. No necrosis and no mass effect | number and size |
 | `cavernoma` | brain | lobes of old and new blood in a dark ring | diameter, 9 to 22 mm (mean 14.8 mm in 10.4103/2152-7806.157071) |
@@ -996,8 +1015,8 @@ follow the breath, the ends of the renal arteries do not.
 | parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
 | the way of the blood through a fork against points walked in small steps | within 0.5 % |
 
-`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
-its cells cost. The waveforms of the branches make it 2.0 s instead of 1.3 s for the aorta in 48 layers on 7 CPU cores.
+`vessel_flow` of the aorta and the arteries of the lungs in a chest of 168 x 168 x 121 costs 0.16 s on a P100 and 0.5 s on 2 CPU cores, once
+for a patient; the scan costs what its cells cost. The waveforms of the branches add 0.7 s for the aorta in 48 layers on 7 CPU cores.
 
 ### Blood that turns about its vessel (`vessel_swirl`)
 
@@ -1184,10 +1203,21 @@ lines; a line has the samples and the noise of the full scan, the others are 0, 
 the pattern. `method="closed"` (default) is `scan_volume` with `ideal_spoiling`, `"played"` the sequence
 engine: far slower, and exact about what a short TR leaves of the last echo.
 
-The truth is the velocity at the place where the blood is **at the excitation**. The image shows blood
-where it is when its place is encoded: along the readout it is displaced by `v_x TE` (2.8 mm for 80 cm/s
-at 3.5 ms), along the phase and partition directions by the velocity times the time of those lobes, about
-1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
+The truth is the velocity at the place where the blood is **in the middle of the velocity encoding**, some 1.7 ms after the
+excitation (`record["velocity_at_s"]`). About that moment a constant acceleration adds nothing to the phase that is decoded. The
+image shows blood where it is when its place is encoded: along the readout it is displaced from there by `v_x` times the time
+left to the echo, along the phase and partition directions by the velocity times 1 to 1.5 ms. A comparison voxel by voxel at the
+wall of a vessel in the plane sees this displacement, and so does one in a jet.
+
+**Jets read too fast, on a scanner too.** Behind a narrow valve blood slows down on its way, and it is seen further on than where its
+velocity was encoded. In a jet of 3.5 m/s that widens over 80 mm, at a TE of 5 ms, particles that follow their streamlines read
+12 to 18 % above the truth in the 98th percentile of the speed; the scan agrees with them within 2 % (`tests/test_flow_slows_down.py`).
+In the ascending aorta with `valve_stenosis` it is 2 % at a severity of 0.5 and 7 % at 1, and single cells at the edge of the jet
+read up to three times their speed. A shorter TE makes it less. What remains of the acceleration, and the inflow history, are
+those of blood on a straight line from the place of the cell.
+
+**A slice keeps the velocity at the excitation** (`acquire_phase_contrast`): a jet in its plane reads too fast, as slabs did. Blood that
+crosses the slice is chosen at the excitation, and one layer does not hold the velocity it has later; scan a slab for a jet.
 
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
 and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):
@@ -1715,7 +1745,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 120 mm (female pelvis), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee

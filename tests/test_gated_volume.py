@@ -22,6 +22,7 @@ from spectramr_io.phase_contrast import encoding_files
 from spectramr_io.phase_contrast_volume import acquire_volume_phase_contrast
 from spectramr_io.scanner_errors import ScannerErrors
 from spectramr_io.scanner_twin import ScannerCondition
+from spectramr_io.sequence_read import read_periods
 from spectramr_io.vessel_wall import Walls
 from spectramr_io.volume_flow import instants
 
@@ -106,7 +107,8 @@ def test_every_line_has_the_speed_of_its_own_beat(device):
     centre, worst, changed = N // 2, [], []
     for p in range(FRAMES):
         for e, seq in enumerate(files):
-            m1 = echo_moments(seq, 3.0)[0][:, 2]
+            mid = np.stack([np.asarray(r["q"])[len(r["q"]) // 2] for r in read_periods(seq, 3.0)[2]])
+            m1 = (echo_moments(seq, 3.0)[0] - scan.record["velocity_at_s"] * mid)[:, 2]
             turn = torch.tensor(np.exp(-2j * math.pi * m1 * speed[p, e] * 1e-2), device=device)
             b, r = (v[e, ..., centre].flatten(1) for v in (blood, rest))
             want = b * (turn - 1)

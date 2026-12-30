@@ -48,7 +48,8 @@ brain and a glioma were read; the bolus, its polarisation, T1 and T2 are assumpt
 `LungRegion(centre_mm, radius_mm, ventilation=, membrane=, blood=)` weakens a part of the lungs, in both scans.
 
 `acquire_xenon` takes a gas image and a dissolved image in one breath-hold; `gas_exchange` parts barrier and red cells by their phase at
-`dixon_te_ms`. T2* was read at 1.5 T; another field needs `XenonProtocol(t2_star_ms=)`. One voxel of the ratio of red cells to barrier is noisy, so
+`dixon_te_ms`. Do not read the blood from the brightness of the dissolved image: barrier and red cells add with their phases, so what less blood does to it depends on the echo time. With 46 % of the blood left, behind a clot
+(`perfusion_behind`), the image at 1.5 T is 4 % darker at the default echo time of 2.23 ms, 34 % brighter at 1.5 ms and 14 % darker at 2.97 ms, while `blood_to_gas` falls to 0.46. T2* was read at 1.5 T; another field needs `XenonProtocol(t2_star_ms=)`. One voxel of the ratio of red cells to barrier is noisy, so
 compare means of regions.
 
 `ventilation_series` images protons in free breathing, `PatientSpec("heart", ..., lungs=LungBreath())`; `fractional_ventilation` reads the

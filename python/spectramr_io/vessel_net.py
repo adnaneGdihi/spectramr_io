@@ -31,6 +31,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io._kept import Kept
 from spectramr_io.pulse_wave import PulseWave
 from spectramr_io.vessel_flap import Flap, sides
 from spectramr_io.vessel_flow import Jet, Vessel
@@ -52,6 +53,8 @@ __all__ = [
 _TOLERANCE = 1e-10
 #: Cells and pieces of paths compared at once.
 _PAIRS = 1 << 23
+#: Lumens by net, grid and device.
+_LUMENS = Kept(4)
 
 
 @dataclass(frozen=True, eq=False)
@@ -311,7 +314,13 @@ def _scaled(net: VesselNet, pieces: dict, far: Any, held: Any) -> Any:
 
 
 def lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
-    """The cells of ``grid``, carried on over the whole net, whose centre lies in the lumen."""
+    """The cells of ``grid``, carried on over the whole net, whose centre lies in the lumen. The last few are kept:
+    painting a net, its blood at rest and its flow ask for the same one. Do not write into it."""
+    return _LUMENS.of(net, (grid, str(device)), lambda: make_lumen(net, grid, device))
+
+
+def make_lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
+    """:func:`lumen`, not kept: for a net that is asked for once."""
     import torch
 
     pieces = _pieces(net, device)

@@ -1,8 +1,10 @@
 //! The frame of a pelvis, shared by both sexes: outline, wall, sacrum, hip bones, the muscles on them, the great
 //! vessels and the rectum. Heights are those of the middle of a prostate; `up` lifts them to the slice at 0.
 
+use super::spine::PSOAS;
 use super::{P, Pose, above, add, below, bone, limbs, rod};
 use crate::patient::body::*;
+use crate::patient::draw::Draws;
 use crate::patient::organs::{ANNULUS, VERTEBRAL};
 use crate::patient::shape::{ANY, Con, Scene, mask};
 use crate::patient::tissue::*;
@@ -15,10 +17,20 @@ pub struct Frame {
     pub lift: f64,
     /// The height of the reference slice above the middle of a prostate.
     pub up: f64,
+    /// Whether an abdomen goes on above.
+    pub joined: bool,
 }
+
+/// How far below the reference slice of an abdomen the middle of a prostate lies.
+pub const BELOW: f64 = 220.0;
 
 /// The centre of the left hip joint.
 pub const HIP: P = [96.0, -4.0, 24.0];
+
+/// The size of a pelvis: the first draw of either sex, and of the abdomen for the pelvis below it.
+pub fn size(dr: &mut Draws) -> f64 {
+    dr.range(0.95, 1.05)
+}
 
 impl Frame {
     /// A point of the frame on the side `s` (1 left, -1 right) of the body.
@@ -115,6 +127,10 @@ fn sacrum(scene: &mut Scene, f: &Frame) {
 
 /// Gluteal muscles, iliopsoas, obturator internus.
 fn muscles(scene: &mut Scene, f: &Frame, side: f64) {
+    let from = match f.joined {
+        true => add(PSOAS, [0.0, 0.0, BELOW]),
+        false => [48.0, 14.0, 190.0],
+    };
     let free = mask(&[FAT]);
     let at = |p: P| f.at(side, p);
     let inside = f.shell(f.fat * 0.75);
@@ -129,7 +145,11 @@ fn muscles(scene: &mut Scene, f: &Frame, side: f64) {
     let body = middle.solid([0.0; 3], [23.0 * f.size, 46.0 * f.size, 66.0]);
     scene.paint(MUSCLE, free, vec![inside, body]);
     let runs = [
-        ([48.0, 14.0, 190.0], [82.0, -32.0, 62.0], [20.0, 20.0]),
+        (
+            from,
+            [82.0, -32.0, 62.0],
+            [if f.joined { 22.0 } else { 20.0 }, 20.0],
+        ),
         ([82.0, -32.0, 62.0], [92.0, -42.0, 18.0], [20.0, 14.0]),
         ([92.0, -42.0, 18.0], [104.0, -4.0, -42.0], [14.0, 8.0]),
     ];
@@ -162,16 +182,24 @@ pub fn wing(scene: &mut Scene, c: P, side: f64, size: f64, within: Con) {
     });
 }
 
+fn ilium(scene: &mut Scene, f: &Frame, side: f64) {
+    let c = f.at(side, [98.0, 24.0, 92.0]);
+    wing(scene, c, side, f.size, f.shell(f.fat + 2.0));
+}
+
+/// What of a joined pelvis reaches into the abdomen above it: muscles, the wings of the ilia and the vessels.
+pub fn upper(scene: &mut Scene, f: &Frame) {
+    for side in [-1.0, 1.0] {
+        muscles(scene, f, side);
+        ilium(scene, f, side);
+        vessels(scene, f, side);
+    }
+}
+
 /// Ilium, socket, pubis and ischium of one side, one bone inside one rind.
 fn hip(scene: &mut Scene, f: &Frame, side: f64) {
     let at = |p: P| f.at(side, p);
-    wing(
-        scene,
-        at([98.0, 24.0, 92.0]),
-        side,
-        f.size,
-        f.shell(f.fat + 2.0),
-    );
+    ilium(scene, f, side);
     let head = at(HIP);
     // The socket is open to the side, to the front and below.
     let n = [0.8 * side, -0.25, -0.55];
@@ -200,15 +228,30 @@ fn hip(scene: &mut Scene, f: &Frame, side: f64) {
     }
 }
 
+/// The forks of the aorta and of the vena cava in a body, in the frame of its abdomen.
+pub const AORTA: P = [9.0, 18.0, -84.0];
+pub const CAVA: P = [-15.0, 21.0, -96.0];
+
 /// The external iliac and femoral vessels, and the internal ones behind.
 fn vessels(scene: &mut Scene, f: &Frame, side: f64) {
     let free = mask(&[FAT, MUSCLE]);
+    if f.joined {
+        // From the forks in front of the spine; the right artery crosses the vein.
+        let common = |from: P, to: P, r: [f64; 2]| {
+            let from = add(from, [0.0, 0.0, BELOW - f.up]);
+            vec![rod(from, f.at(side, to), r)]
+        };
+        let vein = common(CAVA, [39.0, 7.0, 92.0], [7.5, 6.5]);
+        scene.paint(BLOOD, free, vein);
+        let artery = common(AORTA, [50.0, 2.0, 92.0], [6.5, 5.5]);
+        scene.paint(BLOOD, free, artery);
+    }
     let runs: [(P, P, f64); 3] = [
         ([26.0, 16.0, 150.0], [50.0, 2.0, 92.0], 5.5),
         ([50.0, 2.0, 92.0], [76.0, -66.0, 26.0], 5.0),
         ([76.0, -66.0, 26.0], [80.0, -52.0, -190.0], 4.5),
     ];
-    for (from, to, r) in runs {
+    for &(from, to, r) in &runs[usize::from(f.joined)..] {
         let artery = rod(f.at(side, from), f.at(side, to), [r, r]);
         scene.paint(BLOOD, free, vec![artery]);
         let beside = [-11.0, 5.0, 0.0];

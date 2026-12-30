@@ -21,7 +21,7 @@ from spectramr_io.vessel_volume import vessel_flow
 from spectramr_io.vessel_wall import Walls
 from spectramr_io.vessel_waves import groups_of, wave_of_groups
 from spectramr_io.wall_reservoir import held, part_ml
-from test_aorta_published import PUBLISHED, SMALL
+from test_aorta_published import PUBLISHED, SMALL, beat_of_people
 from test_vessel_waves import FLAT, SPEED, fork, ways
 from test_vessel_waves import body as belly
 
@@ -133,7 +133,7 @@ def test_a_painted_net_moves_as_its_ends_ask(device):
 
 
 SLOW = pytest.mark.xfail(
-    reason="28 % below: the calibre and the beat of the module do not give 81 +- 6 cm/s here",
+    reason="23 % below: 81 +- 6 cm/s here asks for more of the ascending flow than runs down in people (test_aorta_legs)",
     strict=True,
 )
 LEVELS = [
@@ -150,9 +150,7 @@ def peaks(sex, age):
     """The mean speed of the segments of ``test_aorta_published`` at their highest over the beat, in the whole aorta."""
     net = whole(sex, age)
     flow, mark = solve(net, SMALL, "cpu", profile="plug"), aa.landmarks_mm(net.parts["aorta"])
-    wide = np.interp(age, aa.AGES, aa.CALIBRES[sex]["ascending"][0])
-    peak = np.pi * (wide / 20) ** 2 * PUBLISHED[sex, age]["ascending"][0]
-    beat = aa.aortic_speeds(net, output_l_min=peak * float(np.mean(aa.WAVE)) * 60 / 1000)
+    beat = beat_of_people(net, sex, age)
     unit = flow.by_wave.mean(2)
     speed = [
         torch.tensordot(torch.as_tensor(w), unit, 1).norm(dim=0)

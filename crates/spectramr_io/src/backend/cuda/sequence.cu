@@ -120,15 +120,17 @@ extern "C" __global__ void sq_start(float2* amp, u32 occupied) {
     amp[2 * (size_t)occupied + i] = make_float2(1.0f, 0.0f);
 }
 
-// Adds the cycles of nodes[first..end) ([s, gx, gy, gz]) to `cycles`, zeroed first if `reset`.
-extern "C" __global__ void sq_cycles(double* cycles, const double* nodes, const float* pd,
-                                     u32 ncell, u32 first, u32 end, u32 reset,
+// Adds the cycles of nodes[first..end) ([s, gx, gy, gz]) to `cycles` of the cells `at`, zeroed first
+// if `reset`.
+extern "C" __global__ void sq_cycles(double* cycles, const double* nodes, const int* at,
+                                     u32 occupied, u32 first, u32 end, u32 reset,
                                      const double* table, const double* pose) {
-    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= ncell) return;
+    u32 o = blockIdx.x * blockDim.x + threadIdx.x;
+    if (o >= occupied) return;
+    u32 i = (u32)at[o];
     Place p = read_place(table);
     double sum = reset ? 0.0 : cycles[i];
-    if (pd[i] > 0.0f && p.axis < 3) {
+    if (p.axis < 3) {
         double r[3];
         place(p, i, pose, r);
         for (u32 n = first; n < end; ++n) {

@@ -113,6 +113,9 @@ echo.
 At 3 T the amounts are the same. Read were the T1 of PCr, Pi and ATP in calf muscle (6.4, 5.2, and 4.5, 2.6 and 3.5 s for ATP-gamma, -alpha and -beta, doi:10.1002/mrm.10426)
 and those of PCr and ATP-gamma in a heart (5.8 and 3.1 s, doi:10.1002/mrm.21867). Assumed are every other T1, those of the liver among them, and all widths: 3/7 of those at 7 T, and 35 Hz for ATP, whose couplings do not shrink with the field.
 
+A tissue in the voxel for which nothing is held, such as blood or cartilage, is refused by name until `concentrations` names it. `concentrations={"blood": {}}` says that it has no phosphorus to see, at any field, and an amount
+of 0 of any signal of the table says the same of that signal. An amount above 0 of a signal that the tissue does not hold takes shift, width and T1 of the brain, so it is served at 7 T alone.
+
 Not modelled: exchange between PCr and ATP, other fields than 7 T and, for a body, 3 T.
 
 ## T1rho (`t1rho`)

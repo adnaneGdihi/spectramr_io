@@ -15,6 +15,7 @@ pub(crate) fn protocol(n: usize, b_value: f64) -> SpinEchoProtocol {
         b_axis: Axis::X,
         max_grad_mt_m: 40.0,
         max_slew_t_m_s: 150.0,
+        pulse_ms: 3.0,
     }
 }
 

@@ -293,6 +293,7 @@ def test_a_phase_contrast_cine_of_a_patient_that_moves(device):
         flip_deg=40.0, dummies=60, venc_cm_s=60.0, venc_axis="z", venc_state="encoded", venc_reference="compensated",
     )  # fmt: skip
     scanner = replace(scanner, errors=ScannerErrors(motion=motion))
+    flow = replace(flow, placed_s=got.record["velocity_at_s"])
     for phase in range(flow.frames):
         one = scan_volume(
             seq, layers, scanner, flow=replace(flow, frame=phase), ideal_spoiling=True, **KW

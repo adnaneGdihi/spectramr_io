@@ -1,17 +1,17 @@
 """Blood that has left the field of view along the readout by the time it is read. SIMULATED.
 
 The receiver filter of a scanner passes only what lies in the field of view along the readout, so blood
-that moved past its edge between the excitation and the readout gives no signal; without this it would
-fold to the opposite edge. Along a phase encoding it folds, as in a scan. Only readouts of a constant
-gradient have such an edge here; ramp-sampled and spiral ones let everything pass. Blood that is outside
-at the excitation already folds as resting tissue does, and none enters from outside: a vessel is dark
-over ``v TE`` where it comes in along the readout.
+that moved past its edge by the readout, from its place at the excitation or at the time of
+:meth:`Edges.about`, gives no signal; without this it would fold to the opposite edge. Along a phase
+encoding it folds, as in a scan. Only readouts of a constant gradient have such an edge here; ramp-sampled
+and spiral ones let everything pass. Blood whose place is outside already folds as resting tissue does,
+and none enters from outside: a vessel is dark over ``v TE`` where it comes in along the readout.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -38,8 +38,12 @@ class Edges:
     low: np.ndarray
     high: np.ndarray
 
+    def about(self, placed_s: float) -> Edges:
+        """The edges for cells that are at their place ``placed_s`` after the excitation."""
+        return replace(self, t_s=self.t_s - placed_s) if placed_s else self
+
     def lost(self, j: int, where_m: Any, v_m_s: Any, times: Any = 1.0) -> Any:
-        """``(n,)`` bool: the cells at ``where_m`` ``(3, n)`` at the excitation that a ``v_m_s`` ``times`` as fast,
+        """``(n,)`` bool: the cells whose place is ``where_m`` ``(3, n)`` that a ``v_m_s`` ``times`` as fast,
         a number or ``(..., n)``, has carried out of the field of view by readout ``j``."""
         import torch
 

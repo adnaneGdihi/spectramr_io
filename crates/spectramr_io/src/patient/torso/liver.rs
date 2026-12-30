@@ -45,6 +45,7 @@ pub fn draw(scene: &mut Scene, b: &Build, breath: &Breath, size: &Size, change: 
         }
     };
     let [dome, left_dome] = domes(b, breath, 4.0);
+    let middle_up = super::above(at([0.0, 0.0, 14.0])[2]);
     let grown = size.organ * change.right_liver;
     let right = Con::In {
         c: at([-70.0, -8.0, 14.0]),
@@ -53,13 +54,28 @@ pub fn draw(scene: &mut Scene, b: &Build, breath: &Breath, size: &Size, change: 
     };
     let face = visceral([-70.0, 0.0, -24.0]);
     scene.paint(LIVER, free, vec![cavity, dome, right, face]);
+    if b.joined {
+        // Up to the dome of a thorax, which cuts it, on the widest section of the lobe.
+        let cap = solid(
+            at([-70.0, -8.0, 14.0]),
+            [77.0 * s * grown, 74.0 * s * grown, 126.0],
+        );
+        scene.paint(LIVER, free, vec![cavity, cap, middle_up]);
+    }
     let k = size.organ * change.left_liver;
     let lobe = Pose::new(at([14.0, -44.0, 52.0]), [0.95, 0.05, 0.28], 0.0);
     let left = lobe.solid([0.0; 3], [27.0 * k, 32.0 * k, 72.0 * k]);
     let under = visceral([0.0, -40.0, 20.0]);
-    scene.paint(LIVER, free, vec![cavity, left_dome, left, under]);
-    let middle = lobe.solid([0.0; 3], [27.0 * k, 32.0 * k, 72.0 * k]);
-    scene.paint(LIVER, free, vec![cavity, dome, middle, under]);
+    if b.joined {
+        // The diaphragm of a thorax lies higher.
+        scene.paint(LIVER, free, vec![cavity, left, under]);
+        let cap = lobe.solid([0.0; 3], [56.0, 32.0 * k, 72.0 * k]);
+        scene.paint(LIVER, free, vec![cavity, cap, under, middle_up]);
+    } else {
+        for roof in [left_dome, dome] {
+            scene.paint(LIVER, free, vec![cavity, left, under, roof]);
+        }
+    }
     let caudate = solid(at([-12.0, 6.0, 44.0]), [15.0 * k, 11.0 * k, 24.0 * k]);
     scene.paint(LIVER, free, vec![caudate]);
     // The fissure of the round ligament, from the front edge.

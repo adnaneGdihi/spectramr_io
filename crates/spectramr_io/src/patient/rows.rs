@@ -73,7 +73,7 @@ pub(super) const ANATOMIES: [Anatomy; 13] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, p, h))),
+        build: |d, s, r, z, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, z, p, h))),
     },
     Anatomy {
         name: "prostate",
@@ -133,7 +133,7 @@ pub(super) const ANATOMIES: [Anatomy; 13] = [
         name: "female_pelvis",
         fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
         slice_mm: 4.0,
-        z_limit: 120.0,
+        z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(Anat::Female(torso::female::build(d, s, r, p, h.0))),

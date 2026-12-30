@@ -18,6 +18,7 @@ from spectramr_io import (
     coil_ops,
     coil_reduce_ops,
     filter_entries,
+    flow_trace,
     hermitian,
     norm_entries,
     op_entries,
@@ -159,6 +160,8 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": balanced_history.follow_cpu,
         "cuda": balanced_history.follow_cuda,
     },
+    # Blood through the flow of a net of vessels (``spectramr_io.vessel_volume``): kernels/streamline.
+    flow_trace.FOLLOW: {"cpu": flow_trace.follow_cpu, "cuda": flow_trace.follow_cuda},
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
     # Magnetisation transfer and CEST (``spectramr_io.saturation_scan``): kernels/saturation.
     "saturation:prepare": {
