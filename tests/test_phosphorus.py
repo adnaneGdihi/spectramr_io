@@ -124,3 +124,26 @@ def test_refusals():
     ):
         with pytest.raises(ValueError, match=match):
             make()
+
+
+@pytest.mark.parametrize("field_t", [3.0, 7.0])
+@pytest.mark.parametrize("tissue", ["blood", "cartilage", "fat", "liver", "muscle"])
+def test_none_of_a_signal_needs_no_line_at_any_field(tissue, field_t):
+    seq, f0 = ph.PulseAcquire(), ph.PHOSPHORUS.gamma_mhz_t * field_t
+    held = {n: x.mm for n, x in (ph.BODY.get(tissue, ({},))[0]).items()}
+    for name in ph.LINES:
+        given = {tissue: {name: 0.0}}
+        lines = {p.name: p.mm for p in seq.pools(tissue, f0, given)}
+        assert lines == {n: 0.0 if n == name else mm for n, mm in held.items()}
+        assert set(seq.note(tissue, f0, given)) == set(held)
+    assert {p.name for p in seq.pools(tissue, f0, {tissue: {}})} == set(held)
+    with pytest.raises(ValueError, match="unknown metabolite 'NAA'"):
+        seq.pools(tissue, f0, {tissue: {"NAA": 0.0}})
+
+
+def test_some_of_a_signal_without_a_line_is_refused_at_three_tesla_alone():
+    seq, given = ph.PulseAcquire(), {"liver": {"PCr": 1.0}}
+    with pytest.raises(ValueError, match="unknown metabolite 'PCr' of 'liver' at 3 T"):
+        seq.pools("liver", ph.PHOSPHORUS.gamma_mhz_t * 3.0, given)
+    seven = seq.pools("liver", ph.PHOSPHORUS.gamma_mhz_t * 7.0, given)
+    assert {p.name: p.mm for p in seven}["PCr"] == 1.0
