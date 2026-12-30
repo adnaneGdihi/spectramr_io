@@ -113,8 +113,10 @@ const VEINS: [(&str, Course); 7] = [
     (
         "vena_cava_inferior",
         &[
-            [-22.0, 26.0, -160.0, 11.0],
-            [-28.0, 14.0, -70.0, 11.0],
+            // Beside the aorta, where the abdomen has it, then through the liver.
+            [-15.0, 44.0, -175.0, 10.0],
+            [-16.0, 43.0, -112.0, 10.0],
+            [-26.0, 18.0, -70.0, 11.0],
             [-31.0, 0.0, -10.0, 11.0],
         ],
     ),
@@ -254,7 +256,7 @@ pub(super) fn draw(
     };
     for (_, course) in VEINS {
         for rod in rods(&at(course), 0.0) {
-            scene.paint(BLOOD, soft, vec![rod]);
+            scene.paint(BLOOD, soft | mask(&[LIVER]), vec![rod]);
         }
     }
     for s in [-1.0, 1.0] {

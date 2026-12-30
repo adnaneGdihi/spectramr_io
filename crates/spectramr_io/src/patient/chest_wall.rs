@@ -12,6 +12,8 @@ const NARROWS: [f64; 4] = [-0.10, -0.14, -0.05, -0.08];
 /// Those of the muscles outside it, which go on into the shoulders.
 const BODY_AXES: [f64; 2] = [152.0, 108.0];
 const BODY_NARROWS: [f64; 4] = [-0.02, -0.06, -0.04, -0.12];
+/// The back beside the spine is straight, where the trunk narrows: middle and half-widths. Else the skin would cut the spine.
+const BACK: ([f64; 2], [f64; 2]) = ([0.0, 56.0], [80.0, 52.0]);
 /// Thickness and half-height of a rib, its cortex, the distance between two and the height of the first at the spine, mm.
 const RIB: [f64; 2] = [8.0, 6.0];
 const CORTEX_MM: f64 = 1.2;
@@ -68,7 +70,13 @@ impl Wall {
     pub fn draw(&self, scene: &mut Scene) {
         scene.paint(FAT, ANY, vec![self.loft(BODY_AXES, BODY_NARROWS, self.fat)]);
         let muscle = self.loft(BODY_AXES, BODY_NARROWS, 0.0);
+        let back = |d: f64| {
+            let ([x, y], [a, b]) = BACK;
+            column(x, y * self.size, a * self.size + d, b * self.size + d)
+        };
+        scene.paint(FAT, ANY, vec![back(self.fat)]);
         scene.paint(MUSCLE, mask(&[FAT]), vec![muscle]);
+        scene.paint(MUSCLE, mask(&[FAT]), vec![back(0.0)]);
         let soft = mask(&[MUSCLE]);
         for s in [-1.0, 1.0] {
             // Fat of the armpit, the layer between the muscles of the back, and the shoulder blade.
