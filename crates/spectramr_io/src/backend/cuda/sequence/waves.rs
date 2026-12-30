@@ -129,6 +129,15 @@ impl Lines {
         Self { all, window }
     }
 
+    /// How often the coils times a waveform are made. `kept`: those of one window serve the next.
+    pub fn bases(&self, kept: bool) -> usize {
+        let new = self.all.iter().enumerate().filter(|(i, l)| l.like == *i);
+        // A window repeats at most the last waveform of the one before.
+        let windows = self.all.chunks(self.window).enumerate();
+        let again = windows.filter(|(w, part)| part.iter().any(|l| l.like < w * self.window));
+        new.count() + if kept { 0 } else { again.count() }
+    }
+
     /// The runs of equal `key` of the lines `from..to` in the order of their slots.
     pub fn runs(
         &self,
@@ -145,13 +154,13 @@ impl Lines {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::pulseq::Period;
 
     /// Readouts of eight samples in a period each: `blip` cycles/m of y ahead of an x gradient of
     /// `step` cycles/m a sample, two coherences each.
-    fn play(reads: &[(f64, f64)]) -> (Program, Graph) {
+    pub fn play(reads: &[(f64, f64)]) -> (Program, Graph) {
         let (mut p, mut g) = (Program::default(), Graph::default());
         for (i, &(blip, step)) in reads.iter().enumerate() {
             p.periods.push(Period {
@@ -210,6 +219,14 @@ mod tests {
         assert_eq!(likes(&of(8, (false, false))), [0, 0, 0, 0, 4, 4, 0, 0]);
         // The distance from the echo tells the second coherences apart, and only those.
         assert_eq!(likes(&of(8, (false, true))), [0, 0, 0, 3, 4, 5, 0, 7]);
+        assert_eq!(
+            [true, false].map(|kept| of(8, (false, false)).bases(kept)),
+            [2, 2]
+        );
+        assert_eq!(
+            [true, false].map(|kept| of(3, (false, false)).bases(kept)),
+            [3, 4]
+        );
         // A new window keeps the last waveform only.
         assert_eq!(likes(&of(3, (false, false))), [0, 0, 0, 0, 4, 4, 6, 6]);
         let taken = Lines::of(

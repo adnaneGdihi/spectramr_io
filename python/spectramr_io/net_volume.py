@@ -57,12 +57,10 @@ def erase(layers: Any, cells: Any) -> tuple[Any, ...]:
         if not len(index):
             out.append(m)
             continue
-        reach = max(_cell(m)) + float(
-            (y[index].amax() - y[index].amin()) + (x[index].amax() - x[index].amin())
-        )
-        near = (y >= y[index].amin() - reach) & (y <= y[index].amax() + reach)
-        near &= (x >= x[index].amin() - reach) & (x <= x[index].amax() + reach)
-        other = (near & ~gone.flatten() & (m.labels.flatten() != code)).nonzero()[:, 0]
+        free = ~gone & (m.labels != code)
+        # The nearest one touches a cell that is not free: a step from it towards the cell comes to one.
+        beside = torch.nn.functional.max_pool2d((~free)[None, None].float(), 3, 1, 1)[0, 0] > 0
+        other = (free & beside).flatten().nonzero()[:, 0]
         at = lambda i: torch.stack([y[i], x[i]], 1)  # noqa: E731
         source = other[torch.cdist(at(index), at(other)).argmin(1)]
         new = {}
@@ -102,7 +100,9 @@ def paint_nets(
         if not len(cells):
             raise ValueError(f"paint_nets: {name!r} does not meet the layers")
         if bool(taken.view(-1)[cells].any()):
-            raise ValueError(f"paint_nets: {name!r} runs into another vessel")
+            others = {**record.get("vessel_nets", {}), **nets}
+            met = [n for n, o in others.items() if n != name and bool(torch.isin(net_cells(o, layers), cells).any())]
+            raise ValueError(f"paint_nets: {name!r} runs into {' and '.join(map(repr, met)) or 'another vessel'}")
         taken.view(-1)[cells] = mask.view(-1)[cells] = True
     more = {
         "vessel_nets": {**record.get("vessel_nets", {}), **nets},
@@ -182,8 +182,14 @@ def net_tube(
     give the waveform of the net, from which its branches take theirs (``VesselNet.waves``)."""
     import torch
 
-    from spectramr_io.vessel_waves import part_peaks, rows, wave_of_groups
+    from spectramr_io.pulse_wave import delayed, ways_mm
+    from spectramr_io.vessel_waves import one_wave, part_peaks, rows, wave_of_groups
+    from spectramr_io.wall_reservoir import held
 
+    if walls and (net.pulse or net.flaps or net.reservoir):
+        raise ValueError(
+            f"vessel_flow: {name!r} has a pulse wave, a flap or a reservoir, which walls that move as one do not know; leave out walls"
+        )
     grid = stack_grid(layers)
     flow = solve(net, grid, layers[0].pd.device, profile=profile, name=name, walls=walls)
     z = flow.cells.at[:, 2]
@@ -192,7 +198,7 @@ def net_tube(
         flow = replace(flow, stored=flow.stored - _at_entry(flow, slab))
     if (back := comes_back(flow, slab)) > _BACK:
         raise ValueError(
-            f"vessel_flow: {back:.0%} of the blood of {name!r} that enters the slab had left it before; "
+            f"vessel_flow: {back:.0%} of the blood of {name!r} in the slab had left it before; "
             "take a slab that holds the bend, or cut the net where it leaves"
         )
     index = grid.flat(flow.cells.at)
@@ -205,12 +211,22 @@ def net_tube(
     if vessel is not None:
         said["systolic_cm_s"] = part_speeds(net, carries, top_speed(vessel))
     waves, by_group, by_part = None, np.zeros((0, 0)), None
-    if net.waves and vessel is not None:
+    if (net.waves or net.swing) and vessel is not None:
         by_group, by_part = wave_of_groups(net, vessel, frames), flow.carried_by_wave()
         said["systolic_cm_s"] = part_peaks(net, by_part, vessel)
         # Of the whole net, so that a slice has the waveforms of the slab.
-        waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group)
+        waves, said["waves"] = rows(flow.unit, flow.by_wave.mean(2), by_group, reservoir=bool(net.reservoir))
+        if net.reservoir:
+            said["reservoir"] = held(net, vessel)
         waves = replace(waves, row=waves.row[here])
+    elif net.pulse is not None and vessel is not None:
+        by_group = wave_of_groups(net, vessel, frames)
+        waves = one_wave(len(here), by_group, flow.unit.device)
+    if net.pulse is not None and waves is not None:
+        waves = delayed(
+            waves, net, vessel, frames, flow.cells.part[here], flow.cells.along_mm[here]
+        )
+        said["pulse"] = {"speed_m_s": net.pulse.speed_m_s, "way_to_parts_mm": ways_mm(net)}
     for jet in net.jets:
         path = net.parts[jet.vessel]
         own, behind = behind_throat(net, jet, carries, flow.cells, here)
@@ -218,8 +234,11 @@ def net_tube(
         mean = axis * (1.0 if profile == "plug" else 0.5)
         about = f"{name}.{jet.vessel}", index[own], behind, 2 * path.radius_mm
         wave = None
-        if by_part is not None:
-            part = sum(p[jet.vessel] * w for p, w in zip(by_part, by_group, strict=True))
+        if by_part is not None and vessel is not None:
+            s = path.places_mm[-1] / 2 if jet.centre_mm is None else jet.centre_mm
+            late = 0.0 if net.pulse is None else net.pulse.share(ways_mm(net)[jet.vessel] + s)
+            groups = wave_of_groups(net, vessel, frames, late)
+            part = sum(p[jet.vessel] * w for p, w in zip(by_part, groups, strict=True))
             wave = part / carries[jet.vessel]
         wakes.append(Wake(*about, jet.narrowing, axis, mean, wave))
     cells = flow.cells

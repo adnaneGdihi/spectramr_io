@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_flow import ALPHA, CBF, PARTITION, T1_BLOOD, _per_tissue
 from spectramr_io.tissue_ops import stack, with_nuclei
 
@@ -35,6 +36,7 @@ TRANSIT = {
     "stroke": 2.5,
     "ms_lesion": 1.9,
     "ms_enhancing": 1.8,
+    **column("transit"),
 }
 TRANSIT_STATUS = dict.fromkeys(TRANSIT, "assumption")
 TRANSIT_STATUS |= {"cortical_grey": _ATT, "deep_grey": _ATT, "white_matter": f"derived: {_ATT}"}

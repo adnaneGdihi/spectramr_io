@@ -50,20 +50,38 @@ leaves out; `list_details()` lists them. The draws of everything else stay as th
 | `ligaments` | knee | both cruciate ligaments in a notch between the condyles, the patellar and the quadriceps tendon. The reference slice is then the notch; the condyle is some slices away |
 | `patellar_cartilage` | knee | cartilage on the back of the patella |
 | `pancreas` | abdomen | the pancreas, in the place of fat only; it [follows the breath](patient-twin.md#anatomies) |
+| `true_shape` | abdomen, prostate | every organ [as a volume](patient-twin.md#an-abdomen-and-a-pelvis-of-true-shape-true_shape) that begins, ends and joins the next, with ribs, pelvis, ducts and vessels |
+| `joined` | abdomen, thorax, prostate, female_pelvis | the anatomy, in the abdomen and the prostate with its `true_shape`, as a part of [one body](patient-twin.md#one-body-connected_body), which turns it on; drawn alone, a thorax then holds a mark of one tissue under its diaphragm |
 | `atria` | heart | both atria above the ventricles, with the roots of the aorta and the pulmonary trunk. They empty while the ventricles fill, between the mean volumes of 10.1186/s12968-020-00683-3 (left 68 and 24 ml) |
 | `valves` | heart | the four valves as thin discs in one plane, closed at every phase |
 | `coronary_arteries` | heart | left main, anterior descending, circumflex and right coronary artery in the grooves of the heart, with the lumens of 10.1161/01.cir.86.1.232 (3.7 to 1.9 mm along the anterior descending). Pixels of at most 1 mm |
-| `fetal_organs` | fetus | lungs, heart, liver, stomach, kidneys and bladder in the trunk. The lungs have 21 ml at 23 weeks and 94 ml at 40 (10.1097/00006250-199406000-00010); the shares of the others are assumptions |
+| `fetal_organs` | fetus | lungs, heart, liver, stomach, kidneys and bladder in the trunk. The lungs have 21 ml at 23 weeks and 94 ml at 40 (10.1097/00006250-199406000-00010); the shares of the others are assumptions. Drawn within 5 percent |
 
 The sinuses are gas for `patient_b0` and `volume_b0`: the field bends above the sphenoid and the ear canals as in a
 head. Every shape is a few ellipsoids of assumed size, the same on both sides. `record["air_ml"]` holds the volume of each cavity.
-There is no nasal septum, no eye and no jaw.
+There is no nasal septum, no eye (but with `true_shape`) and no jaw.
 
 In the heart, courses, shapes and the plane of the valves are assumptions. There are no pulmonary veins and no venae cavae, the leaflets do not open, and the coronary
-arteries move with the wall without a motion of their own. In a fetus there are no vessels, bowel or bones. The values of a valve, and all but the ADC of the fetal lung and kidney
+arteries move with the wall without a motion of their own. In the trunk of a fetus there are no vessels, bowel or ribs. The values of a valve, and all but the ADC of the fetal lung and kidney
 (10.1038/s41598-024-73902-x), are assumptions.
 
 `details`, `demographics` and `interaction` go together. The hippocampus takes the size of the head along z, and no loss with age.
+
+### True shapes (`true_shape`)
+
+`details=("true_shape",)` draws a brain, a lumbar spine or a neck whose parts lie where they do in a body, with the sizes that the
+plain one of the same seed has. It is another drawing, so its cells are not those of the plain anatomy. All diseases work on it.
+On a CPU a healthy one takes 1.1 (neck) to 1.3 (spine) times as long to draw as the plain one, and a brain with a mass that pushes it 2.4 times.
+
+| Anatomy | What it draws | Limits |
+|---|---|---|
+| brain | a cortex of one thickness on winding sulci up to 23 mm deep; the fissure between the hemispheres with the falx, the corpus callosum, the Sylvian fissure and the insula; thalamus, caudate, putamen, pallidum, hippocampus and amygdala with the internal capsule between them; lateral ventricles with their horns, third and fourth joined by the aqueduct; cerebellum with folia under the tentorium, midbrain, pons, medulla and cord; a skull with marrow, thin at the temples; face, eyes with lens and optic nerve. A volume reaches 100 mm | the sulci are drawn at random, none is a named one; the floor of the skull is two planes; both sides of the deep parts are mirror images; no vessels, cranial nerves or pituitary gland |
+| lumbar_spine | a lordosis with a tilted sacrum, bodies with a waist, hollow end plates and their veins, the long, yellow and interspinous ligaments, fat around the sac, a nerve in each foramen, vessels that divide at L4 | no scoliosis, no facet cartilage, ribs or muscles of their own |
+| neck | seven vertebrae with discs, arches and joints, vertebral arteries, nerves in the foramina, an open windpipe, cricoid and thyroid cartilage, vocal folds, the throat above them, a gland that tapers | the vertebrae are all alike and in one line; no hyoid, epiglottis, jaw or shoulders |
+
+At 3 T and seed 1 the brain holds 406 ml of cortex, 516 ml of white matter and 149 ml of cerebellum and stem (the plain one 234, 788 and 150). In 406 people of 75 years
+the cortex had about 400 ml and cerebellum with stem 141 ml (10.3389/fnagi.2014.00264, mean of men and women). The volume of the white matter has no source here. The thyroid
+of the neck has 7 ml; 8.2 ml is a published mean (10.1055/s-2004-825901).
 
 ## Diseases of shape
 
@@ -72,10 +90,12 @@ arteries move with the wall without a motion of their own. In a fetus there are 
 | `dementia` | brain | wide ventricles and sulci, thin cortex, small hippocampi (drawn with it) | all of them; at 0.8 the hippocampus has lost 24 percent |
 | `hypertrophic_cardiomyopathy` | heart | a thick wall, thickest at the septum, a small cavity that empties further: ejection 0.67 to 0.73, median 0.69 in 30 patients and 0.60 in 19 controls (children, doi:10.1017/S1047951119002397) | thickness |
 | `dilated_cardiomyopathy` | heart | a wide cavity with a thin wall that moves little | width and ejection |
+| `hydrocephalus` | brain | all ventricles wide, narrow sulci, the brain near the skull | all of them |
+| `spondylolisthesis` | lumbar_spine | L4 and all above it have slipped to the front over L5; the canal bends with them | the way, 5 to 16 mm |
 | `ligament_tear` | knee | the anterior cruciate ligament, `stage` `partial` or `complete` | the gap |
 | `meniscus_tear` | knee | a cleft of fluid, `stage` `horizontal` or `vertical` | its length |
 
-The first three change an organ as a whole: their `lesion` is empty, and the change is in `record`. Pixels for the two
+The first five change an organ as a whole: their `lesion` is empty, and the change is in `record`. Pixels for the two
 tears are at most 0.7 mm. All rates and sizes are assumptions, and so are the values of a ligament and a tear.
 The `stage` of a dementia is its pattern: `temporal` (the default), `frontal`, whose frontal horns are wider, or `posterior`, with wide atria; the
 last two spare the hippocampus (assumptions). Its years are in [`dementia_course`](patient-twin.md#the-years-of-a-dementia-dementia_course).

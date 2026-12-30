@@ -91,7 +91,7 @@ class DeuteriumPulse(PulseAcquire):
     def held(self, tissue: str, concentrations: Mapping | None) -> dict[str, Label]:
         """The label of ``tissue`` at :attr:`minutes`; an amount in ``concentrations`` is taken as it is."""
         held = tissue in TISSUES or tissue in _NONE
-        given = checked_amounts(tissue, concentrations, LINES, "deuterium", held=held)
+        given = checked_amounts(tissue, concentrations, LINES, "deuterium", held=held, own=TISSUES.get(tissue, {}))
         out = {}
         for name, m in TISSUES.get(tissue, {}).items():
             built = LINES[name][2]
@@ -110,7 +110,7 @@ class DeuteriumPulse(PulseAcquire):
             for name, m in held.items()
         ]  # fmt: skip
 
-    def note(self, tissue: str, concentrations: Mapping | None) -> dict:
+    def note(self, tissue: str, f0_mhz: float, concentrations: Mapping | None) -> dict:
         return {name: asdict(m) for name, m in self.held(tissue, concentrations).items()}
 
 

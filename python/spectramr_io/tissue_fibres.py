@@ -22,6 +22,7 @@ from typing import Any
 
 from spectramr_io.dispatch import exact_products
 from spectramr_io.fibre_layout import LAYOUTS, strongest
+from spectramr_io.late_lesions import column
 from spectramr_io.restricted_diffusion import cylinder_diffusivity, sphere_diffusivity
 from spectramr_io.tissue_maps import Slab, TissueMaps, decay_exponent, slab
 from spectramr_io.tissue_ops import with_nuclei
@@ -56,6 +57,7 @@ KURTOSIS = {
     "prostate_peripheral": 0.5,
     "prostate_transition": 0.7,
     "prostate_cancer": 1.0,
+    **column("kurtosis"),
 }
 #: Diffusivity of water inside an axon or a cell, mm^2/s, for the restriction. An assumption.
 INSIDE = 2.0e-3

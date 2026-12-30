@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -157,9 +157,36 @@ jobs:
           python ci/spectramr_dependents.py tests | sort > spectramr_dependent.txt
           echo "excluded: $(wc -l < spectramr_dependent.txt) files import spectramr, directly or through a helper"
           find tests -name 'test_*.py' | sort | comm -23 - spectramr_dependent.txt > files.txt
-          awk -v k="$SHARD" -v n="$SHARDS" 'NR % n == k' files.txt > shard.txt
+          python ci/shard.py "$SHARD" "$SHARDS" < files.txt > shard.txt
           echo "shard $SHARD of $SHARDS: $(wc -l < shard.txt) of $(wc -l < files.txt) files"
           xargs -a shard.txt python -m pytest -q --durations=15
+
+  # Pictures of every simulated patient, for the eye of the reviewer: a run's page has them as `patient-sheets`.
+  patient-sheets:
+    needs: python-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: parity-wheel
+          path: dist
+      - run: |
+          pip install "torch==2.14.*" --index-url https://download.pytorch.org/whl/cpu
+          pip install -r ci/requirements-test.txt dist/*.whl
+      - run: python ci/patient_sheets.py sheets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: patient-sheets
+          path: sheets/*.png
+          if-no-files-found: error
+          retention-days: 14
 
   # The required check. `always()` matters: a job skipped because a shard failed counts as passed.
   python:

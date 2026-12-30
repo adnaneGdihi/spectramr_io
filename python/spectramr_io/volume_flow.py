@@ -131,7 +131,10 @@ class VolumeFlow:
     With a ``heartbeat`` the history follows the beat; ``frame`` then is one phase of a gated scan,
     and with ``frame=None`` each readout takes the frame its excitation falls in, at the seconds ``clock_s`` of
     each excitation of the sequence, or without them at the times of the file. Without a
-    ``heartbeat`` the flow is steady at ``frame``, or with ``frame=None`` at the mean over the beat."""
+    ``heartbeat`` the flow is steady at ``frame``, or with ``frame=None`` at the mean over the beat.
+
+    ``placed_s`` is how long after each excitation the blood of a cell is at its place with its velocity; before and after
+    it moves on a straight line."""
 
     shape: tuple[int, int, int]
     cells: Any
@@ -150,6 +153,7 @@ class VolumeFlow:
     wall: Any = None
     clock_s: Any = None
     group: Any = None
+    placed_s: float = 0.0
     # The last enhancement of each frame: the encodings of a phase-contrast scan ask for the same one.
     _last: dict = field(default_factory=dict, init=False, repr=False)
     # A ``wall_history.Drift``: what moving walls do to the way of the blood.
@@ -317,6 +321,12 @@ class VolumeFlow:
             return self.wall.speed_cm_s(self.vessel, self.waves_cm_s, frame)
         return torch.tensor(self.axis_cm_s(frame), device=self.unit.device)[self.vessel]
 
+    def placed(self, placed_s: float) -> VolumeFlow:
+        """This flow with its blood at its place ``placed_s`` after each excitation, and the histories kept so far."""
+        out = replace(self, placed_s=placed_s)
+        out._last.update({k: v for k, v in self._last.items() if k != "taken"})
+        return out
+
     def taken(self) -> VolumeFlow:
         """The flow of the blood that moving walls let into the cells around the vessels, at this ``frame``."""
         if self.clock_s is not None:
@@ -327,6 +337,7 @@ class VolumeFlow:
             self._last["taken"] = replace(
                 self.wall.taken, waves_cm_s=self.waves_cm_s, heartbeat=self.heartbeat,
                 frame=self.frame, velocity_phase=self.velocity_phase, inflow=self.inflow,
+                placed_s=self.placed_s,
             )  # fmt: skip
         return self._last["taken"]
 

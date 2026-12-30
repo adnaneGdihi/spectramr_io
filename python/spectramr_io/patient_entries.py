@@ -12,6 +12,11 @@ from spectramr_io.growth_step import Step, advance_torch
 
 __all__ = ["grow_cpu", "grow_cuda", "render_cpu", "render_cuda"]
 
+#: Numbers of a row of a scene, ``shape::ROW``.
+_ROW = 60
+#: ``render::Grid::slope`` of a scene that names none.
+_LEVEL = (0.0, 0.0)
+
 
 def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
     """Writes ``maps`` ``(P, 6, h, w)`` and ``labels`` ``(P, h, w)`` of the ``P`` scenes ``built``,
@@ -19,12 +24,12 @@ def render_cpu(maps: Any, labels: Any, *, built: Sequence[dict]) -> None:
     for one, m, marks in zip(built, maps, labels, strict=True):
         _native.patient_render_cpu(
             one["rows"], one["warp"].tolist(), one["table"], one["cells"], one["step"],
-            one["origin"], one["z"], m.reshape(-1).numpy(), marks.reshape(-1).numpy(),
+            one["origin"], one["z"], m.reshape(-1).numpy(), marks.reshape(-1).numpy(), one.get("slope", _LEVEL),
         )  # fmt: skip
 
 
 def render_cuda(maps: Any, labels: Any, *, built: Sequence[dict], frame: tuple[int, int]) -> None:
-    """``render_cpu`` with one launch for each run of scenes of as many rows on one grid and one material table."""
+    """``render_cpu`` with one launch for each run of scenes of one material table. Scenes that share their rows upload them once."""
     import numpy as np
     import torch
 
@@ -32,18 +37,32 @@ def render_cuda(maps: Any, labels: Any, *, built: Sequence[dict], frame: tuple[i
 
     gpu.init()
     at = 0
-    alike = ("cells", "step", "origin")
-    for _, run in groupby(
-        built, key=lambda b: (len(b["rows"]), *(b[k] for k in alike), b["table"].tobytes())
-    ):
+    for _, run in groupby(built, key=lambda b: b["table"].tobytes()):
         some = list(run)
-        grid = [some[0][k] for k in alike]
-        table = torch.from_numpy(some[0]["table"]).to(maps.device)
-        rows = np.concatenate([b["rows"] for b in some])
-        heads = np.concatenate([[*b["warp"], b["z"]] for b in some])
-        rows, heads = (torch.from_numpy(a).to(maps.device) for a in (rows, heads))
+        kept = {id(b["rows"]): b["rows"] for b in some}
+        ends = np.cumsum([0, *(len(r) // _ROW for r in kept.values())])
+        first = dict(zip(kept, ends[:-1].tolist(), strict=True))
+        heads = np.array(
+            [
+                [
+                    *b["warp"],
+                    b["z"],
+                    *b["step"],
+                    *b["origin"],
+                    first[id(b["rows"])],
+                    len(b["rows"]) // _ROW,
+                    *b.get("slope", _LEVEL),
+                ]
+                for b in some
+            ]
+        )
+        rows, heads, table = (
+            torch.from_numpy(a).to(maps.device)
+            for a in (np.concatenate(list(kept.values())), heads, some[0]["table"])
+        )
         to = slice(at, at + len(some))
-        _native.gpu_patient_render(*frame, rows, heads, table, *grid, maps[to], labels[to])
+        cells = some[0]["cells"]
+        _native.gpu_patient_render(*frame, rows, heads, table, cells, maps[to], labels[to])
         at += len(some)
 
 

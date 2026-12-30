@@ -3,6 +3,7 @@
 //! patient keeps its values. Sizes and places are assumptions.
 
 use super::draw::{Rec, floats, put};
+use super::extra_axial::record_push;
 use super::organs::N_ORGAN_STATE;
 use super::shape::{Con, Prim, Warp, mask};
 use super::states::{N_FIRST_STATE, State};
@@ -52,6 +53,10 @@ pub const STAGES: [&str; 5] = [
     "late_subacute",
     "chronic",
 ];
+/// The lesion state of the blood of a stage.
+pub(super) fn bleeding(stage: usize) -> u8 {
+    STATE + stage as u8
+}
 /// Volume of the oedema over that of the blood by stage, on the curve of `haemorrhage.OEDEMA` at 0.25, 2, 5, 10 and
 /// 60 days.
 const SWOLLEN: [f64; 5] = [0.3, 1.3, 1.6, 2.1, 0.0];
@@ -76,11 +81,7 @@ pub fn haemorrhage(ctx: &mut Ctx) -> Result<()> {
         );
     }
     let severity = ctx.severity(0.1, 0.9);
-    let drawn = ctx.draws.below(STAGES.len());
-    let stage = match &ctx.spec.stage {
-        Some(name) => STAGES.iter().position(|s| s == name).unwrap_or(drawn),
-        None => drawn,
-    };
+    let stage = ctx.stage(&STAGES);
     let side = ctx.draws.side();
     let phase = ctx.draws.range(0.0, TAU);
     let skull = brain.inner_skull;
@@ -153,7 +154,7 @@ pub fn haemorrhage(ctx: &mut Ctx) -> Result<()> {
     put(ctx.record, "radius_mm", Rec::F(radius));
     put(ctx.record, "oedema_radius_mm", Rec::F(outer));
     put(ctx.record, "centre_mm", floats(&centre));
-    put(ctx.record, "displacement_mm", Rec::F(warp.amp));
+    record_push(ctx.record, warp);
     Ok(())
 }
 

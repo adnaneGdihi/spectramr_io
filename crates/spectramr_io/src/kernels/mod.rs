@@ -23,6 +23,7 @@ pub mod select;
 pub mod sequence;
 pub mod shift;
 pub mod simd;
+pub mod streamline;
 pub mod svd;
 mod svd_netlib;
 pub mod synth;

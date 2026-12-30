@@ -2,7 +2,6 @@
 //! `__cuda_array_interface__`, sizes checked against the grid. `gpu_init` must run first.
 
 use super::super::backend::cuda::patient::{self as cuda, Buffers, growth};
-use super::super::patient::render::Grid;
 use super::super::patient::{shape::ROW, tissue, values};
 use super::cuda_arg::{buf, typestr_of};
 use super::plane::err;
@@ -19,23 +18,16 @@ fn gpu_patient_render(
     heads: &Bound<'_, PyAny>,
     table: &Bound<'_, PyAny>,
     cells: (usize, usize),
-    step: (f64, f64),
-    origin: (f64, f64),
     maps: &Bound<'_, PyAny>,
     labels: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    let grid = Grid {
-        cells,
-        step,
-        origin,
-        z: 0.0,
-    };
+    let grid = cells.0 * cells.1;
     let [f64s, f32s, u8s] = ["float64", "float32", "uint8"].map(typestr_of);
     let f32s = f32s?;
     let f64s = f64s?;
     let rows = buf(rows, "rows", device, Some(&f64s))?;
     let heads = buf(heads, "heads", device, Some(&f64s))?;
-    let scenes = heads.bytes / (8 * 7);
+    let scenes = heads.bytes / (8 * cuda::SCENE);
     let table = buf(table, "table", device, Some(&f32s))?;
     let maps = buf(maps, "maps", device, Some(&f32s))?;
     let labels = buf(labels, "labels", device, Some(&u8s?))?;
@@ -45,9 +37,9 @@ fn gpu_patient_render(
             table.bytes,
             4 * tissue::N_STATE * tissue::N_TISSUE * values::COLS,
         ),
-        ("heads", heads.bytes, 8 * 7 * scenes.max(1)),
-        ("maps", maps.bytes, 4 * 6 * grid.len() * scenes),
-        ("labels", labels.bytes, grid.len() * scenes),
+        ("heads", heads.bytes, 8 * cuda::SCENE * scenes.max(1)),
+        ("maps", maps.bytes, 4 * 6 * grid * scenes),
+        ("labels", labels.bytes, grid * scenes),
     ];
     for (name, got, need) in want {
         if got != need {
@@ -56,12 +48,10 @@ fn gpu_patient_render(
             )));
         }
     }
-    if !rows.bytes.is_multiple_of(8 * ROW * scenes) {
-        return Err(PyValueError::new_err(
-            "rows: not a whole number of rows for every scene",
-        ));
+    if !rows.bytes.is_multiple_of(8 * ROW) {
+        return Err(PyValueError::new_err("rows: not a whole number of rows"));
     }
-    let nrow = rows.bytes / (8 * ROW * scenes);
+    let nrow = rows.bytes / (8 * ROW);
     let b = Buffers {
         rows: rows.ptr,
         heads: heads.ptr,
@@ -69,7 +59,7 @@ fn gpu_patient_render(
         maps: maps.ptr,
         labels: labels.ptr,
     };
-    py.detach(|| cuda::render((device, stream), (scenes, nrow), &grid, &b))
+    py.detach(|| cuda::render((device, stream), (scenes, nrow), cells, &b))
         .map_err(err)
 }
 

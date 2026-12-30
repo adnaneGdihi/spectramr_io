@@ -117,8 +117,12 @@ def test_a_slab_has_the_noise_of_one_scan_and_one_layer_is_the_plain_scan():
     )
     with pytest.raises(ValueError, match="differ in slice_mm"):
         slab([layer, replace(layer, slice_mm=2.0)])
-    with pytest.raises(ValueError, match="play: a Slab"):
-        play(seq, slab([layer]), UNIT, matrix=(8, 8), noise_seed=None)
+    kw = {"matrix": (8, 8), "noise_seed": 5}
+    once, thrice = play(seq, layer, UNIT, **kw), play(seq, slab([layer] * 3), UNIT, **kw)
+    np.testing.assert_allclose(thrice.signal, once.signal, atol=2e-6)
+    assert (thrice.states, thrice.dropped) == (once.states, once.dropped)
+    coarse = play(seq, slab([layer] * 3), replace(UNIT, digitiser=Digitiser(bits=6)), **kw)
+    assert coarse.digitised is not None and len(np.unique(np.asarray(coarse.signal.real))) <= 64
 
 
 def test_coils_drawn_once_stay_in_place_at_another_matrix():

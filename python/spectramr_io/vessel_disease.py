@@ -27,7 +27,7 @@ from spectramr_io.net_volume import paint_nets, stack_grid
 from spectramr_io.tissue_ops import fill
 from spectramr_io.vessel_anatomy import SPREAD
 from spectramr_io.vessel_flow import Jet
-from spectramr_io.vessel_net import VesselNet, lumen
+from spectramr_io.vessel_net import VesselNet, lumen, make_lumen
 from spectramr_io.vessel_path import Path
 
 __all__ = ["PLAQUE_VALUES", "SITES", "Plaque", "paint_diseased_net", "with_aneurysm"]
@@ -170,7 +170,7 @@ def _plaque_cells(net: VesselNet, jet: Jet, plaque: Plaque, layers: Any) -> dict
     path = net.parts[jet.vessel]
     grown = path.radius_mm * plaque.outward
     wide = {**net.parts, jet.vessel: replace(path, radius_mm=path.radius_mm + grown)}
-    cells = lumen(replace(net, parts=wide, jets=()), grid, layers[0].pd.device)
+    cells = make_lumen(replace(net, parts=wide, jets=()), grid, layers[0].pd.device)
     index = grid.flat(cells.at)
     s = path.dense(0.1)[0][-1]
     centre = s / 2 if jet.centre_mm is None else jet.centre_mm

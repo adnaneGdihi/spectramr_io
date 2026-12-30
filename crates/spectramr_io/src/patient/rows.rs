@@ -1,5 +1,6 @@
 //! The anatomies and pathologies the twin can draw, one row each.
 
+use super::late_rows::MORE;
 use super::*;
 
 pub enum Anat {
@@ -10,9 +11,12 @@ pub enum Anat {
     Prostate(prostate::Prostate),
     Breast(breast::Breast),
     Lumbar(lumbar::Lumbar),
-    Neck,
+    Neck(neck::Neck),
     Shoulder(shoulder::Shoulder),
     Fetus,
+    Female(torso::female::Female),
+    Thorax(thorax::Thorax),
+    Hip(hip::Hip),
 }
 
 /// Draws an anatomy at a slice height and a phase; the last is the patient and what its diseases change.
@@ -31,7 +35,7 @@ pub(super) struct Anatomy {
     pub build: Build,
 }
 
-pub(super) const ANATOMIES: [Anatomy; 10] = [
+pub(super) const ANATOMIES: [Anatomy; 13] = [
     Anatomy {
         name: "brain",
         fields: relaxation::FIELDS,
@@ -69,7 +73,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, p, h.0))),
+        build: |d, s, r, z, p, h| Ok(Anat::Abdomen(abdomen::build(d, s, r, z, p, h))),
     },
     Anatomy {
         name: "prostate",
@@ -78,7 +82,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (true, false),
-        build: |d, s, r, _, p, h| Ok(Anat::Prostate(prostate::build(d, s, r, p, h.0)?)),
+        build: |d, s, r, _, p, h| Ok(Anat::Prostate(prostate::build(d, s, r, p, h)?)),
     },
     Anatomy {
         name: "breast",
@@ -96,7 +100,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 160.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(Anat::Lumbar(lumbar::build(d, s, r))),
+        build: |d, s, r, _, _, h| Ok(Anat::Lumbar(lumbar::build(d, s, r, h))),
     },
     Anatomy {
         name: "neck",
@@ -105,7 +109,7 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         z_limit: 60.0,
         adc_known: true,
         moves: (false, false),
-        build: |d, s, r, _, _, _| Ok(neck::build(d, s, r)),
+        build: |d, s, r, _, _, h| Ok(neck::build(d, s, r, h.0)),
     },
     Anatomy {
         name: "shoulder",
@@ -120,13 +124,25 @@ pub(super) const ANATOMIES: [Anatomy; 10] = [
         name: "fetus",
         fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
         slice_mm: 4.0,
-        z_limit: 160.0,
+        z_limit: 260.0,
         adc_known: true,
         moves: (true, false),
         build: |d, s, r, _, p, h| Ok(fetus::build(d, s, r, p, h.0)),
     },
+    Anatomy {
+        name: "female_pelvis",
+        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
+        slice_mm: 4.0,
+        z_limit: 160.0,
+        adc_known: true,
+        moves: (true, false),
+        build: |d, s, r, _, p, h| Ok(Anat::Female(torso::female::build(d, s, r, p, h.0))),
+    },
+    thorax::ANATOMY,
+    super::late_rows::HIP,
 ];
 
+#[derive(Clone, Copy)]
 pub(super) struct Pathology {
     pub name: &'static str,
     pub anatomy: &'static str,
@@ -138,7 +154,7 @@ pub(super) struct Pathology {
     pub apply: fn(&mut Ctx) -> Result<()>,
 }
 
-pub(super) const PATHOLOGIES: [Pathology; 20] = [
+pub(super) const PATHOLOGIES: [Pathology; 41] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -265,7 +281,7 @@ pub(super) const PATHOLOGIES: [Pathology; 20] = [
         stages: &[],
         max_pixel_mm: 2.5,
         whole_organ: false,
-        apply: lumbar::degeneration,
+        apply: spine_disease::degeneration,
     },
     Pathology {
         name: "disc_herniation",
@@ -273,7 +289,7 @@ pub(super) const PATHOLOGIES: [Pathology; 20] = [
         stages: &[],
         max_pixel_mm: 1.5,
         whole_organ: false,
-        apply: lumbar::herniation,
+        apply: spine_disease::herniation,
     },
     Pathology {
         name: "cuff_tear",
@@ -299,16 +315,137 @@ pub(super) const PATHOLOGIES: [Pathology; 20] = [
         whole_organ: false,
         apply: vascular::haemorrhage,
     },
+    Pathology {
+        name: "renal_cyst",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::cyst,
+    },
+    Pathology {
+        name: "renal_cancer",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::renal_cancer,
+    },
+    Pathology {
+        name: "hydronephrosis",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::hydronephrosis,
+    },
+    Pathology {
+        name: "polycystic_kidneys",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::polycystic,
+    },
+    Pathology {
+        name: "cirrhosis",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::cirrhosis,
+    },
+    Pathology {
+        name: "gallstones",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::gallstones,
+    },
+    Pathology {
+        name: "pancreatic_cancer",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::pancreatic_cancer,
+    },
+    Pathology {
+        name: "liver_metastases",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::metastases,
+    },
+    Pathology {
+        name: "haemangioma",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::haemangioma,
+    },
+    Pathology {
+        name: "splenomegaly",
+        anatomy: "abdomen",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: true,
+        apply: torso::splenomegaly,
+    },
+    Pathology {
+        name: "benign_hyperplasia",
+        anatomy: "prostate",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: true,
+        apply: torso::hyperplasia,
+    },
+    Pathology {
+        name: "fibroid",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::fibroid,
+    },
+    Pathology {
+        name: "ovarian_cyst",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        whole_organ: false,
+        apply: torso::ovarian_cyst,
+    },
+    Pathology {
+        name: "endometrial_cancer",
+        anatomy: "female_pelvis",
+        stages: &[],
+        max_pixel_mm: 3.2,
+        whole_organ: false,
+        apply: torso::endometrial_cancer,
+    },
+    chest_disease::ROWS[0],
+    chest_disease::ROWS[1],
+    chest_disease::ROWS[2],
+    chest_disease::ROWS[3],
+    chest_disease::ROWS[4],
+    chest_disease::ROWS[5],
+    chest_disease::ROWS[6],
 ];
+
+/// Every pathology, those of [`super::late_rows`] last.
+pub(super) fn pathologies() -> impl Iterator<Item = &'static Pathology> {
+    PATHOLOGIES.iter().chain(&MORE)
+}
 
 /// Every valid `(anatomy, pathology, stage)`.
 pub fn list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let mut out = Vec::new();
     for a in &ANATOMIES {
-        for p in PATHOLOGIES
-            .iter()
-            .filter(|p| p.anatomy.is_empty() || p.anatomy == a.name)
-        {
+        for p in pathologies().filter(|p| p.anatomy.is_empty() || p.anatomy == a.name) {
             if p.stages.is_empty() {
                 out.push((a.name, p.name, None));
             }

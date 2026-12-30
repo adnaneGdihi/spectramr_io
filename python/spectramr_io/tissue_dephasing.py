@@ -15,6 +15,7 @@ from typing import Any
 
 from spectramr_io.blood_products import MAGNETIC, R2_PER_PPM, r2_prime_per_s
 from spectramr_io.functional_values import FIELDS_T, Value, value
+from spectramr_io.late_lesions import column
 from spectramr_io.tissue_maps import Slab, TissueMaps
 
 __all__ = [
@@ -95,12 +96,23 @@ LESIONS = {
     "infarct_oedema": Lesion("myocardium"),
     "liver_lesion": Lesion("liver"),
     "fatty_liver": Lesion("liver"),
+    **dict.fromkeys(("cirrhotic_liver", "liver_metastasis", "haemangioma"), Lesion("liver")),
+    "renal_cancer": Lesion("renal_cortex"),
+    "prostate_hyperplasia": Lesion("prostate_transition"),
     "cartilage_damage": Lesion("cartilage"),
     "breast_cancer": Lesion("fibroglandular"),
     "disc_degenerated": Lesion("nucleus_pulposus"),
     "disc_herniation": Lesion("nucleus_pulposus"),
     "cuff_tear": Lesion("fluid"),
     "white_matter_disease": Lesion("white_matter"),
+    # Air spaces that are full or gone dephase less than those of the lung around.
+    "lung_nodule": Lesion("muscle"),
+    "lung_consolidation": Lesion("muscle"),
+    "lung_emphysema": Lesion("lung", 1.3),
+    "lung_fibrosis": Lesion("lung", 0.7),
+    "pleural_effusion": Lesion("fluid"),
+    "pericardial_effusion": Lesion("fluid"),
+    **{name: Lesion(host) for name, host in column("grew_in").items()},
 }
 
 

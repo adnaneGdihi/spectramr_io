@@ -111,8 +111,8 @@ def _fast_spin_echo(
     from the inversion to the excitation. ``refocus_deg`` is one angle or one per echo. With
     ``partitions`` it is a 3-D acquisition as ``gradient_echo``'s: ``slice_mm`` is the slab, kz is
     encoded before and rewound after every readout, crushers turn across a partition, and
-    ``selective=False`` drops the slab-select gradient of every pulse; ``view_order`` is ``radial``
-    (``_views``) or ``linear`` (``_linear_views``)."""
+    ``selective=False`` drops the slab-select gradient of every pulse. ``view_order`` is ``radial``
+    (``_views``) or ``linear`` (``_linear_views``), in a slice as in a slab."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     esp, ny = raster("echo_spacing_ms", echo_spacing_ms), w.g.matrix[0]
     nz = partition_count(partitions)
@@ -128,8 +128,6 @@ def _fast_spin_echo(
     if not isinstance(selective, bool) or (partitions is None and not selective):
         raise ValueError(f"selective must be a bool, False only with partitions, got {selective!r}")
     choice("view_order", view_order, _VIEW_ORDERS)
-    if partitions is None and view_order != "radial":
-        raise ValueError(f"view_order {view_order!r} needs partitions; a slice is read radially")
     half, crush = (w.half if selective else 0.0), w.crush
     half_refocus = w.half_refocus if selective else 0.0
     if partitions is not None:
@@ -145,10 +143,7 @@ def _fast_spin_echo(
         start = w.time
         if ti_ms is not None:
             w.pulse(180.0, 0.0, "i", select=selective)
-            if partitions is None:
-                w.move(2000, "ti_ms", z=2 * w.spoil)
-            else:
-                w.spoiler(2 * nz)
+            w.spoiler(2 * nz, 2000 if partitions is None else 3000)
             until(w, start, raster("ti_ms", ti_ms), "ti_ms")
         w.pulse(90.0, 0.0, "e", select=selective)
         w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", x=w.read_pre, z=crush - half)

@@ -9,10 +9,11 @@ CUDA kernel.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from spectramr_io.blood_products import HAEMOSIDERIN, STAGES
+from spectramr_io.late_lesions import PUSHING, REPLACING
 
 __all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "multiplied", "named_rank"]
 
@@ -20,17 +21,17 @@ __all__ = ["INTERACTIONS", "SOLID", "check_interaction", "combined", "multiplied
 #: the lesion.
 _COLS, _T2, _SCALED, _PPM, _LABEL, _LESION = 7, 1, slice(0, 4), 4, 5, 6
 #: A row of a scene (``patient/shape.rs``): its width and the columns of the tissue and the lesion state it paints
-#: and of the bits of the tissues it paints over.
-_ROW, _TISSUE, _STATE, _OVER = 59, 0, 1, 2
+#: and of the two words of 32 bits that hold the tissues it paints over.
+_ROW, _TISSUE, _STATE, _OVER = 60, 0, 1, (2, 3)
 #: Added to a lesion state that is written as a label.
 _MARK = 100
 #: The labels of a lesion that replaces the tissue and any other lesion.
 _BLOOD = (*(name for _, name in STAGES), HAEMOSIDERIN)
-SOLID = ("tumour_rim", "tumour_core", *_BLOOD)
+SOLID = ("tumour_rim", "tumour_core", *_BLOOD, *REPLACING)
 #: Diseases that push tissue aside; a patient has one of them.
-_PUSHING = ("tumour", "haemorrhage")
+_PUSHING = ("tumour", "haemorrhage", *PUSHING)
 #: Which lesion names a cell that has several: the later one.
-_NAMED = ("white_matter_disease", "oedema", "ms_lesion", "ms_enhancing", "stroke", *SOLID)
+_NAMED = ("white_matter_disease", "hippocampal_sclerosis", "oedema", "ms_lesion", "ms_enhancing", "stroke", *SOLID)
 
 
 def named_rank(label: str) -> int:
@@ -56,7 +57,8 @@ def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
     tissues = int((table[:, _LESION] == 0).sum())
     codes = np.arange(len(table)) // tissues + _MARK
     table[:, _LABEL] = np.where(codes == _MARK, np.arange(len(table)), codes)
-    healthy = rows[rows[:, _STATE] < 0]
+    # State 0 is a healthy tissue that no mass effect moves.
+    healthy = rows[rows[:, _STATE] <= 0]
     moving = [state for states in groups[1:] for state in states]
     # Tissues that this scene does not paint stand for the lesions that move.
     spare = np.setdiff1d(np.arange(1, tissues), healthy[:, _TISSUE].astype(int))[: len(moving)]
@@ -67,7 +69,8 @@ def _scenes(one: dict, groups: list[list[int]]) -> list[dict]:
         if k and len(own):
             free = {state: int(spare[moving.index(state)]) for state in states}
             # A later lesion of a disease still paints over an earlier one.
-            own[:, _OVER] += sum(1 << t for t in free.values())
+            for word, column in enumerate(_OVER):
+                own[:, column] += sum(1 << t % 32 for t in free.values() if t // 32 == word)
             own[:, _TISSUE] = [free[int(s)] for s in own[:, _STATE]]
             own[:, _STATE] = -1.0
         out.append(np.concatenate([healthy, own]))
@@ -124,38 +127,54 @@ def herniated(
 
     maps, labels = sample(built)
     of = {d["pathology"]: d for d in built[0]["record"]["diseases"]}
+    # A slice beside the discs has no row of theirs.
+    painted = {int(s) for one in built for s in one["rows"].reshape(-1, _ROW)[:, _STATE] if s > 0}
     if of["disc_herniation"]["disc"] in of["disc_degeneration"]["discs"]:
-        rows = built[0]["rows"].reshape(-1, _ROW)
         table = built[0]["table"].reshape(-1, _COLS)
         tissues = int((table[:, _LESION] == 0).sum())
         nucleus = names.index("nucleus_pulposus")
         host = next(t for t in range(tissues) if int(table[t, _LABEL]) == nucleus)
         lost = names.index("disc_degenerated")
-        state = next(int(s) for s in rows[:, _STATE] if s > 0 and int(table[int(s) * tissues, _LABEL]) == lost)
-        ratio = float(table[state * tissues + host, _T2] / table[host, _T2])
-        out = labels == names.index("disc_herniation")
-        maps[:, _T2] = torch.where(out, maps[:, _T2] * ratio, maps[:, _T2])
+        for state in (s for s in painted if int(table[s * tissues, _LABEL]) == lost):
+            ratio = float(table[state * tissues + host, _T2] / table[host, _T2])
+            out = labels == names.index("disc_herniation")
+            maps[:, _T2] = torch.where(out, maps[:, _T2] * ratio, maps[:, _T2])
     return maps, labels
 
 
-#: rule and anatomy to ``(function, what the record says of it)``.
-INTERACTIONS: dict[str, dict[str, tuple[Callable, str]]] = {
+def _two_lesions(diseases: Mapping[str, tuple[str, ...]]) -> str:
+    """What :func:`combined` needs and these diseases lack; "" if nothing. Two that share the label of a lesion are refused with the patient."""
+    return "" if sum(map(bool, diseases.values())) > 1 else "two diseases with lesions"
+
+
+def _one_disc(diseases: Mapping[str, tuple[str, ...]]) -> str:
+    """As :func:`_two_lesions`, of :func:`herniated`."""
+    both = {"disc_degeneration", "disc_herniation"}
+    return "" if both <= set(diseases) else " and ".join(sorted(both))
+
+
+#: rule and anatomy to ``(function, what the record says of it, what it needs that these diseases lack)``.
+INTERACTIONS: dict[str, dict[str, tuple[Callable, str, Callable[[Mapping[str, tuple[str, ...]]], str]]]] = {
     "combined": {
         "brain": (
             combined,
             "the tumour displaces the other lesions, its core and rim replace them, and elsewhere the changes of "
             "several lesions multiply, up to the values of CSF (assumption)",
+            _two_lesions,
         ),
         "lumbar_spine": (
             herniated,
-            "the herniation of a degenerated disc has lost as much T2 as its nucleus (assumption)",
+            "the herniation of a degenerated disc has lost as much T2 as its nucleus; of other lesions that overlap, "
+            "the disease listed later wins (assumption)",
+            _one_disc,
         ),
     }
 }
 
 
-def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable, str]:
-    """The row of ``rule``; refuses by name what it does not serve."""
+def check_interaction(rule: str, anatomy: str, diseases: Mapping[str, tuple[str, ...]]) -> tuple[Callable, str]:
+    """The function of ``rule`` and what the record says of it. ``diseases`` of one patient have the labels of their lesions;
+    refuses by name what the rule does not serve."""
     if rule not in INTERACTIONS:
         raise ValueError(
             f"patient_twin: unknown interaction '{rule}'; known {sorted(INTERACTIONS)}, or None"
@@ -165,6 +184,12 @@ def check_interaction(rule: str, anatomy: str, several: bool) -> tuple[Callable,
         raise ValueError(
             f"patient_twin: interaction {rule!r} serves diseases of {sorted(rows)}, not of '{anatomy}'"
         )
-    if not several:
+    if len(diseases) < 2:
         raise ValueError("patient_twin: interaction needs a further disease; give it in also")
-    return rows[anatomy]
+    run, says, lacks = rows[anatomy]
+    if need := lacks(diseases):
+        raise ValueError(
+            f"patient_twin: interaction {rule!r} of a '{anatomy}' needs {need}, got {sorted(diseases)}; "
+            "leave interaction out and the disease listed later wins"
+        )
+    return run, says

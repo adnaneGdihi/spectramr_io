@@ -4,6 +4,7 @@
 
 use super::brain::INTRACRANIAL;
 use super::draw::{Rec, floats, put};
+use super::extra_axial::record_push;
 use super::shape::{Con, Prim, Warp, mask};
 use super::tissue::*;
 use super::{Anat, Ctx};
@@ -88,22 +89,17 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         width: (2.0 * radius).min(room - radius),
     };
     ctx.scene.warp = warp;
-    ctx.course.agent = ctx.spec.contrast_agent;
 
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "diameter_mm", Rec::F(diameter));
     put(ctx.record, "centre_mm", floats(&centre));
     put(ctx.record, "oedema_spread_mm", Rec::F(spread));
-    put(ctx.record, "displacement_mm", Rec::F(warp.amp));
+    record_push(ctx.record, warp);
     put(
         ctx.record,
         "displacement_reach_mm",
         Rec::F(warp.radius + warp.width),
     );
-    put(
-        ctx.record,
-        "contrast_agent",
-        Rec::S(if ctx.spec.contrast_agent { "yes" } else { "no" }.into()),
-    );
+    ctx.take_agent();
     Ok(())
 }

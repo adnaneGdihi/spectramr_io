@@ -16,7 +16,7 @@ modelled. The equation is solved for the flux through every face between two cel
 layers, carried on beyond them over the whole net, so what enters a cell leaves it and every section of
 the net carries its flow to the tolerance of the solver.
 
-A stenosis in ``jets`` narrows the lumen itself, by ``Jet.scale`` along its part. Where vessels are apart
+A part may taper or widen (``Path.scale``). A stenosis in ``jets`` narrows the lumen itself, by ``Jet.scale`` along its part. Where vessels are apart
 (a circle of Willis without its communicating arteries) each piece takes in what its ends let out.
 
 ``flow_trace`` follows the blood through these faces.
@@ -31,6 +31,9 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io._kept import Kept
+from spectramr_io.pulse_wave import PulseWave
+from spectramr_io.vessel_flap import Flap, sides
 from spectramr_io.vessel_flow import Jet, Vessel
 from spectramr_io.vessel_path import Path
 
@@ -50,6 +53,8 @@ __all__ = [
 _TOLERANCE = 1e-10
 #: Cells and pieces of paths compared at once.
 _PAIRS = 1 << 23
+#: Lumens by net, grid and device.
+_LUMENS = Kept(4)
 
 
 @dataclass(frozen=True, eq=False)
@@ -64,7 +69,11 @@ class VesselNet:
     stenosis.
 
     ``waves`` gives free ends a waveform of their own, of which only the shape counts: ``outflow`` is then the share
-    of the mean flow over the beat. The ends without one take what the others leave of the waveform of the net."""
+    of the mean flow over the beat. The ends without one take what the others leave of the waveform of the net.
+
+    ``pulse`` delays the waveform with the way from the start of the net (``pulse_wave``); ``flaps`` part the lumen of a
+    vessel in two (``vessel_flap``). ``reservoir`` names parts whose walls take up blood in systole and give it back in diastole
+    (``wall_reservoir``): then every end keeps its waveform, and one that names none has that of the net."""
 
     parts: Mapping[str, Path]
     inflow: Mapping[str, float] = field(default_factory=dict)
@@ -72,6 +81,9 @@ class VesselNet:
     fillet: float = 0.5
     jets: tuple[Jet, ...] = ()
     waves: Mapping[str, Vessel] = field(default_factory=dict)
+    pulse: PulseWave | None = None
+    flaps: tuple[Flap, ...] = ()
+    reservoir: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.parts or not all(isinstance(p, Path) for p in self.parts.values()):
@@ -86,6 +98,16 @@ class VesselNet:
                 )
         if len({jet.vessel for jet in self.jets}) < len(self.jets):
             raise ValueError("VesselNet: at most one jet to a part")
+        if unknown := sorted({f.part for f in self.flaps} - set(self.parts)):
+            raise ValueError(
+                f"VesselNet: a flap needs one of the parts {sorted(self.parts)}, got {unknown}"
+            )
+        if len({f.swing for f in self.flaps}) > 1:
+            raise ValueError("VesselNet: the flaps of a net have one swing")
+        if self.reservoir and not (self.waves and set(self.reservoir) <= set(self.parts)):
+            raise ValueError(
+                f"VesselNet: a reservoir names some of the parts {sorted(self.parts)} of a net with waves, got {self.reservoir}"
+            )
         starts, ends = self._free()
         if not starts or not ends:
             raise ValueError(
@@ -106,7 +128,12 @@ class VesselNet:
                 a, b = path.points_mm[:-1], path.points_mm[1:]
                 t = ((point - a) * (b - a)).sum(1) / ((b - a) ** 2).sum(1)
                 near = a + np.clip(t, 0, 1)[:, None] * (b - a)
-                if other != name and np.linalg.norm(near - point, axis=1).min() < path.radius_mm:
+                far = np.linalg.norm(near - point, axis=1)
+                i = int(far.argmin())
+                wide = path.radius_mm * path.scale_at(
+                    path.places_mm[i] + t.clip(0, 1)[i] * np.linalg.norm(b[i] - a[i])
+                )
+                if other != name and far[i] < wide:
                     return False
             return True
 
@@ -126,7 +153,8 @@ class VesselNet:
                 for other, across in self.parts.items():
                     along, at = across.dense(0.1)[:2]
                     far = np.linalg.norm(at - point, axis=1)
-                    if other != name and far.min() < across.radius_mm:
+                    here = across.radius_mm * across.scale_at(along[far.argmin()])
+                    if other != name and far.min() < here:
                         there = float(along[far.argmin()])
                         out += [
                             (name, float(place), other, there),
@@ -152,21 +180,31 @@ class VesselNet:
         return next(iter(self.inflow))
 
     @property
+    def swing(self) -> float:
+        """``Flap.swing``, the same for all flaps of the net."""
+        return self.flaps[0].swing if self.flaps else 0.0
+
+    @property
     def fillet_mm(self) -> float:
         return self.fillet * min(p.radius_mm for p in self.parts.values())
 
     def record(self) -> dict:
         """What defines the net, as plain values."""
         return {
-            "parts": {n: [p.points_mm.tolist(), p.radius_mm] for n, p in self.parts.items()},
+            "parts": {n: p.record() for n, p in self.parts.items()},
             "inflow": self.inflow, "outflow": self.outflow, "fillet": self.fillet,
             "jets": [[j.vessel, j.narrowing, j.centre_mm, j.length_mm] for j in self.jets],
-        } | ({"waves": {n: asdict(v) for n, v in self.waves.items()}} if self.waves else {})  # fmt: skip
+        } | ({"waves": {n: asdict(v) for n, v in self.waves.items()}} if self.waves else {}) | (
+            {"pulse": asdict(self.pulse)} if self.pulse else {}
+        ) | ({"flaps": [asdict(f) for f in self.flaps]} if self.flaps else {}) | (
+            {"reservoir": list(self.reservoir)} if self.reservoir else {}
+        )  # fmt: skip
 
     def least_mm(self) -> dict[str, float]:
         """The least diameter of each part."""
         held = {j.vessel: 1.0 - j.narrowing for j in self.jets}
-        return {n: 2 * p.radius_mm * held.get(n, 1.0) for n, p in self.parts.items()}
+        least = {n: 1.0 if p.scale is None else float(p.scale.min()) for n, p in self.parts.items()}
+        return {n: 2 * p.radius_mm * least[n] * held.get(n, 1.0) for n, p in self.parts.items()}
 
 
 @dataclass(frozen=True)
@@ -189,13 +227,14 @@ class Grid:
 class Lumen:
     """The ``n`` cells of a net, sorted: ``at`` int64 ``(n, 3)`` their place ``(x, y, z)`` on the grid,
     also outside it, ``depth_mm`` how deep inside the wall they lie, ``radius_mm`` of the vessel there,
-    ``part`` the nearest part and ``along_mm`` the place along it."""
+    ``part`` the nearest part and ``along_mm`` the place along it. ``flap`` are the ``vessel_flap.Sides`` of a net with flaps."""
 
     at: Any
     depth_mm: Any
     radius_mm: Any
     part: Any
     along_mm: Any
+    flap: Any = None
 
 
 def _pieces(net: VesselNet, device: Any) -> dict[str, Any]:
@@ -233,8 +272,8 @@ def _field(net: VesselNet, pieces: dict, points: Any) -> tuple[Any, Any, Any, An
     past &= far <= best.gather(1, part)
     cut = torch.zeros_like(best).scatter_reduce(1, part, past.to(best), "amax") > 0
     radius = radius.expand_as(best)
-    if net.jets:
-        radius = radius * _narrowed(net, pieces, far, held)
+    if net.jets or any(p.scale is not None for p in net.parts.values()):
+        radius = radius * _scaled(net, pieces, far, held)
     out = (best - radius).masked_fill(cut, math.inf)
     two = min(2, out.shape[1])
     (low, *more), (own, *others) = (v.unbind(1) for v in out.topk(two, 1, largest=False))
@@ -249,28 +288,43 @@ def _field(net: VesselNet, pieces: dict, points: Any) -> tuple[Any, Any, Any, An
     return -value, r, own, along
 
 
-def _narrowed(net: VesselNet, pieces: dict, far: Any, held: Any) -> Any:
-    """``(point, part)`` the radius over that of the open part, at the place nearest to each point."""
+def _scaled(net: VesselNet, pieces: dict, far: Any, held: Any) -> Any:
+    """``(point, part)`` the radius over ``Path.radius_mm``, at the place nearest to each point."""
     import torch
 
-    names, out = list(net.parts), far.new_ones((len(far), len(net.parts)))
-    for jet in net.jets:
-        i = names.index(jet.vessel)
+    out = far.new_ones((len(far), len(net.parts)))
+    jets = {jet.vessel: jet for jet in net.jets}
+    for i, (name, path) in enumerate(net.parts.items()):
+        jet = jets.get(name)
+        if jet is None and path.scale is None:
+            continue
         own = far.masked_fill(pieces["part"] != i, math.inf).argmin(1, keepdim=True)
+        if path.scale is not None:
+            low = far.new_tensor(path.scale)
+            j = (own - (pieces["part"] < i).sum())[:, 0]
+            out[:, i] = torch.lerp(low[j], low[j + 1], held.gather(1, own)[:, 0])
+        if jet is None:
+            continue
         along = (pieces["s"] + held * pieces["len"]).gather(1, own)[:, 0]
         length = pieces["len"][pieces["part"] == i].sum()
         centre = length / 2 if jet.centre_mm is None else jet.centre_mm
         u = ((along - centre) * 2 / jet.length_mm).clamp(-1, 1)
-        out[:, i] = 1 - jet.narrowing * torch.cos(math.pi / 2 * u) ** 2
+        out[:, i] *= 1 - jet.narrowing * torch.cos(math.pi / 2 * u) ** 2
     return out
 
 
 def lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
-    """The cells of ``grid``, carried on over the whole net, whose centre lies in the lumen."""
+    """The cells of ``grid``, carried on over the whole net, whose centre lies in the lumen. The last few are kept:
+    painting a net, its blood at rest and its flow ask for the same one. Do not write into it."""
+    return _LUMENS.of(net, (grid, str(device)), lambda: make_lumen(net, grid, device))
+
+
+def make_lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
+    """:func:`lumen`, not kept: for a net that is asked for once."""
     import torch
 
     pieces = _pieces(net, device)
-    reach = max(p.radius_mm for p in net.parts.values()) + net.fillet_mm
+    reach = max(p.widest_mm for p in net.parts.values()) + net.fillet_mm
     first, size = (np.asarray(v, dtype=np.float64) for v in (grid.first_mm, grid.size_mm))
     every = np.concatenate([p.points_mm for p in net.parts.values()])
     low = np.floor((every.min(0) - reach - first) / size).astype(int)
@@ -297,10 +351,14 @@ def lumen(net: VesselNet, grid: Grid, device: Any) -> Lumen:
     )
     at = (corner[near][:, None] + inner.flatten(0, 2).flip(1)).flatten(0, 1) + on(low)
     depth, radius, part, along = seen(at)
-    inside = depth > 0
+    inside, flap = depth > 0, None
+    if net.flaps:
+        flap = sides(net, on(first) + at * on(size), part, along)
+        inside &= ~flap.sheet
     at = at[inside]
     order = _key(at, on(low), on(count + block)).argsort()
-    return Lumen(at[order], *(v[inside][order] for v in (depth, radius, part, along)))
+    own = tuple(v[inside][order] for v in (depth, radius, part, along))
+    return Lumen(at[order], *own, None if flap is None else flap.of(inside).of(order))
 
 
 def _key(at: Any, low: Any, count: Any) -> Any:
@@ -426,22 +484,29 @@ def solve(
     cells = lumen(net, grid, device)
     size = torch.tensor(grid.size_mm, dtype=torch.float64, device=device)
     next_ = _next(cells.at)
+    if cells.flap is not None:
+        next_ = next_.masked_fill(cells.flap.apart(next_, cells.part), -1)
     r, depth = cells.radius_mm, cells.depth_mm
     k = (
         torch.ones_like(r)
         if profile == "plug"
         else (depth * (2 * r - depth)).clamp_min(1e-3 * r**2)
     )
+    if cells.flap is not None and profile != "plug":
+        k = cells.flap.slowed(k, r)
     there = next_ >= 0
     other = k[next_]
     face = size.prod() / size
     gain = torch.where(there, 2 * k * other / (k + other), 0.0) * (face / size)[:, None, None]
+    free = gain
+    if cells.flap is not None:
+        gain = gain * cells.flap.eased(next_, size)
     piece = _connected(next_)
     source, taken, ends = _sources(net, cells, size, k, piece, name)
     group, of_group = _groups(cells, piece)
     full = math.pi * net.parts[net.reference].radius_mm ** 2 * (1.0 if profile == "plug" else 0.5)
 
-    def through(entering: Any) -> tuple[Any, int]:
+    def through(entering: Any, gain: Any = gain) -> tuple[Any, int]:
         pressure, count = _pressure(gain, next_, entering, group, of_group, name)
         out = gain * (pressure - pressure[next_])  # what leaves through each face
         return out * out.new_tensor([-1.0, 1.0])[None, :, None] / face[:, None, None], count
@@ -465,20 +530,31 @@ def solve(
             torch.where(square > 1e-8, (grown * unit).sum(0) / square.clamp_min(1e-8), 0.0) / 10
         )
     flow = NetFlow(cells, next_, speed, grid.size_mm, iterations, net, ends, full, stored)
-    if not net.waves:
+    if not net.waves and not net.swing:
         return flow
     from spectramr_io.vessel_waves import groups_of
 
-    if int(piece.unique().numel()) > 1:
+    if net.waves and int(piece.unique().numel()) > 1:
         raise ValueError(f"{name!r}: the waves of a net need all its parts in one piece")
     parts = [
         _sources(net, cells, size, k, piece, name, only=ends_) for _, ends_ in groups_of(net)
     ]
     rest = [through(source)[0] * full / taken for source, *_ in parts[1:]]
+    carried = [{p: v * float(own) / float(taken) for p, v in e.items()} for _, own, e in parts]
+    if net.swing:
+        rest.append(net.swing * (through(source, free)[0] * full / taken - speed))
+        carried.append(dict.fromkeys(ends, 0.0))
+    if net.reservoir:
+        # What enters goes into the walls of these parts, alike in every cell.
+        entering = source.clamp_min(0.0)
+        index = [list(net.parts).index(n) for n in net.reservoir]
+        own = torch.isin(cells.part, torch.tensor(index, device=cells.part.device)).to(source)
+        rest.append(through(entering - own * (entering.sum() / own.sum()))[0] * full / taken)
+        kept = {p: v if p in net.inflow else 0.0 for p, v in ends.items()}
+        carried[0] = {p: v - kept[p] for p, v in carried[0].items()}
+        carried.append(kept)
     by_wave = torch.stack([speed - sum(rest), *rest])
-    return replace(flow, by_wave=by_wave, ends_by_wave=tuple(
-        {p: v * float(own) / float(taken) for p, v in e.items()} for _, own, e in parts
-    ))  # fmt: skip
+    return replace(flow, by_wave=by_wave, ends_by_wave=tuple(carried))
 
 
 def largest_cell_mm(diameters_mm: Iterable[float]) -> float:

@@ -48,7 +48,7 @@ from spectramr_io.vessel_path import Path, cerebral_paths, near_path
 from spectramr_io.vessel_volume import _cell, _checked, _heights, paint_vessels
 
 __all__ = [
-    "COARSEST_MM", "ORGAN_WAVES", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm",
+    "COARSEST_MM", "ORGAN_WAVES", "SPREAD", "add_aortic_branches", "add_carotid_bifurcations", "add_circle_of_willis", "aortic_net", "carotid_net", "coarsest_mm", "paint_in_abdomen",
     "willis_net",
 ]  # fmt: skip
 
@@ -198,11 +198,12 @@ def add_circle_of_willis(
 
 
 def aortic_net(
-    size: float = 1.0, seed: int | None = None, *, sex: str = "male", jets: tuple[Jet, ...] = ()
-) -> VesselNet:
+    size: float = 1.0, seed: int | None = None, *, sex: str = "male", jets: tuple[Jet, ...] = (), legs: float = 13 / 66
+) -> VesselNet:  # fmt: skip
     """The abdominal aorta where the abdomen of a patient of ``body_size`` ``size`` draws it, with ``coeliac``,
     ``mesenteric``, ``renal_left``, ``renal_right``, ``iliac_left`` and ``iliac_right``. The iliac arteries begin about
-    95 mm below the renal ones. The arteries of the organs have the :data:`ORGAN_WAVES`."""
+    95 mm below the renal ones. These take ``legs`` of the flow, by default an
+    ASSUMPTION for the smaller flow of this net alone; ``aorta_anatomy.LEGS`` has the measured shares. The arteries of the organs have the :data:`ORGAN_WAVES`."""
     known = {"male": (11.9, 1.8), "female": (10.3, 1.5)}
     organs = {
         "coeliac": {"male": (7.19, 1.38), "female": (6.60, 1.05)},
@@ -210,6 +211,8 @@ def aortic_net(
     }
     if sex not in known:
         raise ValueError(f"aortic_net: sex {sex!r} is not one of {sorted(known)}")
+    if not 0.0 < legs < 1.0:
+        raise ValueError(f"aortic_net: legs {legs} must lie between 0 and 1")
     of = _draw(seed, "aorta")
     origin = 12.0
     fork = origin + 30.0 - of(126.0, 18.0)
@@ -235,26 +238,31 @@ def aortic_net(
     }, _draw(seed, "aorta_organs")  # fmt: skip
     for name, course in front.items():
         parts[name] = _bent(course, wide(*organs[name][sex]) / 2)
-    shares = {
-        "coeliac": 14.0, "mesenteric": 16.0, "renal_left": 11.5, "renal_right": 11.5,
-        "iliac_left": 6.5, "iliac_right": 6.5,
-    }  # fmt: skip
-    waves = {n: ORGAN_WAVES[n.split("_")[0]] for n in shares if not n.startswith("iliac")}
+    shares = {"coeliac": 14.0, "mesenteric": 16.0, "renal_left": 11.5, "renal_right": 11.5}
+    waves = {n: ORGAN_WAVES[n.split("_")[0]] for n in shares}
+    each = sum(shares.values()) * legs / (1.0 - legs) / 2
+    shares |= {"iliac_left": each, "iliac_right": each}
     return VesselNet(parts, outflow=shares, jets=jets, waves=waves)
 
 
 def add_aortic_branches(
     layers: Any, *, seed: int | None = None, sex: str = "male", jets: tuple[Jet, ...] = ()
 ) -> tuple[Any, ...]:
-    """``layers`` of an abdomen whose aorta is the net ``aorta`` of :func:`aortic_net`. Below the bifurcation the
-    drawn vena cava ends as well: the iliac veins are not drawn."""
-    import torch
-
+    """``layers`` of an abdomen whose aorta is the net ``aorta`` of :func:`aortic_net`."""
     layers = _checked(layers)
     record = layers[0].record
     if record.get("anatomy") != "abdomen":
         raise ValueError("add_aortic_branches needs an abdomen")
     net = aortic_net(float(record.get("body_size", 1.0)), seed, sex=sex, jets=jets)
+    return paint_in_abdomen(layers, net)
+
+
+def paint_in_abdomen(layers: Any, net: VesselNet) -> tuple[Any, ...]:
+    """``layers`` of an abdomen with ``net`` as its ``aorta``. Below the bifurcation the drawn vena cava ends as well: the
+    iliac veins are not drawn."""
+    import torch
+
+    layers = _checked(layers)
     fork = float(net.parts["aorta"].points_mm[-1, 2])
     code = layers[0].label_names.index("blood")
     y, x = _positions(layers[0])

@@ -4,10 +4,13 @@
 //! `docs/patient-twin.md`.
 
 use super::body::{BODY, N_BODY};
+use super::chest_disease::{CHEST_STATES, N_CHEST_STATE};
+use super::late::{LATE, LATE_LABELS, N_LATE};
 use super::organs::{N_ORGAN, ORGANS};
 use super::parts::{N_PART, PARTS};
 pub use super::states::*;
 use super::structure::{N_STRUCTURE, STRUCTURE};
+use super::torso::tissues::{N_NAME, N_TORSO, NAMES, TORSO};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -43,8 +46,30 @@ pub(super) const fn a(v: f64) -> V {
     V(v, Status::Assumption, "")
 }
 
-/// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 69] = [
+/// The label names, indexed by the label value; one list for every anatomy. Those of `super::torso` follow the first,
+/// then the lesions of the chest, then those of `super::late`.
+pub const LABELS: [&str; N_EARLY_LABEL + LATE_LABELS.len()] = {
+    let mut all = [""; N_EARLY_LABEL + LATE_LABELS.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = if i < N_FIRST_LABEL {
+            FIRST_LABELS[i]
+        } else if i < N_LABEL_BEFORE_CHEST {
+            NAMES[i - N_FIRST_LABEL]
+        } else if i < N_EARLY_LABEL {
+            CHEST_STATES[i - N_LABEL_BEFORE_CHEST].name
+        } else {
+            LATE_LABELS[i - N_EARLY_LABEL]
+        };
+        i += 1;
+    }
+    all
+};
+
+pub(super) const N_FIRST_LABEL: usize = 69;
+pub(super) const N_LABEL_BEFORE_CHEST: usize = N_FIRST_LABEL + N_NAME;
+pub(super) const N_EARLY_LABEL: usize = N_LABEL_BEFORE_CHEST + N_CHEST_STATE;
+const FIRST_LABELS: [&str; N_FIRST_LABEL] = [
     "background",
     "fat",
     "bone",
@@ -145,7 +170,9 @@ pub const MENISCUS: u8 = 13;
 pub const FLUID: u8 = 14;
 /// The tissues of the brain and the knee, whose draws come first.
 pub const N_FIRST: usize = 15;
-pub const N_TISSUE: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART;
+pub(super) const N_BEFORE_TORSO: usize = N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN + N_PART;
+pub(super) const N_BEFORE_LATE_TISSUE: usize = N_BEFORE_TORSO + N_TORSO;
+pub const N_TISSUE: usize = N_BEFORE_LATE_TISSUE + N_LATE;
 
 /// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
 const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
@@ -211,6 +238,10 @@ pub const TISSUES: [Tissue; N_TISSUE] = {
             STRUCTURE[i - N_FIRST - N_BODY]
         } else if i < N_FIRST + N_BODY + N_STRUCTURE + N_ORGAN {
             ORGANS[i - N_FIRST - N_BODY - N_STRUCTURE]
+        } else if i >= N_BEFORE_LATE_TISSUE {
+            LATE[i - N_BEFORE_LATE_TISSUE]
+        } else if i >= N_BEFORE_TORSO {
+            TORSO[i - N_BEFORE_TORSO]
         } else {
             PARTS[i - N_FIRST - N_BODY - N_STRUCTURE - N_ORGAN]
         };

@@ -3,7 +3,7 @@
 //! pulse, before the readout prephaser and phase encode, so they have no cross term), and the
 //! k = 0 sample (index nx/2) on TE. The lobe amplitude is solved from the computed b.
 
-use super::design::{RASTER_US, RF_US, TBW, Trap, up};
+use super::design::{RASTER_US, TBW, Trap, up};
 use super::emit::{Block, render};
 use super::parse::read;
 use super::protocol::{SpinEchoProtocol, refuse, whole};
@@ -25,6 +25,7 @@ impl SpinEchoProtocol {
         let te = whole("te_ms", self.te_ms * 1e3, 2 * RASTER_US)?;
         let tr = whole("tr_ms", self.tr_ms * 1e3, RASTER_US)?;
         let slice = self.slice_mm * 1e-3;
+        let rf_us = self.rf_us()?;
         let dwell_ns = whole("dwell_us (in ns)", self.dwell_us * 1e3, 100)?;
         let dwell = dwell_ns as f64 * 1e-3;
         let echo_offset = dwell * (nx + 1) as f64 / 2.0;
@@ -33,28 +34,31 @@ impl SpinEchoProtocol {
                 "dwell_us * (nx + 1) / 2 must be a whole number of microseconds, got {echo_offset}"
             )));
         }
-        let g_ss = TBW / (RF_US as f64 * 1e-6 * slice);
+        let g_ss = TBW / (rf_us as f64 * 1e-6 * slice);
         let g_ro = 1.0 / (self.fov_mm.1 * 1e-3 * dwell * 1e-6);
-        for (name, g) in [("slice-select", g_ss), ("readout", g_ro)] {
+        for (name, g, longer) in [
+            ("slice-select", g_ss, "pulse_ms or the slice"),
+            ("readout", g_ro, "dwell_us or the field of view"),
+        ] {
             if g > l.grad {
                 return Err(refuse(format!(
-                    "the {name} gradient ({g:.0} Hz/m) exceeds max_grad_mt_m; lengthen dwell_us, the field of view or the slice"
+                    "the {name} gradient ({g:.0} Hz/m) exceeds max_grad_mt_m; lengthen {longer}"
                 )));
             }
         }
         let ss = Trap {
             amp: g_ss,
             rise: l.rise_us(g_ss),
-            flat: RF_US,
+            flat: rf_us,
         };
         // Moment from the pulse centre to the end of the slice-select gradient.
-        let half = g_ss * (RF_US as f64 / 2.0 + ss.rise as f64 / 2.0) * 1e-6;
+        let half = g_ss * (rf_us as f64 / 2.0 + ss.rise as f64 / 2.0) * 1e-6;
         let rephase = Trap::of_area(-half, l);
         let crush_area = (4.0 / slice).max(2000.0);
         let crush = Trap::of_area(crush_area, l);
         let spoil = Trap::of_area(2.0 * crush_area, l);
         // The echo sample sits `echo_offset` after the ADC starts.
-        let t_exc = ss.rise + RF_US / 2;
+        let t_exc = ss.rise + rf_us / 2;
         let t_echo = t_exc + te;
         let echo_offset = echo_offset.round() as i64;
         let ro_rise = l.rise_us(g_ro);
@@ -73,14 +77,18 @@ impl SpinEchoProtocol {
         let pre = Trap::of_area(widest, l);
         let pre_start = ro_start - pre.dur();
 
-        let first_end = t_exc + RF_US / 2 + ss.rise + rephase.dur();
+        let first_end = t_exc + rf_us / 2 + ss.rise + rephase.dur();
         let ref_start = te / 2;
-        let ref_end = ref_start + 2 * ss.rise + RF_US;
+        let ref_end = ref_start + 2 * ss.rise + rf_us;
         let slack = (ref_start - crush.dur() - first_end).min(pre_start - ref_end - crush.dur());
         if slack < 0 {
+            // Both gaps grow by half of what the echo time does.
+            let least = te + 2 * RASTER_US * ((-slack + RASTER_US - 1) / RASTER_US);
             return Err(refuse(format!(
-                "te_ms {} is too short for this matrix, dwell and slice",
-                self.te_ms
+                "te_ms {} is too short for this matrix, dwell and slice, which take {}; \
+                 a shorter dwell_us takes less",
+                self.te_ms,
+                least as f64 * 1e-3
             )));
         }
         let d = slack / RASTER_US * RASTER_US;
@@ -100,7 +108,7 @@ impl SpinEchoProtocol {
             ..Default::default()
         };
         let pulse = |flip: f64, refocus: bool| Block {
-            dur: 2 * ss.rise + RF_US,
+            dur: 2 * ss.rise + rf_us,
             rf: Some((flip, ss.rise, refocus)),
             grad: g(2, ss),
             ..Default::default()
@@ -168,7 +176,7 @@ impl SpinEchoProtocol {
         for &line in lines {
             blocks.extend(self.repetition(line, true, lobe)?);
         }
-        Ok(render(&blocks, self.fov_mm, self.slice_mm))
+        Ok(render(&blocks, self.fov_mm, self.slice_mm, self.rf_us()?))
     }
 
     /// The computed b of the k = 0 line with lobes of amplitude `amp`.

@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from spectramr_io.aortic_streams import ArchHelix, ValveJet, helix, through_valve
 from spectramr_io.vessel_vortex import SacVortex, sac_frame, turned
 
 __all__ = ["NeckJet", "Separation", "with_exchange"]
@@ -147,11 +148,13 @@ _KINDS: dict[type, Callable[..., tuple[Any, Any]]] = {
     Separation: _behind_fork,
     NeckJet: _through_neck,
     SacVortex: turned,
+    ValveJet: through_valve,
+    ArchHelix: helix,
 }
 
 
 def with_exchange(
-    flow: Any, layers: Sequence[Any], net: Any, one: Separation | NeckJet | SacVortex
+    flow: Any, layers: Sequence[Any], net: Any, one: Separation | NeckJet | SacVortex | ValveJet | ArchHelix
 ) -> Any:
     """``flow`` (a ``volume_flow.VolumeFlow`` of ``layers`` with the vessels of ``net``) with ``one`` added. Every section keeps its
     volume flow."""

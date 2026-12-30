@@ -31,7 +31,7 @@ impl Signature {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sequence {
     pub version: (u64, u64, u64),
     pub definitions: BTreeMap<String, String>,

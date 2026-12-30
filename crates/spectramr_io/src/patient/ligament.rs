@@ -5,7 +5,7 @@
 use super::body::{column, mark, outside};
 use super::brain::{Ell, ell};
 use super::detail;
-use super::draw::{Draws, Rec, Record, put};
+use super::draw::{Draws, Rec, Record, put, yes};
 use super::knee::{Knee, disc};
 use super::shape::{Con, Scene, mask};
 use super::structure::{LIGAMENT, LIGAMENT_TORN, MENISCUS_TORN};
@@ -105,10 +105,6 @@ pub(super) fn patellar_cartilage(scene: &mut Scene, record: &mut Record, seed: u
     put(record, "patellar_cartilage_mm", Rec::F(thick));
 }
 
-fn yes(v: bool) -> Rec {
-    Rec::S(if v { "yes" } else { "no" }.into())
-}
-
 fn knee<'a>(ctx: &Ctx<'a>, name: &str) -> Result<&'a Knee> {
     match ctx.anat {
         Anat::Knee(k) => Ok(k),
@@ -156,12 +152,9 @@ pub const CLEFTS: [&str; 2] = ["horizontal", "vertical"];
 pub(super) fn meniscus(ctx: &mut Ctx) -> Result<()> {
     let k = knee(ctx, "meniscus_tear")?;
     let severity = ctx.severity(0.2, 1.0);
-    let drawn = ctx.draws.below(CLEFTS.len());
+    let kind = ctx.stage(&CLEFTS);
     let tilt = ctx.draws.range(-10.0, 10.0);
-    let kind = match &ctx.spec.stage {
-        Some(s) => CLEFTS.iter().position(|c| c == s).unwrap_or(drawn),
-        None => drawn,
-    };
+
     let x = k.femur[0] + 15.5 * k.meniscus.min(1.0);
     let off = (x - k.femur[0]).powi(2);
     let upper = k.femur[1] + ((k.femur_radius + k.femur_cartilage).powi(2) - off).sqrt();

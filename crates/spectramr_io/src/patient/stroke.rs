@@ -2,7 +2,7 @@
 //! sets the tissue values. The territories are simplified sectors (half-planes and tissues), not
 //! an atlas. A chronic lesion shows no tissue loss.
 
-use super::draw::{Rec, floats, put};
+use super::draw::{Rec, floats, put, sided};
 use super::shape::{Con, Prim, mask};
 use super::tissue::*;
 use super::{Anat, Ctx};
@@ -88,7 +88,15 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
     let side = ctx.draws.side();
     let radius = 8.0 + 24.0 * severity;
     let [a, b, _] = brain.pial;
-    let centre = [side * territory.centre.0 * a, territory.centre.1 * b, 0.0];
+    let low = brain.low && territory.tissues.contains(&CB_GREY);
+    let centre = match low {
+        true => [
+            side * territory.centre.0 * a,
+            brain.cerebellum.c[1],
+            brain.fossa(),
+        ],
+        false => [side * territory.centre.0 * a, territory.centre.1 * b, 0.0],
+    };
     let phase = ctx.draws.range(0.0, std::f64::consts::TAU);
     let mut cons = vec![
         Con::Folded {
@@ -131,18 +139,7 @@ pub fn apply(ctx: &mut Ctx) -> Result<()> {
         put(ctx.record, "hours", Rec::F(hours));
     }
     put(ctx.record, "territory", Rec::S(territory.name.into()));
-    put(
-        ctx.record,
-        "side",
-        Rec::S(
-            if side > 0.0 {
-                "positive_x"
-            } else {
-                "negative_x"
-            }
-            .into(),
-        ),
-    );
+    put(ctx.record, "side", sided(side));
     put(ctx.record, "severity", Rec::F(severity));
     put(ctx.record, "radius_mm", Rec::F(radius));
     put(ctx.record, "centre_mm", floats(&centre));

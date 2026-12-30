@@ -26,6 +26,7 @@ class SpinEchoProtocol:
 
     ``matrix`` is ``(ny, nx)``, ``fov_mm`` ``(fy, fx)``; ``lines`` are phase-encode rows in play
     order (row ``ny // 2`` is ky = 0); ``b_value`` is in s/mm^2, computed back from the gradients.
+    ``pulse_ms`` is the length of both pulses: a longer one selects a thinner slice within ``max_grad_mt_m``.
     """
 
     tr_ms: float
@@ -40,6 +41,7 @@ class SpinEchoProtocol:
     b_axis: str = "x"
     max_grad_mt_m: float = 40.0
     max_slew_t_m_s: float = 150.0
+    pulse_ms: float = 3.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,8 @@ class PulseqSequence:
     native: Any = field(repr=False, compare=False)
     #: What is transverse when an excitation starts is taken as gone.
     ideal_spoiling: bool = False
+    #: Gradients of x, y and z over those of the file (``gradient_gain``).
+    gradient_gain: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
     def timeline(self) -> list[AdcEvent]:
         """One :class:`AdcEvent` per ADC in play order."""
@@ -140,4 +144,5 @@ def write_spin_echo(protocol: SpinEchoProtocol) -> str:
         p.b_axis,
         p.max_grad_mt_m,
         p.max_slew_t_m_s,
+        p.pulse_ms,
     )

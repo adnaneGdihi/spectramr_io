@@ -8,11 +8,21 @@ from spectramr_io.rf_design import RFPulse, multiband
 from spectramr_io.sequence_blocks import TBW, Writer, windowed_sinc
 from spectramr_io.sequence_options import raster, whole
 
-__all__ = ["balanced_train", "band_pulses", "inverted", "partition_count", "spoiled_line"]
+__all__ = [
+    "PREPHASE_US",
+    "balanced_train",
+    "band_pulses",
+    "inverted",
+    "partition_count",
+    "prephase",
+    "spoiled_line",
+]
 
 #: Half the transition of a Hamming window over the duration, which bounds the sidelobes of the sinc.
 _EDGE = 1.65
 _SAMPLE_US = 2
+#: What a prephaser lasts, unless its moments need longer: a longer echo time then waits.
+PREPHASE_US = 1500
 
 
 def partition_count(given: int | None) -> int:
@@ -21,6 +31,16 @@ def partition_count(given: int | None) -> int:
     if isinstance(given, bool) or not isinstance(given, int) or given < 2 or given % 2:
         raise ValueError(f"partitions must be an even number from 2, got {given!r}")
     return given
+
+
+def prephase(
+    w: Writer, echo: float, te_us: int, *, x: float, y: float, z: float, most: Sequence[float]
+) -> None:
+    """The moments before a readout whose echo is at the time ``echo``, in ``PREPHASE_US`` or what ``most``, the largest
+    of the scan, need, then the wait for it. ``te_us`` is the echo time that a refusal counts from."""
+    needs, free = w.lasting(PREPHASE_US, *most), int(echo - w.to_echo - w.time) // 10 * 10
+    w.move(min(free, needs), "te_ms", x=x, y=y, z=z, of_us=te_us if free < needs else None)
+    w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
 
 
 def spoiled_line(
@@ -32,10 +52,8 @@ def spoiled_line(
     start, ky = w.time, w.ky(line)
     w.pulse(flip, phase, "e", offset_mm=offset_mm)
     w.after_excitation()
-    echo = start + w.rise + w.rf_us // 2 + te_us
-    prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
-    w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
-    w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
+    echo, reach = start + w.after_pulse + te_us, (w.read_pre, w.ky_most, most + w.half)
+    prephase(w, echo, te_us, x=-w.read_pre, y=ky, z=kz - w.half, most=reach)
     # A dummy keeps the readout gradient: every repetition must have one net moment.
     w.read(phase_deg=phase + 0.36 * kz * still_mm, sampled=sampled)
     w.spoiler(turns, 1500, y=-ky, z=-kz, most=most)

@@ -16,9 +16,13 @@ pub const ATRIA: &str = "atria";
 pub const VALVES: &str = "valves";
 pub const CORONARIES: &str = "coronary_arteries";
 pub const FETAL_ORGANS: &str = "fetal_organs";
+pub const TRUE_SHAPE: &str = "true_shape";
+/// A pelvis, an abdomen or a thorax as a part of one body: the ribs, the lungs and the diaphragm are those of the thorax,
+/// what lies under it and the bowel in the pelvis are those of the abdomen. `connected_body` puts them together.
+pub const JOINED: &str = "joined";
 
-/// The name of each structure and the anatomy it belongs to.
-const DETAILS: [(&str, &str); 10] = [
+/// The name of each structure and an anatomy that has it.
+const DETAILS: [(&str, &str); 19] = [
     (SINUSES, "brain"),
     (GYRI, "brain"),
     (HIPPOCAMPUS, "brain"),
@@ -29,16 +33,47 @@ const DETAILS: [(&str, &str); 10] = [
     (VALVES, "heart"),
     (CORONARIES, "heart"),
     (FETAL_ORGANS, "fetus"),
+    (TRUE_SHAPE, "abdomen"),
+    (TRUE_SHAPE, "prostate"),
+    (TRUE_SHAPE, "brain"),
+    (TRUE_SHAPE, "lumbar_spine"),
+    (TRUE_SHAPE, "neck"),
+    (JOINED, "prostate"),
+    (JOINED, "female_pelvis"),
+    (JOINED, "abdomen"),
+    (JOINED, "thorax"),
 ];
 
 /// The structure that a disease lies in, drawn whether asked for or not.
-const HOLDS: [(&str, &str); 2] = [("dementia", HIPPOCAMPUS), ("ligament_tear", LIGAMENTS)];
+const HOLDS: [(&str, &str); 14] = [
+    ("dementia", HIPPOCAMPUS),
+    ("ligament_tear", LIGAMENTS),
+    ("renal_cyst", TRUE_SHAPE),
+    ("renal_cancer", TRUE_SHAPE),
+    ("hydronephrosis", TRUE_SHAPE),
+    ("polycystic_kidneys", TRUE_SHAPE),
+    ("cirrhosis", TRUE_SHAPE),
+    ("gallstones", TRUE_SHAPE),
+    ("pancreatic_cancer", TRUE_SHAPE),
+    ("liver_metastases", TRUE_SHAPE),
+    ("haemangioma", TRUE_SHAPE),
+    ("splenomegaly", TRUE_SHAPE),
+    ("benign_hyperplasia", TRUE_SHAPE),
+    ("epilepsy_sclerosis", HIPPOCAMPUS),
+];
 
 /// The block of a patient's draws that holds the shapes of the details.
 pub const DRAWS: u64 = 1 << 24;
 
 /// The structures that a slice within two of the reference one misses.
-const FAR: [&str; 5] = [HIPPOCAMPUS, ATRIA, VALVES, CORONARIES, FETAL_ORGANS];
+const FAR: [&str; 6] = [
+    HIPPOCAMPUS,
+    ATRIA,
+    VALVES,
+    CORONARIES,
+    FETAL_ORGANS,
+    TRUE_SHAPE,
+];
 
 /// Whether `spec` draws a structure outside the usual slices.
 pub(super) fn far(spec: &Spec) -> bool {
@@ -61,22 +96,28 @@ pub(super) fn note(spec: &Spec, record: &mut Record) {
 /// The structures of `spec`, those of its diseases included.
 pub(super) fn all(spec: &Spec, anatomy: &str, parts: &[Part]) -> Result<Vec<String>> {
     for name in &spec.details {
-        let Some((_, of)) = DETAILS.iter().find(|(d, _)| d == name) else {
-            let known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+        let own = DETAILS.iter().filter(|(d, _)| d == name);
+        let of: Vec<&str> = own.map(|d| d.1).collect();
+        if of.is_empty() {
+            let mut known: Vec<&str> = DETAILS.iter().map(|d| d.0).collect();
+            known.dedup();
             return refuse(format!("unknown detail '{name}'; known {known:?}"));
-        };
-        if *of != anatomy {
+        }
+        if !of.contains(&anatomy) {
             return refuse(format!(
-                "detail '{name}' belongs to anatomy '{of}', not '{anatomy}'"
+                "detail '{name}' belongs to anatomy '{}', not '{anatomy}'",
+                of.join("' or '")
             ));
         }
     }
     let implied = |detail: &str| {
         let held = |p: &Part| HOLDS.contains(&(p.row.name, detail));
-        parts.iter().any(held)
+        // A part of a body has organs as volumes; an anatomy that has no other lacks the row.
+        parts.iter().any(held) || (detail == TRUE_SHAPE && has(spec, JOINED))
     };
     let chosen = DETAILS
         .iter()
+        .filter(|d| d.1 == anatomy)
         .map(|d| d.0)
         .filter(|d| spec.details.iter().any(|s| s == d) || implied(d));
     Ok(chosen.map(str::to_owned).collect())

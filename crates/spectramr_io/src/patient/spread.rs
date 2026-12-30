@@ -1,10 +1,11 @@
 //! The between-patient spread a spec may ask for, refused when a draw could leave the tissue
 //! non-physical.
 
+use super::late::ENHANCING;
 use super::refuse;
 use super::relaxation::{from_3t, relaxation};
-use super::shape::{ROW, Scene};
-use super::states::{ACUTE, AGENT_R1, CV, RIM, STATES};
+use super::shape::{ROW, Scene, painted_over};
+use super::states::{ACUTE, AGENT_R1, CV, STATES};
 use super::tissue::{N_TISSUE, TISSUES, V};
 use super::values::{CLIP, Course};
 use crate::core::error::Result;
@@ -34,7 +35,7 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
     states.extend(
         rows.iter()
             .filter(|r| r[1] > 0.0)
-            .map(|r| (r[1] as usize, painted & r[2] as u64)),
+            .map(|r| (r[1] as usize, painted & painted_over(r))),
     );
     let of = if c.brain { relaxation } else { from_3t };
     for (i, tissues) in states {
@@ -52,7 +53,7 @@ pub(super) fn physical(scene: &Scene, c: &Course) -> Result<()> {
                 if i == usize::from(ACUTE) {
                     high += TISSUES[h].acute_slope.0 * c.hours;
                 }
-                if i == usize::from(RIM) && c.agent {
+                if c.agent && ENHANCING.contains(&(i as u8)) {
                     low = 1000.0 / (1000.0 / low + AGENT_R1.0);
                 }
                 (low, high)

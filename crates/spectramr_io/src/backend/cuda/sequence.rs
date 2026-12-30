@@ -5,17 +5,22 @@
 use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
-use crate::kernels::sequence::{Graph, Grid, Layer, Poses, combinable};
+use crate::kernels::sequence::{Graph, Grid, Layer, Poses};
 use crate::pulseq::Program;
 use std::f64::consts::TAU;
 
 mod direct;
 mod lines;
+mod play;
+mod room;
 mod steps;
 mod tables;
 mod waves;
+pub use play::play;
+pub use room::Room;
 pub use steps::Steps;
 pub use tables::{Tables, tables};
+use waves::Lines;
 
 pub(crate) static MODULE: Module = Module {
     name: "sequence.cu",
@@ -42,24 +47,33 @@ pub(crate) static MODULE: Module = Module {
         "sq_line",
         "sq_basis",
         "sq_put",
+        "sq_total",
         "sq_noise",
     ],
 };
 
 const BLOCK: u32 = 256;
 
-/// Bytes of the workspace a play needs, for the matrix products or the `direct` sum.
-pub fn work_bytes(
+/// How the matrix products of a play take its cells; None for `direct` sums, which need no plan.
+#[allow(clippy::too_many_arguments)]
+pub fn plan(
     p: &Program,
     g: &Graph,
     grid: &Grid,
+    motion: &Poses,
     n_coils: usize,
     occupied: usize,
     direct: bool,
-) -> usize {
-    match direct {
-        true => direct::work_bytes(p, grid, n_coils),
-        false => lines::work_bytes(p, g, n_coils, occupied),
+) -> Option<Room> {
+    let field = grid.concomitant.is_some();
+    (!direct).then(|| room::plan(p, g, motion, field, n_coils, occupied))
+}
+
+/// Bytes of the scratch `work` of a play with the `room` of [`plan`].
+pub fn work_bytes(p: &Program, grid: &Grid, n_coils: usize, room: Option<Room>) -> usize {
+    match room {
+        Some(room) => room.at(0).end as usize,
+        None => direct::work_bytes(p, grid, n_coils),
     }
 }
 
@@ -101,6 +115,32 @@ pub struct Buffers {
     pub work: u64,
     pub status: u64,
     pub out: u64,
+}
+
+impl Buffers {
+    /// Those of up to `most` occupied cells from number `from` on.
+    fn part(self, from: usize, most: usize) -> Self {
+        let (occupied, skip) = (most.min(self.occupied - from), 4 * from as u64);
+        let at = self.at + skip;
+        let part = Self {
+            at,
+            occupied,
+            ..self
+        };
+        match self.of {
+            // A share of fewer cells than there are tissues follows its cells themselves.
+            of if of == 0 || self.evolved > occupied => Self {
+                rep: at,
+                evolved: occupied,
+                of: 0,
+                ..part
+            },
+            of => Self {
+                of: of + skip,
+                ..part
+            },
+        }
+    }
 }
 
 /// What every launch of a pass shares.
@@ -152,74 +192,29 @@ impl Frame<'_> {
 struct Pass<'a> {
     layers: &'a [Layer],
     combine: bool,
-    direct: bool,
+    /// The lines and the workspace of the matrix products; without them the cells are summed for
+    /// every sample.
+    lines: Option<(&'a Lines, Room)>,
     /// The kind of pulse of every period in `Buffers::spins`, which it is read for alone.
     spin_of: &'a [usize],
 }
 
-/// Plays into `out` `(coil, sample)`, zeroed by the caller; `status` holds the maps' error flags.
-/// `layers` is empty for a plain play, and `capacity` of them fit into `amp` and `coef`. `taken`
-/// names the readouts to sample, all by default; the samples of the others stay 0. `direct` sums the
-/// cells for every sample.
-#[allow(clippy::too_many_arguments)]
-pub fn play(
-    p: &Program,
-    g: &Graph,
-    steps: &Steps,
-    grid: &Grid,
-    motion: &Poses,
-    layers: &[Layer],
-    frame: (i32, u64),
-    n_coils: usize,
-    capacity: usize,
-    taken: Option<&[bool]>,
-    direct: bool,
-    spin_of: &[usize],
-    b: Buffers,
-) -> Result<()> {
-    if layers.is_empty() {
-        let own = [Layer {
-            flips: vec![1.0; p.periods.len()],
-            mirror_mm: grid.mirror_mm,
-        }];
-        let pass = Pass {
-            layers: &own,
-            combine: false,
-            direct,
-            spin_of,
-        };
-        return run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b);
-    }
-    let combine = combinable(p, grid);
-    for chunk in layers.chunks(if combine { capacity.max(1) } else { 1 }) {
-        let pass = Pass {
-            layers: chunk,
-            combine,
-            direct,
-            spin_of,
-        };
-        run(p, g, steps, grid, motion, frame, n_coils, pass, taken, b)?;
-    }
-    Ok(())
-}
-
 #[allow(clippy::too_many_arguments)]
 fn run(
+    l: &Launch,
     p: &Program,
     g: &Graph,
     steps: &Steps,
     grid: &Grid,
     motion: &Poses,
-    (device, stream): (i32, u64),
+    device: i32,
     n_coils: usize,
     pass: Pass<'_>,
     taken: Option<&[bool]>,
     b: Buffers,
 ) -> Result<()> {
-    let l = Launch::new(&MODULE, device, stream)?;
     let cells = grid.cells.0 * grid.cells.1;
-    let per_cell = grid_checked(cells)?;
-    let [t1, t2, pd, adc, ppm, b0, b1] = b.maps.map(Arg::P);
+    let [t1, t2, _, adc, ..] = b.maps.map(Arg::P);
     // Every layer has its amplitudes; a step writes into the spare set, which then changes
     // places with the layer's.
     let n = b.evolved;
@@ -235,17 +230,11 @@ fn run(
         true => 0.0,
         false => pass.layers[0].mirror_mm * 1e-3,
     };
-    let (t2_prime, status) = (Arg::P(b.t2_prime), Arg::P(b.status));
-    let mut a = [t1, t2, pd, adc, ppm, b0, b1, t2_prime, status, u(cells)];
-    l.run("sq_check", per_cell, BLOCK, &mut a)?;
-    if n == 0 {
-        return Ok(());
-    }
     for &amp in &amps {
         l.run("sq_start", per_evolved, BLOCK, &mut [Arg::P(amp), u(n)])?;
     }
     let f = Frame {
-        l: &l,
+        l,
         device,
         p,
         grid,
@@ -254,29 +243,29 @@ fn run(
         mirror,
         b,
     };
-    let mut sums = match pass.direct {
-        true => {
+    let mut sums = match pass.lines {
+        None => {
             l.zero(b.work, cells * 8)?;
             None
         }
-        false => Some(lines::Sums::new(&f, g, taken)?),
+        Some((lines, room)) => Some(lines::Sums::new(&f, g, room, lines)?),
     };
     let cycles = |first: usize, end: usize, reset: bool, pose: usize| -> Result<()> {
-        if grid.concomitant.is_none() && !reset {
+        if grid.concomitant.is_none() {
             return Ok(());
         }
         let mut a = [
             Arg::P(b.cycles),
             Arg::P(b.nodes),
-            pd,
-            u(cells),
+            Arg::P(b.at),
+            u(b.occupied),
             u(first),
             u(end),
             Arg::U(u32::from(reset)),
             Arg::P(b.place),
             f.pose(pose),
         ];
-        l.run("sq_cycles", per_cell, BLOCK, &mut a)
+        l.run("sq_cycles", grid_checked(b.occupied)?, BLOCK, &mut a)
     };
     // The flip angles and pose `coef` holds, and the time and pose of `relax`: a train of equal
     // periods computes them once.
@@ -338,9 +327,7 @@ fn run(
             let mut a = [coef(k), b1, at, u(n), Arg::D(flip)];
             l.run("sq_coef", per_evolved, BLOCK, &mut a)?;
         }
-        if index == 0 || grid.concomitant.is_some() {
-            cycles(0, 0, true, pose)?;
-        }
+        cycles(0, 0, true, pose)?;
         let mut done = 0;
         for i in period.readouts.clone() {
             let r = &p.readouts[i];

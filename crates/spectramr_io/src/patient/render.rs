@@ -3,6 +3,7 @@
 //! `(j + 0.5) d/os - (N/2 + 0.5) d`.
 
 use super::Request;
+use super::reach::Lines;
 use super::shape::Scene;
 use super::tissue::N_TISSUE;
 use super::values::COLS;
@@ -16,6 +17,8 @@ pub struct Grid {
     pub step: (f64, f64),
     /// Position of the low edge of cell 0, mm `(y, x)`.
     pub origin: (f64, f64),
+    /// Change of the origin and of the step along x from one row to the next, mm; those above are of row 0.
+    pub slope: (f64, f64),
     pub z: f64,
 }
 
@@ -28,14 +31,18 @@ impl Grid {
             cells: (ny * os, nx * os),
             step: (dy / os as f64, dx / os as f64),
             origin: (-((ny / 2) as f64 + 0.5) * dy, -((nx / 2) as f64 + 0.5) * dx),
+            slope: (0.0, 0.0),
             z,
         }
     }
 
     /// The centre of cell `(row, col)` as `(x, y, z)`.
     pub fn centre(&self, row: usize, col: usize) -> [f64; 3] {
+        let at = row as f64;
         [
-            self.origin.1 + (col as f64 + 0.5) * self.step.1,
+            self.origin.1
+                + at * self.slope.0
+                + (col as f64 + 0.5) * (self.step.1 + at * self.slope.1),
             self.origin.0 + (row as f64 + 0.5) * self.step.0,
             self.z,
         ]
@@ -87,8 +94,14 @@ pub fn render(
             labels.len()
         )));
     }
+    let mut lines = Lines::new(scene, grid.z);
+    let mut line = scene;
     for (i, label) in labels.iter_mut().enumerate() {
-        let (tissue, state) = scene.eval(grid.centre(i / grid.cells.1, i % grid.cells.1));
+        let (at, across) = (i / grid.cells.1, i % grid.cells.1);
+        if across == 0 {
+            line = lines.at(grid.centre(at, 0)[1]);
+        }
+        let (tissue, state) = line.eval(grid.centre(at, across));
         let row = &table[(usize::from(state) * N_TISSUE + usize::from(tissue)) * COLS..][..COLS];
         for (plane, col) in [0, 1, 2, 3, 4, 6].into_iter().enumerate() {
             maps[plane * n + i] = row[col];

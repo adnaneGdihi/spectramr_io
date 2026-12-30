@@ -62,3 +62,13 @@ def test_contrast_agent_changes_the_rim_t1_only():
 def test_severity_sets_the_diameter():
     assert render(spec(0, severity=1.0)).record["diameter_mm"] == 50.0
     assert render(spec(0, severity=1e-9)).record["diameter_mm"] == pytest.approx(15.0)
+
+
+def test_severity_does_not_move_a_tumour():
+    """The place has room for the largest one, so a course of severities is one tumour."""
+    for seed in range(0, 60, 3):
+        centres = {
+            tuple(render(spec(seed, severity=v), matrix=32).record["centre_mm"])
+            for v in (0.05, 0.5, 1.0)
+        }
+        assert len(centres) == 1, seed

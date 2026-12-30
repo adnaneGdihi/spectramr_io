@@ -35,8 +35,8 @@ the lowest fields) no spread is refused for it.
 ## Anatomies
 
 Analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the brain and the
-abdomen, 3 mm for the knee, the prostate and the shoulder, 4 mm for the breast, the lumbar spine, the neck and
-the fetus, 8 mm for the heart. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
+abdomen, 3 mm for the knee, the prostate, the shoulder and the hip, 4 mm for the breast, the lumbar spine, the neck,
+the fetus and the female pelvis, 8 mm for the heart and the thorax. With a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails) that lies outside
 these slices `slice_index` reaches as far as a volume does. All shape and folding ranges are
 assumptions.
 
@@ -60,12 +60,17 @@ assumptions.
 * **heart** (0.006 to 3 T): short axis. Both ventricles, papillary muscles, lungs, liver edge, aorta,
   spine, chest wall. Atria, valves and coronary arteries are [details](patient-structure.md#more-of-an-anatomy-patientspecdetails).
   `PatientSpec(lungs=LungBreath())` thins the lungs [as they fill](#lungs-that-fill-lungs).
+* **thorax** (0.006 to 3 T): axial, the whole chest from the liver to the neck as a volume; [its own page](patient-chest.md) has it, its diseases and the thoracic aorta.
 * **abdomen** (0.006 to 3 T): axial. Liver of two lobes with three vessels, spleen, kidneys with medulla
   and sinus fat, stomach and colon with gas on top, aorta, vena cava, spine. No gallbladder, ribs or small bowel.
   `PatientSpec(details=("pancreas",))` draws the pancreas in the fat between liver, great vessels and spleen; every other
   cell keeps its bits. It follows 0.6 of the liver's excursion (assumption). No duct and no splenic vein.
+  `details=("true_shape",)` draws [all of it as a volume](#an-abdomen-and-a-pelvis-of-true-shape-true_shape).
 * **prostate** (0.006 to 3 T): axial pelvis. Peripheral and transition zone, bladder, rectum with gas,
-  femoral heads, pubic bones, sacrum. No seminal vesicles, urethra or capsule.
+  femoral heads, pubic bones, sacrum. No seminal vesicles, urethra or capsule, and the bones of the hip go through the
+  whole volume without an end; `details=("true_shape",)` has all of these.
+* **female_pelvis** (0.006 to 3 T): axial, always of [true shape](#an-abdomen-and-a-pelvis-of-true-shape-true_shape). Uterus tilted to the
+  front with lining, junctional zone, wall and cervix, two ovaries with follicles, bladder, rectum, bowel, vagina, bones and muscles.
 * **breast** (0.006 to 3 T): axial, prone, both breasts. Glandular tissue as folded lobes with islands of fat,
   pectoral muscles, ribs, lungs, a heart without its parts, spine. The gland takes 45 to 80 percent of the width of the
   breast. No skin, ligaments, nipple, lymph nodes or implants; prone, so breathing does not move it.
@@ -73,27 +78,67 @@ assumptions.
   marrow in 1 mm of cortex, seven discs with nucleus and annulus, dural sac, cord with grey matter down to a conus
   between T12/L1 and L2, roots of the cauda equina as two bands, pedicles, joints, spinous processes, psoas and
   back muscles, aorta and vena cava beside the middle. One curve for the whole spine: the sacrum does not
-  tilt more than it. No ligaments, endplates or basivertebral veins. The marrow is one species of water with the T1 and T2
+  tilt more than it. No ligaments, endplates or basivertebral veins, unless [`true_shape`](patient-structure.md#true-shapes-true_shape) asks for them. The marrow is one species of water with the T1 and T2
   measured in L4: its fat share has no chemical shift here.
 * **neck** (0.006 to 3 T): axial at the thyroid. Both lobes and the isthmus, airway with its cartilage, oesophagus,
   common carotid arteries (5.6 to 7 mm), jugular veins, sternocleidomastoid and strap muscles, vertebra, cord with
-  its grey horns. Only the thyroid ends along z. No vertebral arteries, nerves, lymph nodes or larynx.
+  its grey horns. Only the thyroid ends along z. No vertebral arteries, nerves or larynx without
+  [`true_shape`](patient-structure.md#true-shapes-true_shape), and no lymph nodes of normal size.
 * **shoulder** (0.006 to 3 T): oblique coronal, x to the side and y to the feet. Humeral head and shaft, glenoid,
   their cartilages (1.2 to 2 mm) and labrum, supraspinatus with its tendon (4.5 to 6 mm), deltoid and the other
   muscles as one, acromion, clavicle, joint fluid. The cuff is one cap of tendon round the head, without
   the borders of its four muscles. No biceps tendon, bursa or ligaments.
-* **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies across. Womb,
+* **hip** (0.006 to 3 T): coronal through both joints, x to the patient's left, y to the feet, z to the front. Heads of the femur, necks at 119 to 127
+  degrees to the shaft (123 +- 4 in 10.1016/j.crad.2019.06.032), trochanters, cups with their cartilage and fat pit, labrum, joint fluid, capsule, the bones of the
+  pelvis, bladder, bowel, muscles as one with fat between them, the femoral vessels. Each layer of cartilage is 1.3 to 2 mm (assumption); a joint space of
+  4.2 +- 0.9 mm was measured at the top (10.1136/ard.2003.018424), here it is 3.2 to 4.6. Both sides are mirror images, the necks lie in one plane without a turn to the front, and the
+  sizes are those of no one sex. No nerves, no prostate or uterus. Give pixels of at most 0.8 mm to see the cartilage.
+* **fetus** (0.006 to 3 T): axial in the mother, through the head of a fetus of 24 to 36 weeks that lies head down and faces her side. Womb,
   amniotic fluid, placenta on the front or the back wall, fetal skull, cortex (nearly smooth at 24 weeks, folded
-  at 36), white and deep grey matter, ventricles, an arm, and a trunk of one tissue in the slices above; the mother's
-  spine, aorta, vena cava and bowel. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
-  move by itself. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
+  at 36), white and deep grey matter, ventricles, and a trunk, arms and legs of one tissue; the mother's
+  spine, aorta, vena cava and bowel. The volumes follow the week, and `record["womb_ml"]` holds them: the placenta of [58] (334, 509 and 670 ml at 24, 30 and 36 weeks), the
+  fetus of the weight of [59] at the density of a published relation of weight and volume, `1.031 V + 0.12` kg [60] (533, 1396 and 2612 ml), and 777 ml of fluid at every week, the
+  mean of 22 to 39 weeks in [61]. They are drawn within 5 percent, the fluid within 12. The womb follows 0.4 of the liver's excursion (assumption). The fetus does not
+  move by itself. Its shape is an assumption: the trunk is some 10 percent too wide at 36 weeks, as the limbs are short and thick, and the brain large at 24. The wall of the womb is 7 mm
+  everywhere (assumption), and its lower end, the neck of the womb, is not drawn. No cord, cerebellum or twins; the organs in the trunk are a [detail](patient-structure.md#more-of-an-anatomy-patientspecdetails).
 
-All sizes of the last five are assumptions, but for the carotid arteries (those of `carotid_net`). No atlas or
+All sizes of the last six are assumptions, but for the carotid arteries (those of `carotid_net`), the volumes in the womb and the angle of the hip. No atlas or
 measured shape was used.
 
 Outside the brain T1 is the 3 T value times `(B0 / 3 T)^n` and T2 is held: `n` is 0.275 for liver and
 renal cortex (the ratio of 3 T to 1.5 T in [48]; borrowed for spleen and medulla), 0.423 for blood [19],
 and that of muscle, an assumption, for the rest.
+
+### An abdomen and a pelvis of true shape (`true_shape`)
+
+`PatientSpec("abdomen", "healthy", 3, details=("true_shape",))` and the same for `prostate` draw organs that begin, end, bend and join
+along z, for 150 mm on both sides of the reference slice. `female_pelvis` is drawn so without a detail, up to 160 mm, and every disease below that needs such an organ
+turns the detail on by itself. Without it an abdomen and a prostate keep their bits.
+
+| Part | What is drawn |
+|---|---|
+| wall | an outline with a waist, ribs that run down to the front with their cartilage, muscles, vertebrae with discs, arches and processes, psoas and back muscles |
+| liver | right lobe with a dome, left lobe, a flat underside, hepatic veins that meet the vena cava, the portal vein with two branches |
+| bile | a gallbladder at the underside of the liver and the common duct down to the duodenum |
+| kidneys | cortex, pyramids, sinus with fat and a pelvis, ureters, adrenals; the right one lower |
+| pancreas, spleen | head, neck, body and tail with the duct; a spleen under the left ribs |
+| gut | a stomach with a level of gas over fluid, duodenum, loops of small bowel, a colon round them |
+| male pelvis | gland with zones, urethra, capsule and bundles, seminal vesicles, bladder with its wall |
+| both pelves | sacrum, coccyx, hip bones, symphysis, femoral heads and necks in their cartilage, gluteal, obturator, levator and thigh muscles, vessels, rectum |
+
+| Volume | Drawn on average | Published mean, women / men |
+|---|---|---|
+| liver without its vessels | 1570 ml | 1355 / 1636 ml, 10.1097/rli.0000000000000941 |
+| spleen | 170 ml | 146 / 202 ml, the same |
+| both kidneys | 280 ml | 270 / 324 ml, the same |
+| pancreas | 80 ml | about 86 / 99 ml, the same |
+| prostate | 27 ml | 18.7 to 41.3 ml, by age, 10.1111/bju.70169 |
+| uterus with cervix | 70 ml | 62 +- 37 ml, 10.3389/fmed.2026.1765600 |
+| one ovary, lining | 6 ml, 6 mm | 7 ml, 6.1 mm, the same |
+
+An abdomen has no sex. Breathing carries the liver, spleen, stomach and gallbladder whole, the kidneys and the pancreas by 0.75 and 0.6 of it, and leaves bones and pelvis
+(assumptions). ASSUMPTIONS and limits: every place, angle and outline; a normal position of every organ (no variants, no malrotation); bowel without content that moves;
+mesentery, lymph nodes, nerves, renal and mesenteric arteries and fallopian tubes are not drawn; ligaments of the uterus are two short bands; the lining is that of the middle of a cycle and does not follow it.
 
 ## Age and sex (`demographics`)
 
@@ -170,22 +215,65 @@ patient's left, y to the back, z to the head, with its origin on the midline in 
 
 | Anatomy | Reference slice at z | Fills z |
 |---|---|---|
-| prostate (pelvis) | -220 | -300 to -110 |
-| abdomen | 0 | -110 to 90 |
-| heart (chest), with its atria | 190 | 90 to 330 |
-| neck | 380 | 330 to 460 |
-| brain, with skull base and face | 560 | 460 to 635 |
+| prostate (pelvis), `true_shape`, `joined` | -220 | -300 to -110 |
+| `female_pelvis` in its place, `joined` | -156 | -300 to -110 |
+| abdomen, `true_shape`, `joined` | 0 | -110 to 38, and above that what lies under the diaphragm |
+| [thorax](patient-chest.md), `joined` | 190 | 38 to 340 |
+| neck, `true_shape`, 45 mm further back | 380 | 340 to 460 |
+| brain, with skull base and face, 45 mm further back | 560 | 460 to 635 |
 
-Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age. All tissues share the deviations of the seed.
-Within 60 mm of a joint both sides are stretched in the plane until their skins agree; the chest narrows to the neck. The breath moves the trunk and the heartbeat the chest.
-A slice at the reference height of the abdomen, the heart or the prostate is that anatomy bit by bit.
+Each anatomy is the patient of the same seed, and `parts` puts in one with a disease, details or an age; all diseases of a `thorax` go in. All tissues share the deviations of the seed.
+The body is that of a man; a `female_pelvis` in `parts` makes it that of a woman, `Body(3, parts=(pt.PatientSpec("female_pelvis", "fibroid", 3),))`. Both pelves together are refused.
 
-An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. At 480 x 240 and an oversampling of 2 the median of 7 calls is 0.51 s
-on 4 CPU threads and 0.45 s on a V100 for a coronal slice (sampling: 0.13 and 0.09 s), 0.14 and 0.08 s for an axial one. More coronal slices share the scenes.
+**One trunk** (`details=("joined",)`, which the body turns on by itself). The thorax draws all ribs, the lungs and the diaphragm down to 38 mm, below its last rib. It fills the room under the diaphragm with
+a mark, and `render_body` puts there what the abdomen draws at that height: liver, stomach, spleen, kidneys and their diseases, moved with the chest. The abdomen has then no ribs or lungs of its own.
+At the pelvis the abdomen draws the wings of the ilia, the psoas and the iliac vessels of the pelvis below it, and the pelvis draws the lower loops of the bowel of the abdomen.
 
-Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex. Organs, vessels, the spine and the lungs are not joined: they end or step at a joint,
-and what an anatomy does not draw is missing (stomach, uterus, arms, legs, shoulders). An anatomy that is drawn along z without an end goes on so. A fatty liver (two
-pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
+**Joints** (`body_joints`). Both sides are drawn at the height of a joint and measured: the skin, and from front to back the windpipe, the aorta and the spinal canal. Within 60 mm (40 at the
+neck) both are stretched in the plane until these agree; along y in pieces between them, along x by a scale that changes in straight lines between places 10 mm apart. Under the diaphragm the
+chest alone is stretched, over 100 mm. Where the outline has a hollow, as between jaw and skull, the shared skin spans it. `record["joints"]` names what met. The mean distance
+between the outlines on both sides of a joint, over 6 seeds in expiration and inspiration, and that when each anatomy drew its own organs:
+
+| | Under the diaphragm | At the pelvis |
+|---|---|---|
+| ribs; hip bones | end above it (11 mm) | 1.5 mm (29) |
+| lungs | end above it (69 mm) | |
+| liver | 1.1 mm (14) | |
+| spleen | 0.6 mm (8) | |
+| stomach | below 0.1 mm (23) | |
+| bowel with what it holds | below 0.1 mm (24) | 3.9 mm (17) |
+| vessels | 0.6 mm | 4.9 mm (21) |
+| muscle | 4.0 mm | 3.5 mm (8) |
+| skin | 0.4 mm | 0.3 mm |
+
+The liver of a body has 2150 ml on average, more than published means: it fills the whole dome of the chest, which is wider than that of the abdomen alone.
+
+**Breath and beat.** Each anatomy draws a depth of breath of its own; a body breathes as deep as the least of them, so that diaphragm and liver move together. The heartbeat moves the chest.
+
+**A `heart` instead of the thorax.** `Body(3, parts=(PatientSpec("heart", "infarct", 3),))` puts the anatomy `heart` in the place of the `thorax`: it has infarcts, a `HeartFunction` and coronary arteries,
+which a thorax lacks. Its lungs, liver and vessels do not go on into the abdomen. Both together are refused.
+
+**Vessels with flow.** `record["thorax"]["great_vessels"]` holds the courses of the great vessels in the frame of the body. `chest_layers` gives the chest of an axial stack as layers of a thorax, into which the nets
+of [`aorta_anatomy`](patient-chest.md) and their diseases go:
+
+```python
+from spectramr_io.body_chest import chest_layers
+
+chest = chest_layers(render_body(body, matrix=192, fov_mm=384, field_t=3.0, plane="axial", centre_mm=(0, 0, 190), slices=101, slice_mm=3, oversample=1))
+net = thoracic_net(chest[0].record, seed=3)
+painted = paint_in_chest(chest, {"thoracic_aorta": net})
+```
+
+A net ends with these layers. For the whole aorta, `trunk_layers` adds the abdomen down to 110 mm below its reference slice: `whole_aorta_net` then goes through the diaphragm, with the arteries of the organs. The pelvis keeps
+the still iliac vessels that it draws. Coronal and sagittal slices take no net.
+
+An axial slice is one scene, but a coronal or sagittal one is a scene for every row, built on the CPU. The median of 7 calls on 4 CPU threads (Xeon E5-2680 v4), oversampling of 2: 0.68 s for a coronal and 1.10 s
+for a sagittal slice of 480 x 240, 0.05 s for an axial one of 240 x 240 under the diaphragm and 0.04 s elsewhere; before the trunk was joined 0.61, 1.05 and 0.03 s. More slices share the scenes, and
+further calls for the same body, field and phase skip the 0.06 s of measuring the joints. On a P100 these are 0.53, 1.10 and 0.01 s, before 0.46, 0.92 and 0.01 s.
+
+Limits: all heights are assumptions for an adult of about 1.75 m, and they do not follow age or sex, nor does a `female_pelvis` change the chest. Muscles step at a joint by the few mm of the table, and so do the
+vertebrae at the pelvis. With a `heart` for the thorax nothing is joined: ribs, lungs, stomach, spleen and bowel step. The upper limbs are missing.
+A fatty liver (two pools) and `interaction` are refused. `record["stations"]` holds the record of each anatomy, whose coordinates are those of that anatomy.
 
 ## Pathologies
 
@@ -193,21 +281,54 @@ pools) and `interaction` are refused. `record["stations"]` holds the record of e
 |---|---|---|---|
 | `multiple_sclerosis` | brain | 3 to 20 ovoid lesions, 3 to 15 mm, periventricular (perpendicular to the ventricle), juxtacortical, infratentorial [33]; lesion 0 is on slice 0 | count and size |
 | `stroke` | brain | one of ACA, MCA, PCA, vertebrobasilar, one side; acute (0 to 9 h), subacute, chronic | size |
-| `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect; `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
-| `haemorrhage` | brain | a haematoma of the `stage` `hyperacute`, `acute`, `early_subacute`, `late_subacute` or `chronic`, with the values of `blood_products`, oedema and, unless chronic, mass effect | radius, 8 to 22 mm |
+| `tumour` | brain | necrotic core, enhancing rim, oedema in white and deep grey matter; radial mass effect (`midline_shift_mm`); `contrast_agent` shortens the rim T1 | diameter, 15 to 50 mm |
+| `haemorrhage` | brain | a haematoma of the `stage` `hyperacute`, `acute`, `early_subacute`, `late_subacute` or `chronic`, with the values of `blood_products`, oedema and, unless chronic, mass effect (`midline_shift_mm`) | radius, 8 to 22 mm |
 | `white_matter_disease` | brain | caps and bands along the lateral ventricles and up to 24 deep foci; a milder patient has a part of what the same seed has when severe | width of the bands, 0.5 to 7 mm, and foci |
 | `cartilage_damage` | knee | 1 to 3 focal defects filled with fluid, degenerated cartilage around and below | depth (fraction of thickness) and width (4 to 20 mm) |
 | `infarct` [50] | heart | a wedge of the LAD, LCx or RCA territory from the cavity outwards; acute with oedema around it, or a chronic scar. The wall keeps moving and a scar does not thin it unless the spec has a `HeartFunction` ("The work of the heart") | width and transmurality, 50 to 100 percent |
 | `liver_lesion` | abdomen | one ball in the right lobe | diameter, 12 to 44 mm |
 | `fatty_liver` | abdomen | fat in the whole liver, with the T1, T2 and chemical shift of fat; a `Slab` of water and fat, which `scan` adds. No volume | fat fraction, 5 to 35 percent |
+| `liver_metastases` | abdomen | up to 14 balls anywhere in the liver | number, and diameters of 8 to 40 mm |
+| `haemangioma` | abdomen | one lobulated body as bright as fluid on T2, anywhere in the liver | diameter, 10 to 56 mm |
+| `cirrhosis` | abdomen | a smaller liver with a knobbly surface, up to 130 nodules, a large spleen, and ascites from a severity of 0.4 | all of them |
+| `splenomegaly` | abdomen | a spleen up to several times its volume, which pushes the stomach. No label | volume |
+| `gallstones` | abdomen | 1 to 7 stones that lie at the back of the gallbladder, nearly without signal | number and size, the largest 9 to 16 mm |
+| `pancreatic_cancer` | abdomen | a mass in the head or the body. The duct behind it is wide; with one in the head the bile duct and the gallbladder too | diameter, 12 to 40 mm, and width of the ducts |
+| `renal_cyst` | abdomen | one ball of fluid at the rim of a kidney | diameter, 10 to 60 mm |
+| `renal_cancer` | abdomen | a mass of one kidney that bulges out and displaces its neighbours, with a necrotic centre when large | diameter, 16 to 76 mm |
+| `hydronephrosis` | abdomen | wide calyces, pelvis and ureter of one side | width; the ureter 6 to 14 mm |
+| `polycystic_kidneys` | abdomen | two large kidneys full of cysts | volume, and number and size of the cysts |
 | `cancer` [49] | prostate | one ball in the peripheral zone: low T1, T2 and ADC | diameter, 8 to 20 mm |
+| `benign_hyperplasia` | prostate | a transition zone that grows by glandular and stromal nodules, flattens the peripheral zone and lifts the floor of the bladder | volume of the zone, nodules, middle lobe |
+| `fibroid` | female_pelvis | a dark ball in, under or on the wall of the uterus (`record["seat"]`) | diameter, 12 to 70 mm |
+| `ovarian_cyst` | female_pelvis | a ball of fluid of one ovary, whose rest lies at its rim | diameter, 26 to 80 mm |
+| `endometrial_cancer` | female_pelvis | a mass that fills the cavity and grows into the wall | size and `record["wall_share"]` |
 | `breast_cancer` [51] | breast | one ball in the gland of one breast: T2 1.48 times that of the gland, T1 the same within the spread, low ADC. No spicules, no enhancement | diameter, 8 to 30 mm |
 | `disc_degeneration` [52] | lumbar_spine | the nucleus of 1 to 4 of the lower discs loses T2: Pfirrmann II to III below a severity of 0.5, IV to V from there. The discs keep their height | number of discs, grade |
 | `disc_herniation` | lumbar_spine | disc tissue from L4/L5 or L5/S1 in the canal, in place of fat, CSF and roots | length, 3 to 10 mm, and width |
 | `cuff_tear` | shoulder | a hole in the supraspinatus tendon filled with fluid, from the joint side; full thickness from 0.5. The tendon does not retract and the muscle keeps its fat | depth and width, 8 to 28 mm |
 
-Dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
-[patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque.
+| `meningioma` | brain | a ball with a broad base on the inside of the skull; it pushes the brain (`midline_shift_mm`) and not the bone. Oedema around it in two of five patients | diameter, 18 to 47 mm (median of 42: 28.5 mm, 10.1002/brb3.2769) |
+| `subdural_haematoma` | brain | a crescent of blood over one hemisphere, above the tentorium, of a `stage` as in `haemorrhage`; the brain and the falx move away from it by `midline_shift_mm`, about half the thickness. That is 3.3 mm at 24 ml, 6.7 mm at 94 ml and 8.7 mm at 146 ml; 57 patients had 5.6 +- 4.0 mm at the foramen of Monro and 0.8 mm more for every 10 ml (10.1007/s00062-022-01162-1), so between patients the shift grows here about half as fast. A `severity` below 0.1, which no drawn patient has, goes on to a layer of 2 mm that shifts the midline by 1 mm. The falx moves as one with the brain, and in a real head it bends | thickness, 6 to 19 mm |
+| `abscess` | brain | pus with a low ADC (0.63e-3 mm^2/s in 10.1007/s002340050726) in a smooth wall of 2.2 mm, oedema, mass effect with its `midline_shift_mm` | diameter, 16 to 34 mm |
+| `metastases` | brain | 3 to 10 balls where white matter meets the cortex, the larger ones in oedema; lesion 0 is on slice 0. No necrosis and no mass effect | number and size |
+| `cavernoma` | brain | lobes of old and new blood in a dark ring | diameter, 9 to 22 mm (mean 14.8 mm in 10.4103/2152-7806.157071) |
+| `epilepsy_sclerosis` | brain | one hippocampus is small with a long T2 (drawn with its detail), 21 mm below the reference slice | volume lost, up to 60 percent |
+| `vertebral_fracture` | lumbar_spine | T12, L1 or L2 has lost height at the front, with a dense line and water in its marrow. The spine above does not bend | height lost, 0.25 to 0.65 |
+| `vertebral_metastasis` | lumbar_spine | 1 to 5 bodies with a deposit of low ADC (0.42 of normal marrow, 10.1148/radiol.2253011707) | number and size |
+| `modic_change` | lumbar_spine | marrow on both sides of L4/L5 or L5/S1, `stage` `type_1` (water), `type_2` (fat) or `type_3` (dense bone) | height, 4 to 13 mm |
+| `spinal_stenosis` | lumbar_spine | thick ligament around the sac at L3/L4 or L4/L5; the roots in it are covered | width of the sac, 0.7 to 0.25 of its depth |
+| `thyroid_nodule` | neck | 1 to 3 nodules, the first one with fluid in more than half of the patients | diameter, 7 to 22 mm |
+| `lymph_node` | neck | 2 to 6 large nodes behind the vessels, most on one side | short axis, 11 to 19 mm |
+| `cord_lesion` | neck | one long lesion in a side of the cord | length, 13 to 40 mm |
+| `avascular_necrosis` | hip | dead bone at the top of one head inside a dark line; oedema down to the neck above a severity of 0.5 | width, 21 to 44 mm |
+| `osteoarthritis` | hip, knee | thin degenerated cartilage, cysts, spurs and fluid. Fluid takes the place of lost cartilage, so the joint space keeps its width | all of them |
+| `labral_tear` | hip, shoulder | a cleft of fluid in the upper labrum | its length |
+| `marrow_oedema` | knee | water in the marrow of the femur or the tibia under the joint | width, 16 to 34 mm |
+| `effusion` | knee | fluid in the pouch above the kneecap | its size |
+
+`hydrocephalus` and `spondylolisthesis`, dementia, two cardiomyopathies and tears of a ligament and of the meniscus are in
+[patient-structure.md](patient-structure.md#diseases-of-shape), with aneurysm and plaque. Those of the chest and the aorta are in [patient-chest.md](patient-chest.md).
 
 `severity` acts on every pathology of the table and is refused for `healthy`; `hours` (acute stroke,
 0 to 9) and `territory` act on stroke only. `hours` without `stage` is refused when the seed draws
@@ -215,10 +336,21 @@ another stage than acute, so give `stage="acute"` with it. A slice that misses t
 empty mask.
 
 Refused by name: an unknown anatomy, pathology, stage or territory; a pathology on the wrong
-anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` without tumour; a field
+anatomy; `stage`, `hours` or `territory` on a disease that has none; `contrast_agent` without `tumour`, `meningioma`, `abscess` or `metastases`; a field
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` and the tears of the knee, or above 2 mm for
 `multiple_sclerosis`, 3.2 mm for `cancer` and `breast_cancer`, 3.6 mm for `infarct`, 2.5 mm for `disc_degeneration`, or 1.5 mm for
-`disc_herniation` and `cuff_tear`.
+`disc_herniation` and `cuff_tear`. The later diseases: 2 mm for those of the brain that are not masses, of the spine and the neck, 1.5 mm for `spinal_stenosis`,
+`avascular_necrosis`, `marrow_oedema`, `effusion` and a `labral_tear` of the shoulder, 1.6 mm for `cord_lesion`, 1 mm for `osteoarthritis` and 0.8 mm for a
+`labral_tear` of the hip.
+
+Tissue values of the lesions from `meningioma` on are assumptions but for these, each a ratio to the healthy tissue of the same study: all four of a meningioma, the ADC of pus, of solid metastases, of
+vertebral metastases and fractures, and the T2 of oedema in bone (10.3390/diagnostics15131634). So are perfusion, uptake and kurtosis (`late_lesions.LESIONS`).
+With `contrast_agent` the meningioma, the wall of the abscess and the metastases take up what the rim of a tumour does, 1.5 1/s.
+
+The diseases of the abdomen from `liver_metastases` on, `benign_hyperplasia` and those of the female pelvis are bodies in 3-D of a
+[true shape](#an-abdomen-and-a-pelvis-of-true-shape-true_shape). They may lie anywhere in their organ, so use `render_volume`, or `record["centre_mm"]` for a
+slice through one; `liver_lesion` and `cancer` stay on the reference slice. A pixel of at most 3.2 mm is needed for `gallstones`, `pancreatic_cancer`,
+`benign_hyperplasia` and `endometrial_cancer`. All sizes are assumptions. A metastasis or a cancer has one tissue but for a necrosis in the kidney, no vessel is invaded and nothing spreads.
 
 ## Several diseases in one patient
 
@@ -234,8 +366,10 @@ pt.disease_masks(maps)   # {"multiple_sclerosis": mask, "stroke": mask, "tumour"
 The options of the spec (`severity`, `stage`, `hours`, `territory`, `contrast_agent`) are those of
 `pathology`; each `Disease` in `also` has its own. Possible combinations: any of
 `multiple_sclerosis`, `stroke`, `tumour`, `haemorrhage`, `white_matter_disease` and `dementia` in a brain (not a tumour with a haemorrhage: one patient has one
-mass effect), `infarct` with `dilated_cardiomyopathy`, `liver_lesion` with `fatty_liver`, and
-`disc_degeneration` with `disc_herniation`.
+mass effect), any of the later lesions of a brain with those (one of tumour, haemorrhage, meningioma, subdural haematoma, abscess and metastases, and one of dementia,
+hydrocephalus and hippocampal sclerosis), `infarct` with `dilated_cardiomyopathy`, `liver_lesion` with `fatty_liver`, and
+`disc_degeneration` with `disc_herniation`. In an abdomen and in a pelvis any go together but these, which are refused by name: `polycystic_kidneys` with
+`renal_cyst` or `hydronephrosis`, and `cirrhosis` with `splenomegaly` (it has one) or `fatty_liver`.
 Refused by name: a disease given twice, `healthy` with another disease, and a disease of another
 anatomy. A pixel must be fine enough for every disease.
 
@@ -258,7 +392,8 @@ other lesions, which show only where their host tissue is afterwards. That is th
 Cells with one lesion keep their bits where the tumour moves nothing. `record["overlap_rule"]` says which rule was used. The
 diseases do not change each other's size. `course` takes several with `also`, below. In a `lumbar_spine` the
 rule gives a `disc_herniation` the loss of T2 of its `disc_degeneration`, if both are of one disc (assumption). A `liver_lesion` in a `fatty_liver` needs no rule: it holds no fat. Rules are the rows of
-`disease_interaction.INTERACTIONS`; an unknown one, one disease alone and another anatomy are refused.
+`disease_interaction.INTERACTIONS`; an unknown one, one disease alone and another anatomy are refused. So are diseases on which the rule has no effect: in a
+brain fewer than two with lesions (`dementia` and `hydrocephalus` have none), in a `lumbar_spine` any without both `disc_herniation` and `disc_degeneration`. Without `interaction` they are drawn.
 
 `maps.lesion` is the union. The labels differ between diseases, and `disease_masks(maps)` gives one
 mask per disease, empty where the slice misses it. The record has `pathology` joined with `+` in the
@@ -868,7 +1003,8 @@ named in `record["vessel_nets_left_out"]`, as in people who lack one; any other 
 cells along every axis, or the net is refused. `vessel_anatomy.COARSEST_MM` names the longest cell side and thickest layer that
 serve every seed: 0.86 mm for the circle of Willis, 2.65 mm for the aorta, 2.03 mm for the carotid bifurcation; `coarsest_mm(name, jets=)`
 with a stenosis. Also refused: a net
-whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The kidneys
+whose blood leaves the slab and comes back. Below the fork of the aorta the drawn vena cava ends too. The thoracic aorta, the arteries of the lungs and their diseases are in [patient-chest.md](patient-chest.md);
+what they brought serves every net: `Path(scale=)` tapers a vessel, `VesselNet(pulse=PulseWave(speed, rr_ms))` lets the beat arrive later along it, `VesselNet(waves=, reservoir=(part, ...))` lets walls store blood over the beat, and `VesselNet(flaps=(Flap(...),))` parts it by a flap. The kidneys
 follow the breath, the ends of the renal arteries do not.
 
 | Checked | |
@@ -879,8 +1015,8 @@ follow the breath, the ends of the renal arteries do not.
 | parabola in a tube leaning by 0 and 40 degrees, rms of the axis speed (`plug`, leaning) | 0.03 (0.12) |
 | the way of the blood through a fork against points walked in small steps | within 0.5 % |
 
-`vessel_flow` of a net costs 0.2 s (2000 cells) to 0.6 s (17 000 cells) on a P100, once for a patient; the scan costs what
-its cells cost. The waveforms of the branches make it 2.0 s instead of 1.3 s for the aorta in 48 layers on 7 CPU cores.
+`vessel_flow` of the aorta and the arteries of the lungs in a chest of 168 x 168 x 121 costs 0.16 s on a P100 and 0.5 s on 2 CPU cores, once
+for a patient; the scan costs what its cells cost. The waveforms of the branches add 0.7 s for the aorta in 48 layers on 7 CPU cores.
 
 ### Blood that turns about its vessel (`vessel_swirl`)
 
@@ -1067,10 +1203,21 @@ lines; a line has the samples and the noise of the full scan, the others are 0, 
 the pattern. `method="closed"` (default) is `scan_volume` with `ideal_spoiling`, `"played"` the sequence
 engine: far slower, and exact about what a short TR leaves of the last echo.
 
-The truth is the velocity at the place where the blood is **at the excitation**. The image shows blood
-where it is when its place is encoded: along the readout it is displaced by `v_x TE` (2.8 mm for 80 cm/s
-at 3.5 ms), along the phase and partition directions by the velocity times the time of those lobes, about
-1 ms. A comparison voxel by voxel at the wall of a vessel in the plane sees this displacement.
+The truth is the velocity at the place where the blood is **in the middle of the velocity encoding**, some 1.7 ms after the
+excitation (`record["velocity_at_s"]`). About that moment a constant acceleration adds nothing to the phase that is decoded. The
+image shows blood where it is when its place is encoded: along the readout it is displaced from there by `v_x` times the time
+left to the echo, along the phase and partition directions by the velocity times 1 to 1.5 ms. A comparison voxel by voxel at the
+wall of a vessel in the plane sees this displacement, and so does one in a jet.
+
+**Jets read too fast, on a scanner too.** Behind a narrow valve blood slows down on its way, and it is seen further on than where its
+velocity was encoded. In a jet of 3.5 m/s that widens over 80 mm, at a TE of 5 ms, particles that follow their streamlines read
+12 to 18 % above the truth in the 98th percentile of the speed; the scan agrees with them within 2 % (`tests/test_flow_slows_down.py`).
+In the ascending aorta with `valve_stenosis` it is 2 % at a severity of 0.5 and 7 % at 1, and single cells at the edge of the jet
+read up to three times their speed. A shorter TE makes it less. What remains of the acceleration, and the inflow history, are
+those of blood on a straight line from the place of the cell.
+
+**A slice keeps the velocity at the excitation** (`acquire_phase_contrast`): a jet in its plane reads too fast, as slabs did. Blood that
+crosses the slice is chosen at the excitation, and one layer does not hold the velocity it has later; scan a slab for a jet.
 
 Every heart phase is a whole scan at one phase of the beat; the slab is excited every TR through the beat,
 and the history of the blood follows the beat. With `views` the scan runs over real beats instead (`gated_volume`):
@@ -1178,7 +1325,8 @@ excitations gives no velocity phase, neither to blood nor to tissue. `play_volum
 
 `patient_b0(spec, ...)` is the off-resonance in Hz of a slice from the susceptibility of the lungs, the gas
 in stomach, colon and rectum, the sinuses and ears of a head that [has them](patient-structure.md#more-of-an-anatomy-patientspecdetails), and the air outside, for `ScannerCondition.b0_hz`: a dipole convolution on a
-coarse stack (5 mm), with a polynomial shim in the slice. It serves every anatomy: the airway of a neck and the
+coarse stack (5 mm), with a polynomial shim in the slice. The field points along the patient, as in a horizontal bore; `b0="y"` is that of an upright field across a patient who lies on the back, `"x"` across from side to side, the axes of
+`ScannerCondition.b0_axis`, and `b0=(x, y, z)` any direction in the axes of the slice, which an oblique one needs (a short axis of the heart). It serves every anatomy: the heart between the lungs is tissue, the airway of a neck and the
 lungs of the breast and the shoulder count, and the outline of a spine or a neck goes on along its axis. Tissue is -9.4 ppm relative to air and lung
 -2.4 ppm (assumptions).
 
@@ -1524,6 +1672,40 @@ labelling efficiency, partition coefficient).
   TR only.
 * Through-slice inflow (time of flight) is `blood_flow`.
 
+### Abdomen and pelvis (`body_perfusion`)
+
+`PERMEABILITY`, `PERFUSION` and `CBF` hold the lesions of the abdomen and the pelvis, so `uptake`, `ivim` and `asl_pair` change them. The healthy organs are not among
+the defaults, so that earlier patients keep their values; `uptake(maps, 1.0, permeability=body_perfusion.PERMEABILITY)` has both, and so have `ivim(fraction=body_perfusion.PERFUSION)`
+and `asl_pair(cbf=body_perfusion.CBF)`. Every number is an **assumption**, chosen for the order of the curves:
+
+| Tissue | Ktrans, 1/min | v_e | v_p | Flow, ml / 100 g / min | IVIM fraction | Curve |
+|---|---|---|---|---|---|---|
+| `renal_cancer` | 1.2 | 0.16 | 0.22 | 200 | 0.18 | above the liver at 40 s, washes out |
+| `cirrhotic_liver` | 0.2 | 0.34 | 0.08 | 80 | 0.14 | slower than a healthy liver |
+| `liver_metastasis` | 0.05 | 0.3 | 0.02 | 30 | 0.06 | below the liver |
+| `haemangioma` | 0.09 | 0.65 | 0.03 | 40 | 0.1 | fills over minutes, brighter than the liver at 10 min |
+| `pancreatic_cancer` | 0.08 | 0.35 | 0.03 | 35 | 0.07 | below the pancreas |
+| `prostate_hyperplasia` | 0.28 | 0.28 | 0.06 | 45 | 0.08 | early, more than the peripheral zone |
+| `fibroid` | 0.25 | 0.28 | 0.07 | 60 | 0.09 | below the wall of the uterus |
+| `endometrial_cancer` | 0.12 | 0.25 | 0.04 | 45 | 0.06 | below the wall of the uterus |
+| `liver` | 0.3 | 0.26 | 0.1 | 110 | 0.2 |  |
+| `spleen` | 0.8 | 0.25 | 0.2 | 150 | 0.12 |  |
+| `renal_cortex` | 1.2 | 0.3 | 0.25 | 300 | 0.2 | brightest early |
+| `renal_medulla` | 0.4 | 0.3 | 0.12 | 80 | 0.12 |  |
+| `pancreas` | 0.7 | 0.25 | 0.13 | 120 | 0.18 |  |
+| `adrenal` | 0.6 | 0.25 | 0.12 | 120 | 0.12 |  |
+| `bowel` | 0.3 | 0.25 | 0.08 | 50 | 0.1 |  |
+| `prostate_peripheral` | 0.12 | 0.25 | 0.03 | 20 | 0.05 |  |
+| `prostate_transition` | 0.2 | 0.25 | 0.05 | 30 | 0.07 |  |
+| `myometrium` | 0.4 | 0.3 | 0.1 | 90 | 0.12 |  |
+| `junctional_zone` | 0.2 | 0.25 | 0.06 | 60 | 0.08 |  |
+| `endometrium` | 0.18 | 0.3 | 0.05 | 50 | 0.08 |  |
+| `cervix` | 0.18 | 0.3 | 0.05 | 40 | 0.07 |  |
+| `ovary` | 0.2 | 0.3 | 0.05 | 40 | 0.07 |  |
+
+A cyst, a wide renal pelvis, ascites, a stone, a wide duct and an ovarian cyst take up nothing. The arterial and the portal supply of the liver are one, the kidneys do not
+excrete the agent, and a rim that enhances first is not drawn.
+
 ### Labelled blood that is late (`perfusion_kinetics`)
 
 `asl_series(maps, Labelling((0.5, 1.0, 1.5, 2.0), label_s=1.8))` returns a control and a label object per delay, with the truth
@@ -1563,7 +1745,7 @@ bit for bit. MS lesions, infarcts and tumours are 3-D bodies that end away from 
 infarct stays inside the tissues of its territory, so its area can be larger off centre where the
 centre slice cuts a ventricle. A knee defect is round in a volume (its arc shrinks with height), while
 `render_patient(slice_index=...)` keeps the same arc on every slice it cuts, as before. A volume
-reaches 60 mm (brain, neck, shoulder; 100 for a brain with `sinuses`), 30 mm (knee) or 160 mm (the rest) from the reference slice. Slices are point samples.
+reaches 60 mm (brain, neck, shoulder, hip; 100 for a brain with `sinuses` or `true_shape`), 30 mm (knee), 260 mm (fetus, whose womb reaches 235 mm up) or 160 mm (the rest) from the reference slice. Slices are point samples.
 `offset=k` moves the whole stack by `k` slices, so that a slab about another height can be rendered.
 
 ### Knee ADC and the low-field knee
@@ -1599,6 +1781,7 @@ brightness at b = 1000 is T2 shine-through.
   infiltrate the cortex.
 * Enhancement exists only as a change of T1. Microbleeds, calcium and the iron of the nuclei are put into rendered maps
   (`haemorrhage`, `insert_lesion`, `brain_iron`, the calcium of a plaque by `vessel_disease`), not drawn by `PatientSpec`.
+* The organs of an abdomen and a male pelvis are simple solids, some without an end along z, unless `details=("true_shape",)` or a disease that needs it asks for more.
 * A brain has no sinuses, ears, face or hippocampi unless `details` asks for them.
 * The maps are of water and fat. Sodium, metabolites and T1rho have [modules of their own](nuclei-and-spectra.md), and so have
   heating, lung function, other nuclei, EEG with fMRI and small animals ([patient-branches.md](patient-branches.md)).
@@ -1633,6 +1816,36 @@ For the breast, spine, neck, shoulder, pancreas and pregnancy (3 T, ms; *assumpt
 | placenta | 1825 | 60 | [55], 24 to 37 weeks |
 | fetal white, grey matter | *2400*, *2000* | 215, 146 | [56], 23 to 37 weeks; the grey is the deep grey, taken for the cortex too |
 | amniotic fluid, fetal body | *3500*, *1500* | *1000*, *90* | - |
+
+For an abdomen and a pelvis of true shape (3 T; lesions as ratios to the tissue in brackets; *assumption*):
+
+| Tissue | T1 | T2 | ADC, 1e-3 mm^2/s | Source |
+|---|---|---|---|---|
+| bile | *2400* | *500* | *2.8* | - |
+| adrenal | *1000* | *65* | *1.2* | - |
+| seminal vesicle | *1900* | *160* | *1.7* | - |
+| endometrium | 1453 | 197.5 | *1.4* | [48], 10.4274/dir.2021.21884 |
+| junctional zone | *1250* | *45* | *1.1* | - |
+| cervix | 1616 | 83 | *1.6* | [48] |
+| ovary | *1500* | *95* | *1.4* | - |
+| renal cyst (urine) | *0.8* to *0.95* | *0.5* to *0.8* | *0.9* | - |
+| renal cancer (renal cortex) | *1.2* to *1.45* | 1.04 to 1.39 | *0.85* | 10.1186/s40644-019-0222-8 |
+| renal cancer necrosis (fluid) | *0.75* to *0.9* | *0.25* to *0.4* | *0.75* | - |
+| hydronephrosis (urine) | *1* | *1* | *1* | - |
+| cirrhotic liver (liver) | *1.15* to *1.4* | *1.15* to *1.35* | *0.85* | - |
+| cirrhotic nodule (liver) | *0.9* to *1* | *0.8* to *0.92* | *0.85* | - |
+| ascites (fluid) | *1.1* to *1.3* | *0.9* to *1.3* | *1* | - |
+| gallstone (bile) | *0.2* to *0.3* | *0.02* to *0.03* | *0.3* | - |
+| pancreatic cancer (pancreas) | 2.11 | 1.35 | 1.35 | 10.3389/fphys.2020.00008 |
+| dilated duct (bile) | *1* | *1* | *1* | - |
+| liver metastasis (liver) | 1.99 | 1.54 | *0.95* | 10.1148/radiol.2016152037 |
+| haemangioma (liver) | 3.12 | *3.5* to *4.5* | 1.37 | 10.1016/j.ejro.2020.100312, 10.1186/s12880-022-00873-8 |
+| prostate hyperplasia glandular (transition) | *1.05* to *1.2* | *1.4* to *1.8* | *1.25* | - |
+| prostate hyperplasia stromal (transition) | *0.85* to *0.95* | *0.6* to *0.75* | *0.8* | - |
+| fibroid (myometrium) | *0.8* to *0.95* | 0.75 | 0.63 | 10.21037/qims-23-1663 |
+| ovarian cyst (fluid) | *0.95* to *1.2* | *0.8* to *1.2* | *0.95* | - |
+| endometrial cancer (endometrium) | *0.95* to *1.05* | 0.52 | *0.6* | 10.4274/dir.2021.21884 |
+Metastases vary by the 4 percent of a patient only. The renal cancer ratios are of 1.5 T and the haemangioma study does not name its field.
 
 The myometrium is that of women who are not pregnant. T2 of the fetal brain falls with age and the twin holds the mean. All PD and
 ADC of these tissues are assumptions, as is the exponent of the field in T1 (that of white matter for cord and
@@ -1742,6 +1955,10 @@ itself a secondary table.
 * [55] Stout et al., Placenta 114:124-132, 2021, doi: 10.1016/j.placenta.2021.08.058 (abstract read; 31 women, breathing air).
 * [56] Ge et al., J. Magn. Reson. Imaging 63(3):748-758, 2026, doi: 10.1002/jmri.70164 (abstract read; 52 fetuses at 3 T).
 * [57] Surov et al., BMC Cancer 19:955, 2019, doi: 10.1186/s12885-019-6201-4 (abstract read).
+* [58] Leon et al., Pediatr. Radiol., 2018, doi: 10.1007/s00247-018-4213-x (read; volume against week, R^2 0.75).
+* [59] Hadlock et al., Radiology 181:129-133, 1991 (read; weight against week).
+* [60] Relation of Baker et al. 1994 as quoted in doi: 10.64898/2026.01.16.26344259 (a preprint; the original was not read).
+* [61] Brace and Wolf 1989, as reviewed in J. Ultrasound Med. 30:1573, 2011, doi: 10.7863/jum.2011.30.11.1573 (the review was read).
 * [Maceira 2006] Maceira et al., J. Cardiovasc. Magn. Reson. 8(3):417-426, 2006, doi: 10.1080/10976640600572889 (tables 5 to 8).
 * [Meyer 2017] Meyer et al., PLoS One 12(6):e0179011, 2017, doi: 10.1371/journal.pone.0179011 (table 2).
 * [Ko 2005] Ko et al., J. Korean Med. Sci. 20(1):20-25, 2005, doi: 10.3346/jkms.2005.20.1.20 (abstract read).

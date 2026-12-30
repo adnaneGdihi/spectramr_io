@@ -4,6 +4,106 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.3]
+
+### Changed data
+
+- **Every flow scan of a slab changes** (`acquire_volume_phase_contrast`). Blood had the phase of its velocity at the excitation, although it slows down until its velocity is encoded: behind a narrow valve the
+  98th percentile of the speed read 6 to 12 % above that of blood on its real way. A cell now is at its place in the middle of the velocity encoding (`VolumeFlow.placed_s`, `record["velocity_at_s"]`), which
+  leaves 2 % or less. Flow scans of a slice (`acquire_phase_contrast`) and every other scan of moving blood keep their bits, and a jet in the plane of a slice still reads too fast.
+- **Every connected body changes** (`connected_body`). Its chest is the `thorax`: two lungs over domed diaphragms, ribs, airways, great vessels. Abdomen, pelvis and neck have their `true_shape`, so that the liver goes on
+  under the dome and the kidneys end below it. Skin, spinal canal, aorta and windpipe meet at the joints, where they stepped; neck and head lie 45 mm further back. All anatomies breathe
+  equally deep. `PatientSpec("heart", ...)` in `parts` puts the old chest back, for infarcts and the work of the heart.
+- **Every connected body changes around its two lower joints.** Ribs, lungs, stomach, spleen and bowel go on from the chest into the abdomen, where they stepped by 8 to 69 mm, and bowel, hip bones,
+  psoas and iliac vessels from the abdomen into the pelvis (17 to 29 mm before, now 2 to 5). The thorax fills 38 to 340 mm (62 before) and its layers in `chest_layers` begin there. With a `heart` for the thorax nothing changes.
+- **Every `thorax` changes behind and below.** The back is straight: near both ends the skin cut the spine. The inferior vena cava runs through the liver and beside the aorta, as in the
+  `abdomen`; it ended at the dome.
+- **Every `thorax` changes.** The trunk and the arteries of the lungs, the ascending aorta and the fork of the airways lie a little elsewhere, so that a wall keeps the two circulations apart in every
+  patient and phase. `paint_in_chest` takes `thoracic_aorta` and `pulmonary_arteries` together, where it refused them, and one after the other, where `vessel_flow` failed later. Nets that meet are
+  refused by both names. `aorta_flow` takes the `speeds` of other vessels.
+- **Every net of the arteries of the lungs changes** (`pulmonary_net`, `add_pulmonary_arteries`, `embolised`). One artery without a branch took all the blood of a lung and tapered to 3.2 mm of radius, where the
+  blood reached 7 m/s. The arteries of the upper and middle lobes and of the lingula now leave on the way, each with its share, and no section gets faster than in people; speeds near the fork match
+  published 4-D flow. `net.parts` has seven names, and `pulmonary_right` and `pulmonary_left` end in the lower lobes with its share. The two lungs still take 54 and 46 %.
+- **The flow of `whole_aorta_net` changes** (its lumen does not). Its walls stored no blood, so the arteries of the arch brought the balance of the organs: they peaked 1.54 times too high and ran backwards
+  in diastole. The walls now take blood up in systole and give it back in diastole (`VesselNet.reservoir`), and every end has a beat of its own. Nets without a `reservoir` keep their bits.
+  The legs take the measured 31 to 39 % of the blood below the diaphragm by age, where they had 20, and some of it runs back after systole: the aorta below the kidneys had 32 to 42 % of its published speed and has 65 to 76.
+- A `subdural_haematoma` with a given `severity` below 0.1 is thinner, down to 2 mm: at 0.02 it was 5.3 mm thick and moved the midline by 2.7 mm, now 2.9 and 1.5 mm. Drawn patients keep their bits.
+- `phosphorus`, `deuterium` and proton spectra: an amount of 0 mM of a signal that a tissue does not hold is no line. A 3 T scan of phosphorus refused it, and one of deuterium away from 7 T refused blood given as 0 mM. The record no longer
+  lists such a line.
+- `interaction="combined"` refuses by name the diseases on which its rule has no effect: a `lumbar_spine` without both a herniation and a degeneration, which raised `KeyError`, and a brain with fewer than
+  two diseases with lesions, which was drawn as without the rule. A slab of a spine that begins beside the discs is drawn; it raised `StopIteration`.
+- **Every `fetus` changes.** Its placenta held 850 to 1290 ml and its amniotic fluid 2.1 to 2.4 l, some 2.5 times the published volumes, and the fetus a third to a half of its weight. Womb, fluid, placenta and
+  fetus now have published volumes for their week (`record["womb_ml"]`); the fetus lies head down with a trunk, two arms and two legs, and the belly bulges over the womb. A volume reaches 260 mm.
+  The organs of `details=("fetal_organs",)` no longer cut each other or the skin: they are drawn within 5 percent of `fetal_organs_ml`, where the lungs lacked a fifth.
+- `course(also=[...])`: a lesion at the centre of a growing tumour or of another push was drawn up to 2.5 times too large. It goes round the room that the push opens and keeps its size.
+- `csf_slab.add_fourth_ventricle` paints the whole ventricle at every height it states, -58 to -32 mm. It refused -56 and -54 mm, and lost up to two thirds of its area where the brain stem ends. Slices above
+  about -44 mm keep their bits.
+- `fluorine.count_cells`: `error` holds the noise of the reference tube too. The number of cells keeps its bits.
+- `vessel_flow` of a net on a CPU: the ways of the blood change by some `1e-9` mm, as logarithms are now those of the native module.
+
+### Added
+
+- A connected body of a woman: `Body(seed, parts=(PatientSpec("female_pelvis", ...),))`, with every disease of that pelvis. `female_pelvis` now reaches 160 mm, 120 before.
+- `body_chest.trunk_layers`: chest and abdomen as layers of one stack, so that `whole_aorta_net` goes through the diaphragm with its flow.
+- `details=("joined",)` for `abdomen`, `thorax`, `prostate` and `female_pelvis`: an anatomy as a part of one body, which `connected_body` turns on.
+- `spin_echo` takes `pulse_ms` (3 as before), for slices below 1.1 mm. The docs state what [resolution below a millimetre](docs/scanner-twin.md#slices-and-pixels-below-a-millimetre) needs.
+- `measured_head`: a real head as the object, from a T1-weighted volume: `head_from_t1w`, the shares of five tissues in a slice of any thickness, and `object_from_shares`.
+- `play` takes a `Slab`: the layers are played one by one and averaged, with one noise and one converter. It refused it.
+- `fat_spectrum.FAT_TRAIN`: fat that decays in two parts, as in the train of a fast spin echo; a `FatLine` can have its own `t2_ms`.
+- `fast_spin_echo` reads a slice in `view_order="linear"` too, the order of clinical T2-weighted scans; it needed `partitions`. The default stays `radial`.
+- `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
+- CUDA draws scenes with grids of their own in one launch (`patient.cu`), with rows that several of them share uploaded once.
+- The record of a `tumour` and of a `haemorrhage` holds `midline_shift_mm`, as those of the other masses of a brain do.
+- Anatomy `thorax`: a chest that is right as a volume, with ribs, sternum, two lungs over domed diaphragms, airways, a heart of four chambers and the great vessels, that breathes and
+  beats; `lung_nodule`, `pleural_effusion`, `pneumonia`, `emphysema`, `lung_fibrosis`, `pulmonary_embolism` and `pericardial_effusion` ([docs](docs/patient-chest.md)).
+- `aorta_anatomy`: the thoracic aorta with the arteries of its arch, the whole aorta and the arteries of the lungs as nets with published calibres and shares of the flow. `aorta_disease`:
+  aneurysm, dissection, coarctation and a narrow or two-leaflet valve, in the maps and in the flow. `pulmonary_embolism`: a clot in the net and the perfusion behind it.
+- Nets of vessels: calibres that taper (`Path(scale=)`), a beat that arrives later along the vessel (`PulseWave`), a flap with tears that cost pressure (`Flap`), and for `with_exchange` the jet
+  of a valve (`ValveJet`) and the helix of an arch (`ArchHelix`). A net without them keeps its bits.
+- An abdomen and a pelvis as true volumes: `details=("true_shape",)` for `abdomen` and `prostate`, and the new anatomy `female_pelvis`. Organs begin, end, bend and join, with volumes near published means;
+  ribs, hip bones, ducts and vessels are drawn. Without the detail an abdomen and a prostate keep their bits.
+- New diseases: `liver_metastases`, `haemangioma`, `cirrhosis`, `splenomegaly`, `gallstones`, `pancreatic_cancer`, `renal_cyst`, `renal_cancer`, `hydronephrosis` and `polycystic_kidneys` in an abdomen,
+  `benign_hyperplasia` in a prostate, `fibroid`, `ovarian_cyst` and `endometrial_cancer` in a female pelvis. Pairs that have no meaning are refused by name.
+- `body_perfusion`: uptake of contrast agent, perfusion fraction and blood flow of the organs and lesions of an abdomen and a pelvis. The lesions are in the default tables of `tissue_micro` and `tissue_flow`.
+- A line of a patient is drawn from the solids that reach it alone: 9 ms instead of 21 for an abdomen of 352 x 352 cells on one CPU core, with the same bits.
+- Scanner effects, all off by default ([docs](docs/scanner-twin.md)): `ScannerCondition(receive_band=, interference=, echo=)` for coloured noise and a shaded readout, tones, mains harmonics
+  and spikes, an echo beside the centre of k-space and a random phase per scan or repeat; `ScannerErrors.gradient_scale_error`; `scanner_session` for the field and the gradient
+  gain from scan to scan. `scan`, `play`, `play_volume` and `scan_volume` serve them.
+- `scan` serves `field_drift`, which it refused.
+- `HalbachMagnet(shim=PassiveShim())` and the preset `SHIMMED_HEAD`, `snr_presets` (`snr0` of four scanners) and `sphere_fields` (B1 and loops of a water sphere, whose rim keeps its signal).
+- `PulseqSeq.scaled` and `sequence_periods(full=True)` in the native module.
+- `phosphorus.BODY_3T`: muscle, liver and heart at 3 T, the highest field at which a body is drawn; the field of the maps chooses. At 7 T nothing changes.
+- `patient_b0`, `patient_b0_spread` and `volume_b0` take `b0=`, the direction of the static field, for an open or upright magnet (`field_direction`). The default keeps its bits.
+- `tissue_ops.opened`: the cells of the room that `displace` opens.
+
+### Fixed
+
+- `play` by cells on CUDA no longer slows down out of proportion on large matrices: 12.4 s to 1.1 s for a hip of 416 squared, 55 s to 2.4 s at 512 (4 coils, a P100). Its lines go through the cells in
+  shares. The samples of these scans keep their bits; the shares may move others in the last bits (tested to `5e-7` of the largest).
+- `vessel_flow` of a net of vessels follows its blood in one kernel, on CPU and CUDA, and the lumen of a net is made once for its painting and its flow: 1.3 s to 0.16 s for both nets of a chest
+  on a P100, 3.2 s to 0.5 s on 2 CPU cores.
+- `net_volume.erase` searches the nearest tissue among the cells beside blood, in the whole layer. It looked in a box around the cells and, deep in a wide vessel, could take tissue farther away than the nearest.
+- Pixels below 0.25 mm and slices below 1 mm: the gradients between a pulse and its readout were held to 1.5 ms (an inversion's spoiler to 2 ms), so `gradient_echo`, `radial`, `dixon`, `steam`, `spiral`, the
+  echo-planar and other families refused them at every `te_ms`. They now last as long as their moments need, and so do the blips of a train. Files that could be written before keep every byte.
+- `fat_spectrum.play_lines` and `sodium.acquire_sodium` serve a scanner with `noise_covariance`, `coil_coupling`, `receive_band`, `interference` or `echo`, which they refused.
+- `lung_xenon.acquire_xenon`: the interference of the scanner was in the dissolved image twice, once for each pool, and its `digitiser` was left out without a word. Scans without either keep their bits.
+- `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
+- A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
+- `vessel_flow` follows blood on CUDA without waiting for the device at every step.
+- `vessel_flow` no longer refuses a slab with the heart valve in it for a trace of blood that leaves and comes back beside the mouth of an artery.
+- `net_volume.erase` serves a few cells that have only blood near them, as a small clot in a wide artery; it raised `IndexError`.
+- `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
+- Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.
+
+### Tests
+- Every patient of the twin is validated in CI: organ sizes and places, lesions, and the T2 that a scan reads back
+  (`tests/test_validate_*.py`), small pictures that are compared (`tests/test_patient_sheets.py`), and large ones to look at
+  (`ci/patient_sheets.py`, the artifact `patient-sheets` of a run). The test shards are filled by measured time.
+- `patient_twin`: a new anatomy `hip` (coronal, with its static field for `patient_b0` and `with_implant`), the detail `true_shape` for a brain, a lumbar spine and a neck, and 20 further diseases: `meningioma`, `subdural_haematoma`, `hydrocephalus`,
+  `abscess`, `metastases`, `cavernoma`, `epilepsy_sclerosis`, `vertebral_fracture`, `vertebral_metastasis`, `modic_change`, `spinal_stenosis`, `spondylolisthesis`, `thyroid_nodule`, `lymph_node`,
+  `cord_lesion`, `avascular_necrosis`, `osteoarthritis` (hip, knee), `labral_tear` (hip, shoulder), `marrow_oedema` and `effusion`. `contrast_agent` serves the brain lesions that enhance.
+  Patients of before keep their bits. `late_lesions` holds perfusion and uptake of the new lesions.
+
 ## [0.1.2]
 
 - Fixed: a volume scan refused the flow of `csf_slab`, because its cells are not blood. Both methods scan it now.

@@ -1,5 +1,5 @@
-"""A bounded store of what depends on a parsed sequence and its geometry only, so that the scans of
-one protocol prepare it once."""
+"""A bounded store of what depends on one object that does not change, and a geometry: the scans of one
+protocol prepare a parsed sequence once, and the steps that paint a net of vessels its lumen."""
 
 from __future__ import annotations
 
@@ -49,8 +49,8 @@ class Kept:
         self._rows: OrderedDict[Hashable, tuple[Any, _Once]] = OrderedDict()
 
     def of(self, native: Any, key: Hashable, make: Callable[[], Any]) -> Any:
-        """``make()`` of the native sequence ``native`` under ``key``. The entry holds ``native``, so
-        that its id names no other sequence. A ``make`` that raises leaves no entry."""
+        """``make()`` of the object ``native``, such as a parsed sequence, under ``key``. The entry holds
+        ``native``, so that its id names no other. A ``make`` that raises leaves no entry."""
         at = (id(native), key)
         with self._lock:
             row = self._rows.get(at)
