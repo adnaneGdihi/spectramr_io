@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.3]
+
 ### Changed data
 
 - **Every flow scan of a slab changes** (`acquire_volume_phase_contrast`). Blood had the phase of its velocity at the excitation, although it slows down until its velocity is encoded: behind a narrow valve the

@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "spectramr_io"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "blake2b_simd",
  "cudarc",
