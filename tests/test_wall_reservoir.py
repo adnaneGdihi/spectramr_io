@@ -14,7 +14,7 @@ from _aorta import body, divergence, through
 from spectramr_io import aorta_anatomy as aa
 from spectramr_io import aorta_disease as ad
 from spectramr_io import gpu
-from spectramr_io.net_volume import paint_nets
+from spectramr_io.net_volume import comes_back, paint_nets
 from spectramr_io.vessel_flow import Vessel, waveform
 from spectramr_io.vessel_net import NetFlow, VesselNet, solve
 from spectramr_io.vessel_volume import vessel_flow
@@ -202,3 +202,18 @@ def test_refusals_and_nets_without_a_reservoir():
     )
     with pytest.raises(ValueError, match="reservoir"):
         vessel_flow(layers, speeds=SPEED, walls=Walls())
+
+
+def test_a_slab_with_the_whole_arch_is_served_wherever_it_ends_below():
+    """Beside a mouth a trace of blood leaves the slab and comes back; in a slab with the valve it was all that entered."""
+    flow = solved()
+    at = flow.cells.at[:, 2]
+    own = flow.cells.part == 0
+    valve = int(at[own][flow.cells.along_mm[own].argmin()])
+    share = [comes_back(flow, at >= low) for low in range(int(at.min()) + 2, valve - 2)]
+    # The few above the bound graze the mouths of the kidneys' arteries.
+    assert 0 < max(share) < 0.05 and sum(s > 0.01 for s in share) <= 3
+    # One that cuts the arch gets back all that goes down the body.
+    arch = int(at[own].max())
+    cut = (at >= valve - 5) & (at < (valve + arch) // 2)
+    assert comes_back(flow, cut) == pytest.approx(0.4, abs=0.03)

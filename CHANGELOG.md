@@ -50,6 +50,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
+- `vessel_flow` no longer refuses a slab with the heart valve in it for a trace of blood that leaves and comes back beside the mouth of an artery.
 - `net_volume.erase` serves a few cells that have only blood near them, as a small clot in a wide artery; it raised `IndexError`.
 - `noddi`, `kurtosis` and `fibre_response` decompose their tensors in parts of 16384: the solver of some GPUs fails on a larger batch.
 - Docs: what a `Balloon` alone leaves after activity, 0.05 percent of the peak after a block and up to 1.3 percent after a short event.

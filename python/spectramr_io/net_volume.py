@@ -203,7 +203,7 @@ def net_tube(
         flow = replace(flow, stored=flow.stored - _at_entry(flow, slab))
     if (back := comes_back(flow, slab)) > _BACK:
         raise ValueError(
-            f"vessel_flow: {back:.0%} of the blood of {name!r} that enters the slab had left it before; "
+            f"vessel_flow: {back:.0%} of the blood of {name!r} in the slab had left it before; "
             "take a slab that holds the bend, or cut the net where it leaves"
         )
     index = grid.flat(flow.cells.at)
