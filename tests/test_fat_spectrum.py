@@ -16,7 +16,14 @@ from _patient import render
 from spectramr_io import patient_twin as pt
 from spectramr_io.digitiser import Digitiser
 from spectramr_io.fat_pulse import FatPulse, pulse_weight
-from spectramr_io.fat_spectrum import FAT_LINES, fat_lines, line_parts, play_lines
+from spectramr_io.fat_spectrum import (
+    FAT_LINES,
+    FAT_TRAIN,
+    FatLine,
+    fat_lines,
+    line_parts,
+    play_lines,
+)
 from spectramr_io.scanner_errors import ScannerErrors, as_played
 from spectramr_io.scanner_twin import ScannerCondition, play, scan
 from spectramr_io.scanner_volume import play_volume
@@ -120,6 +127,35 @@ def test_off_is_the_object_as_it_was():
     assert torch.equal(
         play_lines(seq, half(), ONE, lines=one, **kw).signal, play(seq, half(), ONE, **kw).signal
     )
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_fat_in_a_train_decays_in_two_parts(device):
+    """Echo by echo the closed form of the two parts, as a slab and as a sum of plays; water keeps its T2."""
+    assert sum(v.share for v in FAT_TRAIN) == pytest.approx(1.0)
+    fat = fat_lines(uniform(device=device), FAT_TRAIN)
+
+    def left(te):
+        seq = parsed_sequence("spin_echo", matrix=MATRIX, fov_mm=FOV, slice_mm=5.0, tr_ms=4000.0, te_ms=te, dwell_us=20.0)  # fmt: skip
+        return float(scan(seq, fat, ONE, noise_seed=None).kspace.abs().max())
+
+    want = [sum(v.share * math.exp(-te / v.t2_ms) for v in FAT_TRAIN if v.t2_ms) for te in (20.0, 45.0, 200.0)]  # fmt: skip
+    got = [left(te) for te in (20.0, 45.0, 200.0)]
+    assert [g / got[0] for g in got] == pytest.approx([w / want[0] for w in want], rel=1e-2)
+    maps = half(device)
+    parts = line_parts(maps, FAT_TRAIN)
+    water = ~fat_cells(maps)
+    assert all(torch.equal(p.t2_ms[water], maps.t2_ms[water]) for p in parts)
+    assert parts[1].record["fat_lines"]["slow"][3] == 191.0
+    seq = spin_echo()
+    whole = scan(seq, fat_lines(maps, FAT_TRAIN), ONE, noise_seed=None).kspace
+    assert apart(whole, sum(scan(seq, p, ONE, noise_seed=None).kspace for p in parts)) < 1e-5
+
+
+@pytest.mark.parametrize("t2", [0.0, -5.0, math.inf, math.nan])
+def test_a_line_needs_a_t2_that_is_a_time(t2):
+    with pytest.raises(ValueError, match="t2_ms"):
+        fat_lines(uniform(), (FatLine("only", 1.3, 1.0, "assumption", t2),))
 
 
 @pytest.mark.parametrize("device", DEVICES)

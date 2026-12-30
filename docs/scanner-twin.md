@@ -461,8 +461,21 @@ beside water; how that divides between 4.2 and 5.3 ppm is recalled. The pulse le
 `fat_lines` returns a `Slab` with a layer per line, which `scan` adds, `play_lines` the sum of one play per line (six in place of one)
 with one noise and one converter. Neither changes what the maps are elsewhere: without a call fat stays one line. An ideal
 `fat_suppression` number takes a share of all lines (`tissue_maps.fat_cells`), a `FatPulse` acts on each at its shift.
-Left out: a T1 and T2 of each line (all have those of the fat), their coupling (the slow decay of fat in a fast spin echo),
-and other fats than that of the liver; `FatLine` rows of your own replace the table.
+Left out: a T1 of each line, the coupling of the lines, and other fats than that of the liver; `FatLine` rows of your own replace the
+table, with a `t2_ms` where a line has its own.
+
+**Fat in a fast spin echo.** Refocusing pulses close together hold off the coupling, and part of the fat then decays slowly. One T2 cannot
+give this. `lines=FAT_TRAIN` splits the fat in two parts at one shift, as measured in healthy fat under the skin with echoes 13.4 ms
+apart at 1.5 T (Nikiforaki et al. 2020, 10.1186/s41747-020-00175-0, table 1):
+
+| Part | Share | T2 |
+|---|---|---|
+| fast | 0.40 | 45 ms |
+| slow | 0.60 | 191 ms |
+
+`play_lines(seq, maps, scanner, matrix=(ny, nx), noise_seed=1, lines=FAT_TRAIN)` for a train, `fat_lines(maps, FAT_TRAIN)` for `scan`.
+At an echo time of 113 ms it leaves 0.36 of the fat; the single T2 of the tissue table, 48 ms at 3 T, leaves 0.10. That other spacings and fields
+have the same parts is an assumption. Nothing turns it on by itself: fat keeps the T2 of the table.
 
 ### What moves with the patient
 

@@ -2,19 +2,22 @@
 
 A cell of fat in ``TissueMaps`` has one chemical shift, that of the methylene line. :func:`fat_lines` splits it into the six lines of
 :data:`FAT_LINES`, as layers of a ``Slab`` that ``scan`` adds; :func:`play_lines` adds the plays of the lines, for a ``play`` or a
-``play_volume``. Lines do not interact, so both are exact for the model: uncoupled lines that share the T1 and T2 of the fat.
-A fat pulse acts on each line at its own shift, so the olefinic line beside water outlasts it.
+``play_volume``. Lines do not interact, so both are exact for the model: uncoupled lines that share the T1 of the fat, and its T2
+unless a line has its own. A fat pulse acts on each line at its own shift, so the olefinic line beside water outlasts it.
+
+In a train of refocusing pulses fat decays in two parts, one of them slowly. :data:`FAT_TRAIN` holds these as two lines at one shift.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io.tissue_maps import FAT_LINE, Slab, TissueMaps, fat_cells, slab, whole_thickness
 
-__all__ = ["FAT_LINES", "FatLine", "fat_lines", "line_parts", "play_lines"]
+__all__ = ["FAT_LINES", "FAT_TRAIN", "FatLine", "fat_lines", "line_parts", "play_lines"]
 
 #: Resonance of water on the scale of the lines, ppm.
 WATER_PPM = 4.7
@@ -22,12 +25,14 @@ WATER_PPM = 4.7
 
 @dataclass(frozen=True)
 class FatLine:
-    """A line at ``ppm`` (water at :data:`WATER_PPM`) with the ``share`` of the signal of fat."""
+    """A line at ``ppm`` (water at :data:`WATER_PPM`) with the ``share`` of the signal of fat. ``t2_ms`` is its own
+    T2; None keeps that of the maps."""
 
     name: str
     ppm: float
     share: float
     status: str
+    t2_ms: float | None = None
 
 
 _LIVER = "Hamilton et al. 2011 (10.1002/nbm.1622)"
@@ -42,16 +47,35 @@ FAT_LINES = (
     FatLine("olefinic", 5.3, 0.047, "assumption"),
 )
 
+_TRAIN = "Nikiforaki et al. 2020 (10.1186/s41747-020-00175-0), table 1"
+#: Healthy subcutaneous fat in a train of echoes 13.4 ms apart at 1.5 T: amplitudes 504 and 751. At other spacings and fields it is
+#: an assumption; the source leaves out the first echo.
+FAT_TRAIN = (
+    FatLine("fast", 1.3, 504 / 1255, f"derived: {_TRAIN}", 45.0),
+    FatLine("slow", 1.3, 751 / 1255, f"derived: {_TRAIN}", 191.0),
+)
+
 
 def _checked(lines: Sequence[FatLine]) -> tuple[FatLine, ...]:
     lines = tuple(lines)
     if not lines or not all(isinstance(v, FatLine) and v.share > 0 for v in lines):
         raise ValueError("fat lines: needs FatLine rows with a positive share")
+    if not all(v.t2_ms is None or 0 < v.t2_ms < math.inf for v in lines):
+        raise ValueError(
+            "fat lines: t2_ms must be a positive time in ms, or None for that of the maps"
+        )
     if abs(sum(v.share for v in lines) - 1.0) > 1e-6:
         raise ValueError("fat lines: the shares must add up to 1")
     if len({v.name for v in lines}) != len(lines):
         raise ValueError("fat lines: two lines have one name")
     return lines
+
+
+def _table(lines: tuple[FatLine, ...]) -> dict[str, list]:
+    """The lines as they stand in a record; a T2 only where a line has its own."""
+    return {
+        v.name: [v.ppm, v.share, v.status, *([] if v.t2_ms is None else [v.t2_ms])] for v in lines
+    }
 
 
 def _split(maps: TissueMaps, lines: tuple[FatLine, ...]) -> list[TissueMaps]:
@@ -62,11 +86,16 @@ def _split(maps: TissueMaps, lines: tuple[FatLine, ...]) -> list[TissueMaps]:
         raise ValueError("fat lines: the fat of these maps is split already")
     fat = fat_cells(maps)
     note = {**maps.record, "simulated": "SIMULATED"}
-    note["fat_lines"] = {v.name: [v.ppm, v.share, v.status] for v in lines}
-    first = replace(maps, pd=torch.where(fat, maps.pd * lines[0].share, maps.pd), record=note)
+    note["fat_lines"] = _table(lines)
+
+    def t2(line: FatLine) -> Any:
+        return maps.t2_ms if line.t2_ms is None else torch.where(fat, line.t2_ms, maps.t2_ms)
+
+    pd = torch.where(fat, maps.pd * lines[0].share, maps.pd)
+    first = replace(maps, pd=pd, t2_ms=t2(lines[0]), record=note)
     return [first] + [
         replace(
-            maps, pd=torch.where(fat, maps.pd * v.share, 0.0),
+            maps, pd=torch.where(fat, maps.pd * v.share, 0.0), t2_ms=t2(v),
             # The maps hold the shift of methylene, which a caller may have set.
             ppm=torch.where(fat, maps.ppm + (v.ppm - lines[0].ppm), maps.ppm),
             flow=None, record={**note, FAT_LINE: v.name},
@@ -96,7 +125,7 @@ def fat_lines(maps: TissueMaps, lines: Sequence[FatLine] = FAT_LINES) -> TissueM
     gain = len(parts) / len(layers)
     note = {k: v for k, v in maps.record.items() if k != "volume"}
     note |= {"pools": "fat_lines", "simulated": "SIMULATED"}
-    note["fat_lines"] = {v.name: [v.ppm, v.share, v.status] for v in lines}
+    note["fat_lines"] = _table(lines)
     parts = [
         replace(p, pd=p.pd * gain, record={**note, **{k: p.record[k] for k in (FAT_LINE,) if k in p.record}})
         for p in parts
