@@ -60,7 +60,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 ### Fixed
 
 - Pixels below 0.25 mm and slices below 1 mm: the gradients between a pulse and its readout were held to 1.5 ms (an inversion's spoiler to 2 ms), so `gradient_echo`, `radial`, `dixon`, `steam`, `spiral`, the
-  echo-planar and other families refused them at every `te_ms`. They now last as long as their moments need. Files that could be written before keep every byte.
+  echo-planar and other families refused them at every `te_ms`. They now last as long as their moments need, and so do the blips of a train. Files that could be written before keep every byte.
 - `play` by cells on a CPU sums cells side by side: 1.8 to 2.7 times as fast as before on a processor with AVX2, with the same samples to the bit.
 - A gradient echo, spin echo or radial line whose echo time is too short is refused with the least `te_ms` that plays.
 - `vessel_flow` follows blood on CUDA without waiting for the device at every step.

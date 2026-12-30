@@ -60,7 +60,6 @@ def _fingerprinting(
             w.mark(REP=i)
             w.arbitrary(*waves[arm], samples, phase_deg=phase)
             back, z = -nets[arm], (0.0 if balanced else w.spoil) - w.half
-            us = w.lasting(REWIND_US, back.real, back.imag, z)
-            w.move(us, "the rewinder", x=back.real, y=back.imag, z=z)
+            w.stretch(REWIND_US, "the rewinder", x=back.real, y=back.imag, z=z)
             until(w, start, tr, "tr_ms")
         w.wait(rest, "recovery_ms")

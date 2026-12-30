@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from spectramr_io.nuclei import GAMMA_MHZ_T
 from spectramr_io.sequence_blocks import Writer, until
 from spectramr_io.sequence_options import choice, dummy_count, flip_angle, raster
-from spectramr_io.sequence_parts import PREPHASE_US, partition_count
+from spectramr_io.sequence_parts import PREPHASE_US, partition_count, prephase
 from spectramr_io.sequence_registry import family
 
 __all__ = ["dixon_echo_times"]
@@ -49,9 +49,7 @@ def _dixon(
     signs = [1 - 2 * (e % 2) if readout == "bipolar" else 1 for e in range(len(tes))]
     late = [w.to_echo if s > 0 else w.to_echo - dwell for s in signs]
     end = w.read_post if signs[-1] > 0 else -w.read_pre
-    most = max(abs(w.kz(k, nz)) for k in range(nz))
-    needs = w.lasting(PREPHASE_US, w.read_pre, w.ky_most, most + w.half)
-    back = w.lasting(PREPHASE_US, w.read_post - end, w.ky_most, most)
+    most = abs(w.kz(0, nz))
     for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
         k, j = divmod(i - skip, ny) if i >= skip else (nz // 2, w.centre)
@@ -59,16 +57,16 @@ def _dixon(
         w.pulse(flip, phase, "e")
         for e, (te, sign) in enumerate(zip(tes, signs, strict=True)):
             begin = start + w.after_pulse + te - late[e]
-            free = int(begin - w.time) // 10 * 10
             if e == 0:
-                w.move(min(free, needs), "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
+                reach = w.read_pre, w.ky_most, most + w.half
+                prephase(w, begin + late[0], te, x=-w.read_pre, y=ky, z=kz - w.half, most=reach)
             elif readout == "flyback":
-                w.move(free, "te_ms", x=-w.read_total)
+                w.move(int(begin - w.time) // 10 * 10, "te_ms", x=-w.read_total)
             w.wait(int(begin - w.time) // 10 * 10, "te_ms")
             if i >= skip:
                 w.mark(ECO=e)
             w.read(sign=sign, phase_deg=phase, sampled=i >= skip)
         # Every file ends a repetition at the same place, whatever the direction of the last echo.
-        w.move(back, "tr_ms", x=w.read_post - end, y=-ky, z=-kz)
+        w.stretch(PREPHASE_US, "tr_ms", x=w.read_post - end, y=-ky, z=-kz, most=(w.ky_most, most))
         w.spoiler(nz, 1500)
         until(w, start, tr, "tr_ms")

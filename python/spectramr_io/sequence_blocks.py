@@ -248,7 +248,7 @@ class Writer:
                 continue
             ramp, amp = self._trapezoid(us, area)
             if abs(amp) > self.grad:
-                need = max(self._shortest(up(max(us, 0)), a) for a in areas)
+                need = self.lasting(up(max(us, 0)), *areas)
                 least = "" if of_us is None else f": {what} of at least {(of_us + need - us) * 1e-3:g}, or a shorter dwell_us"
                 raise ValueError(
                     f"{what}: {us} us are too short for a moment of {area:.0f} cycles/m on {axis} within "
@@ -269,22 +269,25 @@ class Writer:
         Give the largest moments of the scan, so that all its repetitions last alike."""
         key = us, max(map(abs, areas))
         if (got := self._lasting.get(key)) is None:
-            got = self._lasting[key] = self._shortest(*key)
+            while abs(self._trapezoid(us, key[1])[1]) > self.grad:
+                us += RASTER
+            got = self._lasting[key] = us
         return got
 
-    def _shortest(self, us: int, area: float) -> int:
-        """The least time from ``us`` on that the moment ``area`` fits in."""
-        while abs(self._trapezoid(us, area)[1]) > self.grad:
-            us += RASTER
-        return us
+    def stretch(
+        self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0, *, most: Iterable[float] = ()
+    ) -> None:  # fmt: skip
+        """``move`` that lasts longer than ``us`` where its moments, or the larger ones ``most`` that other
+        repetitions play, need it."""
+        self.move(self.lasting(us, x, y, z, *most), what, x=x, y=y, z=z)
 
     def spoiler(
         self, turns: float, us: int = 3000, y: float | None = None, z: float = 0.0, most: float = 0.0
     ) -> None:
         """``turns`` times ``spoil`` on z in ``us``, or in the shortest time a thinner slice or a smaller pixel needs,
         with the moments ``y, z`` of a rewinder of the phase encoding that has up to ``most`` on z."""
-        us = self.lasting(us, turns * self.spoil + most, 0.0 if y is None else self.ky_most)
-        self.move(us, "the spoiler", y=y or 0.0, z=turns * self.spoil + z)
+        reach = turns * self.spoil + most, 0.0 if y is None else self.ky_most
+        self.stretch(us, "the spoiler", y=y or 0.0, z=turns * self.spoil + z, most=reach)
 
     def wait(self, us: int, what: str) -> None:
         if us < 0:

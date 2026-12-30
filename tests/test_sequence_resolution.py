@@ -5,7 +5,9 @@ from typing import Any
 import numpy as np
 import pytest
 from spectramr_io.pulseq import PulseqSequence, read_pulseq
+from spectramr_io.sequence_blocks import Geometry, Writer
 from spectramr_io.sequence_library import write_sequence
+from spectramr_io.sequence_planar import refocused_planar
 
 #: Pixels and a slice of 0.5 mm within the default 40 mT/m. The field of view is small to keep the files short: the
 #: moments follow the pixel alone.
@@ -61,3 +63,29 @@ def test_a_longer_pulse_selects_the_same_slice_of_a_spin_echo_with_less_gradient
     for wrong in (0.0, 3.01, 500.0):
         with pytest.raises(ValueError, match="pulse_ms"):
             _file("spin_echo", tr_ms=600.0, te_ms=60.0, pulse_ms=wrong)
+
+
+def test_the_blips_of_an_echo_planar_train_last_as_long_as_small_fields_of_view_need():
+    small: dict[str, Any] = {
+        "dwell_us": 80.0,
+        "fov_mm": (12.8, 12.8),
+        "matrix": (32, 32),
+        "slice_mm": 3.0,
+        "acceleration": 2,
+    }
+    seq = _file("spin_echo_planar", te_ms=300.0, **small)
+    echo = min(seq.timeline(), key=lambda e: abs(e.k[16, 1]))
+    assert echo.k[16, :2] == pytest.approx([0.0, 0.0], abs=1e-2)
+    assert echo.sample_times_s[16] - echo.t_excitation_s == pytest.approx(0.3, abs=1.1e-5)
+    assert np.abs(seq.gradients(1e-5)).max() <= 0.040 * (1 + 1e-4)
+
+
+def test_a_negative_first_partition_shortens_what_follows_the_refocusing_pulse():
+    w = Writer(Geometry(matrix=(32, 32), fov_mm=(224.0, 224.0), slice_mm=1.8, dwell_us=5.0))
+    kz = [(-1.0) ** (i + 1) * 60.0 for i in range(32)]  # cycles/m, as the blips of two bands
+    lasted: list[int] = []
+    refocused_planar(w, 100_000, 90.0, sampled=True, kz=kz, lobe=lambda: lasted.append(w.time))
+    # A pulse, its ramp and the lobe: with kz both ramps keep the 1500 us of thicker slices.
+    assert w.lasting(1500, w.crush - 60.0) == 1500 < w.lasting(1500, w.crush)
+    assert lasted[0] == 2 * w.after_pulse + 1500
+    assert lasted[1] == w.after_pulse + 50_000 + w.after_pulse + 1500

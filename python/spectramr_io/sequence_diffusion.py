@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.sequence_blocks import Geometry, Writer, until
 from spectramr_io.sequence_options import dummy_count, echo_time, flip_angle, raster
+from spectramr_io.sequence_parts import PREPHASE_US
 from spectramr_io.sequence_pathway import pathway, solved_area
 from spectramr_io.sequence_planar import (
     planar_lead,
@@ -80,7 +81,7 @@ def _diffusion_echo_planar(
     """``spin_echo_planar`` with a lobe on either side of the 180 (Stejskal and Tanner)."""
     te, flip = echo_time(te_ms, refocused=True), flip_angle("flip_deg", flip_deg, 90.0)
     along = _direction(b_direction)
-    ramp = ramp_of(w)
+    ramp = ramp_of(w, w.crush)
     used = 2 * w.after_pulse + ramp
     us = _lobe_us(lobe_ms, te // 2 - max(used, w.after_pulse + ramp + planar_lead(w)))
 
@@ -108,7 +109,7 @@ def _steam(
     )
     tr, half = raster("tr_ms", tr_ms), te // 2
     crush = 2 * w.spoil  # from pulse centre to pulse centre, and from the third pulse to the echo
-    ramp = w.lasting(1500, w.read_pre, w.ky_most, crush - w.half)
+    ramp = w.lasting(PREPHASE_US, w.read_pre, w.ky_most, crush - w.half)
     after = half - w.after_pulse - ramp - w.to_echo
     us = _lobe_us(lobe_ms, min(half - 2 * w.after_pulse - ramp, after))
 
