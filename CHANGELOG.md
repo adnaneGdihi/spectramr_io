@@ -31,6 +31,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- `fast_spin_echo` reads a slice in `view_order="linear"` too, the order of clinical T2-weighted scans; it needed `partitions`. The default stays `radial`.
 - `body_chest.chest_layers`: the chest of a connected body takes the nets of the aorta and of the arteries of the lungs, with their flow and diseases. `body_joints`: how two anatomies are made to meet.
 - CUDA draws scenes with grids of their own in one launch (`patient.cu`), with rows that several of them share uploaded once.
 - The record of a `tumour` and of a `haemorrhage` holds `midline_shift_mm`, as those of the other masses of a brain do.
