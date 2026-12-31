@@ -27,6 +27,7 @@ from functools import partial, wraps
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io._kept import Kept
 from spectramr_io.contrast_signal import require_contrast
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.echo_error import EchoError
@@ -253,6 +254,10 @@ def _given_coils(scanner: ScannerCondition, pd: Any) -> Any:
     return c
 
 
+#: The seeded coils of the last scans: the contrasts of a session have the same.
+_COILS = Kept(4)
+
+
 def object_coils(
     scanner: ScannerCondition, maps: Any, matrix: tuple[int, int], threads: int | None = None
 ) -> Any:
@@ -272,10 +277,10 @@ def object_coils(
             f"object_coils: the object grid {h} x {w} is not the matrix {ny} x {nx} times one whole "
             "oversampling, so the seeded coils have no place on it; render the maps for that matrix"
         )
-    host = _native.scanner_coil_maps(
-        (ny, nx), tuple(maps.pd.shape), int(scanner.n_coils), seed, True, threads
-    )
-    return coupled(scanner, torch.from_numpy(host).to(maps.pd.device))
+    key = (ny, nx), (h, w), int(scanner.n_coils), seed, True, threads
+    host = _COILS.of(None, key, lambda: _native.scanner_coil_maps(*key))
+    # A copy: the caller may write into its maps.
+    return coupled(scanner, torch.from_numpy(host).to(maps.pd.device, copy=True))
 
 
 @with_gradient_scale

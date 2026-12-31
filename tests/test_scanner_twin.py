@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 from _twin_helpers import image, sequence, uniform_maps
+from spectramr_io import _native
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, scan
 
@@ -107,6 +108,18 @@ def test_separable_and_direct_agree_and_auto_picks_direct_when_lines_differ():
     assert _scan(short, uniform_maps(8, 8, t1=1500)).method == "direct"
     with pytest.raises(ValueError, match="method"):
         _scan(seq, maps, method="fast")
+
+
+def test_the_coils_of_a_session_are_made_once_and_belong_to_the_caller(monkeypatch):
+    made, entry = [], _native.scanner_coil_maps
+    monkeypatch.setattr(_native, "scanner_coil_maps", lambda *a: made.append(a) or entry(*a))
+    maps, scanner = uniform_maps(14, 14), ScannerCondition(3.0, 3, coil_seed=771)
+    first = object_coils(scanner, maps, (14, 14))
+    kept = first.clone()
+    first.zero_()
+    assert torch.equal(object_coils(scanner, maps, (14, 14)), kept) and len(made) == 1
+    other = object_coils(ScannerCondition(3.0, 3, coil_seed=772), maps, (14, 14))
+    assert len(made) == 2 and not torch.equal(other, kept)
 
 
 def test_coil_maps_are_unit_rss_and_an_undersampled_file_is_rows_of_the_full_one():
