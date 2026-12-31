@@ -256,7 +256,7 @@ def test_a_play_larger_than_the_device_is_refused_by_name():
     ).total_memory
     torch.cuda.set_per_process_memory_fraction(room)
     try:
-        with pytest.raises(ValueError, match="states of 16384 cells need .* raise min_amplitude"):
+        with pytest.raises(ValueError, match=r"states of \d+ cells need .* raise min_amplitude"):
             play(seq, maps, scanner, matrix=(N, N), noise_seed=None, min_amplitude=1e-7)
     finally:
         torch.cuda.set_per_process_memory_fraction(1.0)

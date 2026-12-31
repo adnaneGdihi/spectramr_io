@@ -15,6 +15,7 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.dispatch import resolved
+from spectramr_io.play_memory import shares, threads_within
 
 #: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
 #: than that costs a pass of its own.
@@ -147,7 +148,8 @@ def play_cpu(*maps: Any, coils: Any, t2_prime: Any, spread: Any = None, **kw: An
     if spread is not None:
         spread = resolved(spread.detach().contiguous()).numpy()
     spins = kw.get("spins")
-    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"], warp,
+    threads = threads_within(info["held"], *arrays[0].shape[::-1], out.size, kw["threads"])
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, threads, warp,
                   kw.get("readouts"), spread, None if spins is None else spins.numpy())  # fmt: skip
     total = _stacked(torch.from_numpy(out), kw)
     if kw["noise_seed"] is not None:
@@ -190,46 +192,57 @@ def play_cuda(
     placed = kw.get("poses") or kw.get("warp") is not None or kw["concomitant"]
     placed = placed or kw.get("spins") is not None
     same = None if placed else _alike(maps, at)
-    evolved = len(at if same is None else same[0])
-    shape = (info["held"], 3, evolved)
     layers = len(kw.get("layers") or ())
     capacity = 1
     if layers and info["combinable"]:
         capacity = max(1, min(layers, _LAYER_BYTES // (8 * 3 * cells * info["held"]) - 1))
-    with _room_for(info, evolved, capacity + 1):
-        amp = torch.zeros((capacity, *shape), dtype=torch.complex64, device=device)
-        scratch = torch.zeros(shape, dtype=torch.complex64, device=device)
-    cycles = torch.zeros(cells, dtype=torch.float64, device=device)
-    coef = torch.empty((capacity + 1, evolved, 4), dtype=torch.float32, device=device)
     n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
-    work = _native.gpu_sequence_work(plan, n_coils, len(at), _DIRECT)
-    work = torch.empty(work, dtype=torch.uint8, device=device)
+    amps = 3 * info["held"]
+
+    def allocate(cells: int, space: int) -> tuple[Any, Any, Any, Any]:
+        many: Any = {"dtype": torch.complex64, "device": device}
+        return (
+            torch.zeros(capacity * amps * cells, **many),
+            torch.zeros(amps * cells, **many),
+            torch.empty(4 * (capacity + 1) * cells, dtype=torch.float32, device=device),
+            torch.empty(space, dtype=torch.uint8, device=device),
+        )
+
+    parts, (amp, scratch, coef, work) = shares(
+        at, same, info["held"], capacity,
+        lambda n: _native.gpu_sequence_work(plan, n_coils, n, _DIRECT), allocate,
+    )  # fmt: skip
+    cycles = torch.zeros(cells, dtype=torch.float64, device=device)
     status = torch.zeros(1, dtype=torch.int32, device=device)
     size = (n_coils, len(info["t_s"]))
     out = torch.zeros(size, dtype=torch.complex64, device=device)
-    _native.gpu_sequence_play(
-        plan,
-        *frame,
-        maps,
-        t2_prime,
-        coils,
-        tables,
-        at,
-        amp,
-        scratch,
-        cycles,
-        coef,
-        work,
-        status,
-        out,
-        same,
-        capacity,
-        kw.get("warp"),
-        kw.get("readouts"),
-        None if spread is None else resolved(spread.detach().contiguous()),
-        _DIRECT,
-        kw.get("spins"),
-    )
+    if spread is not None:
+        spread = resolved(spread.detach().contiguous())
+    for some, tissue in parts:
+        n = len(some if tissue is None else tissue[0])
+        _native.gpu_sequence_play(
+            plan,
+            *frame,
+            maps,
+            t2_prime,
+            coils,
+            tables,
+            some,
+            amp[: capacity * amps * n],
+            scratch[: amps * n],
+            cycles,
+            coef[: 4 * (capacity + 1) * n],
+            work,
+            status,
+            out,
+            tissue,
+            capacity,
+            kw.get("warp"),
+            kw.get("readouts"),
+            spread,
+            _DIRECT,
+            kw.get("spins"),
+        )
     if flags := int(status.item()):
         what = (
             "a non-finite value or a negative pd" if flags & 1
