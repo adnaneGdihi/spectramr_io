@@ -12,6 +12,7 @@
 //! - a creation-ordered group whose links are in dense storage is refused by name.
 
 use super::hdf5::{Error, Open, Result, fmt_err, not_found};
+use super::hdf5_attrs;
 use super::hdf5_source::attr_dict;
 use super::hdf5_types::numpy_spelling;
 use super::reader::Attr;
@@ -134,7 +135,7 @@ pub fn attrs(open: &Open, path: &str) -> Result<Attr> {
         return attr_dict(&open.file_attrs()?);
     }
     match group_at(open, &p) {
-        Ok(g) => return attr_dict(&g.attributes().map_err(fmt_err)?),
+        Ok(g) => return attr_dict(&hdf5_attrs::of_group(open, &g)?),
         Err(Error::Key(_)) => {}
         Err(e) => return Err(e),
     }
@@ -142,7 +143,7 @@ pub fn attrs(open: &Open, path: &str) -> Result<Attr> {
         true => Error::Key(format!("no object '{path}'")),
         false => fmt_err(e),
     })?;
-    attr_dict(&ds.attributes())
+    attr_dict(&hdf5_attrs::of_dataset(open, &ds)?)
 }
 
 /// numpy's `bytes_` of one fixed-length string element as h5py converts it: cut at the first NUL

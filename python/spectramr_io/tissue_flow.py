@@ -64,13 +64,16 @@ T1_BLOOD = {1.5: 1.35, 3.0: 1.65}
 ALPHA, PARTITION = 0.85, 0.9
 
 
-def _per_tissue(maps: TissueMaps, table: Mapping[str, float], what: str | None = None) -> Any:
-    """``table`` as a map; with ``what``, the name of the values, a tissue without one is refused. Blood in vessels perfuses nothing."""
+def _per_tissue(
+    maps: TissueMaps, table: Mapping[str, float], what: str | None = None, but: tuple[str, ...] = ()
+) -> Any:
+    """``table`` as a map; with ``what``, the name of the values, a tissue without one is refused unless it is one of ``but``.
+    Blood in vessels perfuses nothing."""
     import torch
 
     rows = with_nuclei(table)
     if what is not None:
-        require_values(maps, rows, what, but=("blood",))
+        require_values(maps, rows, what, but=("blood", *but))
     out = torch.zeros_like(maps.pd)
     for name, value in rows.items():
         out = torch.where(tissue_mask(maps, name), value, out)

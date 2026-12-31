@@ -94,6 +94,25 @@ def test_no_flow_is_the_object_and_volumes_come_back():
     assert float(changed.transit_s[white].max()) == 0.0
 
 
+def test_a_tissue_without_flow_needs_no_transit_time():
+    maps = render(pt.PatientSpec("abdomen", "healthy", 3))
+    flows = dict.fromkeys(maps.label_names, 0.0) | {"liver": 100.0}
+    with pytest.raises(ValueError, match=r"transit_s has no value for \['liver'\]"):
+        asl_series(maps, cbf=flows)
+    with pytest.raises(ValueError, match=r"transit_s has no value for \['liver', 'spleen'\]"):
+        asl_series(maps, cbf=flows | {"spleen": 1.0})
+    liver = tissue_mask(maps, "liver")
+    everywhere = dict.fromkeys(maps.label_names, 0.3) | {"liver": 1.0}
+    for kind in LABELS:
+        label = Labelling((0.5, 1.5), kind=kind)
+        out = asl_series(maps, label, cbf=flows, transit_s={"liver": 1.0})
+        given = asl_series(maps, label, cbf=flows, transit_s=everywhere)
+        assert float(out.transit_s[~liver].abs().max()) == 0.0
+        for (control, x), (_, y) in zip(out.pairs, given.pairs, strict=True):
+            assert torch.equal(x.pd, y.pd) and torch.equal(x.pd[~liver], control.pd[~liver])
+        assert (x.pd < control.pd)[liver & (control.pd > 0)].all()
+
+
 def test_refusals():
     with pytest.raises(ValueError, match="kind is one of"):
         Labelling(kind="velocity")

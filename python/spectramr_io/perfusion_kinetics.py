@@ -19,7 +19,7 @@ from typing import Any
 
 from spectramr_io.late_lesions import column
 from spectramr_io.tissue_flow import ALPHA, CBF, PARTITION, T1_BLOOD, _per_tissue
-from spectramr_io.tissue_ops import stack, with_nuclei
+from spectramr_io.tissue_ops import present, stack, with_nuclei
 
 __all__ = ["LABELS", "TRANSIT", "TRANSIT_STATUS", "AslSeries", "Labelling", "asl_series"]
 
@@ -124,15 +124,18 @@ class AslSeries:
     simulated: bool = True
 
 
-def _values(volume: Any, given: Any, table: dict[str, float], name: str) -> Any:
-    """``given`` as a map: None is ``table``, a dictionary changes rows of it, a number or map is taken as it is."""
+def _values(
+    volume: Any, given: Any, table: dict[str, float], name: str, but: tuple[str, ...] = ()
+) -> Any:
+    """``given`` as a map: None is ``table``, a dictionary changes rows of it, a number or map is taken as it is.
+    The tissues ``but`` need no row."""
     import torch
 
     if given is None or isinstance(given, dict):
         rows = {**table, **(given or {})}
         if unknown := sorted(set(given or {}) - set(volume.label_names)):
             raise ValueError(f"asl_series: {name} names {unknown}, which are no tissues")
-        out = _per_tissue(volume, rows, f"asl_series: {name}")
+        out = _per_tissue(volume, rows, f"asl_series: {name}", but)
     else:
         out = torch.as_tensor(given, dtype=volume.pd.dtype).to(volume.pd.device)
         out = out.expand(volume.pd.shape)
@@ -147,13 +150,15 @@ def asl_series(
     """A control and a label object for every delay of ``labelling``. ``maps`` is one slice, a Slab or a sequence of slices.
     ``cbf`` and ``transit_s`` are maps, numbers or ``{tissue: value}`` that replace rows of ``tissue_flow.CBF`` and
     :data:`TRANSIT`. As in ``asl_pair`` the label lacks ``delta M`` in proton density, so the readout acts on it with the T1 and
-    T2 of the tissue: exact for a long TR."""
+    T2 of the tissue: exact for a long TR. A tissue without flow needs no transit time, and has 0 s in the truth if none is given."""
     volume, restore = stack(maps, "asl_series")
     labelling = Labelling() if labelling is None else labelling
     if volume.field_t not in T1_BLOOD:
         raise ValueError(f"asl: a blood T1 is held for {sorted(T1_BLOOD)} T, not {volume.field_t}")
     flow = _values(volume, cbf, CBF, "cbf")
-    late = _values(volume, transit_s, TRANSIT, "transit_s")
+    fed = set(present(volume, flow > 0))
+    still = tuple(n for n in volume.label_names if n not in fed)
+    late = _values(volume, transit_s, TRANSIT, "transit_s", still)
     status = {n: v for n, v in with_nuclei(TRANSIT_STATUS).items() if n in volume.label_names}
     note = {
         "kind": labelling.kind, "label_s": float(labelling.label_s), "cbf": "assumption" if cbf is None else "given",

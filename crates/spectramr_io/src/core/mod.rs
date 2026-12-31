@@ -62,6 +62,7 @@ mod gipl_tests;
 pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
+mod hdf5_attrs;
 pub mod hdf5_copy;
 mod hdf5_copy_raw;
 pub mod hdf5_data;
