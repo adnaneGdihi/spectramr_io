@@ -48,7 +48,7 @@ def test_shares_change_the_samples_by_rounding_only(turns, monkeypatch):
 
     def seen(at, same, held, layers, work, allocate):
         # The workspace as if it were that of the largest share, so that the limit bounds the amplitudes alone.
-        space = max(work(n) for n in range(1, len(at) + 1, 64))
+        space = max(work(n) for n in range(1, len(at) + 1))
         out = entry(at, same, held, layers, lambda _: space, allocate)
         followed = len(at) if same is None else len(same[0])
         calls.append((len(out[0]), followed, 24 * held * (layers + 1), space))
