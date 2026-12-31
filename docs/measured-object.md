@@ -92,6 +92,9 @@ Two of the differences go with options that are off by default (180 degree refoc
   T2 of grey matter short enough (95 ms, which takes the T2-weighted ratio to 1.27), an inversion time of 2050 ms in the place of the 2800 ms of the scan data, and
   magnetisation transfer, which weakens white matter more than grey (doi:10.1002/mrm.21999) and so raises the ratio.
 
+The table compares pure tissue. In scans played from the shares of three of these heads (128 x 128, 5 mm), where voxels called grey hold up to a fifth of other tissue, fluid goes from 2.1 to 3.2 with the pulse,
+and grey matter from 1.27 to 1.10 in the fluid-suppressed scan with `BRAIN_T1`: from too bright to somewhat too dark. In the T2-weighted scan it is 1.46 with neither and 1.51 with both, for 1.40 in people.
+
 Known differences: the scalp of
 the raw scans is about 2.5 times as bright as simulated, in other people than those of the heads; the phase turns less from
 front to back, which an echo that comes late by up to a sample would explain (`EchoError`).

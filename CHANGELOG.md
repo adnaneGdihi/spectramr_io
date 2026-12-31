@@ -20,7 +20,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 - `fast_spin_echo(restore=True)`: a pulse at the end of the train that turns the last echo back to z, so that fluid is as bright as in clinical T2-weighted scans; `Contrast(restore=True)` is its closed form.
 - `play_memory.play_memory(gib)`: a limit for the memory of the plays by cells within it, on CUDA and on the CPU.
-- `published_values.brain_t1_scale()` and `BRAIN_T1`: the T1 of a brain at 3 T by an inversion-prepared study, for `PatientSpec(tissue_scale=...)`. Grey matter is then as dark in a fluid-suppressed scan as in people.
+- `published_values.brain_t1_scale()` and `BRAIN_T1`: the T1 of a brain at 3 T by an inversion-prepared study, for `PatientSpec(tissue_scale=...)`. Grey matter is then darker in a fluid-suppressed scan, near what people show.
 - `first_pass(permeability=)` sets the leakage of each tissue.
 
 ## [0.1.3]
