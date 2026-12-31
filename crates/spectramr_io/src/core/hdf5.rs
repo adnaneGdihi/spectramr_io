@@ -3,10 +3,10 @@
 //! little-endian numerics, h5py's bool enum and h5py's `{r, i}` complex compounds; filters are
 //! deflate and shuffle. Anything else raises instead of being read approximately.
 
-use super::hdf5_index;
 pub use super::hdf5_open::{close_all, max_open, open, open_count, open_probe};
 pub use super::hdf5_types::{DType, elem_of, elem_of_named};
 use super::read_cache::FileId;
+use super::{hdf5_attrs, hdf5_index};
 use hdf5_reader::chunk_index::ChunkEntry;
 use hdf5_reader::error::Error as H5Error;
 use hdf5_reader::messages::HdfMessage;
@@ -184,11 +184,7 @@ impl Open {
         if let Some(a) = self.root_attrs.get() {
             return Ok(a.clone());
         }
-        let a = self
-            .h5
-            .root_group()
-            .and_then(|g| g.attributes())
-            .map_err(fmt_err)?;
+        let a = hdf5_attrs::of_group(self, &self.h5.root_group().map_err(fmt_err)?)?;
         Ok(self.root_attrs.get_or_init(|| a).clone())
     }
 
@@ -336,7 +332,7 @@ impl Open {
             layout,
             filters,
             fill,
-            attrs: ds.attributes(),
+            attrs: hdf5_attrs::of_dataset(self, &ds)?,
         })
     }
 }

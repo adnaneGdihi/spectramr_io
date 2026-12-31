@@ -57,7 +57,10 @@ class Trains:
         self.a, self.known = a, adc_known
         self.k = on(reads[a["readouts"]] - first[a["shot"]][:, None])
         # What the period after each refocusing pulse has beyond two orders; the last one is crushed.
-        self.rest = on(q[a["pulses"][:, 1:]] - 2.0 * first[:, None])
+        rest = q[a["pulses"][:, 1:]] - 2.0 * first[:, None]
+        if a["restore"] is not None:  # half a period, up to the pulse at its echo
+            rest[:, -1] += first
+        self.rest = on(rest)
         self.shot, self.echo = on(a["shot"]).long(), on(np.asarray(a["echo"])).long()
         self._last: tuple[Any, ...] = (None, None, None)
 
@@ -91,6 +94,7 @@ class Trains:
         echoes, z = _graph(
             a["flip"] * scale * excite, [r * scale * refocus for r in a["refocus"]], turn,
             torch.exp(-0.5 * a["esp"] / t1), torch.exp(-0.5 * a["esp"] / t2),
+            None if a["restore"] is None else a["restore"] * scale * excite,
         )  # fmt: skip
         lift, keep = torch.zeros_like(t1), torch.ones_like(scale)
         if a["inversion"] is not None:
@@ -99,7 +103,7 @@ class Trains:
         rest = torch.exp(-(a["tr"] - a["ti"] - len(a["refocus"]) * a["esp"]) / t1)
         dz = z[1] - z[0]
         m = (1.0 - rest * (1.0 - z[0] - dz * lift)) / (1.0 - rest * dz * keep)
-        out = echoes * (lift + keep * m) * pd
+        out = echoes[: len(a["b_echo"])] * (lift + keep * m) * pd
         if self.known and a["b"] > 0:
             out = out * torch.exp(-t1.new_tensor(a["b_echo"])[:, None, None] * adc)
         return out
@@ -111,13 +115,16 @@ def _moments(native: Any, *given: Any) -> tuple[np.ndarray, np.ndarray]:
     return np.array([p["q"] for p in periods]), np.stack([r["q"] for r in reads])
 
 
-def _graph(angle: Any, refocus: list[Any], turn: Any, e1: Any, e2: Any) -> tuple[Any, Any]:
+def _graph(
+    angle: Any, refocus: list[Any], turn: Any, e1: Any, e2: Any, back: Any = None
+) -> tuple[Any, Any]:
     """The echoes ``(echo, shot, n)`` complex per unit ``Mz`` before the excitation ``angle`` ``(shot, n)``, and ``Mz``
     at the end of the train, ``(2, shot, n)``, from ``Mz`` of 0 and of 1. ``turn`` ``(shot, echo, n)`` is what each
     refocusing interval adds to the phase. The refocusing axis is x and the excitation puts ``Mz`` on it.
 
     Odd orders at the pulses come from the excitation, even ones from what is longitudinal after it: only the
-    first reach an echo and only the second ``Mz`` at the end, so both are followed at once.
+    first reach an echo and only the second ``Mz`` at the end, so both are followed at once. ``back`` is the
+    angle of a pulse that turns the last echo to z.
     """
     import torch
 
@@ -148,4 +155,8 @@ def _graph(angle: Any, refocus: list[Any], turn: Any, e1: Any, e2: Any) -> tuple
         echoes.append(minus[1, 0].conj() * e2)
         half()
         plus, minus = plus * turn[:, i], minus * turn[:, i].conj()
-    return torch.stack(echoes), z[0, 1:].real
+    end = z[0, 1:].real
+    if back is not None:
+        end = torch.cos(back) * end
+        end[1] += torch.sin(back) * plus[0, 0].real
+    return torch.stack(echoes), end

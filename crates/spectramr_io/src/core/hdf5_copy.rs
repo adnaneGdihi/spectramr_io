@@ -11,6 +11,7 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::hdf5::{self, Open};
+use super::hdf5_attrs;
 use super::hdf5_copy_raw::{max_of, raw_value, storage_from, string_value};
 use super::hdf5_data::{self, Dim};
 use super::hdf5_list;
@@ -181,7 +182,7 @@ fn storage_of(plan: &hdf5::Plan) -> Storage {
 
 fn dataset(open: &Open, path: &str, full: &str, replaced: bool) -> Result<Node> {
     let ds = open.h5().dataset(full).map_err(hdf5::fmt_err)?;
-    let attrs = owned_all(full, &ds.attributes())?;
+    let attrs = owned_all(full, &hdf5_attrs::of_dataset(open, &ds)?)?;
     if replaced {
         return Ok(Node {
             name: full.into(),
@@ -261,12 +262,8 @@ fn walk(open: &Open, path: &str, group: &str, sel: &Selection, out: &mut Tree) -
             )?);
             continue;
         }
-        let attrs = open
-            .h5()
-            .group(&full)
-            .and_then(|g| g.attributes())
-            .map_err(hdf5::fmt_err)?;
-        let attrs = owned_all(&full, &attrs)?;
+        let g = open.h5().group(&full).map_err(hdf5::fmt_err)?;
+        let attrs = owned_all(&full, &hdf5_attrs::of_group(open, &g)?)?;
         let before = out.nodes.len();
         walk(open, path, &full, sel, out)?;
         // A group is its own node only when its members do not make it exist.

@@ -68,10 +68,13 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
     inversion = None
     for i, p in enumerate(pulses):
         if p["excitation"]:
-            shots.append({"inv": inversion, "exc": i, "ref": []})
+            shots.append({"inv": inversion, "exc": i, "ref": [], "back": None})
             inversion = None
         elif not p["refocusing"]:
-            inversion = i
+            if _at_echo(shots, periods, i):
+                shots[-1]["back"] = i
+            else:
+                inversion = i
         elif shots:
             shots[-1]["ref"].append(i)
         else:
@@ -82,15 +85,18 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
     taken = [s for s in shots if s["read"]]
     if len(of_period) != len(readouts) or sum(len(s["read"]) for s in taken) != len(readouts):
         raise refuse("every readout of an echo train must follow its own refocusing pulse")
-    etl = len(shots[0]["ref"])
-    if any(len(s["ref"]) != etl for s in shots) or any(len(s["read"]) != etl for s in taken):
+    count, restored = len(shots[0]["ref"]), shots[0]["back"] is not None
+    etl = count - restored
+    if any(len(s["ref"]) != count or (s["back"] is None) == restored for s in shots) or any(
+        len(s["read"]) != etl for s in taken
+    ):
         raise refuse("the trains differ in length or are read in part")
 
     def of(i: int, key: str) -> Any:
         return periods[i][key]
 
     def timing(s: dict) -> tuple[list[float], float]:
-        inv, parts = s["inv"], [s["exc"], *s["ref"]]
+        inv, parts = s["inv"], [s["exc"], *s["ref"], *([s["back"]] if restored else [])]
         before = [0.0, 0.0] if inv is None else [of(inv, "dt_s"), of(inv, "flip_deg")]
         # The last repetition ends with the file, not with the next excitation.
         row = [*before, *(of(i, "flip_deg") for i in parts), *(of(i, "dt_s") for i in parts[:-1])]
@@ -116,6 +122,13 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
         same = [of(i, "phase_rad") - refocus_phase for i in s["ref"]]
         if np.abs(np.cos(turns)).max() > 1e-6 or np.abs(np.sin(np.divide(same, 2))).max() > 1e-6:
             raise refuse("the train is not CPMG")
+        if restored:
+            turn = of(s["back"], "phase_rad") - of(s["exc"], "phase_rad")
+            if (
+                np.abs(np.asarray(of(s["ref"][-1], "q")) - q).max() > _BALANCE
+                or math.cos(turn) > -1 + 1e-9
+            ):
+                raise refuse("the pulse at the last echo does not turn it back to z")
 
     order = [r for s in taken for r in s["read"]]
     t_s = np.asarray(readouts[order[0]]["t_s"])
@@ -151,6 +164,8 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
         "flip": of(taken[0]["exc"], "flip_deg"),
         "refocus": [of(i, "flip_deg") for i in taken[0]["ref"]],
         "inversion": None if taken[0]["inv"] is None else inversion_deg,
+        # The angle of a pulse that turns the echo after the last refocusing pulse, which is not read, back to z.
+        "restore": of(taken[0]["back"], "flip_deg") if restored else None,
         "ti": ti,
         "esp": esp,
         "tr": lengths[0],
@@ -175,10 +190,21 @@ def _read_echo_train(seq: PulseqSequence, field_t: float, voxel_mm: float) -> di
     }
 
 
-def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tuple[Any, Any]:
+def _at_echo(shots: list[dict], periods: list[dict], i: int) -> bool:
+    """Whether pulse ``i`` lies at the echo of the refocusing pulse before it, as far from it as the
+    excitation of the train is from its first one."""
+    if not shots or not shots[-1]["ref"] or shots[-1]["ref"][-1] != i - 1:
+        return False
+    return abs(periods[i - 1]["dt_s"] - periods[shots[-1]["exc"]]["dt_s"]) < 1e-9
+
+
+def _train_from_unit_mz(
+    angle: Any, refocus: list[Any], e1: Any, e2: Any, back: Any = None
+) -> tuple[Any, Any]:
     """The echoes ``(echo, 2, cell)`` and the order-zero ``Mz`` at the end of the train,
     ``(2, cell)``, from ``Mz`` of 0 and of 1 before the excitation ``angle``. ``e1`` and ``e2``
-    are the relaxation over half an echo spacing."""
+    are the relaxation over half an echo spacing. ``back`` is the angle of a pulse that turns the
+    last echo to z."""
     import torch
 
     m = torch.tensor([[0.0], [1.0]], device=angle.device)
@@ -209,7 +235,8 @@ def _train_from_unit_mz(angle: Any, refocus: list[Any], e1: Any, e2: Any) -> tup
         )
         half_spacing(False)
         echoes.append(plus[0])
-    return torch.stack(echoes), z[0]
+    end = z[0] if back is None else torch.cos(back) * z[0] + torch.sin(back) * echoes[-1]
+    return torch.stack(echoes), end
 
 
 def steady_train(a: dict, t1_s: Any, t2_s: Any, b1: Any) -> tuple[Any, Any, Any, float]:
@@ -224,6 +251,7 @@ def steady_train(a: dict, t1_s: Any, t2_s: Any, b1: Any) -> tuple[Any, Any, Any,
         [r * rad * b1 for r in a["refocus"]],
         torch.exp(-0.5 * a["esp"] / t1_s),
         torch.exp(-0.5 * a["esp"] / t2_s),
+        None if a["restore"] is None else a["restore"] * rad * b1,
     )
     # Mz at the excitation is lift + keep * m, with m at the start of the repetition.
     lift, keep = torch.zeros_like(t1_s), torch.ones_like(t1_s)
@@ -266,11 +294,11 @@ def echo_amplitudes(a: dict, adc_known: bool, ideal_spoiling: bool) -> Callable[
                         f"repetition (at most {MAX_SURVIVAL}); a sequence read with ideal_spoiling=True "
                         "(read_pulseq) takes the signal as if none did"
                     )
-        s = pd * unit
+        s = pd * unit[: len(a["b_echo"])]
         if adc_known and a["b"] > 0:
             b = s.new_tensor(a["b_echo"])
             s = s * torch.exp(-b[:, None] * maps.adc.flatten()[at])
-        out = s.new_zeros((len(a["refocus"]), maps.pd.numel()))
+        out = s.new_zeros((len(s), maps.pd.numel()))
         out[:, at] = s
         return out.unflatten(1, maps.pd.shape)
 

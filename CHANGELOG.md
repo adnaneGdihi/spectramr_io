@@ -4,6 +4,32 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.4]
+
+### Changed data
+
+- Slices with `profile="shinnar_le_roux"` are 1.39 times as bright: the taps of that kernel summed to 0.72 and now have unit gain, as those of the other two profiles (#355).
+
+### Changed
+
+- `uptake`, `ivim`, `ivim_adc`, `asl_pair`, `asl_series` and `first_pass` refuse a tissue that has no value, by name (#399). It took up no agent and had no blood flow, without a word: a breast cancer did
+  not enhance. A brain keeps its bits, except that one with `white_matter_disease` now needs a value for it, and with drawn vessels `uptake` asks for `blood`. **Elsewhere a call needs values**: the tables of
+  `body_perfusion` for an abdomen or a pelvis, which keep their bits and state 0 for `body_perfusion.WITHOUT_VALUE`, or your own (`permeability=`, `fraction=`, `cbf=`, `cbv=`, `arrival_s=`).
+- `perfusion_kinetics.asl_series` needs no `transit_s` for a tissue whose flow is 0; one with flow is still refused by name.
+- The seeded coils of a scan are kept for the next ones, so that the contrasts of a session make them once.
+- `play` by cells on CUDA goes through its cells in shares where the device has no room for all of them; it refused such a play. A play that fitted keeps its bits.
+
+### Fixed
+
+- Attributes of a group were lost: `write_h5` stored two attribute info messages in a group with attributes. When h5py then added some, so that there were more than 8, `hdf5_attrs`, `rewrite_h5` and `append_h5` saw none, without a word. The writer stores one, and groups written before are read in full.
+
+### Added
+
+- `fast_spin_echo(restore=True)`: a pulse at the end of the train that turns the last echo back to z, so that fluid is as bright as in clinical T2-weighted scans; `Contrast(restore=True)` is its closed form.
+- `play_memory.play_memory(gib)`: a limit for the memory of the plays by cells within it, on CUDA and on the CPU.
+- `published_values.brain_t1_scale()` and `BRAIN_T1`: the T1 of a brain at 3 T by an inversion-prepared study, for `PatientSpec(tissue_scale=...)`. Grey matter is then darker in a fluid-suppressed scan, near what people show.
+- `first_pass(permeability=)` sets the leakage of each tissue.
+
 ## [0.1.3]
 
 ### Changed data

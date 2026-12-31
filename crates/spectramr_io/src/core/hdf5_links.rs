@@ -44,7 +44,9 @@ fn of_message(l: &LinkMessage) -> Link {
     }
 }
 
-fn dense(open: &Open, heap_at: u64, index_at: u64) -> Result<Vec<Link>> {
+/// The messages a dense group's links or a dense object's attributes are stored as: the objects
+/// of the fractal heap at `heap_at` that the B-tree at `index_at` lists.
+pub(super) fn heap_objects(open: &Open, heap_at: u64, index_at: u64) -> Result<Vec<Vec<u8>>> {
     let h5 = open.h5();
     let (o, l) = (h5.superblock().offset_size, h5.superblock().length_size);
     let st = h5.storage();
@@ -56,17 +58,29 @@ fn dense(open: &Open, heap_at: u64, index_at: u64) -> Result<Vec<Link>> {
     let mut out = Vec::with_capacity(records.len());
     for r in &records {
         let (btree_v2::BTreeV2Record::LinkNameHash { heap_id, .. }
-        | btree_v2::BTreeV2Record::CreationOrder { heap_id, .. }) = r
+        | btree_v2::BTreeV2Record::CreationOrder { heap_id, .. }
+        | btree_v2::BTreeV2Record::AttributeNameHash { heap_id, .. }) = r
         else {
             continue;
         };
         let bytes = heap
             .get_object_storage_cached_with_registry(heap_id, st, o, l, &mut cache, None)
             .map_err(fmt_err)?;
-        let msg = link::parse(&mut Cursor::new(&bytes), o, l, bytes.len()).map_err(fmt_err)?;
-        out.push(of_message(&msg));
+        out.push(bytes);
     }
     Ok(out)
+}
+
+fn dense(open: &Open, heap_at: u64, index_at: u64) -> Result<Vec<Link>> {
+    let sb = open.h5().superblock();
+    let (o, l) = (sb.offset_size, sb.length_size);
+    heap_objects(open, heap_at, index_at)?
+        .iter()
+        .map(|b| {
+            let msg = link::parse(&mut Cursor::new(b), o, l, b.len()).map_err(fmt_err)?;
+            Ok(of_message(&msg))
+        })
+        .collect()
 }
 
 fn old_style(open: &Open, btree: u64, heap_at: u64) -> Result<Vec<Link>> {

@@ -1654,13 +1654,16 @@ The twins themselves stay scalar.
 
 `uptake(maps, minutes, dose)` shortens T1 and T2 by `r C_t` with the extended Tofts model and the
 biexponential plasma input of [44]. `PERMEABILITY` (Ktrans, v_e, v_p per tissue) and `RELAXIVITY`
-(gadoterate by field, of the order of [45], not re-read) are assumptions. Maps of a tumour rendered with
+(gadoterate by field, of the order of [45], not re-read) are assumptions. A tissue of the maps without a row is refused by name,
+so outside the brain give `permeability=`, with `(0, 1, 0)` for a tissue that takes up nothing. The table given replaces the default, so extend it with
+`{**PERMEABILITY, ...}`. Drawn vessels need a row for `blood` too: `(0, 1, 1 - haematocrit)`, since its plasma holds the agent. Maps of a tumour rendered with
 `contrast_agent` are refused.
 
 ## Perfusion (`tissue_flow`)
 
 Every value here is an **assumption** (`PERFUSION`, `CBF`, `D_STAR` = 10e-3 mm^2/s, blood T1,
-labelling efficiency, partition coefficient).
+labelling efficiency, partition coefficient). The tables hold the brain and its lesions. Any other perfused tissue is refused by
+name until you give it a value, 0 included; fluids, fat, cartilage, meniscus, blood outside its vessels and calcium count as 0 (`tissue_ops.UNPERFUSED`).
 
 * **IVIM** [46]: `S(b)/S(0) = (1 - f) exp(-b D) + f exp(-b D*)`. `ivim(maps)` returns the tissue and
   blood pools as a `Slab`, whose layers `scan` adds, so every b-value of a sequence is exact; apply it
@@ -1675,8 +1678,8 @@ labelling efficiency, partition coefficient).
 ### Abdomen and pelvis (`body_perfusion`)
 
 `PERMEABILITY`, `PERFUSION` and `CBF` hold the lesions of the abdomen and the pelvis, so `uptake`, `ivim` and `asl_pair` change them. The healthy organs are not among
-the defaults, so that earlier patients keep their values; `uptake(maps, 1.0, permeability=body_perfusion.PERMEABILITY)` has both, and so have `ivim(fraction=body_perfusion.PERFUSION)`
-and `asl_pair(cbf=body_perfusion.CBF)`. Every number is an **assumption**, chosen for the order of the curves:
+the defaults, which refuse them by name; `uptake(maps, 1.0, permeability=body_perfusion.PERMEABILITY)` has both, and so have `ivim(fraction=body_perfusion.PERFUSION)`
+and `asl_pair(cbf=body_perfusion.CBF)`. These tables state 0 for `WITHOUT_VALUE`, a cancer of the prostate and marrow among them: a gap, not a finding. Every number is an **assumption**, chosen for the order of the curves:
 
 | Tissue | Ktrans, 1/min | v_e | v_p | Flow, ml / 100 g / min | IVIM fraction | Curve |
 |---|---|---|---|---|---|---|
@@ -1716,7 +1719,8 @@ against an integration of the equation they solve). `kind="pulsed"` takes one la
 `TRANSIT` is 1.46 s in cortical and 1.32 s in deep grey matter (**source**: Juttukonda et al. 2021,
 10.1016/j.neuroimage.2021.117807, 36 to 90 years) and 1.815 s in white matter (**derived**, the mean of its two parts).
 **Assumptions**: cerebellum and brainstem 1.4, tumour rim 1.5, tumour core and enhancing plaque 1.8, oedema and plaque 1.9,
-infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps. Left out: the
+infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps, and a tissue
+without flow needs no `transit_s`. Left out: the
 signal of labelled blood in the arteries before it reaches the tissue, dispersion of the bolus, and label lost to the pulses of
 a long readout.
 
@@ -1880,6 +1884,10 @@ magnetisation transfer and CEST are refused by name unless you give `values=`.
 | anisotropy of myocardium, infarct | none | 0.22, 0.15 (FA 0.36, 0.25) | doi:10.1148/radiol.2021203208 |
 
 The held K^trans of a tumour is 3.5 times the published one, and the held one of an enhancing MS lesion 5 times: scans with contrast agent show too much with the defaults. The liver metastases have a longer T1 and a shorter T2 than the held lesion.
+
+`with_published` leaves healthy brain tissue alone. `PatientSpec("brain", ..., tissue_scale=brain_t1_scale())` gives it, at 3 T, the T1 of one inversion-prepared study (doi:10.1007/s10334-008-0104-8, abstract):
+white matter 838 ms (832 held), cortical grey matter 1607 (1331 held), deep grey matter 1364, the mean of putamen and caudate (`derived`). Lesions follow their host. The cerebellum was not measured and keeps
+its T1. Why: [the signals of 11 people](measured-object.md).
 
 **Looked for and not found**, so still assumptions: T1 and T2 of the annulus of a disc and of a tendon, T1 of its nucleus, T2 of the thyroid, T1 and T2 of amniotic fluid, the ADC of all of these and of the pancreas at 3 T; T2 of the lung (only T2*), T1 and T2 of bowel and urine; density of every trunk tissue, of a tumour's core and of an infarct; T1 of a subacute and of a chronic stroke (1.42 is published for restricted diffusion in the first seven days, doi:10.1016/j.jstrokecerebrovasdis.2023.107383, whose stage is
 the acute one here); ADC of cartilage, meniscus and joint fluid in numbers that an abstract gives; ADC of infarcts, liver lesions and bowel; the perfusion fraction and D* of normal grey and white matter region by region; blood flow of a tumour's rim, core and oedema by arterial spin labelling; fractional anisotropy of brain tissue and lesions as means; v_e of every tissue but muscle.

@@ -105,6 +105,7 @@ def _fast_spin_echo(
     w: Writer, *, tr_ms: float, te_ms: float, echo_train: int, echo_spacing_ms: float,
     refocus_deg: float | Sequence[float] = 180.0, ti_ms: float | None = None,
     dummies: int | None = None, partitions: int | None = None, selective: bool = True, view_order: str = "radial",
+    restore: bool = False,
 ) -> None:  # fmt: skip
     """A CPMG train. The centre of k-space is read at ``te_ms``, a multiple of the echo spacing, and
     lines farther out at echoes farther from it. ``ti_ms`` adds an inversion (FLAIR, STIR), counted
@@ -112,7 +113,9 @@ def _fast_spin_echo(
     ``partitions`` it is a 3-D acquisition as ``gradient_echo``'s: ``slice_mm`` is the slab, kz is
     encoded before and rewound after every readout, crushers turn across a partition, and
     ``selective=False`` drops the slab-select gradient of every pulse. ``view_order`` is ``radial``
-    (``_views``) or ``linear`` (``_linear_views``), in a slice as in a slab."""
+    (``_views``) or ``linear`` (``_linear_views``), in a slice as in a slab. ``restore`` refocuses once more after
+    the last readout and turns that echo back to z with a 90 degree pulse, so that fluid starts the next
+    repetition with more magnetisation (fast recovery, driven equilibrium)."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     esp, ny = raster("echo_spacing_ms", echo_spacing_ms), w.g.matrix[0]
     nz = partition_count(partitions)
@@ -127,6 +130,8 @@ def _fast_spin_echo(
         )
     if not isinstance(selective, bool) or (partitions is None and not selective):
         raise ValueError(f"selective must be a bool, False only with partitions, got {selective!r}")
+    if not isinstance(restore, bool):
+        raise ValueError(f"restore must be a bool, got {restore!r}")
     choice("view_order", view_order, _VIEW_ORDERS)
     half, crush = (w.half if selective else 0.0), w.crush
     half_refocus = w.half_refocus if selective else 0.0
@@ -146,7 +151,8 @@ def _fast_spin_echo(
             w.spoiler(2 * nz, 2000 if partitions is None else 3000)
             until(w, start, raster("ti_ms", ti_ms), "ti_ms")
         w.pulse(90.0, 0.0, "e", select=selective)
-        w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", x=w.read_pre, z=crush - half)
+        to_echo: Any = {"x": w.read_pre, "z": crush - half}
+        w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", **to_echo)
         for e, angle in enumerate(angles):
             k, line = views[shot][e] if shot >= 0 else (nz // 2, ny // 2)
             ky, kz = w.ky(line), w.kz(k, nz)
@@ -154,6 +160,10 @@ def _fast_spin_echo(
             w.move(before, "echo_spacing_ms", y=ky, z=crush + kz)
             w.read(sampled=shot >= 0)
             w.move(after, "echo_spacing_ms", x=w.read_pre - w.read_post, y=-ky, z=crush - kz)
+        if restore:
+            w.pulse(angles[-1], 90.0, "r", select=selective)
+            w.move(esp // 2 - 2 * w.after_pulse, "echo_spacing_ms", **to_echo)
+            w.pulse(90.0, 180.0, "o", select=selective)
         w.spoiler(5 if partitions is None else 2 * nz)
         until(w, start, tr, "tr_ms")
 

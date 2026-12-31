@@ -13,7 +13,17 @@ from __future__ import annotations
 from typing import NamedTuple
 
 __all__ = [
-    "AVASCULAR", "CBF", "LESIONS", "ORGANS", "PERFUSION", "PERMEABILITY", "Vessels", "blood_flow", "fractions", "permeability",
+    "AVASCULAR",
+    "CBF",
+    "LESIONS",
+    "ORGANS",
+    "PERFUSION",
+    "PERMEABILITY",
+    "WITHOUT_VALUE",
+    "Vessels",
+    "blood_flow",
+    "fractions",
+    "permeability",
 ]  # fmt: skip
 
 
@@ -58,6 +68,13 @@ AVASCULAR = (
     "renal_cyst", "hydronephrosis", "ascites", "gallstone", "dilated_duct", "ovarian_cyst",
 )  # fmt: skip
 
+#: Tissues of a trunk without a value here. The tables below state 0 for them, which is a gap and no finding: a cancer of the prostate and
+#: marrow do enhance. Give rows of your own where they matter.
+WITHOUT_VALUE = (
+    "blood", "fatty_liver", "ligament", "liver_lesion", "lung", "marrow", "muscle", "prostate_cancer", "seminal_vesicle", "vertebral_marrow",
+)  # fmt: skip
+_ALL = ORGANS | LESIONS | dict.fromkeys(WITHOUT_VALUE, Vessels(0.0, 1.0, 0.0, 0.0, 0.0))
+
 
 def permeability(rows: dict[str, Vessels]) -> dict[str, tuple[float, float, float]]:
     """``{tissue: (ktrans, ve, vp)}``, the argument of ``tissue_micro.uptake``."""
@@ -74,6 +91,6 @@ def fractions(rows: dict[str, Vessels]) -> dict[str, float]:
     return {name: v.fraction for name, v in rows.items()}
 
 
-PERMEABILITY = permeability(ORGANS | LESIONS)
-CBF = blood_flow(ORGANS | LESIONS)
-PERFUSION = fractions(ORGANS | LESIONS)
+PERMEABILITY = permeability(_ALL)
+CBF = blood_flow(_ALL)
+PERFUSION = fractions(_ALL)
