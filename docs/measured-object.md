@@ -78,12 +78,24 @@ scan gave the shares, against the signal equation:
 |---|---|---|
 | fat, T2-weighted | 1.83 | 1.65 with `FAT_TRAIN`, 0.67 with one T2 |
 | fat, fluid-suppressed | 3.09 | 2.25 with `FAT_TRAIN`, 0.50 with one T2 |
-| grey matter, T2-weighted | 1.40 | 1.42 |
-| grey matter, fluid-suppressed | 1.17 | 1.40 |
-| fluid in the ventricles, T2-weighted (5 people) | 3.1 | 2.2 |
+| grey matter, T2-weighted | 1.40 | 1.42; 1.38 with `BRAIN_T1` |
+| grey matter, fluid-suppressed | 1.17 | 1.40; 1.21 with `BRAIN_T1` |
+| fluid in the ventricles, T2-weighted (5 people) | 3.1 | 2.2; 3.3 with `restore=True` |
 
-Known differences: grey matter in a fluid-suppressed scan is too bright; the T2-weighted scans of these people show more fluid than
-their repetition time allows, as a pulse that restores the fluid at the end of the train would do, which is not played; the scalp of
+Two of the differences go with options that are off by default (180 degree refocusing; at 120 degrees grey matter has 1.33 and 1.16, and fluid 1.9 and 2.7 without and with the pulse):
+
+* The T2-weighted scans show more fluid than their repetition time allows. `restore=True` of `fast_spin_echo` turns the last echo back to z, which brings the fluid near. The scan data
+  we read does not say whether the scanner played such a pulse.
+* Grey matter in a fluid-suppressed scan is too bright, since its T1 of 1331 ms, from saturation recovery, relaxes it too far within the inversion time. With 1607 ms, which an
+  inversion-prepared sequence gave (doi:10.1007/s10334-008-0104-8, the study that the twin has its values at 1.5 and 7 T from), it is near: `PatientSpec(tissue_scale=brain_t1_scale())` for a patient,
+  `tissue_values={"cortical_grey": {"t1": 1607.0}}` for a measured head. What does not explain it: another echo spacing or repetition time (no change), a
+  T2 of grey matter short enough (95 ms, which takes the T2-weighted ratio to 1.27), an inversion time of 2050 ms in the place of the 2800 ms of the scan data, and
+  magnetisation transfer, which weakens white matter more than grey (doi:10.1002/mrm.21999) and so raises the ratio.
+
+The table compares pure tissue. In scans played from the shares of three of these heads (128 x 128, 5 mm), where voxels called grey hold up to a fifth of other tissue, fluid goes from 2.1 to 3.2 with the pulse,
+and grey matter from 1.27 to 1.10 in the fluid-suppressed scan with `BRAIN_T1`: from too bright to somewhat too dark. In the T2-weighted scan it is 1.46 with neither and 1.51 with both, for 1.40 in people.
+
+Known differences: the scalp of
 the raw scans is about 2.5 times as bright as simulated, in other people than those of the heads; the phase turns less from
 front to back, which an echo that comes late by up to a sample would explain (`EchoError`).
 

@@ -6,7 +6,8 @@ found since, each number read in the abstract or the text of its DOI. Nothing us
 * :func:`with_published` changes T1, T2, density and ADC of a rendered patient at 3 T;
 * :data:`PERFUSION`, :data:`CBF`, :data:`PERMEABILITY` and :data:`ANISOTROPY` go where those tables are used: ``ivim(fraction=)``,
   ``asl_pair(cbf=)``, ``uptake(permeability=)``, ``diffusion_tensor(anisotropy=)``. A tissue without a measurement keeps the assumption there;
-  :data:`FOUND` says which ones have one.
+  :data:`FOUND` says which ones have one;
+* :func:`brain_t1_scale` gives a brain at 3 T the T1 of :data:`BRAIN_T1`: ``PatientSpec(tissue_scale=brain_t1_scale())``.
 
 What was looked for and not found is listed in ``docs/patient-twin.md``.
 """
@@ -24,7 +25,8 @@ from spectramr_io.tissue_maps import TissueMaps
 from spectramr_io.tissue_ops import MAP_NAMES, stack, tissue_mask
 
 __all__ = [
-    "ANISOTROPY", "CBF", "FIELD_T", "FOUND", "PERFUSION", "PERMEABILITY", "TISSUE", "Published", "with_published",
+    "ANISOTROPY", "BRAIN_T1", "CBF", "FIELD_T", "FOUND", "PERFUSION", "PERMEABILITY", "TISSUE", "Published", "brain_t1_scale",
+    "with_published",
 ]  # fmt: skip
 
 FIELD_T = 3.0
@@ -83,6 +85,15 @@ TISSUE = (
     Published("infarct_oedema", "t2", 71 / 49, _UGANDER, "nine dogs, area at risk after 4 h", "derived", "myocardium"),
 )  # fmt: skip
 
+_WRIGHT = "10.1007/s10334-008-0104-8"
+#: T1 of the brain at 3 T by one method, inversion-prepared gradient echoes, of the study that the twin has its values at 1.5 and
+#: 7 T from. The twin holds saturation recovery at 3 T, whose grey matter relaxes faster. The cerebellum was not measured.
+BRAIN_T1 = (
+    Published("white_matter", "t1", 838.0, _WRIGHT, "SD 50"),
+    Published("cortical_grey", "t1", 1607.0, _WRIGHT, "SD 112"),
+    Published("deep_grey", "t1", (1332.0 + 1395.0) / 2, _WRIGHT, "mean of putamen (SD 68) and head of the caudate (SD 49)", "derived"),
+)  # fmt: skip
+
 
 def _k(fa: float) -> float:
     """The anisotropy of ``diffusion_tensor``, whose axes hold ``1 + 2 k``, ``1 - k`` and ``1 - k``, for a fractional anisotropy."""
@@ -137,6 +148,19 @@ def _default(p: Published, table: list[dict]) -> float:
     # The table counts ADC in 1e-3 mm^2/s.
     unit = 1e-3 if p.host is None and p.quantity == "adc" else 1.0
     return unit * sum(held) / len(held)
+
+
+def brain_t1_scale(
+    field_t: float = FIELD_T,
+) -> tuple[tuple[str, tuple[float, float, float, float]], ...]:
+    """The ``tissue_scale`` of ``PatientSpec`` that brings the T1 of a brain to :data:`BRAIN_T1`. The patient's own deviation stays,
+    and a lesion follows its host. A field other than 3 T is refused: the twin holds that study there already, or no source."""
+    if field_t != FIELD_T:
+        raise ValueError(
+            f"brain_t1_scale: the values are those of {FIELD_T:g} T, not {field_t:g} T"
+        )
+    table = tissue_table()
+    return tuple((p.tissue, (p.value / _default(p, table), 1.0, 1.0, 1.0)) for p in BRAIN_T1)
 
 
 def with_published(maps: Any) -> Any:

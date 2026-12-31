@@ -71,9 +71,9 @@ def _fast_spin_echo(c: Contrast, t1_ms: Any, t2_ms: Any) -> Any:
 
     t1, t2 = (v.double().flatten() * 1e-3 for v in torch.broadcast_tensors(t1_ms, t2_ms))
     a = {
-        "flip": c.flip_deg, "refocus": [c.refocus_deg] * c.etl, "esp": c.esp_ms * 1e-3,
+        "flip": c.flip_deg, "refocus": [c.refocus_deg] * c.echoes, "esp": c.esp_ms * 1e-3,
         "tr": c.tr_ms * 1e-3, "inversion": None if c.ti_ms is None else 180.0,
-        "ti": 0.0 if c.ti_ms is None else c.ti_ms * 1e-3,
+        "ti": 0.0 if c.ti_ms is None else c.ti_ms * 1e-3, "restore": 90.0 if c.restore else None,
     }  # fmt: skip
     echoes = steady_train(a, t1, t2, torch.ones_like(t1))[0]
     return echoes[c.echo - 1].abs().reshape(torch.broadcast_shapes(t1_ms.shape, t2_ms.shape))
@@ -82,7 +82,8 @@ def _fast_spin_echo(c: Contrast, t1_ms: Any, t2_ms: Any) -> Any:
 @dataclass(frozen=True)
 class Contrast:
     """One protocol: times in ms, ``flip_deg`` the excitation, ``b_value`` in s/mm^2. A
-    ``fast_spin_echo`` needs ``etl`` and ``esp_ms``; its ``te_ms`` is the effective TE."""
+    ``fast_spin_echo`` needs ``etl`` and ``esp_ms``; its ``te_ms`` is the effective TE, and ``restore`` turns the
+    echo after the last one back to z, as the option of ``sequence_library`` does."""
 
     family: str
     tr_ms: float
@@ -93,6 +94,12 @@ class Contrast:
     b_value: float = 0.0
     etl: int | None = None
     esp_ms: float | None = None
+    restore: bool = False
+
+    @property
+    def echoes(self) -> int:
+        """The echoes of the train with the one that ``restore`` turns back, which is not read."""
+        return int(self.etl or 0) + self.restore
 
     @property
     def echo(self) -> int:
@@ -115,8 +122,10 @@ class Contrast:
             raise ValueError(
                 f"contrast: etl and esp_ms belong to fast_spin_echo, got {self.family}"
             )
+        if not isinstance(self.restore, bool) or (self.restore and not train):
+            raise ValueError(f"contrast: restore is a bool of fast_spin_echo, got {self.restore!r}")
         if train:
-            span = (self.ti_ms or 0.0) + self.etl * self.esp_ms
+            span = (self.ti_ms or 0.0) + self.echoes * self.esp_ms
             if not (self.esp_ms > 0 and 1 <= self.echo <= self.etl and span < self.tr_ms):
                 raise ValueError(
                     f"contrast: te_ms {self.te_ms} must be an echo of the train of {self.etl} "
