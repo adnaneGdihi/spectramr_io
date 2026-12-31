@@ -26,7 +26,7 @@ use super::super::stage::crop_pad::gathered;
 use super::super::stage::{Stage, StageCtx, put_computed};
 use std::f64::consts::PI;
 
-/// `_SLR_KERNEL_33` (`blocks/slice_physics.py`), used as is (not normalised), as the owner's.
+/// SLR excitation taps. They sum to 0.72, so [`profile_kernel`] scales them to unit gain.
 const SLR_33: [f64; 33] = [
     -0.0014, -0.0028, -0.0027, 0.0011, 0.0083, 0.0151, 0.015, 0.0035, -0.0177, -0.0392, -0.0469,
     -0.0306, 0.0085, 0.0623, 0.1209, 0.17, 0.1908, 0.17, 0.1209, 0.0623, 0.0085, -0.0306, -0.0469,
@@ -65,7 +65,10 @@ pub fn profile_kernel(p: Profile, fwhm: f64, length: usize) -> Vec<f64> {
     let sigma = fwhm / (2.0 * (2.0 * 2f64.ln()).sqrt());
     let gauss = |v: f64| (-(v * v) / (2.0 * (sigma * sigma))).exp();
     match p {
-        Profile::Slr => SLR_33.to_vec(),
+        Profile::Slr => {
+            let s = pairwise_sum(&SLR_33);
+            SLR_33.iter().map(|v| v / s).collect()
+        }
         Profile::Gauss => {
             let k: Vec<f64> = x().map(gauss).collect();
             let s = pairwise_sum(&k);
@@ -241,5 +244,19 @@ impl Stage for SliceProfile {
         );
         s.request_sync();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Profile, profile_kernel};
+
+    #[test]
+    fn every_profile_keeps_the_intensity_of_a_uniform_volume() {
+        for name in Profile::NAMES {
+            let p = Profile::parse(name).unwrap();
+            let gain: f64 = profile_kernel(p, 2.0, 33).iter().sum();
+            assert!((gain - 1.0).abs() < 1e-12, "{name} has gain {gain}");
+        }
     }
 }
