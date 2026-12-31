@@ -47,18 +47,19 @@ def test_shares_change_the_samples_by_rounding_only(turns, monkeypatch):
     calls, entry = [], play_memory.shares
 
     def seen(at, same, held, layers, work, allocate):
-        out = entry(at, same, held, layers, work, allocate)
+        # The workspace as if it were that of the largest share, so that the limit bounds the amplitudes alone.
+        space = max(work(n) for n in range(1, len(at) + 1, 64))
+        out = entry(at, same, held, layers, lambda _: space, allocate)
         followed = len(at) if same is None else len(same[0])
-        calls.append((len(out[0]), followed, 24 * held * (layers + 1), work))
+        calls.append((len(out[0]), followed, 24 * held * (layers + 1), space))
         return out
 
     monkeypatch.setattr(sequence_entries, "shares", seen)
     monkeypatch.setattr(play_memory, "_LEAST", 1)
     whole = samples("cuda", turns=turns)
-    count, followed, each, work = calls.pop()
+    count, followed, each, space = calls.pop()
     assert count == 1 and followed > 3
-    # Room for the workspace, which hardly shrinks, and for the amplitudes of a third of what is followed.
-    limit = max(work(n) for n in range(256, 4097, 256)) + (each + 64) * (followed // 3 + 1)
+    limit = space + (each + 64) * (followed // 3)
     with play_memory.play_memory(limit / 2**30):
         some = samples("cuda", turns=turns)
     assert calls[0][0] >= 3

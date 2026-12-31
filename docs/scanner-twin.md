@@ -395,7 +395,8 @@ It also costs more, as the states multiply with the turns. `min_amplitude` bound
 sequence itself or 65536 ways are refused, but below that the memory grows with states times cells. On
 CUDA the amplitudes take 48 bytes per occupied cell and state that leads to a readout (9651 of the 21787 below),
 and a play for which the device has no room goes through its cells in shares that fit, one after the other: the samples then differ by
-rounding (tested to `1e-6`), and the time by the launches of each share. It is refused, with the states, the cells and the GiB, only when 256 cells do
+rounding (tested to `1e-6`). It need not cost time: a brain of 256 x 256 with 1395 states took 27 s and 5.8 GiB at once on a P100, 22 s and 2.7 GiB with a limit of 3 GiB, and
+18 s and 1.2 GiB with one of 1.5 GiB. It is refused, with the states, the cells and the GiB, only when 256 cells do
 not fit. On the CPU they take up to 0.1 MB per such state and thread. `play_memory.play_memory(gib)` sets a limit for the amplitudes and the workspace of every play by cells within it, on both:
 
 ```python
