@@ -80,7 +80,9 @@ def _cycle(seq: Any, pulse: FatPulse) -> tuple[float, float, bool]:
     if not all(
         excites or refocuses for excites, refocuses in _native.sequence_pulse_roles(seq.native)
     ):
-        raise refuse("a sequence with an inversion pulse is not served")
+        raise refuse(
+            "a sequence with an inversion pulse, or one that restores the fluid, is not served"
+        )
     events = seq.timeline()
     at = sorted({e.t_excitation_s for e in events})
     gaps = [b - a for a, b in pairwise(at)]
