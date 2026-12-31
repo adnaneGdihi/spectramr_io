@@ -178,8 +178,9 @@ def first_pass(
         require_values(volume, rows, f"first_pass: {what}", but=("blood",))
     still = tuple(n for n in volume.label_names if n not in present)
     require_values(volume, late, "first_pass: arrival_s", but=still)
-    leaky = with_nuclei({**PERMEABILITY, **(permeability or {})}) if leakage else {}
+    leaky: dict[str, tuple[float, float, float]] = {}
     if leakage:
+        leaky = with_nuclei({**PERMEABILITY, **(permeability or {})})
         require_values(volume, leaky, "first_pass: permeability", but=still)
     elif permeability is not None:
         raise ValueError("first_pass: permeability needs leakage=True")

@@ -125,7 +125,7 @@ class Contrast:
         if not isinstance(self.restore, bool) or (self.restore and not train):
             raise ValueError(f"contrast: restore is a bool of fast_spin_echo, got {self.restore!r}")
         if train:
-            span = (self.ti_ms or 0.0) + self.echoes * (self.esp_ms or 0.0)
+            span = (self.ti_ms or 0.0) + self.echoes * self.esp_ms
             if not (self.esp_ms > 0 and 1 <= self.echo <= self.etl and span < self.tr_ms):
                 raise ValueError(
                     f"contrast: te_ms {self.te_ms} must be an echo of the train of {self.etl} "

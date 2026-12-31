@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from _error_problems import blob_maps, relative
-from _twin_helpers import uniform_maps
+from _twin_helpers import on_device, uniform_maps
 from spectramr_io.contrast_signal import Contrast, signal
 from spectramr_io.pulseq import read_pulseq
 from spectramr_io.scanner_closed import scan_volume
@@ -35,9 +35,7 @@ def scanner(**kw):
 
 def centre(tissue, device="cpu", *, b1=1.0, method="cells", **kw):
     """The largest sample of a uniform object, which is that of the k-space centre."""
-    maps = uniform_maps(N, N, t1=tissue[0], t2=tissue[1], adc=0.0)
-    for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-        setattr(maps, name, getattr(maps, name).to(device))
+    maps = on_device(uniform_maps(N, N, t1=tissue[0], t2=tissue[1], adc=0.0), device)
     seq = parsed_sequence("fast_spin_echo", ideal_spoiling=True, **(SLICE | kw))
     out = play(seq, maps, scanner(b1_scale=b1), matrix=(N, N), noise_seed=None, method=method)
     return float(out.signal.abs().max())
@@ -62,9 +60,7 @@ def test_a_played_pulse_restores_what_the_closed_form_says(device, method, refoc
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_a_slice_profile_weakens_the_pulse_and_keeps_it(device):
-    maps = uniform_maps(N, N, t1=FLUID[0], t2=FLUID[1], adc=0.0)
-    for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-        setattr(maps, name, getattr(maps, name).to(device))
+    maps = on_device(uniform_maps(N, N, t1=FLUID[0], t2=FLUID[1], adc=0.0), device)
     held = scanner(errors=ScannerErrors(slice_profile="bloch", slice_bins=9))
     level = {}
     for r in (True, False):
@@ -102,9 +98,7 @@ def test_the_closed_form_of_a_volume_is_the_play(device, errors):
     for i in range(NZ):
         m = blob_maps(N, d=(i * 0.004, 0.0), t1=1500.0 - 200.0 * i, t2=1000.0 - 200.0 * i)
         m.slice_mm = 4.0
-        for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-            setattr(m, name, getattr(m, name).to(device))
-        layers.append(m)
+        layers.append(on_device(m, device))
     seq = parsed_sequence("fast_spin_echo", **STACK, restore=True, ti_ms=600.0, ideal_spoiling=True)
     if errors == "motion":
         shots = DUMMIES + N * NZ // 8

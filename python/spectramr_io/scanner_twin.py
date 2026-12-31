@@ -258,6 +258,19 @@ def _given_coils(scanner: ScannerCondition, pd: Any) -> Any:
 _COILS = Kept(4)
 
 
+def seeded_coils(
+    scanner: ScannerCondition, pd: Any, matrix: tuple[int, int], on_cells: bool, threads: int | None
+) -> Any:
+    """The coils of ``coil_seed``, or uniform ones without a seed, on the cells of the object ``pd`` or at the pixels of ``matrix``."""
+    import torch
+
+    seed = _seed("coil_seed", scanner.coil_seed)
+    key = tuple(matrix), tuple(pd.shape), int(scanner.n_coils), seed, on_cells, threads
+    host = _COILS.of(None, key, lambda: _native.scanner_coil_maps(*key))
+    # A copy: the caller may write into its maps.
+    return torch.from_numpy(host).to(pd.device, copy=True)
+
+
 def object_coils(
     scanner: ScannerCondition, maps: Any, matrix: tuple[int, int], threads: int | None = None
 ) -> Any:
@@ -265,8 +278,6 @@ def object_coils(
     an image of ``matrix``: to scan one patient at two matrices, draw them here once and pass them
     as ``coil_maps``, or they move by half the difference of the voxels. The maps have the
     ``coil_coupling`` of ``scanner`` in them, as its samples do."""
-    import torch
-
     given = _given_coils(scanner, maps.pd)
     if given is not None:
         return coupled(scanner, given)
@@ -277,10 +288,7 @@ def object_coils(
             f"object_coils: the object grid {h} x {w} is not the matrix {ny} x {nx} times one whole "
             "oversampling, so the seeded coils have no place on it; render the maps for that matrix"
         )
-    key = (ny, nx), (h, w), int(scanner.n_coils), seed, True, threads
-    host = _COILS.of(None, key, lambda: _native.scanner_coil_maps(*key))
-    # A copy: the caller may write into its maps.
-    return coupled(scanner, torch.from_numpy(host).to(maps.pd.device, copy=True))
+    return coupled(scanner, seeded_coils(scanner, maps.pd, (ny, nx), True, threads))
 
 
 @with_gradient_scale

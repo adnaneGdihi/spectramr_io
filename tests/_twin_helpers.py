@@ -1,6 +1,6 @@
 """Small tissue maps, protocols and hand-built ``.seq`` files for the scanner twin tests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -27,6 +27,13 @@ class Maps:
 def uniform_maps(ny, nx, *, t1=800.0, t2=80.0, pd=0.7, adc=1.0e-3, ppm=0.0, **kw):
     full = lambda v: torch.full((2 * ny, 2 * nx), float(v), dtype=torch.float32)  # noqa: E731
     return Maps(full(t1), full(t2), full(pd), full(adc), full(ppm), **kw)
+
+
+def on_device(maps, device):
+    """``maps`` with their tensors on ``device``."""
+    return replace(
+        maps, **{n: getattr(maps, n).to(device) for n in ("t1_ms", "t2_ms", "pd", "adc", "ppm")}
+    )
 
 
 def protocol(ny=8, nx=8, **kw):

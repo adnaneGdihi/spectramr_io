@@ -234,9 +234,9 @@ def test_a_turning_play_reports_what_merged_ways_and_unseen_coherences_leave(dev
 
 def test_a_play_without_room_for_its_amplitudes_says_so():
     said = pytest.raises(
-        ValueError, match="9651 states of 16384 cells need 7.1 GiB .* min_amplitude"
+        ValueError, match="9651 states of 16384 cells need 7.07 GiB .* min_amplitude"
     )
-    with said, sequence_entries._room_for({"held": 9651}, 16384, 2):
+    with said, sequence_entries._room_for({"held": 9651}, 16384):
         raise torch.cuda.OutOfMemoryError("out of memory")
 
 

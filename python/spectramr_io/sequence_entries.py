@@ -1,8 +1,8 @@
 """The entries of the ``scanner_twin:play`` op of ``coverage.TENSOR_OPS``: the seven object maps
 in, the samples and the played trajectory out. The state graph depends on the sequence only and is
 built on the host for both devices. On CUDA its tables are uploaded, the maps are never read back,
-and the device-to-host reads are the counts of occupied cells and of their tissues and the flag of
-the maps' check."""
+and the device-to-host reads are the counts of occupied cells and of their tissues, the flag of
+the maps' check and, for cells of shared tissues in shares, where each share ends."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io._kept import Kept, frozen
 from spectramr_io.dispatch import resolved
-from spectramr_io.play_memory import shares, threads_within
+from spectramr_io.play_memory import PAIR, refusal, shares, threads_within
 
 #: Device memory the amplitudes of layers summed ahead of the readouts may take; a layer more
 #: than that costs a pass of its own.
@@ -43,19 +43,15 @@ _PLANS = Kept(16)
 
 
 @contextmanager
-def _room_for(info: dict, cells: int, copies: int) -> Iterator[None]:
-    """Names what a play asked for when the device has no room for its tables or its amplitudes,
-    which are allocated before anything is launched."""
+def _room_for(info: dict, cells: int) -> Iterator[None]:
+    """Names what a play of all its cells takes when the device has no room for its tables."""
     import torch
 
     try:
         yield
     except torch.cuda.OutOfMemoryError as e:
-        size = copies * 3 * 8 * info["held"] * cells / 2**30
-        raise ValueError(
-            f"play: {info['held']} states of {cells} cells need {size:.1f} GiB for their amplitudes, "
-            "more than the device has free; raise min_amplitude, or play an object that turns less often"
-        ) from e
+        held = info["held"]
+        raise refusal(held, cells, PAIR * held * cells) from e
 
 
 def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
@@ -92,7 +88,7 @@ def _prepared(shape: Any, device: Any, kw: dict) -> tuple[Any, dict, Any, dict]:
     def make() -> tuple[Any, dict, Any, dict]:
         plan, info, std = _plan(shape, kw)
         tables = _native.gpu_sequence_tables(plan)
-        with _room_for(info, shape[0] * shape[1], 2):
+        with _room_for(info, shape[0] * shape[1]):
             tables = {k: torch.from_numpy(v).to(device) for k, v in tables.items()}
         return plan, info, std, tables
 
@@ -199,12 +195,12 @@ def play_cuda(
     n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
     amps = 3 * info["held"]
 
-    def allocate(cells: int, space: int) -> tuple[Any, Any, Any, Any]:
+    def allocate(followed: int, space: int) -> tuple[Any, Any, Any, Any]:
         many: Any = {"dtype": torch.complex64, "device": device}
         return (
-            torch.zeros(capacity * amps * cells, **many),
-            torch.zeros(amps * cells, **many),
-            torch.empty(4 * (capacity + 1) * cells, dtype=torch.float32, device=device),
+            torch.zeros(capacity * amps * followed, **many),
+            torch.zeros(amps * followed, **many),
+            torch.empty(4 * (capacity + 1) * followed, dtype=torch.float32, device=device),
             torch.empty(space, dtype=torch.uint8, device=device),
         )
 

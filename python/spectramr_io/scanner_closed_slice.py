@@ -16,18 +16,12 @@ __all__ = ["scan_slice"]
 
 def _pixels_of(scanner: Any, maps: Any, matrix: tuple, os: int, threads: int | None) -> Any:
     """The scanner's coils at the pixel centres, as ``Scan.coil_maps`` holds them."""
-    import torch
-
     from spectramr_io.scanner_entries import _pixels
-    from spectramr_io.scanner_twin import _given_coils, _seed
+    from spectramr_io.scanner_twin import _given_coils, seeded_coils
 
     if (given := _given_coils(scanner, maps.pd)) is not None:
         return _pixels(given, os)
-    host = _native.scanner_coil_maps(
-        matrix, tuple(maps.pd.shape), int(scanner.n_coils),
-        _seed("coil_seed", scanner.coil_seed), False, threads,
-    )  # fmt: skip
-    return torch.from_numpy(host).to(maps.pd.device)
+    return seeded_coils(scanner, maps.pd, matrix, False, threads)
 
 
 def scan_slice(

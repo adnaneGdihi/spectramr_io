@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from _error_problems import blob_maps, relative
+from _twin_helpers import on_device
 from spectramr_io import gpu, play_memory, sequence_entries
 from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
 from spectramr_io.scanner_twin import ScannerCondition, play
@@ -25,13 +26,11 @@ SEQ = parsed_sequence(
 def problem(device, *, turns, size=N):
     maps = blob_maps(size, t1=1000.0, t2=100.0)
     maps.t1_ms = maps.t1_ms + 50.0 * (torch.arange(2 * size) // 8)  # more tissues than one
-    for name in ("t1_ms", "t2_ms", "pd", "adc", "ppm"):
-        setattr(maps, name, getattr(maps, name).to(device))
     count = excitations(SEQ)
     still = [(0.0, 0.0, 0.0)] * count
     turned = [(0.0, 0.0, 12.0 * (i >= count // 2)) for i in range(count)]
     errors = ScannerErrors(motion=Motion(still, turned)) if turns else None
-    return maps, ScannerCondition(3.0, 2, coil_seed=1, errors=errors)
+    return on_device(maps, device), ScannerCondition(3.0, 2, coil_seed=1, errors=errors)
 
 
 def samples(device, **kw):

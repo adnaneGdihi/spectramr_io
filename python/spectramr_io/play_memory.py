@@ -19,7 +19,10 @@ from spectramr_io import _native
 __all__ = ["play_memory"]
 
 #: Bytes of the amplitudes, now and in the next period, of one state in one cell.
-_PAIR = 48
+PAIR = 48
+#: Bytes of the coefficients of one layer in one cell.
+_COEF = 16
+FREE = "the device has free"
 #: Cells of a block of the CPU, ``UNIT_CELLS`` of ``kernels/sequence``, which takes whole rows.
 _UNIT_CELLS = 2048
 #: The fewest cells of a share.
@@ -56,17 +59,18 @@ def threads_within(
     if limit is None:
         return threads
     rows = -(-_UNIT_CELLS // width)
-    block = _PAIR * held * rows * width
+    block = PAIR * held * rows * width
     sums = 8 * samples * -(-height // rows)  # one for each block, added in order
     most = (limit - sums) // block
     if most < 1:
-        raise _refusal(held, rows * width, sums + block, "play_memory allows")
+        raise refusal(held, rows * width, sums + block, "play_memory allows")
     return min(most, _native.resolve_threads(threads))
 
 
-def _refusal(held: int, cells: int, need: int, what: str) -> ValueError:
+def refusal(held: int, cells: int, need: int, what: str = FREE) -> ValueError:
+    """What a play is refused with that asked for ``need`` bytes, more than ``what``."""
     return ValueError(
-        f"play: {held} states of {cells} cells need {need / 2**30:.2g} GiB for their amplitudes and workspace, more than {what}; "
+        f"play: {held} states of {cells} cells need {need / 2**30:.3g} GiB for their amplitudes and workspace, more than {what}; "
         "raise min_amplitude, or play an object that turns less often"
     )
 
@@ -101,9 +105,9 @@ def shares(
     import torch
 
     evolved = len(at) if same is None else len(same[0])
-    each = _PAIR // 2 * held * (layers + 1) + 16 * (layers + 1)
+    each = (layers + 1) * (PAIR // 2 * held + _COEF)
     budget = given = _LIMIT.get()
-    what = "the device has free" if given is None else "play_memory allows"
+    what = FREE if given is None else "play_memory allows"
     while True:
         most = evolved if budget is None else min(evolved, max(budget // each, _LEAST))
         while True:
@@ -113,13 +117,13 @@ def shares(
             if budget is None or need <= budget:
                 break
             if most <= _LEAST:
-                raise _refusal(held, most, need, what)
+                raise refusal(held, most, need, what)
             most = max(_LEAST, most * 3 // 4)
         try:
             return parts, allocate(most, space)
         except torch.cuda.OutOfMemoryError as e:
             if given is not None or most <= _LEAST:
-                raise _refusal(held, most, need, "the device has free") from e
+                raise refusal(held, most, need) from e
         free = torch.cuda.mem_get_info(at.device)[0] + torch.cuda.memory_reserved(at.device)
         free -= torch.cuda.memory_allocated(at.device)
         budget = int(min(_OF_FREE * free, _OF_ASKED * need))

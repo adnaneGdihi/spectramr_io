@@ -6,6 +6,7 @@ import torch
 from _twin_helpers import image, sequence, uniform_maps
 from spectramr_io import _native
 from spectramr_io.pulseq import read_pulseq
+from spectramr_io.scanner_closed_slice import _pixels_of
 from spectramr_io.scanner_twin import ScannerCondition, object_coils, scan
 
 UNIT = ScannerCondition(3.0, n_coils=1, coil_seed=None)
@@ -118,8 +119,11 @@ def test_the_coils_of_a_session_are_made_once_and_belong_to_the_caller(monkeypat
     kept = first.clone()
     first.zero_()
     assert torch.equal(object_coils(scanner, maps, (14, 14)), kept) and len(made) == 1
+    for _ in range(2):  # the pixels of a scan with a slice profile, another set of the same coils
+        assert _pixels_of(scanner, maps, (14, 14), 2, None).shape == (3, 14, 14)
+    assert len(made) == 2
     other = object_coils(ScannerCondition(3.0, 3, coil_seed=772), maps, (14, 14))
-    assert len(made) == 2 and not torch.equal(other, kept)
+    assert len(made) == 3 and not torch.equal(other, kept)
 
 
 def test_coil_maps_are_unit_rss_and_an_undersampled_file_is_rows_of_the_full_one():
