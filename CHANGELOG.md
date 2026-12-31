@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+## [0.1.4]
+
 ### Changed data
 
 - Slices with `profile="shinnar_le_roux"` are 1.39 times as bright: the taps of that kernel summed to 0.72 and now have unit gain, as those of the other two profiles (#355).
