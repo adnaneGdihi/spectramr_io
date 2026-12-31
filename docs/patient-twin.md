@@ -1719,7 +1719,8 @@ against an integration of the equation they solve). `kind="pulsed"` takes one la
 `TRANSIT` is 1.46 s in cortical and 1.32 s in deep grey matter (**source**: Juttukonda et al. 2021,
 10.1016/j.neuroimage.2021.117807, 36 to 90 years) and 1.815 s in white matter (**derived**, the mean of its two parts).
 **Assumptions**: cerebellum and brainstem 1.4, tumour rim 1.5, tumour core and enhancing plaque 1.8, oedema and plaque 1.9,
-infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps. Left out: the
+infarct 2.5 s; the efficiency 0.98 of a pulsed label. `cbf` and `transit_s` replace them, by tissue or as maps, and a tissue
+without flow needs no `transit_s`. Left out: the
 signal of labelled blood in the arteries before it reaches the tissue, dispersion of the bolus, and label lost to the pulses of
 a long readout.
 

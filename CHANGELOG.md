@@ -13,8 +13,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `uptake`, `ivim`, `ivim_adc`, `asl_pair`, `asl_series` and `first_pass` refuse a tissue that has no value, by name (#399). It took up no agent and had no blood flow, without a word: a breast cancer did
   not enhance. A brain keeps its bits, except that one with `white_matter_disease` now needs a value for it, and with drawn vessels `uptake` asks for `blood`. **Elsewhere a call needs values**: the tables of
   `body_perfusion` for an abdomen or a pelvis, which keep their bits and state 0 for `body_perfusion.WITHOUT_VALUE`, or your own (`permeability=`, `fraction=`, `cbf=`, `cbv=`, `arrival_s=`).
+- `perfusion_kinetics.asl_series` needs no `transit_s` for a tissue whose flow is 0; one with flow is still refused by name.
 - The seeded coils of a scan are kept for the next ones, so that the contrasts of a session make them once.
 - `play` by cells on CUDA goes through its cells in shares where the device has no room for all of them; it refused such a play. A play that fitted keeps its bits.
+
+### Fixed
+
+- Attributes of a group were lost: `write_h5` stored two attribute info messages in a group with attributes. When h5py then added some, so that there were more than 8, `hdf5_attrs`, `rewrite_h5` and `append_h5` saw none, without a word. The writer stores one, and groups written before are read in full.
 
 ### Added
 

@@ -252,7 +252,9 @@ pub fn write_plan<W: Write + Seek>(mut out: W, p: &Plan, threads: usize) -> Resu
     let index: HashMap<&str, usize> = names.iter().enumerate().map(|(k, n)| (*n, k)).collect();
     for (owner, list) in f.object_attrs {
         let mut h = Header::default();
-        h.attribute_info()?;
+        if index.contains_key(owner) {
+            h.attribute_info()?; // `Header::group` writes a group's
+        }
         put_attrs(&mut h, list, &refs, &mut next)?;
         match index.get(owner).copied() {
             Some(k) => headers[k].append(h),
