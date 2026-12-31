@@ -132,7 +132,7 @@ def _values(volume: Any, given: Any, table: dict[str, float], name: str) -> Any:
         rows = {**table, **(given or {})}
         if unknown := sorted(set(given or {}) - set(volume.label_names)):
             raise ValueError(f"asl_series: {name} names {unknown}, which are no tissues")
-        out = _per_tissue(volume, rows)
+        out = _per_tissue(volume, rows, f"asl_series: {name}")
     else:
         out = torch.as_tensor(given, dtype=volume.pd.dtype).to(volume.pd.device)
         out = out.expand(volume.pd.shape)

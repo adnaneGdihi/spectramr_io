@@ -5,7 +5,7 @@ import torch
 from _patient import render
 from spectramr_io import body_perfusion as bp
 from spectramr_io import patient_twin as pt
-from spectramr_io.tissue_flow import CBF, PERFUSION
+from spectramr_io.tissue_flow import CBF, PERFUSION, asl_pair, ivim_adc
 from spectramr_io.tissue_micro import PERMEABILITY, tissue_concentration, uptake
 
 
@@ -60,3 +60,16 @@ def test_uptake_shortens_t1_in_a_cancer_and_leaves_a_cyst():
                 seen[name] = torch.median(after.t1_ms[where] / before.t1_ms[where]).item()
     assert seen["renal_cancer"] < seen["liver"] < 0.8
     assert seen["renal_cyst"] == seen["bile"] == 1.0
+
+
+@pytest.mark.parametrize("anatomy", ["abdomen", "prostate", "female_pelvis"])
+def test_the_tables_serve_whole_trunks_and_the_defaults_refuse_them(anatomy):
+    # Uptake refuses the two pools of a fatty liver, whatever the table.
+    diseases = {d for a, d, *_ in pt.list_patients() if a == anatomy and d != "fatty_liver"}
+    for disease in sorted(diseases):
+        maps = render(pt.PatientSpec(anatomy, disease, 2))
+        uptake(maps, 1.0, permeability=bp.PERMEABILITY)
+        ivim_adc(maps, 100.0, fraction=bp.PERFUSION)
+        asl_pair(maps, cbf=bp.CBF)
+        with pytest.raises(ValueError, match="uptake: .* no value for .*'marrow'"):
+            uptake(maps, 1.0)
