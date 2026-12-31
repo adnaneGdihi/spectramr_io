@@ -394,9 +394,18 @@ with `merged` at `5e-5`; `1e-3` was off by `1.6e-3` and `1.2e-2`. A smaller `min
 It also costs more, as the states multiply with the turns. `min_amplitude` bounds them: over 4096 in the
 sequence itself or 65536 ways are refused, but below that the memory grows with states times cells. On
 CUDA the amplitudes take 48 bytes per occupied cell and state that leads to a readout (9651 of the 21787 below),
-and a play for which the device has no room is refused with the states, the cells and the GiB it asked
-for. On the CPU they take up to 0.1 MB per such state and thread, and nothing is refused: the cost is
-time. A 64 x 64 unspoiled gradient echo (128 x 128 cells) that turns at every excitation took, on a V100
+and a play for which the device has no room goes through its cells in shares that fit, one after the other: the samples then differ by
+rounding (tested to `1e-6`), and the time by the launches of each share. It is refused, with the states, the cells and the GiB, only when 256 cells do
+not fit. On the CPU they take up to 0.1 MB per such state and thread. `play_memory.play_memory(gib)` sets a limit for the amplitudes and the workspace of every play by cells within it, on both:
+
+```python
+from spectramr_io.play_memory import play_memory
+
+with play_memory(4.0):  # GiB; None is automatic
+    out = play(seq, maps, scanner, matrix=(256, 256))
+```
+
+The CPU then takes fewer threads, with the same bits. A 64 x 64 unspoiled gradient echo (128 x 128 cells) that turns at every excitation took, on a V100
 and on 4 CPU threads:
 
 | `min_amplitude` | `states` | V100 | CPU |
@@ -795,7 +804,7 @@ common family, which `play` and Pulseq interpreters read:
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
 | `spin_echo_planar` | `te_ms`, `tr_ms`, `flip_deg` (90), `dummies`: an echo-planar train about the echo of a 180 at `te_ms / 2` |
-| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`. `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
+| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg` (one angle or one per echo), `ti_ms`, `dummies`, `restore` (off; see below). `partitions` makes it 3-D as for `gradient_echo`, then `selective=False` drops the slab-select gradient |
 | `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
 | `radial` | `tr_ms`, `te_ms`, `flip_deg`, `spokes`, `golden_angle`, `half_spokes`, `selective`, `rf_spoil_deg`, `dummies`; spoiled gradient echo |
 | `multislice_gradient_echo`, `multislice_spin_echo` | `tr_ms`, `te_ms`, `slices`, `gap_mm`, `slice_order` (`interleaved`, `ascending`, `descending`), `dummies`: every slice once per repetition. `sequence_multislice.slice_of_readout` tells whose line a readout is |
@@ -807,6 +816,10 @@ common family, which `play` and Pulseq interpreters read:
 | `fingerprinting` | [lists of flip angles, TR and TE](#fingerprinting) |
 | `pseudo_continuous_labelling`, `vessel_encoded_labelling`, `velocity_selective_labelling` | [labelled blood](#labelled-blood) |
 | `late_gadolinium`, `molli` | [the heart](#the-heart) |
+
+`fast_spin_echo(restore=True)` refocuses once more after the last readout and turns that echo back to z with a 90 degree pulse (fast recovery, driven equilibrium). Tissue has
+little left to turn back; fluid has much, so at a TR of 4.5 s its signal rises from 2.2 to 3.3 times that of white matter. The train lasts one echo spacing longer. `play`,
+`play_volume` and `scan_volume` serve it on both devices, and `contrast_signal.Contrast(..., restore=True)` holds the same steady state. A `FatPulse` refuses it.
 
 The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms`, the gradient limits, `slice_offset_mm` and
 `read_offset_mm` (frequency offsets), and `excitation`, `refocusing` and `inversion`: pulses of [`rf_design`](rf-design.md) of

@@ -4,6 +4,24 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+### Changed data
+
+- Slices with `profile="shinnar_le_roux"` are 1.39 times as bright: the taps of that kernel summed to 0.72 and now have unit gain, as those of the other two profiles (#355).
+
+### Changed
+
+- `uptake`, `ivim`, `ivim_adc`, `asl_pair`, `asl_series` and `first_pass` refuse a tissue that has no value, by name (#399). It took up no agent and had no blood flow, without a word: a breast cancer did
+  not enhance. A brain keeps its bits, except that one with `white_matter_disease` now needs a value for it, and with drawn vessels `uptake` asks for `blood`. **Elsewhere a call needs values**: the tables of
+  `body_perfusion` for an abdomen or a pelvis, which keep their bits and state 0 for `body_perfusion.WITHOUT_VALUE`, or your own (`permeability=`, `fraction=`, `cbf=`, `cbv=`, `arrival_s=`).
+- `play` by cells on CUDA goes through its cells in shares where the device has no room for all of them; it refused such a play. A play that fitted keeps its bits.
+
+### Added
+
+- `fast_spin_echo(restore=True)`: a pulse at the end of the train that turns the last echo back to z, so that fluid is as bright as in clinical T2-weighted scans; `Contrast(restore=True)` is its closed form.
+- `play_memory.play_memory(gib)`: a limit for the memory of the plays within it, on CUDA and on the CPU.
+- `published_values.brain_t1_scale()` and `BRAIN_T1`: the T1 of a brain at 3 T by an inversion-prepared study, for `PatientSpec(tissue_scale=...)`. Grey matter is then as dark in a fluid-suppressed scan as in people.
+- `first_pass(permeability=)` sets the leakage of each tissue.
+
 ## [0.1.3]
 
 ### Changed data
