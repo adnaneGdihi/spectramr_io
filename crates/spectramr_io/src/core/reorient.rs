@@ -106,11 +106,70 @@ fn row<T: Copy>(src: &[T], start: isize, step: isize, out: &mut [T]) {
     }
 }
 
+/// Edge of the square blocks a transposing gather copies.
+const TILE: usize = 64;
+
+/// The planes `first..` of the output in `run`, for a gather whose rows stride through `src`.
+/// A block pairs the row axis with the output axis that is contiguous in `src` and goes through a
+/// small buffer: source rows lie a power of two apart and would evict each other from the cache.
+fn tiled<T: Copy>(g: &Gather, src: &[T], first: usize, run: &mut [T]) {
+    let [n0, n1, n2] = g.dims;
+    let [s0, s1, s2] = g.strides;
+    let plane = n1 * n2;
+    // The contiguous axis is `j` (blocks inside one plane) or `i` (a group of planes).
+    let by_i = s1.unsigned_abs() != 1;
+    let (step, stride) = if by_i { (plane, s0) } else { (n2, s1) };
+    let mut buf = [src[0]; TILE * TILE];
+    let planes = run.len() / plane;
+    let mut p = 0;
+    while p < planes {
+        let (b, i) = ((first + p) / n0, (first + p) % n0);
+        let ni = if by_i {
+            TILE.min(n0 - i).min(planes - p)
+        } else {
+            1
+        };
+        let block = &mut run[p * plane..(p + ni) * plane];
+        let (along, rows) = if by_i { (ni, n1) } else { (n1, 1) };
+        for j in 0..rows {
+            for a0 in (0..along).step_by(TILE) {
+                let na = TILE.min(along - a0);
+                let (ia, ja) = if by_i { (i + a0, j) } else { (i, a0) };
+                let at = (b * g.vol) as isize + g.base + ia as isize * s0 + ja as isize * s1;
+                for k0 in (0..n2).step_by(TILE) {
+                    let len = TILE.min(n2 - k0);
+                    for (dk, out) in buf
+                        .as_chunks_mut::<TILE>()
+                        .0
+                        .iter_mut()
+                        .take(len)
+                        .enumerate()
+                    {
+                        row(src, at + (k0 + dk) as isize * s2, stride, &mut out[..na]);
+                    }
+                    for da in 0..na {
+                        let start = j * n2 + (a0 + da) * step + k0;
+                        for (dk, o) in block[start..start + len].iter_mut().enumerate() {
+                            *o = buf[dk * TILE + da];
+                        }
+                    }
+                }
+            }
+        }
+        p += ni;
+    }
+}
+
 fn run<const N: usize>(g: &Gather, src: &[u8], dst: &mut [u8], threads: usize) {
     let (s, d) = (src.as_chunks::<N>().0, dst.as_chunks_mut::<N>().0);
     let [n0, n1, n2] = g.dims;
     let t = scoped_par::threads_for(std::mem::size_of_val(d), threads);
-    let done: std::result::Result<(), ()> = scoped_par::try_for_each_run(d, n2, t, |first, run| {
+    let transposes = g.strides[2].unsigned_abs() != 1;
+    let unit = if transposes { n1 * n2 } else { n2 };
+    scoped_par::for_each_run(d, unit, t, |first, run| {
+        if transposes {
+            return tiled(g, s, first, run);
+        }
         for (k, out) in run.chunks_exact_mut(n2).enumerate() {
             let r = first + k;
             let (b, rest) = (r / (n0 * n1), r % (n0 * n1));
@@ -121,9 +180,7 @@ fn run<const N: usize>(g: &Gather, src: &[u8], dst: &mut [u8], threads: usize) {
                 + j as isize * g.strides[1];
             row(s, start, g.strides[2], out);
         }
-        Ok(())
     });
-    done.expect("the row copy has no failure path");
 }
 
 /// Run `g` over `src` into `dst` (both `g.len()` elements of `elem` bytes) on `threads` threads.

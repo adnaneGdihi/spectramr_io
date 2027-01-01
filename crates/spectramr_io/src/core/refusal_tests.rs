@@ -27,7 +27,7 @@ const EXPECTED: [(&str, &str, &str); 9] = [
         "NoSeed",
         "RuntimeError",
         "Noise draws random parameters, the draw scope gives no seed and no SeedPlan is \
-         installed (seed_and_check_health installs one per run)",
+         installed: call spectramr_io.seed(n) (spectramr installs a plan per run)",
     ),
     (
         "NeedsPython",

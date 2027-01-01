@@ -176,6 +176,23 @@ pub fn map_runs<I: Sync, O: Send>(x: &[I], n: usize, f: impl Fn(&[I]) -> O + Syn
     par_each(x.chunks(x.len().div_ceil(n)).collect(), |_, c| f(c))
 }
 
+/// [`try_for_each_run`] for a body that cannot fail.
+pub fn for_each_run<T: Send>(
+    out: &mut [T],
+    unit: usize,
+    threads: usize,
+    f: impl Fn(usize, &mut [T]) + Sync,
+) {
+    let done: Result<(), std::convert::Infallible> =
+        try_for_each_run(out, unit, threads, |first, run| {
+            f(first, run);
+            Ok(())
+        });
+    match done {
+        Ok(()) => {}
+    }
+}
+
 /// `f` over every item in order, split into contiguous runs; the first error in item order wins.
 pub fn try_map<I: Sync, O: Send, E: Send + From<BadThreads>>(
     items: &[I],

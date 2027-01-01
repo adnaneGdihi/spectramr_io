@@ -144,7 +144,7 @@ def stream_seed(operation: str, subject: object = None) -> int:
     if root is None:
         raise RuntimeError(
             f"{operation} draws random parameters, the draw scope gives no seed and no SeedPlan "
-            "is installed (seed_and_check_health installs one per run)"
+            "is installed: call spectramr_io.seed(n) (spectramr installs a plan per run)"
         )
     return native.plane_draw_seed(root, scope.pass_index, scope.sample, operation, k)
 

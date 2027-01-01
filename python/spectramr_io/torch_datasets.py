@@ -14,6 +14,7 @@ from torch.utils.data import Dataset
 
 from spectramr_io import _native
 from spectramr_io.api import detect_format, load
+from spectramr_io.reorient import c_contiguous
 
 __all__ = ["SliceDataset", "VolumeDataset"]
 
@@ -27,7 +28,7 @@ def _named(item: Item) -> dict[str, str]:
 
 
 def _tensor(path: str, **options: Any) -> torch.Tensor:
-    return torch.from_numpy(np.ascontiguousarray(load(path, **options).array))
+    return torch.from_numpy(c_contiguous(load(path, **options).array))
 
 
 class VolumeDataset(Dataset):
@@ -76,6 +77,9 @@ def _shape(path: str, key: str | None, format: str | None) -> tuple[int, ...]:
 class SliceDataset(Dataset):
     """One item per index along ``axis`` of every file; only that slice's bytes are read.
 
+    NIfTI stores the first axis fastest, so its slices are quickest along ``axis=2``; ``.npy``
+    (C order) is quickest along ``axis=0``.
+
     ``items`` are as for :class:`VolumeDataset`; the files of one item must agree in length along
     ``axis``. ``.npy``, NIfTI and HDF5 (with ``key=``) are supported.
     """
@@ -111,10 +115,9 @@ class SliceDataset(Dataset):
         index %= len(self)
         which = bisect_right(self._ends, index)
         position = index - (self._ends[which - 1] if which else 0)
-        before = self.axis if self.axis >= 0 else None
         selector = (
-            (slice(None),) * before + (position,)
-            if before is not None
+            (slice(None),) * self.axis + (position,)
+            if self.axis >= 0
             else (Ellipsis, position) + (slice(None),) * (-self.axis - 1)
         )
         sample = {

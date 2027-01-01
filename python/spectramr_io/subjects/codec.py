@@ -27,13 +27,14 @@ def to_channels_first(data: np.ndarray) -> np.ndarray:
 def read_nifti(path: str | Path) -> tuple[torch.Tensor, np.ndarray]:
     """Read a NIfTI file as a ``(C, X, Y, Z)`` tensor in its stored dtype plus a float64 affine."""
     from spectramr_io.api import load
+    from spectramr_io.reorient import c_contiguous
 
     data, attrs = load(path, format="nifti")
     if data.dtype == np.uint16:
         data = data.astype(np.int32)
     elif data.dtype == np.uint32:
         data = data.astype(np.int64)
-    tensor = torch.as_tensor(np.ascontiguousarray(to_channels_first(data)))
+    tensor = torch.as_tensor(c_contiguous(to_channels_first(data)))
     return tensor, np.asarray(attrs["affine"], dtype=np.float64)
 
 
