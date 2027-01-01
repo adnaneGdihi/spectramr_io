@@ -79,10 +79,9 @@ fn reference(offset: f32) -> Vec<f32> {
 fn a_draw_outside_a_draw_scope_raises() {
     let idx = pools("unp_scope", 2, 3, &[]);
     match item(&idx, 0, &no_scope()) {
-        Err(Error::Runtime(m)) => assert!(
-            m.contains("no spectramr.data.plane.draw_scope is active"),
-            "{m}"
-        ),
+        Err(Error::Runtime(m)) => {
+            assert!(m.contains("no spectramr_io.draw_scope is active"), "{m}")
+        }
         other => panic!("{:?}", other.map(|_| ())),
     }
 }

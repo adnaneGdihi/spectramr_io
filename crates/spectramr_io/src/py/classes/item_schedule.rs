@@ -3,7 +3,7 @@
 //! (its `_core`) is scheduled; any other is read unscheduled.
 //!
 //! The schedule is this pass's items in batch order, then the next pass's when it is known: the
-//! loader's own shuffle (`spectramr.data.plane.loader._PhiloxShuffle` at `pass + 1`, same seed),
+//! loader's own shuffle (`spectramr_io.subjects.loader._PhiloxShuffle` at `pass + 1`, same seed),
 //! used only when it reproduces this pass's order (a resumed pass is a contiguous part of it); `0..n`
 //! when this pass is `0..n` or a part of it; otherwise this pass alone. The schedule decides which
 //! entries stay resident and never a value, so a wrong guess costs hits only.
@@ -87,7 +87,7 @@ fn shuffled(
     pass: i64,
     seed: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Vec<u32>>> {
-    let module = match py.import("spectramr.data.plane.loader") {
+    let module = match py.import("spectramr_io.subjects.loader") {
         Ok(m) => m,
         Err(e) if e.is_instance_of::<PyImportError>(py) => return Ok(None),
         Err(e) => return Err(e),

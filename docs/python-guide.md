@@ -175,6 +175,37 @@ for batch in batches:
     print(batch["image"].shape, batch["image"].device)
 ```
 
+## Train with torch or with torchio's API
+
+Nothing here needs spectramr. The plain datasets read whole volumes, or one slice without loading
+the rest of the file, and go into an ordinary `DataLoader`:
+
+```python
+sio.save("t1.nii.gz", volume, affine=np.eye(4))
+volumes = sio.VolumeDataset([{"image": "t1.nii.gz"}])
+slices = sio.SliceDataset(["t1.nii.gz"], axis=0)         # also .npy, and HDF5 with key=
+print(len(volumes), len(slices), slices[3]["image"].shape)
+```
+
+For subjects, transforms and patches, write `sio` where torchio code writes `tio`:
+
+```python
+sio.seed(0)                                              # random transforms need a seed
+subjects = [sio.Subject(t1=sio.ScalarImage("t1.nii.gz")) for _ in range(2)]
+augment = sio.Compose([sio.RandomFlip(axes=(0, 1, 2)), sio.ZNormalization(), sio.RandomNoise(std=0.1)])
+dataset = sio.SubjectsDataset(subjects, transform=augment)
+patches = sio.Queue(dataset, max_length=8, samples_per_volume=4, sampler=sio.UniformSampler((8, 32, 32)))
+for batch in sio.SubjectsLoader(patches, batch_size=4, num_workers=0):
+    print(batch["t1"]["data"].shape)                     # (batch, channels, x, y, z)
+```
+
+It covers a subset of torchio. The differences:
+
+- **Seeds.** Draws come from `sio.seed`, or from `sio.draw_scope(...)`, never from `torch.manual_seed`,
+  so the values differ from torchio's. A loader gives the same batches for any number of workers.
+- **Workers are threads.** `num_workers` starts no processes.
+- `sio.transforms` does not exist: use `sio.RandomFlip`, not `tio.transforms.RandomFlip`.
+
 ## Use the GPU
 
 The tensors decide where the work runs. Move them, and the same call runs on CUDA:

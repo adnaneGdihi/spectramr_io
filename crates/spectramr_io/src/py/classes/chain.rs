@@ -25,7 +25,7 @@ use pyo3::types::{PyDict, PyTuple};
 /// The draw key of the active scope.
 pub fn key(py: Python<'_>) -> PyResult<std::result::Result<DrawKey, Missing>> {
     let k = py
-        .import("spectramr.data.plane.draws")?
+        .import("spectramr_io.subjects.draws")?
         .call_method0("stage_key")?;
     if k.is_none() {
         return Ok(Err(Missing::Scope));
@@ -41,7 +41,7 @@ pub fn key(py: Python<'_>) -> PyResult<std::result::Result<DrawKey, Missing>> {
 /// The installed plan's root of the per-sample stream (`Missing::Root` without a plan).
 pub fn plan_root(py: Python<'_>) -> PyResult<std::result::Result<String, Missing>> {
     let r = py
-        .import("spectramr.data.plane.draws")?
+        .import("spectramr_io.subjects.draws")?
         .call_method0("plan_root")?;
     Ok(if r.is_none() {
         Err(Missing::Root)
@@ -151,13 +151,13 @@ impl<'p> PyHost<'p> {
 
     fn step(&mut self, py: Python<'_>, id: u32, ctx: &mut StageCtx) -> PyResult<()> {
         self.settle(py, ctx)?;
-        let call_owned = CALL_OWNED.import(py, "spectramr.data.plane.compose", "call_owned")?;
+        let call_owned = CALL_OWNED.import(py, "spectramr_io.subjects.compose", "call_owned")?;
         let f = self.plan.python[id as usize].bind(py);
         let out = match &self.scope {
             None => call_owned.call1((f, self.work.bind(py)))?,
             Some(scope) => {
                 let cm = REENTER
-                    .import(py, "spectramr.data.plane.draws", "reenter")?
+                    .import(py, "spectramr_io.subjects.draws", "reenter")?
                     .call1((scope,))?;
                 cm.call_method0("__enter__")?;
                 let r = call_owned.call1((f, self.work.bind(py)));

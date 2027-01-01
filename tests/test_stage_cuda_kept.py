@@ -23,7 +23,7 @@ B, C, H, W, D = 3, 4, 16, 12, 2
 
 
 def _shell():
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = "KeptMeasurementCheck"

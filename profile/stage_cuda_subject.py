@@ -31,7 +31,7 @@ STAGES = [
 
 def _shell(name, options, dataset_level):
     import spectramr_io as nat
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

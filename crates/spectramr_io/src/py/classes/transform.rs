@@ -42,7 +42,7 @@ fn parse<'py>(
     if data.is_instance_of::<SubjectCore>() {
         return Ok((data.clone(), Kind::Subject));
     }
-    let plane = py.import("spectramr.data.plane")?;
+    let plane = py.import("spectramr_io.subjects")?;
     let wrap = |image: Bound<'py, PyAny>| -> PyResult<Bound<'py, PyAny>> {
         let kw = PyDict::new(py);
         kw.set_item("image", image)?;

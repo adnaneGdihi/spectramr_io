@@ -1,4 +1,4 @@
-//! The PyO3 classes behind `spectramr.data.plane`: torchio's container and transform protocol
+//! The PyO3 classes behind `spectramr_io`: torchio's container and transform protocol
 //! with Rust cores. `image`/`subject` are dict subclasses holding torch tensors that share the
 //! plane's buffers; `transform` is the call protocol Python subclasses extend; `stages`/`stage_args` build the
 //! stock operations as `transforms::stage`s, `chain` runs them, `draws` the parameter streams, `tensor` the zero-copy bridge to torch.

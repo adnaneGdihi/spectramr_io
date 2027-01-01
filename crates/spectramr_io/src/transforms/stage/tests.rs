@@ -50,7 +50,7 @@ fn random_flip() -> Box<RandomFlip> {
 #[test]
 fn a_draw_without_a_scope_or_root_names_the_operation() {
     for (missing, text) in [
-        (Missing::Scope, "no spectramr.data.plane.draw_scope"),
+        (Missing::Scope, "no spectramr_io.draw_scope"),
         (Missing::Root, "no SeedPlan"),
     ] {
         let mut c = StageCtx::new(Err(missing), 0, 1);

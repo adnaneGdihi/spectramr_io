@@ -64,7 +64,7 @@ impl Stage for Blur {
             let dt = x.dtype().name();
             if dt != "float32" && dt != "float64" {
                 return Err(Error::Unsupported(format!(
-                    "Blur of torch.{dt} data is not implemented by spectramr.data.plane (scipy \
+                    "Blur of torch.{dt} data is not implemented by spectramr_io (scipy \
                      filters it in that dtype); convert it to float32 or float64 first"
                 )));
             }

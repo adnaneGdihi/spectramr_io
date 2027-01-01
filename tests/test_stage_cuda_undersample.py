@@ -26,7 +26,7 @@ TOL = {torch.float32: 2e-6, torch.float64: 1e-14}
 
 
 def _shell(options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = NAME

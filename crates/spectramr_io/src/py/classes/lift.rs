@@ -108,7 +108,7 @@ impl Lifted {
         let py = subject.py();
         let scalar = SCALAR
             .get(py)
-            .ok_or_else(|| PyTypeError::new_err("spectramr.data.plane is not imported"))?
+            .ok_or_else(|| PyTypeError::new_err("spectramr_io is not imported"))?
             .bind(py);
         let core = subject.cast::<SubjectCore>()?;
         let mut held = std::mem::take(&mut kept.held);

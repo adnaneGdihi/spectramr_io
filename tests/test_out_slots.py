@@ -12,7 +12,7 @@ import pytest
 import torch
 
 io = pytest.importorskip("spectramr_io")
-pytest.importorskip("spectramr.data.plane.draws", exc_type=ImportError)
+pytest.importorskip("spectramr_io.subjects.draws", exc_type=ImportError)
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="pinning needs CUDA")
 

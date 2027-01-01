@@ -151,7 +151,7 @@ fn new_image<'py>(
     kwargs.set_item("tensor", data)?;
     kwargs.set_item("affine", affine)?;
     let new = py
-        .import("spectramr.data.plane.image")?
+        .import("spectramr_io.subjects.image")?
         .getattr(class)?
         .call((), Some(&kwargs))?;
     if over_shared || alias {

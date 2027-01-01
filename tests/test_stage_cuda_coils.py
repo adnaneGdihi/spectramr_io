@@ -31,7 +31,7 @@ IDS = [f"s{k}" for k in range(B)]
 
 
 def _shell(name, options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

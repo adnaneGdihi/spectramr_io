@@ -131,7 +131,7 @@ def child(side: str, config: str, workers: int, cache: str, root: Path, passes: 
         scope = None
     else:
         from spectramr.data.plane import SubjectsLoader
-        from spectramr.data.plane.draws import draw_scope
+        from spectramr_io.subjects.draws import draw_scope
 
         loader = SubjectsLoader(ds, **kw)
         scope = draw_scope

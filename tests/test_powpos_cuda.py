@@ -35,7 +35,7 @@ def _host(stage, v):
 @GPU
 @pytest.mark.parametrize("gamma", [0.7, 1.6, -1.3, 2.4, 0.37])
 def test_device_gamma_is_within_its_ulp_bound_on_every_positive_float(gamma) -> None:
-    from spectramr.data.plane import intensity
+    from spectramr_io.subjects import intensity
 
     stage = intensity.Gamma(gamma)
     opts = [stage._plane_options()]

@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.
 - `phase_budget.phase_budget`: the phase of every cell at a sample of a scan, apart by cause (encoding, field of the scanner and of the tissue, concomitant field, pulses, receive coils).
 - `phase_phantom`: balls and tubes of known susceptibility in a bath, drawn from a seed, with their field in closed form.
 - `phase_scan.acquire_phase`: the echoes of a gradient echo with the phase that the object and the scanner give each of them.

@@ -39,7 +39,7 @@ def _host(stage, v):
 
 
 def _affine(**kw):
-    from spectramr.data.plane.affine import Affine
+    from spectramr_io.subjects.affine import Affine
 
     return Affine(**{**KW, **kw})
 
@@ -107,7 +107,7 @@ def test_affine_otsu_never_syncs_the_host() -> None:
 
 
 def _random_affine(**kw):
-    from spectramr.data.plane.affine import RandomAffine
+    from spectramr_io.subjects.affine import RandomAffine
 
     return RandomAffine(scales=(0.9, 1.1), degrees=(-8, 8), translation=(-1, 1), **kw)
 

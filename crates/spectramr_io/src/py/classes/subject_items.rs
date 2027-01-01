@@ -27,7 +27,7 @@ pub fn images<'py>(
         Some(
             SCALAR
                 .get(slf.py())
-                .ok_or_else(|| PyTypeError::new_err("spectramr.data.plane is not imported"))?
+                .ok_or_else(|| PyTypeError::new_err("spectramr_io is not imported"))?
                 .bind(slf.py()),
         )
     } else {
@@ -91,7 +91,7 @@ pub fn rebuild<'py>(
     Ok(new.into_any())
 }
 
-/// Bind the plane's `ScalarImage` class (called once by `spectramr.data.plane`).
+/// Bind the plane's `ScalarImage` class (called once by `spectramr_io`).
 #[pyfunction]
 pub fn _plane_bind(py: Python<'_>, scalar_image: Bound<'_, PyType>) -> PyResult<()> {
     let _ = SCALAR.set(py, scalar_image.unbind());

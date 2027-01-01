@@ -32,7 +32,7 @@ _CHILD = textwrap.dedent(
     import spectramr_io as native
     from spectramr.data import plane
     from spectramr.data.plane import SubjectsLoader
-    from spectramr.data.plane.draws import draw_scope
+    from spectramr_io.subjects.draws import draw_scope
     from spectramr.data.encodings import read_nifti
 
     cfg = json.loads(sys.argv[1])

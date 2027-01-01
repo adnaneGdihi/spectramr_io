@@ -23,7 +23,7 @@ DTYPES = [torch.float32, torch.float64, torch.complex64, torch.complex128, torch
 
 
 def _shell(options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = "ForegroundMaskExtractor"

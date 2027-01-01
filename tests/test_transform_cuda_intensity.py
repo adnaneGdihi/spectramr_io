@@ -55,7 +55,7 @@ def _host(stage, v, sample):
 
 
 def _shell(name, options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name
@@ -67,8 +67,8 @@ def _shell(name, options):
 
 
 def _stage(name, a):
-    from spectramr.data.plane import artifacts, filters, intensity
     from spectramr.data.plane.project import intensity_augmentation as aug
+    from spectramr_io.subjects import artifacts, filters, intensity
 
     table = {
         "Noise": lambda: intensity.Noise(*a),
@@ -463,7 +463,7 @@ def test_a_normalization_that_checks_nothing_leaves_no_status() -> None:
 @GPU
 @pytest.mark.parametrize("shape", SHAPES)
 def test_flip_and_random_flip_are_bitwise_the_host(shape) -> None:
-    from spectramr.data.plane.spatial import Flip, RandomFlip
+    from spectramr_io.subjects.spatial import Flip, RandomFlip
 
     v = _vol(shape)
     v.view(-1)[5] = float("nan")
@@ -492,7 +492,7 @@ AFFINES = [
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("kw", AFFINES)
 def test_affine_is_bitwise_the_host_stage(shape, kw) -> None:
-    from spectramr.data.plane.affine import Affine
+    from spectramr_io.subjects.affine import Affine
 
     st = Affine(**kw)
     v = _vol(shape)
@@ -508,7 +508,7 @@ def test_affine_is_bitwise_the_host_stage(shape, kw) -> None:
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("interp", ["linear", "nearest"])
 def test_random_anisotropy_from_the_recorded_target_is_bitwise_the_host(shape, interp) -> None:
-    from spectramr.data.plane.resample import RandomAnisotropy
+    from spectramr_io.subjects.resample import RandomAnisotropy
 
     st = RandomAnisotropy(axes=(0, 1, 2), downsampling=(1.5, 4), image_interpolation=interp)
     v = _vol(shape)

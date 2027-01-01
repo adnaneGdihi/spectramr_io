@@ -48,7 +48,7 @@ def _host(stage, v, sample, affine):
 
 
 def _random(control=7, disp=7.5, interp="linear"):
-    from spectramr.data.plane.elastic import RandomElasticDeformation
+    from spectramr_io.subjects.elastic import RandomElasticDeformation
 
     return RandomElasticDeformation(control, disp, image_interpolation=interp)
 
@@ -84,7 +84,7 @@ def test_random_elastic_is_bitwise_the_host_stage(shape, interp, affine, poison)
 
 @GPU
 def test_the_deterministic_twin_and_its_inverse_are_bitwise() -> None:
-    from spectramr.data.plane.elastic import ElasticDeformation
+    from spectramr_io.subjects.elastic import ElasticDeformation
 
     rng = np.random.default_rng(3)
     cp = rng.uniform(-4, 4, (6, 5, 7, 3))
