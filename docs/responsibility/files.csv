@@ -2385,6 +2385,7 @@ python/spectramr_io/exact_gradient.py,47,py,impl,R-PYAPI-081,Matrix products who
 python/spectramr_io/fat_pulse.py,210,py,impl,R-TWIN-010,"A fat pulse with a bandwidth as a weight of the proton density, and scans of signed densities"
 python/spectramr_io/fat_spectrum.py,168,py,impl,R-TWIN-013,Fat with the six lines of its spectrum
 python/spectramr_io/fibre_layout.py,128,py,impl,R-TWIN-013,Directions of the fibre populations of a brain
+python/spectramr_io/field_separation.py,157,py,impl,R-TWIN-001,The field of an object in ppm apart from that of its scanners
 python/spectramr_io/first_pass.py,228,py,impl,R-TWIN-013,First pass of a contrast bolus through a brain
 python/spectramr_io/flow_edge.py,133,py,impl,R-TWIN-016,Blood that has left the field of view along the readout
 python/spectramr_io/flow_moments.py,132,py,impl,R-TWIN-016,First moments of the played gradients about the excitation
@@ -2474,7 +2475,10 @@ python/spectramr_io/patient_treatments.py,124,py,impl,R-TWIN-015,Treatments of a
 python/spectramr_io/patient_twin.py,396,py,impl,R-TWIN-003,The patient twin
 python/spectramr_io/patient_volume.py,53,py,impl,R-TWIN-003,A virtual patient as a stack of slices
 python/spectramr_io/perfusion_kinetics.py,172,py,impl,R-TWIN-013,ASL at several delays with a transit time per tissue
+python/spectramr_io/phase_budget.py,194,py,impl,R-TWIN-001,The phase of every cell at a sample of a scan apart by cause
 python/spectramr_io/phase_contrast_volume.py,219,py,impl,R-TWIN-016,Phase contrast of a slab over the heart phases and its truth
+python/spectramr_io/phase_phantom.py,162,py,impl,R-TWIN-070,"Balls and tubes of known susceptibility, and their field in closed form"
+python/spectramr_io/phase_scan.py,162,py,impl,R-TWIN-001,Echoes of a scan with the phase that object and scanner give them
 python/spectramr_io/pool_spread.py,325,py,impl,R-TWIN-021,Spread of the exchanging pools between patients and within a tissue
 python/spectramr_io/pool_values.py,189,py,impl,R-TWIN-021,Values of the exchanging pools of the brain and the solutes
 python/spectramr_io/pool_values_organs.py,191,py,impl,R-TWIN-021,Values of the exchanging pools outside the brain
@@ -2522,7 +2526,7 @@ python/spectramr_io/sequence_cardiac.py,102,py,impl,R-TWIN-040,Pulseq writers of
 python/spectramr_io/sequence_cartesian.py,174,py,impl,R-TWIN-002;R-TWIN-040,"Gradient-echo, balanced and fast spin-echo writers of one slice or slab"
 python/spectramr_io/sequence_diffusion.py,137,py,impl,R-TWIN-040,Pulseq writers of diffusion-weighted echo planar and stimulated echoes
 python/spectramr_io/sequence_echo_planar.py,64,py,impl,R-TWIN-040,Pulseq writer of a spin-echo planar train
-python/spectramr_io/sequence_encoding.py,210,py,impl,R-TWIN-002,What a Pulseq file encodes
+python/spectramr_io/sequence_encoding.py,214,py,impl,R-TWIN-002,What a Pulseq file encodes
 python/spectramr_io/sequence_entries.py,263,py,glue,R-TWIN-002,The entries of the scanner_twin:play op of coverage.TENSOR_OPS
 python/spectramr_io/sequence_events.py,86,py,impl,R-TWIN-040,Blocks with gradients through points and shaped pulses
 python/spectramr_io/sequence_fingerprint.py,71,py,impl,R-TWIN-040,Pulseq writer of a fingerprinting train

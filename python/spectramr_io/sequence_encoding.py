@@ -63,7 +63,11 @@ def encode(
     another coherence pathway than the one that stays transverse (``sequence_pathway``), such as the
     ``STEAM_ORDERS`` of a stimulated echo."""
     data = source.encode() if isinstance(source, str) else source
-    seq = read_pulseq(data, ideal_spoiling=ideal_spoiling)
+    return encoding_of(read_pulseq(data, ideal_spoiling=ideal_spoiling), orders=orders)
+
+
+def encoding_of(seq: PulseqSequence, *, orders: Sequence[int] | None = None) -> Encoding:
+    """:func:`encode` of a sequence that is read already."""
     events = seq.timeline()
     if not events:
         raise ValueError("the sequence reads no sample")
