@@ -8,7 +8,7 @@
 //!
 //! Randomness ([`StageCtx`]): draw `k` of operation `op` on a sample reads the Philox stream
 //! seeded by `derive_seed(root, "data_sample", ["plane|<pass>|<sample>|<op>|<k>"])`, `k` the
-//! subject's draw counter, which every draw advances, as `spectramr.data.plane.draws` keys it.
+//! subject's draw counter, which every draw advances, as `spectramr_io.subjects.draws` keys it.
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
 pub mod anisotropy;

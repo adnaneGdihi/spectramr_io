@@ -85,7 +85,7 @@ def base_cases(real, shell, x):
         return ComplementaryRepMasking(**opts), e, opts, (), "input"
 
     def _znorm():
-        from spectramr.data.plane import intensity
+        from spectramr_io.subjects import intensity
 
         return intensity.ZNormalization()
 

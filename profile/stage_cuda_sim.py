@@ -75,7 +75,7 @@ ULF = {"pd": lambda v: v, "t1": lambda v: 300.0 + 1000.0 * v, "t2": lambda v: 40
 
 
 def _nufft(nx, ny):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     opts = {"kspace_key": "kspace", "keys": ["input"], "density_compensation": "iterative",
             "dcf_iterations": 3, "grid_factor": 2, "kernel_width": 6, "kbwidth": 2.34,

@@ -1,6 +1,6 @@
 //! Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`,
 //! the spec check and the read-plan check of a built index, whose refusals raise
-//! `spectramr.data.plane_spec.errors.PlaneRefused`.
+//! `spectramr_io.subjects.errors.PlaneRefused`.
 
 use super::super::plan::Refusal;
 use super::super::plan::read_plan;
@@ -27,7 +27,7 @@ fn sized(data: &[u8]) -> PyResult<&[u8]> {
 
 fn refused(py: Python<'_>, r: Refusal) -> PyErr {
     let raised = py
-        .import("spectramr.data.plane_spec.errors")
+        .import("spectramr_io.subjects.errors")
         .and_then(|m| m.getattr("PlaneRefused"))
         .and_then(|cls| cls.call1((r.area, r.kind, r.option, r.reason)));
     match raised {

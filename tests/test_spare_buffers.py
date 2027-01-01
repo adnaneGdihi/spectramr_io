@@ -10,7 +10,7 @@ import pytest
 
 h5py = pytest.importorskip("h5py")
 torch = pytest.importorskip("torch")
-plane = pytest.importorskip("spectramr.data.plane.loader")
+plane = pytest.importorskip("spectramr_io.subjects.loader")
 universal = pytest.importorskip("spectramr.data.plane.datasets.universal")
 
 SHAPE = (6, 4, 128, 96)  # complex64: 2.3 MB, above the size a worker keeps

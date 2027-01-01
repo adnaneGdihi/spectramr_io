@@ -28,7 +28,7 @@ B, C, A, S, H, W = 2, 3, 12, 16, 10, 8
 
 
 def _shell(options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = NAME

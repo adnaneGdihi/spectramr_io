@@ -17,7 +17,7 @@ ROOT = 13
 
 
 def _shell(name, o):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

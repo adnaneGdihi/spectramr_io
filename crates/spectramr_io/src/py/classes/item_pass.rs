@@ -82,7 +82,7 @@ impl ItemPass {
         note(
             py,
             e,
-            format!("spectramr.data.plane loader: sample {i}, pass {pass}, stage '{stage}'"),
+            format!("spectramr_io loader: sample {i}, pass {pass}, stage '{stage}'"),
         )
     }
 
@@ -188,9 +188,8 @@ impl ItemPass {
         self.applied.native(&dest);
         let pass = self.pass;
         out.map(Bound::unbind).map_err(|e| {
-            let text = format!(
-                "spectramr.data.plane loader: samples {idx:?}, pass {pass}, stage 'collate'"
-            );
+            let text =
+                format!("spectramr_io loader: samples {idx:?}, pass {pass}, stage 'collate'");
             note(py, e, text)
         })
     }
@@ -288,7 +287,7 @@ fn plane_item_pass(
     } else {
         Ok(seed.bind(py).str()?.to_string())
     };
-    let draws = py.import("spectramr.data.plane.draws")?;
+    let draws = py.import("spectramr_io.subjects.draws")?;
     let jobs = batches.len();
     let seeds = (seed.bind(py), &root);
     let sched = super::item_schedule::register(py, dataset.bind(py), &batches, pass, seeds)?;

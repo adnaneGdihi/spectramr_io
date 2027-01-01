@@ -46,9 +46,9 @@ def blur_stage():
 
 
 def plane_stage(name, o):
-    from spectramr.data.plane.artifacts import Ghosting, Spike
-    from spectramr.data.plane.intensity import BiasField
     from spectramr.data.plane.project.intensity_augmentation import RandomRicianNoise
+    from spectramr_io.subjects.artifacts import Ghosting, Spike
+    from spectramr_io.subjects.intensity import BiasField
 
     if name == "RandomMotionBlur":
         return blur_stage()[0]
@@ -59,7 +59,7 @@ def plane_stage(name, o):
         o.update(st._plane_options())
         return st
     if name == "RandomElasticDeformation":
-        from spectramr.data.plane.elastic import RandomElasticDeformation
+        from spectramr_io.subjects.elastic import RandomElasticDeformation
 
         st = RandomElasticDeformation(7, 7.5)
         o.update(st._plane_options())

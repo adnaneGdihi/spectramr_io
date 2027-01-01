@@ -185,7 +185,7 @@ impl fmt::Display for Refusal {
             ),
             Refusal::NoScope { op } => write!(
                 f,
-                "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \
+                "{op} draws random parameters and no spectramr_io.draw_scope is active; \
                  the plane never draws from an unseeded or global generator. Open \
                  draw_scope(sample, pass_index=..., seed=...) around the call (the loader opens \
                  one per sample)."

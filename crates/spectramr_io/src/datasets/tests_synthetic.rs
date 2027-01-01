@@ -173,10 +173,7 @@ fn a_draw_outside_a_draw_scope_raises() {
         .err()
         .unwrap()
         .to_string();
-    assert!(
-        e.contains("no spectramr.data.plane.draw_scope is active"),
-        "{e}"
-    );
+    assert!(e.contains("no spectramr_io.draw_scope is active"), "{e}");
     let e = s
         .item(0, &entry(0), &Err(Missing::Root))
         .err()

@@ -51,7 +51,7 @@ def _kspace(c, dtype, seed, gap):
 
 
 def _shell(name, options):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

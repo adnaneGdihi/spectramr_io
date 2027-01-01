@@ -116,7 +116,7 @@ pub fn node(op: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Node> {
     };
     let random = op.is_instance(
         &op.py()
-            .import("spectramr.data.plane.transform")?
+            .import("spectramr_io.subjects.transform")?
             .getattr("RandomTransform")?,
     )?;
     let records = !random

@@ -1,7 +1,9 @@
 """MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 
 Start with ``load(path)`` and ``save(path, array)`` (:mod:`spectramr_io.api`): one call per
-file, the format taken from the suffix.
+file, the format taken from the suffix. For training there are plain torch datasets
+(``VolumeDataset``, ``SliceDataset``) and torchio's API (``Subject``, ``Compose``, ``Queue``, ...;
+:mod:`spectramr_io.subjects`); both load on first use.
 
 Every attribute of the core is reachable here, including underscore names that ``import *``
 skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-preserving batch
@@ -33,6 +35,22 @@ _LAZY = {
     ),
     **dict.fromkeys(("device_storages", "pin_batch", "to_device"), "transfer"),
     "DevicePrefetcher": "prefetch",
+    **dict.fromkeys(("VolumeDataset", "SliceDataset"), "torch_datasets"),
+    # torchio's names (``spectramr_io.subjects``), so ``sio.`` stands where ``tio.`` did.
+    **dict.fromkeys(
+        (
+            "Affine", "BiasField", "Blur", "Compose", "Crop", "CropOrPad", "ElasticDeformation",
+            "Flip", "Gamma", "Ghosting", "GridAggregator", "GridSampler", "Image",
+            "IntensityTransform", "LabelMap", "LabelSampler", "Lambda", "Noise", "OneOf", "Pad",
+            "PatchSampler", "Queue", "RandomAffine", "RandomAnisotropy", "RandomBiasField",
+            "RandomBlur", "RandomElasticDeformation", "RandomFlip", "RandomGamma",
+            "RandomGhosting", "RandomNoise", "RandomSpike", "Resample", "RescaleIntensity",
+            "Resize", "ScalarImage", "SpatialTransform", "Spike", "Subject", "SubjectsDataset",
+            "SubjectsLoader", "Transform", "UniformSampler", "WeightedSampler", "ZNormalization",
+            "draw_scope", "seed",
+        ),
+        "subjects",
+    ),
     "eigh": "hermitian",
     **dict.fromkeys(("espirit_maps", "ESPIRiTSubspace"), "csm_espirit"),
     "percentile": "quantiles",

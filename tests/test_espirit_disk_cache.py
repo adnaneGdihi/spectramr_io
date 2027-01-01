@@ -22,7 +22,7 @@ def _kspace(dtype, d=1, seed=0):
 
 
 def _maps(core, k):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = "ESPIRiTSensitivityTransform"

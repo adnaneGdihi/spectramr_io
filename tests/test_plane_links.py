@@ -24,7 +24,7 @@ NORM = {"percentile": 0.99, "eps": 1e-6, "log_scaling": True, "center_fraction":
 
 
 def _norm():
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = "KSpaceNormalizationTransform"
@@ -94,7 +94,7 @@ def _assert_linked(batch: dict, linked: bool) -> None:
 @pytest.mark.parametrize("fresh", [False, True], ids=["copying", "fresh"])
 @pytest.mark.parametrize("linked", [False, True])
 def test_the_stages_hand_back_one_tensor_per_kept_link(linked, fresh):
-    from spectramr.data.plane.compose import call_fresh
+    from spectramr_io.subjects.compose import call_fresh
 
     s = _subjects(linked, 1)[0]
     s = call_fresh(_transform(), s) if fresh else _transform()(s)
@@ -183,7 +183,7 @@ def test_materialising_a_copy_gives_every_linked_key_its_own_buffer():
 
 def _add_in_place(key: str):
     """Planted: a Python ``apply_transform`` that writes one key's tensor in place."""
-    from spectramr.data.plane.transform import Transform
+    from spectramr_io.subjects.transform import Transform
 
     class AddInPlace(Transform):
         def apply_transform(self, subject):
@@ -200,7 +200,7 @@ def _images(s) -> dict:
 @pytest.mark.parametrize("fresh", [False, True], ids=["copying", "fresh"])
 @pytest.mark.parametrize("native_first", [False, True], ids=["item", "hand-back"])
 def test_a_python_write_on_one_key_does_not_reach_its_link(fresh, native_first):
-    from spectramr.data.plane.compose import call_fresh
+    from spectramr_io.subjects.compose import call_fresh
 
     # "hand-back": the norm leaves each link on one buffer before the Python step sees it.
     steps = [_norm(), _add_in_place("input")] if native_first else [_add_in_place("input")]

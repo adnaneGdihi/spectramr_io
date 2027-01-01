@@ -46,9 +46,9 @@ def _host(stage, v, sample):
 
 
 def _plane(name, item):
-    from spectramr.data.plane.artifacts import Ghosting, Spike
-    from spectramr.data.plane.intensity import BiasField
     from spectramr.data.plane.project.intensity_augmentation import RandomRicianNoise
+    from spectramr_io.subjects.artifacts import Ghosting, Spike
+    from spectramr_io.subjects.intensity import BiasField
 
     if name == "Ghosting":
         return Ghosting(item["num_ghosts"], item["axis"], item["intensity"], item["restore"])

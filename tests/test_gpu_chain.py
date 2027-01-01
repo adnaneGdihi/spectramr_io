@@ -263,7 +263,7 @@ def _one_buffer(items, keys):
 @GPU
 @pytest.mark.parametrize("stage", ["CropOrPad", "_EnsureMinimumSpatialSize"])
 def test_a_grid_stage_keeps_input_when_another_image_holds_the_buffer_first(stage):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Least(NativeStage, Transform):
         _plane_stage = "_EnsureMinimumSpatialSize"
@@ -289,7 +289,7 @@ def test_a_grid_stage_keeps_input_when_another_image_holds_the_buffer_first(stag
 
 @GPU
 def test_an_array_on_the_image_grid_is_no_image():
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Grid(NativeStage, Transform):
         _plane_stage = "CoordinateGridTransform"

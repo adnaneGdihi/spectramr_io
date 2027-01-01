@@ -1,6 +1,6 @@
 //! The parameter draws and placements of the stock operations, over the crate's `rng::Stream`
 //! and `kernels::math::crop_or_pad` (nothing reimplemented): the seed comes from the seed plan
-//! (`spectramr.data.plane.draws`), draw `i` is a pure function of (seed, kind, i).
+//! (`spectramr_io.subjects.draws`), draw `i` is a pure function of (seed, kind, i).
 
 use super::super::super::kernels::math::crop_or_pad::{Plan, bounding_box, target_voxels};
 use super::super::super::rng::Stream;

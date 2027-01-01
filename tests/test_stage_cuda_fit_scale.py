@@ -29,7 +29,7 @@ if gpu.available():
 
 def _host(name, subject, options):
     """These are dataset-level stages: the plane builds them from the options it is handed."""
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

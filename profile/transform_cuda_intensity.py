@@ -49,7 +49,7 @@ AFFINE = {"scales": (1.1, 0.9, 1.0), "degrees": (5, -7, 12), "translation": (2.5
 def options(name):
     o, draw = OPS[name]
     if o is None:
-        from spectramr.data.plane.affine import Affine
+        from spectramr_io.subjects.affine import Affine
 
         pad = {"default_pad_value": "otsu"} if name == "Affine(otsu)" else {}
         o = Affine(**AFFINE, **pad)._plane_options()
@@ -63,7 +63,7 @@ def stage_name(name):
 def host_call(name, o, v, mask=None):
     import spectramr.data.plane as T
     import spectramr_io as nat
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     if name == "UnitRange":
         return None

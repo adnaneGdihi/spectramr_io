@@ -13,7 +13,7 @@ T = pytest.importorskip("spectramr.data.plane")
 
 
 def _stage(**kw):
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = "SelectMiddleSlice"
@@ -40,7 +40,7 @@ def test_a_list_reaches_the_stage() -> None:
     sub = T.Subject(_g=T.ScalarImage(tensor=torch.zeros(6, 4, 8, 6, dtype=torch.complex64)),
                     _g_order=[1, 0, 2], _g_context="c", _g_loo="stack", _combine=False,
                     file_id="f0")  # fmt: skip
-    from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io.subjects.transform import NativeStage, Transform
 
     class Target(NativeStage, Transform):
         _plane_stage = "RepetitionTarget"
