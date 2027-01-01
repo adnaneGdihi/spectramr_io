@@ -792,6 +792,28 @@ over a sphere, none stronger than `largest`. The field stays one of dipoles: the
 `SHIMMED_HEAD` leaves 170 ppm (standard deviation, linear terms removed) over a ball of 160 mm where the bare array leaves 4600; a map of a 49 mT scanner showed 172 over a
 phantom. `largest` was chosen for that number; the tray itself is an assumption. Left out: diameters that vary, and magnets of different temperatures, which also change the shape of the map.
 
+## Where the phase of an image comes from
+
+`phase_budget(seq, maps, scanner, matrix=...)` gives the phase of every cell at one sample of a play as a sum: encoding, field of
+the scanner, field of the tissue, concomitant field, pulses and receive coils. A positive frequency turns the phase down.
+It refuses what it does not add up: `ScannerErrors`, flow, slabs and a second pulse before the sample that is not an echo.
+
+`phase_phantom` is an object whose field is known without a convolution: `draw_inclusions(seed, fov_mm=...)` places balls and tubes
+of susceptibility `chi_ppm` in a bath, and `phase_phantom(bath, inclusions, ..., field_t=...)` makes the maps. `acquire_phase(play, seq, maps,
+scanner, ...)` plays the echoes of a `dixon` sequence and returns, on the image grid, the phase that the object and the scanner give each.
+`separate_phase` finds both again from that k-space: the frequency between two echoes, whose smooth part counts as the scanner's.
+
+`field_separation` goes the other way, from the images of one object on many scanners to its field in ppm:
+
+| what is known of each scanner | function | what comes out |
+|---|---|---|
+| the phase it adds | `invariant_field` | the field in every voxel, and how alike the voxel is on all scanners once corrected |
+| that its field lies in some smooth patterns | `separate_fields` | the field of the object without its part in those patterns, and that of each scanner with it |
+
+The second cannot be made complete by more scanners: a smooth field in ppm of the object, taken from the shim of every scanner in
+proportion to B0, gives the same data. A magnitude image alone holds neither field. Left out: motion, and the tilt of the object to
+B0, which changes its field; both must be the same in all scans.
+
 ## Writing sequences
 
 `spectramr_io.sequence_library.write_sequence(family, **options)` writes a signed 1.5.0 file of a

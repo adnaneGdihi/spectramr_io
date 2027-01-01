@@ -4,6 +4,13 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ## [Unreleased]
 
+### Added
+
+- `phase_budget.phase_budget`: the phase of every cell at a sample of a scan, apart by cause (encoding, field of the scanner and of the tissue, concomitant field, pulses, receive coils).
+- `phase_phantom`: balls and tubes of known susceptibility in a bath, drawn from a seed, with their field in closed form.
+- `phase_scan.acquire_phase`: the echoes of a gradient echo with the phase that the object and the scanner give each of them.
+- `field_separation`: the field of an object in ppm from many scanners, known (`invariant_field`) or not (`separate_fields`).
+
 ## [0.1.4]
 
 ### Changed data
