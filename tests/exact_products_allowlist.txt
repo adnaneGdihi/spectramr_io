@@ -12,6 +12,7 @@ diffusion/table.py::_fsl_frame 1 NumPy
 diffusion/table.py::fsl_to_lps 1 NumPy
 diffusion/table.py::log_tensor 1 no single precision seen in the tests
 diffusion/table.py::lps_to_fsl 1 NumPy
+field_separation.py::separate_fields 7 double precision
 flow_edge.py::Edges.lost 2 double precision
 flow_edge.py::beyond_columns 3 NumPy
 flow_import.py::FlowField.__post_init__ 1 NumPy
@@ -49,6 +50,8 @@ measures/organ.py::_weights 2 NumPy
 measures/wall.py::wall_thickness 3 no single precision seen in the tests
 measures/wall.py::wall_thickness.offsets 2 no single precision seen in the tests
 patient_susceptibility.py::shim_fit 3 no single precision seen in the tests
+phase_budget.py::concomitant_phase 1 double precision
+phase_budget.py::phase_budget 1 double precision
 pulse_rotation.py::Rotation.of 1 double precision
 pulse_rotation.py::relaxation_error 2 NumPy
 repetition_errors.py::Waveform.concomitant 2 no single precision seen in the tests
