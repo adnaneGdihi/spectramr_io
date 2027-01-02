@@ -8,6 +8,15 @@ use super::super::super::kernels::interp::grid_sample::{Padding, grid_sample_3d}
 use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::C32;
 
+/// `warp_volume`'s `(steps, moves)` along an axis of `n`: a flow of one voxel is `2 / steps`, and an
+/// axis of one voxel does not move.
+pub(crate) fn steps_moves(n: usize) -> (f32, f32) {
+    (
+        n.saturating_sub(1).max(1) as f32,
+        if n > 1 { 1.0 } else { 0.0 },
+    )
+}
+
 /// `x` resampled at `z + dz[b, d, h, w]` voxels along D; `dz` is `[B, D, H, W]`.
 pub(super) fn warp_dz(
     x: &[C32],
@@ -21,10 +30,7 @@ pub(super) fn warp_dz(
         linspace_f32(-1.0, 1.0, h),
         linspace_f32(-1.0, 1.0, w),
     );
-    let (steps, moves) = (
-        d.saturating_sub(1).max(1) as f32,
-        if d > 1 { 1f32 } else { 0.0 },
-    );
+    let (steps, moves) = steps_moves(d);
     let vol = d * h * w;
     let mut grid = Vec::with_capacity(3 * b * vol);
     for bi in 0..b {

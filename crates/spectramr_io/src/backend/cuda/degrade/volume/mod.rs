@@ -40,6 +40,7 @@ use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+mod collagen;
 mod field_maps;
 mod kspace;
 mod moves;

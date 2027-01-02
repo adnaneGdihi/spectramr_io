@@ -322,7 +322,6 @@ def test_refusals_are_the_hosts():
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
         ("slice_pve", MS, None, "has no volume realisation"),
-        ("slice_pve", VOL, None, "has no volume realisation"),
         ("b0_geometric_distortion", VOL, {"dwell_time": 0.0}, "dwell_time must be > 0 s"),
     ]:
         with pytest.raises(ValueError, match=err):

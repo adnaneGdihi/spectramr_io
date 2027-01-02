@@ -18,7 +18,6 @@ use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::{FieldPlan, wrap};
 use crate::core::error::{Error, Result};
-use crate::core::meta::Meta;
 use crate::core::scoped_par::for_each_run;
 use crate::degrade::C32;
 use crate::kernels::math::powpos::exp_f32;
@@ -67,16 +66,10 @@ fn foreground(v: &Vol) -> Result<Option<Vec<f32>>> {
 
 impl VolRun for MagicAngle {
     fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
-        // Any tissue class but "msk" has no ordered collagen: the owner returns `x`.
-        let msk = match &self.tissue_class {
-            None => true,
-            Some(Meta::Str(t)) => t == "msk",
-            Some(_) => false,
-        };
-        if v.theta <= 0.0 || !msk {
+        let Some(sc) = self.scalars(v.theta).filter(|_| v.theta > 0.0) else {
             return Ok(None);
-        }
-        let cover = self.collagen_fraction;
+        };
+        let (cover, scale) = (sc.cf, sc.rs);
         if !(cover > 0.0 && cover <= 1.0) {
             return Err(Error::Value(format!(
                 "magic_angle: collagen_fraction must be in (0, 1]; got {cover:?}"
@@ -85,7 +78,6 @@ impl VolRun for MagicAngle {
         let [b, _, d, h, w] = v.shape;
         let dims = [d, h, w];
         let (axes, unit) = field_axes_3d(dims, v.geom.voxel_mm);
-        let scale = 1.0 + 2.0 * (cover - 0.05).max(0.0);
         let dir = v.ctx.draw("randn", Kind::Normal, b, 3)?;
         let u = v.ctx.draw("rand", Kind::Uniform, b, 2 + 4 * MAX_PATCHES)?;
         let (mut waves, mut picks, mut radii) = (Vec::new(), Vec::new(), Vec::new());
@@ -101,7 +93,6 @@ impl VolRun for MagicAngle {
                 [at(0), at(1), at(2)]
             }));
         }
-        let t2_max = self.t2_base + (self.t2_magic - self.t2_base) * v.theta;
         let mean: f64 = RADII.iter().map(|(a, s)| (a + 0.5 * s) * scale).product();
         wrap(FieldPlan::Collagen(CollagenPlan {
             axes,
@@ -111,12 +102,7 @@ impl VolRun for MagicAngle {
             cover,
             fov: (0..3).map(|a| dims[a] as f64 / unit[a]).product(),
             patch: 4.0 / 3.0 * std::f64::consts::PI * mean,
-            t2: [
-                -self.te as f32,
-                self.t2_base as f32,
-                (t2_max - self.t2_base) as f32,
-                (-self.te / self.t2_base).exp() as f32,
-            ],
+            t2: [-sc.te as f32, sc.t2_base as f32, sc.d_t2, sc.base],
             mask: foreground(v)?,
         }))
     }
@@ -177,10 +163,33 @@ impl CollagenPlan {
         exp_f32((1.0 / t2) * minus_te) / norm
     }
 
+    /// Which voxels of slice `k` lie in a patch.
+    fn inside(&self, patches: &[([f32; 3], [f32; 3])], k: usize) -> Vec<bool> {
+        let [az, ay, ax] = &self.axes;
+        let near = |q: f32, c: f32, r: f32| ((q - c) / r) * ((q - c) / r);
+        let mut inside = vec![false; ay.len() * ax.len()];
+        for (centre, radius) in patches {
+            // Each square is below the sum, so a slice or row past one is outside.
+            let z2 = near(az[k], centre[0], radius[0]);
+            if z2 >= 1.0 {
+                continue;
+            }
+            for (row, &y) in inside.chunks_mut(ax.len()).zip(ay) {
+                let zy = z2 + near(y, centre[1], radius[1]);
+                if zy < 1.0 {
+                    for (hit, &x) in row.iter_mut().zip(ax) {
+                        *hit |= zy + near(x, centre[2], radius[2]) < 1.0;
+                    }
+                }
+            }
+        }
+        inside
+    }
+
     /// The `[B, D H W]` modulation of `x`.
     pub(super) fn factor(&self, v: &Vol, x: &[C32]) -> Result<Vec<f32>> {
         let [b, c, d, h, w] = v.shape;
-        let (dims, plane, vol) = ([d, h, w], h * w, d * h * w);
+        let (plane, vol) = (h * w, d * h * w);
         let mut sup = object_support(x, [b, c, d * h, w], 1e-8, v.threads)?;
         let mut out = vec![1f32; b * vol];
         let [az, ay, ax] = &self.axes;
@@ -192,33 +201,15 @@ impl CollagenPlan {
                 let m = &m[if m.len() == vol { 0 } else { s * vol }..];
                 sup.iter_mut().zip(m).for_each(|(v, f)| *v *= f);
             }
-            let (sup, patches) = (&*sup, self.patches(s, sup, dims));
-            let near = |q: f32, c: f32, r: f32| ((q - c) / r) * ((q - c) / r);
+            let (sup, patches) = (&*sup, self.patches(s, sup, [d, h, w]));
             for_each_run(out, plane, v.threads, |first, run| {
                 for (n, out) in run.chunks_mut(plane).enumerate() {
                     let k = first + n;
-                    let mut inside = vec![false; plane];
-                    for (centre, radius) in &patches {
-                        // Each square is below the sum, so a slice or row past one is outside.
-                        let z2 = near(az[k], centre[0], radius[0]);
-                        if z2 >= 1.0 {
-                            continue;
-                        }
-                        for (row, &y) in inside.chunks_mut(w).zip(ay) {
-                            let zy = z2 + near(y, centre[1], radius[1]);
-                            if zy >= 1.0 {
-                                continue;
-                            }
-                            for (hit, &x) in row.iter_mut().zip(ax) {
-                                *hit |= zy + near(x, centre[2], radius[2]) < 1.0;
-                            }
-                        }
-                    }
+                    let (inside, sup) = (self.inside(&patches, k), &sup[k * plane..][..plane]);
                     for (i, o) in out.iter_mut().enumerate() {
-                        let weight = sup[k * plane + i];
-                        if inside[i] && weight != 0.0 {
+                        if inside[i] && sup[i] != 0.0 {
                             let at = [az[k], ay[i / w], ax[i % w]];
-                            *o = 1.0 + (self.boost(s, at) - 1.0) * weight;
+                            *o = 1.0 + (self.boost(s, at) - 1.0) * sup[i];
                         }
                     }
                 }

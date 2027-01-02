@@ -3,24 +3,33 @@
 // voxel's `c` coils; float operations follow the host's order. `ax` holds the D, H and W axes one
 // after the other, `vol` = D H W, `total` = B vol. ----
 
-// The subject, slice, row and column of flat index i over [B, D, H, W].
+// The subject, slice, row and column of flat index i over [B, D, H, W]; r = i % vol, vol = D H W.
 struct VfAt {
-    u64 b, r;
+    u64 b, r, vol;
     u32 k, j, x;
 };
 __device__ __forceinline__ VfAt vf_at(u64 i, u32 d, u32 h, u32 w) {
-    u64 hw = (u64)h * w, vol = hw * d;
+    u64 hw = (u64)h * w;
     VfAt a;
-    a.b = i / vol;
-    a.r = i % vol;
+    a.vol = hw * d;
+    a.b = i / a.vol;
+    a.r = i % a.vol;
     a.k = (u32)(a.r / hw);
     a.j = (u32)(a.r / w % h);
     a.x = (u32)(a.r % w);
     return a;
 }
 
-__device__ __forceinline__ float2 vf_mul(float2 z, float2 m) {
-    return make_float2(VS(VM(z.x, m.x), VM(z.y, m.y)), VA(VM(z.x, m.y), VM(z.y, m.x)));
+__device__ __forceinline__ float2 vf_times(float2 z, float g) { return vo_scale(z, g); }
+__device__ __forceinline__ float2 vf_times(float2 z, float2 m) { return cmul(z, m); }
+
+// out = x times the voxel's factor g, in each of its c coils.
+template <class G>
+__device__ __forceinline__ void vf_coils(const float2* x, float2* out, const VfAt& a, u32 c, G g) {
+    for (u32 q = 0; q < c; ++q) {
+        u64 at = (a.b * c + q) * a.vol + a.r;
+        out[at] = vf_times(x[at], g);
+    }
 }
 
 // The host's `peak`: the bits' maximum at least `fl`, a NaN kept.
@@ -112,15 +121,17 @@ extern "C" __global__ void vf_dipole(float2* f, const float* k2, u32 along, floa
 }
 
 // b0 (dipole 0): phase kp v.x, gain exp(kg v.y / peak). susceptibility: f = v.x / peak, phase
-// kp f, gain exp(kg f^2) in [0, 1]. `slice`: times |sinc(dphi / 2 pi)| along D.
+// kp f, gain exp(kg f^2) in [0, 1]. `fl`: the peak's floor. `slice`: times |sinc(dphi / 2 pi)|
+// along D.
 extern "C" __global__ void vf_phase(const float2* x, float2* out, const float2* v, const u32* peak,
-                                    u32 dipole, float kp, float kg, u32 slice, float ratio, u32 c,
-                                    u32 d, u32 h, u32 w, u64 total) {
+                                    u32 dipole, float fl, float kp, float kg, u32 slice,
+                                    float ratio, u32 c, u32 d, u32 h, u32 w, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     VfAt a = vf_at(i, d, h, w);
-    float top = vf_top(peak[a.b], dipole ? 1e-8f : 1e-12f);
-    float f = dipole ? VD(v[i].x, top) : v[i].x, g;
+    // `per` divides v.x: the peak, or 1 where v.x is the phase itself.
+    float top = vf_top(peak[a.b], fl), per = dipole ? top : 1.0f;
+    float f = VD(v[i].x, per), g;
     if (dipole) {
         g = exp_f32(VM(kg, VM(f, f)));
         g = g < 0.0f ? 0.0f : g > 1.0f ? 1.0f : g;
@@ -131,11 +142,7 @@ extern "C" __global__ void vf_phase(const float2* x, float2* out, const float2* 
     if (slice) {
         u64 hw = (u64)h * w;
         u32 lo = a.k ? a.k - 1 : 0, hi = a.k + 1 < d ? a.k + 1 : d - 1;
-        float p1 = v[i + (hi - a.k) * hw].x, p0 = v[i - (a.k - lo) * hw].x;
-        if (dipole) {
-            p1 = VD(p1, top);
-            p0 = VD(p0, top);
-        }
+        float p1 = VD(v[i + (hi - a.k) * hw].x, per), p0 = VD(v[i - (a.k - lo) * hw].x, per);
         float df = VS(VM(kp, p1), VM(kp, p0));
         if (hi - lo == 2) df = VD(df, 2.0f);
         float t = VD(VM(df, ratio), 6.28318548f);
@@ -146,12 +153,7 @@ extern "C" __global__ void vf_phase(const float2* x, float2* out, const float2* 
         }
     }
     rt_sincos(VM(kp, f), &sn, &cs);
-    float2 m = make_float2(VM(cs, g), VM(sn, g));
-    u64 vol = (u64)d * h * w;
-    for (u32 q = 0; q < c; ++q) {
-        u64 at = (a.b * c + q) * vol + a.r;
-        out[at] = vf_mul(x[at], m);
-    }
+    vf_coils(x, out, a, c, make_float2(VM(cs, g), VM(sn, g)));
 }
 
 // concomitant_phase: one plane of phases; sq holds y^2 (H) then x^2 (W).
@@ -163,7 +165,7 @@ extern "C" __global__ void vf_maxwell(const float2* x, float2* out, const float*
     float fc = VD(VM(g2, VA(sq[h + i % w], sq[i / w % h])), two_b0);
     float sn, cs;
     rt_sincos(VM(tau, VD(VM(gamma, fc), two_pi)), &sn, &cs);
-    out[i] = vf_mul(x[i], make_float2(cs, sn));
+    out[i] = cmul(x[i], make_float2(cs, sn));
 }
 
 // bias: cs holds the B D, then the B H, then the B W cosines.
@@ -175,11 +177,7 @@ extern "C" __global__ void vf_bias(const float2* x, float2* out, const float* cs
     float z = cs[p.b * d + p.k], y = cs[(u64)b * d + p.b * h + p.j];
     float e = cs[(u64)b * (d + h) + p.b * w + p.x];
     float g = exp_f32(VM(VM(VM(a, e), y), z));
-    u64 vol = (u64)d * h * w;
-    for (u32 q = 0; q < c; ++q) {
-        u64 at = (p.b * c + q) * vol + p.r;
-        out[at] = vo_scale(x[at], g);
-    }
+    vf_coils(x, out, p, c, g);
 }
 
 // (sin, cos) of a + sgn b.
@@ -199,14 +197,10 @@ extern "C" __global__ void vf_miscal(const float2* x, float2* out, const double2
     for (u32 m = 0; m < modes; ++m) {
         const double2* t = wv + (p.b * modes + m) * n;
         double2 zy = vf_turn(t[p.k], t[d + p.j], 1.0), e = t[d + h + p.x];
-        s = VA(s, __double2float_rn(DS(DM(zy.y, e.y), DM(zy.x, e.x))));
+        s = VA(s, sm_mode(zy.x, zy.y, e.x, e.y));
     }
     float g = VA(1.0f, VM(a, VD(s, 4.0f)));
-    u64 vol = (u64)d * h * w;
-    for (u32 q = 0; q < c; ++q) {
-        u64 at = (p.b * c + q) * vol + p.r;
-        out[at] = vo_scale(x[at], g);
-    }
+    vf_coils(x, out, p, c, g);
 }
 
 // geometric_warp's raw (dz, dy, dx), displace.rs::add_wave; an axis of one sample stays 0.
@@ -231,21 +225,23 @@ extern "C" __global__ void vf_waves(const double2* wv, u32 modes, u32 d, u32 h, 
 
 // The raw triple scaled to voxels (displace.rs::scaled), then x pulled back (gs_tri). kind 0:
 // readout, p = gains and bandwidth, peak two per sample; 1: waves, p the voxel; 2: p = to_px.
+// f0, f1: the floors of the sample's first and second peak.
 extern "C" __global__ void vf_warp(const float2* x, float2* out, const float* raw, const u32* peak,
                                    u32 kind, float p0, float p1, float p2, float target,
-                                   const float* lin, u32 b, u32 c, u32 d, u32 h, u32 w, u64 total) {
+                                   float f0, float f1, const float* lin, u32 b, u32 c, u32 d,
+                                   u32 h, u32 w, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     VfAt a = vf_at(i, d, h, w);
     const float* t = raw + 3 * i;
     float px[3];
     if (kind == 0) {
-        float u = VM(VD(t[0], vf_top(peak[a.b], 1e-8f)), p0);
-        float v = VM(VD(t[1], vf_top(peak[b + a.b], 1.17549435e-38f)), p1);
+        float u = VM(VD(t[0], vf_top(peak[a.b], f0)), p0);
+        float v = VM(VD(t[1], vf_top(peak[b + a.b], f1)), p1);
         px[0] = px[1] = 0.0f;
         px[2] = VD(VA(u, v), p2);
     } else if (kind == 1) {
-        float s = VM(VD(1.0f, vf_top(peak[a.b], 1.17549435e-38f)), target);
+        float s = VM(VD(1.0f, vf_top(peak[a.b], f0)), target);
         px[0] = VD(VM(t[0], s), p0);
         px[1] = VD(VM(t[1], s), p1);
         px[2] = VD(VM(t[2], s), p2);
@@ -260,9 +256,9 @@ extern "C" __global__ void vf_warp(const float2* x, float2* out, const float* ra
         float steps = (float)(n[q] > 2 ? n[q] - 1 : 1);
         g[q] = VA(g[q], VM(VD(VM(2.0f, px[q]), steps), n[q] > 1 ? 1.0f : 0.0f));
     }
-    u64 hw = (u64)h * w, vol = hw * d;
+    u64 hw = (u64)h * w;
     for (u32 q = 0; q < c; ++q) {
-        u64 base = (a.b * c + q) * vol;
+        u64 base = (a.b * c + q) * a.vol;
         float acc[2];
         gs_tri<2>((const float*)(x + base), 2, 2ull * w, 2 * hw, w, h, d, g[2], g[1], g[0], true,
                   true, acc);

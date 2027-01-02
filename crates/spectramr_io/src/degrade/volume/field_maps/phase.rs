@@ -19,14 +19,16 @@ use super::super::geometry::Mode;
 use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::grids::{Poly, phasor};
-use super::{FieldPlan, peak, wrap};
+use super::{FieldPlan, TWO_PI, wrap};
 use crate::core::error::{Error, Result};
 use crate::degrade::C32;
 use crate::kernels::math::powpos::exp_f32;
 use crate::kernels::math::sincos::sincos_f32;
+use crate::kernels::select::peak_abs_threads;
 
 const PI: f32 = std::f32::consts::PI;
-const TWO_PI: f32 = std::f64::consts::TAU as f32;
+/// The floor of the squared gradient's peak.
+pub(crate) const GRAD_FLOOR: f32 = 1e-12;
 /// The proton's gyromagnetic ratio in rad/s/T (`maxwell_concomitant.GAMMA_BAR_PROTON_RAD_S_T`).
 const GAMMA_RAD: f32 = 2.675_222_005e8_f64 as f32;
 
@@ -48,16 +50,6 @@ impl OpSpec for Concomitant {
             duration_ms: a.opt("duration_ms", 5.0)?,
         })
     }
-}
-
-/// `through_slice_factor`'s thickness over pitch; `None` where the factor is one (a volume, or a
-/// single slice).
-pub(super) fn slice_ratio(v: &Vol) -> Option<f32> {
-    let through = v.geom.mode == Mode::Multislice2d && v.shape[2] > 1;
-    through.then(|| match (v.geom.slice_thickness_mm, v.geom.voxel_mm) {
-        (Some(t), Some(vx)) => (t / vx[0]) as f32,
-        _ => 1.0,
-    })
 }
 
 /// `|sinc(dphi / 2 pi)|`, `dphi` the phase's central difference along D (one-sided at the ends)
@@ -137,7 +129,7 @@ impl VolRun for B0 {
                 coef,
             },
             k: (-4.0 * s) as f32,
-            slice: slice_ratio(v),
+            slice: v.geom.through_slice_ratio(d),
             through: v.geom.mode == Mode::Volume3d,
         }))
     }
@@ -160,7 +152,10 @@ impl B0Plan {
             let gz = step(self.through && line / h % d + 1 < d, plane);
             gz * gz + gy * gy + gx * gx
         })?;
-        let tops: Vec<f32> = g.chunks(vol).map(|g| peak(g, t, 1e-12, |v| v)).collect();
+        let tops: Vec<f32> = g
+            .chunks(vol)
+            .map(|g| peak_abs_threads(g, t, |v| v, GRAD_FLOOR))
+            .collect();
         phase_factor(
             v,
             self.slice,

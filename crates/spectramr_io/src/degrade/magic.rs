@@ -84,7 +84,7 @@ fn magic_angle_into(o: &MagicAngle, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Re
 }
 
 /// A call's scalars: `te`, `T2_base`, `T2_magic - T2_base` (float32), `e^{-TE/T2_base}`, the
-/// collagen fraction, the patch radius scale and the mean patch area.
+/// collagen fraction, the patch radius scale and the mean area of a 2-D patch.
 pub(crate) struct Scalars {
     pub te: f64,
     pub t2_base: f64,
@@ -95,37 +95,37 @@ pub(crate) struct Scalars {
     pub area: f64,
 }
 
+impl MagicAngle {
+    /// The scalars at `theta`, the slice's and the volume's; `None` for a tissue class left
+    /// untouched: any but "msk" is the owner's no-op, so it is read as given rather than refused.
+    pub(crate) fn scalars(&self, theta: f64) -> Option<Scalars> {
+        let msk = match &self.tissue_class {
+            None => true,
+            Some(Meta::Str(t)) => t == "msk",
+            Some(_) => false,
+        };
+        let (te, t2_base, cf) = (self.te, self.t2_base, self.collagen_fraction);
+        let t2_magic = t2_base + (self.t2_magic - t2_base) * theta;
+        let rs = 1.0 + 2.0 * (cf - 0.05).max(0.0);
+        msk.then(|| Scalars {
+            te,
+            t2_base,
+            d_t2: (t2_magic - t2_base) as f32,
+            base: (-te / t2_base).exp() as f32,
+            cf,
+            rs,
+            area: std::f64::consts::PI * (0.07 * rs) * (0.105 * rs),
+        })
+    }
+}
+
 /// The draw and the scalars of a call; `None` scalars for a tissue class left untouched.
 pub(crate) fn magic_setup<'a>(
     o: &MagicAngle,
     ctx: &Ctx<'a>,
 ) -> Result<(super::draws::Src<'a>, Option<Scalars>)> {
-    let te = o.te;
-    let t2_base = o.t2_base;
-    let t2_magic = t2_base + (o.t2_magic - t2_base) * ctx.theta;
-    let cf = o.collagen_fraction;
-    // Any tissue_class but "msk" (None or a non-string included) is the owner's no-op, so the
-    // value is read as given rather than refused.
-    let msk = match &o.tissue_class {
-        None => true,
-        Some(Meta::Str(t)) => t == "msk",
-        Some(_) => false,
-    };
     let u = ctx.draw("rand", Kind::Uniform, ctx.shape[0], 2 + 3 * SLOTS)?;
-    if !msk {
-        return Ok((u, None));
-    }
-    let rs = 1.0 + 2.0 * (cf - 0.05).max(0.0);
-    let sc = Scalars {
-        te,
-        t2_base,
-        d_t2: (t2_magic - t2_base) as f32,
-        base: (-te / t2_base).exp() as f32,
-        cf,
-        rs,
-        area: std::f64::consts::PI * (0.07 * rs) * (0.105 * rs),
-    };
-    Ok((u, Some(sc)))
+    Ok((u, o.scalars(ctx.theta)))
 }
 
 /// The per-sample `H W` modulation; `None` for a tissue class the owner leaves untouched.

@@ -1,4 +1,4 @@
-// ---- magic_angle on a volume (volume/field_maps.rs; the host is field_maps/collagen.rs): the
+// ---- magic_angle on a volume (volume/collagen.rs; the host is field_maps/collagen.rs): the
 // anatomy support, its running row totals, the patches and the modulation. ----
 #define VG_T 1024
 
@@ -142,9 +142,5 @@ extern "C" __global__ void vg_modulate(const float2* x, float2* out, const float
         float boost = VD(exp_f32(VM(VD(1.0f, t2), minus_te)), norm);
         g = VA(1.0f, VM(VS(boost, 1.0f), weight));
     }
-    u64 vol = (u64)d * h * w;
-    for (u32 q = 0; q < c; ++q) {
-        u64 at = (a.b * c + q) * vol + a.r;
-        out[at] = vo_scale(x[at], g);
-    }
+    vf_coils(x, out, a, c, g);
 }

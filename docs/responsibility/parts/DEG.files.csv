@@ -100,11 +100,11 @@ crates/spectramr_io/src/degrade/volume/timing.rs,94,cpu,impl,R-DEG-041,Line time
 crates/spectramr_io/src/degrade/volume/warp.rs,50,cpu,impl,R-DEG-041,Slab warp along D
 crates/spectramr_io/src/degrade/warp.rs,347,cpu,owner,R-DEG-013,Pose-rendered motion via grid_sample and rigid plans
 crates/spectramr_io/src/degrade/windows.rs,315,cpu,owner,R-DEG-008,"Gibbs, apodization, zero-fill, T2*, PVE, antialias windows"
-crates/spectramr_io/src/degrade/volume/field_maps/mod.rs,0,cpu,impl,R-DEG-041,"Field and geometry volume axes: op table, host run, factor multiply"
-crates/spectramr_io/src/degrade/volume/field_maps/grids.rs,0,cpu,impl,R-DEG-041,"Smooth 3-D fields from per-axis tables: polynomial, plane waves, upsampled noise"
-crates/spectramr_io/src/degrade/volume/field_maps/phase.rs,0,cpu,impl,R-DEG-041,"Volume b0 and concomitant_phase, the phase and through-slice factor"
-crates/spectramr_io/src/degrade/volume/field_maps/dipole.rs,0,cpu,impl,R-DEG-041,Volume susceptibility
-crates/spectramr_io/src/degrade/volume/field_maps/gain.rs,0,cpu,impl,R-DEG-041,Volume bias and coil_miscal
-crates/spectramr_io/src/degrade/volume/field_maps/displace.rs,0,cpu,impl,R-DEG-041,"Volume b0_geometric_distortion, geometric_warp and gradient_nonlinearity"
-crates/spectramr_io/src/degrade/volume/field_maps/collagen.rs,0,cpu,impl,R-DEG-041,Volume magic_angle
-crates/spectramr_io/src/degrade/volume/field_maps/tests.rs,0,cpu,test-support,R-DEG-041,Field table and axis invariants
+crates/spectramr_io/src/degrade/volume/field_maps/mod.rs,94,cpu,impl,R-DEG-041,"Field and geometry volume axes: op table, host run, factor multiply"
+crates/spectramr_io/src/degrade/volume/field_maps/grids.rs,186,cpu,impl,R-DEG-041,"Smooth 3-D fields from per-axis tables: polynomial, plane waves, upsampled noise"
+crates/spectramr_io/src/degrade/volume/field_maps/phase.rs,232,cpu,impl,R-DEG-041,"Volume b0 and concomitant_phase, the phase and through-slice factor"
+crates/spectramr_io/src/degrade/volume/field_maps/dipole.rs,145,cpu,impl,R-DEG-041,Volume susceptibility
+crates/spectramr_io/src/degrade/volume/field_maps/gain.rs,115,cpu,impl,R-DEG-041,Volume bias and coil_miscal
+crates/spectramr_io/src/degrade/volume/field_maps/displace.rs,302,cpu,impl,R-DEG-041,"Volume b0_geometric_distortion, geometric_warp and gradient_nonlinearity"
+crates/spectramr_io/src/degrade/volume/field_maps/collagen.rs,220,cpu,impl,R-DEG-041,Volume magic_angle
+crates/spectramr_io/src/degrade/volume/field_maps/tests.rs,125,cpu,test-support,R-DEG-041,Field table and axis invariants

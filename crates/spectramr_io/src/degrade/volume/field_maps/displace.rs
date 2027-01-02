@@ -15,23 +15,26 @@
 
 use super::super::super::draws::Kind;
 use super::super::super::geometric::B0Geometric;
-use super::super::super::geowarp::{GeometricWarp, GradientNonlinearity};
+use super::super::super::geowarp::{GeometricWarp, GradientNonlinearity, warp_modes};
 use super::super::super::grid::field_axes_3d;
 use super::super::super::kspace::table;
-use super::super::super::op_read::{endpoint_override, retired_repr};
+use super::super::super::op_read::endpoint_override;
 use super::super::plan::VolPlan;
+use super::super::warp::steps_moves;
 use super::super::{Vol, VolRun};
 use super::grids::{Poly, Upsampled, Waves};
-use super::{FieldPlan, peak, wrap};
+use super::{FieldPlan, TINY, TWO_PI, wrap};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::for_each_run;
 use crate::degrade::C32;
 use crate::kernels::alloc::reserve;
 use crate::kernels::interp::grid_sample::{Padding, grid_sample_3d};
 use crate::kernels::math::axis::linspace_f32;
+use crate::kernels::select::peak_abs_threads;
 use multiversion::multiversion;
 
-const TWO_PI: f32 = std::f64::consts::TAU as f32;
+/// The floor of the centred polynomial's peak.
+pub(crate) const POLY_FLOOR: f32 = 1e-8;
 
 /// A subject's displacement field before its peak is known.
 pub(crate) enum DisplacePlan {
@@ -118,20 +121,7 @@ impl VolRun for GeometricWarp {
         if v.theta <= 0.0 {
             return Ok(None);
         }
-        let modes = match &self.n_modes {
-            Ok(n) if *n >= 1 => *n as usize,
-            Ok(n) => {
-                return Err(Error::Value(format!(
-                    "geometric_warp: n_modes must be >= 1; got {n}"
-                )));
-            }
-            Err(m) => {
-                return Err(Error::Type(format!(
-                    "geometric_warp: n_modes must be an int; got {}",
-                    retired_repr(m)
-                )));
-            }
-        };
+        let modes = warp_modes(self, 1)?;
         if self.max_amplitude_px < 0.0 {
             return Err(Error::Value(format!(
                 "geometric_warp: max_amplitude_px must be >= 0; got {:?}",
@@ -212,16 +202,11 @@ fn add_wave(out: &mut [[f32; 3]], sum: [f64; 2], diff: [f64; 2], x: &[[f64; 2]],
     }
 }
 
-/// 1 for an axis that can move, 0 for one of a single sample.
-pub(crate) fn moves(dims: [usize; 3]) -> [f32; 3] {
-    dims.map(|n| if n > 1 { 1.0 } else { 0.0 })
-}
-
 impl DisplacePlan {
     /// The raw `(dz, dy, dx)` of sample `s`, row by row ([`DisplacePlan::Readout`]: the centred
     /// polynomial, the noise and nothing).
     fn raw(&self, s: usize, [d, h, w]: [usize; 3], threads: usize) -> Result<Vec<[f32; 3]>> {
-        let on = moves([d, h, w]);
+        let on = [d, h, w].map(|n| steps_moves(n).1);
         let xp = match self {
             Self::Readout { poly, .. } | Self::Poly { poly, .. } => poly.x_powers(),
             Self::Waves { .. } => Default::default(),
@@ -261,35 +246,30 @@ impl DisplacePlan {
         &self,
         raw: &[[f32; 3]],
         threads: usize,
-    ) -> impl Fn([f32; 3]) -> [f32; 3] + Sync + use<'_> {
-        let tiny = f32::MIN_POSITIVE;
-        let tops = match self {
-            Self::Readout { .. } => [
-                peak(raw, threads, 1e-8, |t| t[0].abs()),
-                peak(raw, threads, tiny, |t| t[1].abs()),
-            ],
-            // torch divides the target by the peak as `reciprocal(peak) target`.
-            Self::Waves { target, .. } => {
-                let norm = |t: [f32; 3]| (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
-                [(1.0 / peak(raw, threads, tiny, norm)) * target, 0.0]
-            }
-            Self::Poly { .. } => [0.0; 2],
-        };
-        move |t| match self {
+    ) -> Box<dyn Fn([f32; 3]) -> [f32; 3] + Sync + '_> {
+        let top = |key: fn([f32; 3]) -> f32, floor| peak_abs_threads(raw, threads, key, floor);
+        match self {
             Self::Readout { gains, bw, .. } => {
-                let hz = t[0] / tops[0] * gains[0] + t[1] / tops[1] * gains[1];
-                [0.0, 0.0, hz / bw]
+                let (smooth, noise) = (top(|t| t[0], POLY_FLOOR), top(|t| t[1], TINY));
+                Box::new(move |t| {
+                    let hz = t[0] / smooth * gains[0] + t[1] / noise * gains[1];
+                    [0.0, 0.0, hz / bw]
+                })
             }
-            Self::Waves { voxel, .. } => std::array::from_fn(|a| t[a] * tops[0] / voxel[a]),
-            Self::Poly { to_px, .. } => std::array::from_fn(|a| t[a] * to_px[a]),
+            Self::Waves { target, voxel, .. } => {
+                let norm = |t: [f32; 3]| (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+                // torch divides the target by the peak as `reciprocal(peak) target`.
+                let scale = (1.0 / top(norm, TINY)) * target;
+                Box::new(move |t| std::array::from_fn(|a| t[a] * scale / voxel[a]))
+            }
+            Self::Poly { to_px, .. } => Box::new(|t| std::array::from_fn(|a| t[a] * to_px[a])),
         }
     }
 
     pub(super) fn run_host(&self, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
         let [_, c, d, h, w] = v.shape;
         let (dims, n) = ([d, h, w], c * d * h * w);
-        let axes = dims.map(|n| linspace_f32(-1.0, 1.0, n));
-        let (on, steps) = (moves(dims), dims.map(|n| n.saturating_sub(1).max(1) as f32));
+        let id = dims.map(|n| (linspace_f32(-1.0, 1.0, n), steps_moves(n)));
         for (s, (src, dst)) in x.chunks(n).zip(out.chunks_mut(n)).enumerate() {
             let mut points = self.raw(s, dims, v.threads)?;
             let to_px = self.scaled(&points, v.threads);
@@ -301,7 +281,8 @@ impl DisplacePlan {
                     // `identity + 2 flow / steps moves`, channels (x, y, z).
                     *t = std::array::from_fn(|q| {
                         let a = 2 - q;
-                        axes[a][at[a]] + 2.0 * px[a] / steps[a] * on[a]
+                        let (line, (steps, moves)) = &id[a];
+                        line[at[a]] + 2.0 * px[a] / steps * moves
                     });
                 }
             });

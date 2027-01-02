@@ -64,10 +64,11 @@ crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-0
 crates/spectramr_io/src/backend/cuda/degrade/table.rs,223,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
 crates/spectramr_io/src/backend/cuda/degrade/twin.rs,123,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,362,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
+crates/spectramr_io/src/backend/cuda/degrade/volume/collagen.rs,71,cuda,impl,R-DEG-041,The volume magic_angle patches and modulation on device batches (NVRTC)
+crates/spectramr_io/src/backend/cuda/degrade/volume/field_maps.rs,292,cuda,impl,R-DEG-041,The field and geometry volume axes on device batches (NVRTC + cuFFT)
 crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,450,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
 crates/spectramr_io/src/backend/cuda/degrade/volume/sequence.rs,233,cuda,impl,R-DEG-041;R-DEG-014;R-DEG-021;R-DEG-020,"Volume TSE T2 and T1 shot blur, FOV foldover and CS artefacts on device batches"
+crates/spectramr_io/src/backend/cuda/degrade/volume_collagen.cu,146,cuda,impl,R-DEG-041,"Volume magic_angle: support, patches and modulation"
 crates/spectramr_io/src/backend/cuda/degrade/volume_cs.cu,97,cuda,impl,R-DEG-041;R-DEG-020,"3-D compressed-sensing steps on volumes: padding, data consistency, 3-D Haar, block copy, soft threshold and crop"
-crates/spectramr_io/src/backend/cuda/degrade/volume/field_maps.rs,0,cuda,impl,R-DEG-041,The field and geometry volume axes on device batches (NVRTC + cuFFT)
-crates/spectramr_io/src/backend/cuda/degrade/volume_field_maps.cu,0,cuda,impl,R-DEG-041,"Volume fields, their phase and gain factors and the 3-D warp"
-crates/spectramr_io/src/backend/cuda/degrade/volume_collagen.cu,0,cuda,impl,R-DEG-041,"Volume magic_angle: support, patches and modulation"
+crates/spectramr_io/src/backend/cuda/degrade/volume_field_maps.cu,267,cuda,impl,R-DEG-041,"Volume fields, their phase and gain factors and the 3-D warp"

@@ -28,9 +28,8 @@ pub(crate) mod phase;
 mod tests;
 
 use super::super::super::core::error::Result;
-use super::super::super::core::scoped_par;
-use super::super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
-use super::super::super::kernels::select::min_max_by_threads;
+use super::super::super::kernels::math::cscale::complex_planes_threads;
+use super::super::super::kernels::math::elementwise::mul_field_threads;
 use super::super::C32;
 use super::super::field_maps::B0;
 use super::super::fields::CoilMiscal;
@@ -40,6 +39,10 @@ use super::super::level::Bias;
 use super::super::magic::MagicAngle;
 use super::plan::VolPlan;
 use super::{BOTH, NO_DETAIL, OpSpec, Vol, VolOp, boxed};
+
+const TWO_PI: f32 = std::f64::consts::TAU as f32;
+/// The floor of a peak the owner clamps at `finfo(float32).tiny`.
+pub(crate) const TINY: f32 = f32::MIN_POSITIVE;
 
 /// One field axis's plan: its draws, tables and scalars, never a `D H W` table.
 pub(crate) enum FieldPlan {
@@ -80,48 +83,12 @@ pub(super) fn run_host(p: &FieldPlan, v: &Vol, x: &[C32], out: &mut [C32]) -> Re
     let [_, _, d, h, w] = v.shape;
     let (vol, t) = (d * h * w, v.threads);
     match p {
-        FieldPlan::B0(p) => times(x, &p.factor(v)?, vol, out, t),
-        FieldPlan::Dipole(p) => times(x, &p.factor(v)?, vol, out, t),
-        FieldPlan::Concomitant(p) => times(x, &p.factor(v)?, h * w, out, t),
+        FieldPlan::B0(p) => complex_planes_threads(x, &p.factor(v)?, vol, out, t),
+        FieldPlan::Dipole(p) => complex_planes_threads(x, &p.factor(v)?, vol, out, t),
+        FieldPlan::Concomitant(p) => complex_planes_threads(x, &p.factor(v)?, h * w, out, t),
         FieldPlan::Bias(p) => mul_field_threads(Some(x), &p.factor(v)?, vol, out, t),
         FieldPlan::Miscal(p) => mul_field_threads(Some(x), &p.factor(v)?, vol, out, t),
         FieldPlan::Collagen(p) => mul_field_threads(Some(x), &p.factor(v, x)?, vol, out, t),
         FieldPlan::Displace(p) => p.run_host(v, x, out),
-    }
-}
-
-/// `out = x f`, `f` holding planes of `n` factors, each shared by an equal run of `out`'s planes
-/// (the complex [`mul_field_threads`]).
-fn times(x: &[C32], f: &[C32], n: usize, out: &mut [C32], threads: usize) -> Result<()> {
-    let per = out.len() / f.len();
-    let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
-    try_for_chunks(out, t, |start, piece| {
-        let mut at = 0;
-        while at < piece.len() {
-            let (plane, i) = ((start + at) / n, (start + at) % n);
-            let run = (n - i).min(piece.len() - at);
-            let src = &x[start + at..][..run];
-            let fac = &f[plane / per * n + i..][..run];
-            for ((o, z), m) in piece[at..][..run].iter_mut().zip(src).zip(fac) {
-                *o = z * m;
-            }
-            at += run;
-        }
-        Ok(())
-    })
-}
-
-/// torch's `amax` of a non-negative `key` over `x`, at least `floor`; a NaN is kept.
-fn peak<T: Copy + Send + Sync>(
-    x: &[T],
-    threads: usize,
-    floor: f32,
-    key: impl Fn(T) -> f32 + Sync,
-) -> f32 {
-    let top = min_max_by_threads(x, threads, &key).map_or(0.0, |(_, v)| key(v));
-    if top.is_nan() || top >= floor {
-        top
-    } else {
-        floor
     }
 }

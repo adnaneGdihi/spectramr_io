@@ -2,27 +2,23 @@
 //! its per-axis tables go up, every voxel's field is made here (`volume_field_maps.cu`,
 //! `volume_collagen.cu`) in the host's operation order, and peaks are exact float-bit atomics. So
 //! the output is the host's bitwise, except `susceptibility`, whose two 3-D transforms are cuFFT's
-//! (agreement to the FFT's rounding). `magic_angle`'s patch count depends on the image, so the
-//! kernels read it from a device buffer; its support totals are summed in a fixed order, equal to
-//! the host's for a 0/1 support.
+//! (agreement to the FFT's rounding). `magic_angle` ([`collagen`]) sums its
+//! support in a fixed order, equal to the host's for a 0/1 support.
 //!
 //! Scratch: two float32 per `(sample, voxel)` for `b0` and `susceptibility`, three for a warp, the
 //! support and the patches for `magic_angle`; the gains and `concomitant_phase` need none.
 
-use super::{Vd, bits};
+use super::{Vd, bits, collagen};
 use crate::backend::cuda::runtime::common::{aligned, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
-use crate::degrade::volume::field_maps::FieldPlan;
-use crate::degrade::volume::field_maps::collagen::{CollagenPlan, MAX_PATCHES};
-use crate::degrade::volume::field_maps::dipole::DipolePlan;
-use crate::degrade::volume::field_maps::displace::DisplacePlan;
+use crate::degrade::volume::field_maps::dipole::{DipolePlan, FIELD_FLOOR};
+use crate::degrade::volume::field_maps::displace::{DisplacePlan, POLY_FLOOR};
 use crate::degrade::volume::field_maps::grids::{Poly, Upsampled, Waves};
+use crate::degrade::volume::field_maps::phase::GRAD_FLOOR;
+use crate::degrade::volume::field_maps::{FieldPlan, TINY};
 use crate::kernels::math::axis::linspace_f32;
-
-/// The threads of `vg_scan`'s block (`VG_T`).
-const SCAN: u32 = 1024;
 
 fn joined(parts: &[Vec<f32>]) -> Vec<u32> {
     parts.iter().flat_map(|v| bits(v)).collect()
@@ -87,19 +83,12 @@ pub(super) fn tables(p: &FieldPlan, dims: [usize; 3]) -> Vec<Vec<u32>> {
 }
 
 /// The bytes of the plan's scratch regions, each 256-byte aligned, in order.
-fn regions(p: &FieldPlan, [b, _, d, h, w]: [usize; 5]) -> Vec<usize> {
+fn regions(p: &FieldPlan, [b, c, d, h, w]: [usize; 5]) -> Vec<usize> {
     let m = b * d * h * w;
     match p {
         FieldPlan::B0(_) | FieldPlan::Dipole(_) => vec![8 * m, 4 * b],
         FieldPlan::Displace(_) => vec![12 * m, 8 * b],
-        FieldPlan::Collagen(_) => vec![
-            4 * m,
-            4 * b,
-            4 * b,
-            8 * b * d * h,
-            4 * b,
-            24 * b * MAX_PATCHES,
-        ],
+        FieldPlan::Collagen(_) => collagen::regions([b, c, d, h, w]),
         FieldPlan::Concomitant(_) | FieldPlan::Bias(_) | FieldPlan::Miscal(_) => Vec::new(),
     }
 }
@@ -116,12 +105,12 @@ pub(super) fn bytes(p: &FieldPlan, shape: [usize; 5], ordinal: i32) -> Result<(u
 }
 
 /// The call on one `(sample, voxel)` grid.
-struct Grid<'a> {
-    vd: &'a Vd,
+pub(super) struct Grid<'a> {
+    pub vd: &'a Vd,
     /// The scratch regions of [`regions`].
-    at: Vec<u64>,
-    m: usize,
-    io: [Arg; 2],
+    pub at: Vec<u64>,
+    pub m: usize,
+    pub io: [Arg; 2],
 }
 
 impl Grid<'_> {
@@ -139,7 +128,7 @@ impl Grid<'_> {
     }
 
     /// `name(x, out, head, C, D, H, W, total)` per `(sample, voxel)`.
-    fn factor(&self, name: &str, head: &[Arg]) -> Result<()> {
+    pub fn factor(&self, name: &str, head: &[Arg]) -> Result<()> {
         let mut a = self.io.to_vec();
         a.extend_from_slice(head);
         a.push(u(self.vd.shape[1]));
@@ -211,7 +200,7 @@ pub(super) fn run(vd: &Vd, p: &FieldPlan, (x, out): (u64, u64)) -> Result<()> {
             g.poly(&p.poly, t, 0, 2, v)?;
             g.run("vf_grad", vec![Arg::P(v), Arg::U(p.through.into())], &[])?;
             g.peak(v, [2, 1, 1], peak)?;
-            phase(&g, 0, (std::f32::consts::PI, p.k), p.slice)
+            phase(&g, (0, GRAD_FLOOR), (std::f32::consts::PI, p.k), p.slice)
         }
         FieldPlan::Dipole(p) => dipole(&g, p),
         FieldPlan::Concomitant(p) => {
@@ -225,17 +214,18 @@ pub(super) fn run(vd: &Vd, p: &FieldPlan, (x, out): (u64, u64)) -> Result<()> {
         FieldPlan::Miscal(p) => {
             g.factor("vf_miscal", &[Arg::P(t[0]), u(p.waves.modes), Arg::F(p.a)])
         }
-        FieldPlan::Collagen(p) => collagen(&g, p),
+        FieldPlan::Collagen(p) => collagen::run(&g, p),
         FieldPlan::Displace(p) => displace(&g, p),
     }
 }
 
 /// The phase factor of the scratch field, `k` the phase's and the dropout's scales.
-fn phase(g: &Grid, dipole: u32, k: (f32, f32), slice: Option<f32>) -> Result<()> {
+fn phase(g: &Grid, (dipole, floor): (u32, f32), k: (f32, f32), slice: Option<f32>) -> Result<()> {
     let head = [
         Arg::P(g.at[0]),
         Arg::P(g.at[1]),
         Arg::U(dipole),
+        Arg::F(floor),
         Arg::F(k.0),
         Arg::F(k.1),
         Arg::U(slice.is_some().into()),
@@ -256,13 +246,13 @@ fn dipole(g: &Grid, p: &DipolePlan) -> Result<()> {
     g.run("vf_dipole", head, &[])?;
     fft(true)?;
     g.peak(f, [2, 0, 1], g.at[1])?;
-    phase(g, 1, (p.phase, p.drop), p.slice)
+    phase(g, (1, FIELD_FLOOR), (p.phase, p.drop), p.slice)
 }
 
 fn displace(g: &Grid, p: &DisplacePlan) -> Result<()> {
     let (t, raw, peak) = (&g.vd.tabs, g.at[0], g.at[1]);
     let b = g.vd.shape[0];
-    let (kind, k, target) = match p {
+    let (kind, k, target, floors) = match p {
         DisplacePlan::Readout {
             poly,
             noise,
@@ -274,7 +264,7 @@ fn displace(g: &Grid, p: &DisplacePlan) -> Result<()> {
             g.noise(noise, &t[5..], (3, 1), raw)?;
             g.peak(raw, [3, 0, 1], peak)?;
             g.peak(raw, [3, 1, 1], peak + 4 * b as u64)?;
-            (0, [gains[0], gains[1], *bw], 0.0)
+            (0, [gains[0], gains[1], *bw], 0.0, [POLY_FLOOR, TINY])
         }
         DisplacePlan::Waves {
             waves,
@@ -287,60 +277,16 @@ fn displace(g: &Grid, p: &DisplacePlan) -> Result<()> {
                 &[Arg::P(raw)],
             )?;
             g.peak(raw, [3, 0, 3], peak)?;
-            (1, *voxel, *target)
+            (1, *voxel, *target, [TINY; 2])
         }
         DisplacePlan::Poly { poly, to_px } => {
             g.poly(poly, &t[1..], 0, 3, raw)?;
-            (2, *to_px, 0.0)
+            (2, *to_px, 0.0, [TINY; 2])
         }
     };
     let mut head = vec![Arg::P(raw), Arg::P(peak), Arg::U(kind)];
     head.extend(k.map(Arg::F));
-    head.extend([Arg::F(target), Arg::P(t[0]), u(b)]);
+    head.extend([target, floors[0], floors[1]].map(Arg::F));
+    head.extend([Arg::P(t[0]), u(b)]);
     g.factor("vf_warp", &head)
-}
-
-fn collagen(g: &Grid, p: &CollagenPlan) -> Result<()> {
-    let vd = g.vd;
-    let [b, c, d, h, w] = vd.shape;
-    let [sup, peak, cnt, tot, np, pt] = g.at[..] else {
-        unreachable!("regions lists six")
-    };
-    let [ax, wv, picks, radii, mask] = vd.tabs[..] else {
-        unreachable!("tables lists five")
-    };
-    let (vol, m, rows) = (Arg::L((d * h * w) as u64), Arg::L(g.m as u64), d * h);
-    vd.l.zero(peak, 4 * b)?;
-    vd.l.zero(cnt, 4 * b)?;
-    let mut a = [g.io[0], u(c), vol, m, Arg::P(sup), Arg::P(peak)];
-    vd.run("vg_mag", g.m, &mut a)?;
-    let mut a = [Arg::P(sup), Arg::P(peak), vol, m, Arg::P(cnt)];
-    vd.run("vg_bits", g.m, &mut a)?;
-    let (mask, per) = match &p.mask {
-        Some(f) => (mask, u32::from(f.len() == g.m)),
-        None => (0, 0),
-    };
-    let mut a = [Arg::P(sup), Arg::P(cnt), Arg::P(mask), Arg::U(per), vol, m];
-    vd.run("vg_fill", g.m, &mut a)?;
-    let mut a = [Arg::P(sup), u(w), Arg::L((b * rows) as u64), Arg::P(tot)];
-    vd.run("vg_rows", b * rows, &mut a)?;
-    let slots = u(MAX_PATCHES);
-    let mut a = [
-        Arg::P(tot),
-        Arg::L(rows as u64),
-        vol,
-        Arg::D(p.cover),
-        Arg::D(p.fov),
-        Arg::D(p.patch),
-        slots,
-        Arg::P(np),
-    ];
-    vd.l.run("vg_scan", (b as u32, 1), SCAN, &mut a)?;
-    let mut a = [tot, sup, picks, radii, np, ax].map(Arg::P).to_vec();
-    a.extend([u(b), slots, u(d), u(h), u(w), Arg::P(pt)]);
-    vd.run("vg_patch", b * MAX_PATCHES, &mut a)?;
-    let mut head = [sup, pt, np, wv, ax].map(Arg::P).to_vec();
-    head.extend(p.t2.map(Arg::F));
-    head.push(slots);
-    g.factor("vg_modulate", &head)
 }

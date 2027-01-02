@@ -189,6 +189,17 @@ impl Geometry {
         }
     }
 
+    /// `through_slice_factor`'s thickness over pitch for a stack of `d` slices: 1 without `voxel_mm`,
+    /// where [`Self::thickness_over_pitch`] refuses; `None` where no factor applies (a volume, one
+    /// slice).
+    pub fn through_slice_ratio(&self, d: usize) -> Option<f32> {
+        let through = self.mode == Mode::Multislice2d && d > 1;
+        through.then(|| match (self.slice_thickness_mm, self.voxel_mm) {
+            (Some(t), Some(v)) => (t / v[0]) as f32,
+            _ => 1.0,
+        })
+    }
+
     /// `thickness_mm`: the thickness, or the pitch for contiguous slices.
     pub fn thickness_mm(&self, name: &str) -> Result<f64> {
         let v = self.voxel_mm.ok_or_else(|| {

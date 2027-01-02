@@ -27,25 +27,31 @@ VOL_MM = {"mode": "volume_3d", "voxel_mm": [2.0, 1.0, 1.5]}
 PLAIN = [({}, g) for g in (MS, MS_MM, VOL, VOL_MM)]
 #: axis -> (options, geometry) variants.
 CASES = {
-    "b0": PLAIN + [({"max_strength": 0.4}, MS_MM), ({"strength": 0.7}, VOL)],
-    "b0_geometric_distortion": PLAIN
-    + [({"max_b0_strength": 0.5, "dwell_time": 2e-5}, VOL_MM), ({"b0_strength": 0.3}, MS)],
-    "bias": PLAIN + [({"max_log_b": 1.1}, VOL_MM)],
-    "susceptibility": PLAIN
-    + [
+    "b0": [*PLAIN, ({"max_strength": 0.4}, MS_MM), ({"strength": 0.7}, VOL)],
+    "b0_geometric_distortion": [
+        *PLAIN,
+        ({"max_b0_strength": 0.5, "dwell_time": 2e-05}, VOL_MM),
+        ({"b0_strength": 0.3}, MS),
+    ],
+    "bias": [*PLAIN, ({"max_log_b": 1.1}, VOL_MM)],
+    "susceptibility": [
+        *PLAIN,
         ({"max_dropout_pct": 0.9}, {**VOL_MM, "b0_axis": "pe"}),
         ({}, {**MS_MM, "b0_axis": "ro"}),
     ],
-    "coil_miscal": PLAIN + [({"max_relative_error": 0.3}, MS_MM)],
-    "geometric_warp": PLAIN + [({"max_amplitude_px": 2.5, "n_modes": 2}, VOL_MM)],
-    "gradient_nonlinearity": PLAIN + [({"max_severity": 3e-4}, VOL_MM)],
-    "magic_angle": PLAIN
-    + [
+    "coil_miscal": [*PLAIN, ({"max_relative_error": 0.3}, MS_MM)],
+    "geometric_warp": [*PLAIN, ({"max_amplitude_px": 2.5, "n_modes": 2}, VOL_MM)],
+    "gradient_nonlinearity": [*PLAIN, ({"max_severity": 0.0003}, VOL_MM)],
+    "magic_angle": [
+        *PLAIN,
         ({"collagen_fraction": 0.8, "te": 30.0, "t2_base": 12.0, "t2_magic": 25.0}, VOL_MM),
         ({"collagen_fraction": 0.05}, MS),
     ],
-    "concomitant_phase": [({}, MS_MM), ({}, VOL_MM)]
-    + [({"b0_T": 0.05, "max_gradient_mT_per_m": 40.0, "duration_ms": 12.0}, VOL_MM)],
+    "concomitant_phase": [
+        ({}, MS_MM),
+        ({}, VOL_MM),
+        ({"b0_T": 0.05, "max_gradient_mT_per_m": 40.0, "duration_ms": 12.0}, VOL_MM),
+    ],
 }
 
 

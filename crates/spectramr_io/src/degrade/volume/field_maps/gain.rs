@@ -14,13 +14,12 @@ use super::super::super::level::Bias;
 use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::grids::Waves;
-use super::{FieldPlan, wrap};
+use super::{FieldPlan, TWO_PI, wrap};
 use crate::core::error::Result;
 use crate::kernels::math::powpos::exp_f32;
 use crate::kernels::math::sincos::sincos_f32;
 use multiversion::multiversion;
 
-const TWO_PI: f32 = std::f64::consts::TAU as f32;
 const PI: f32 = std::f32::consts::PI;
 
 pub(crate) struct BiasPlan {

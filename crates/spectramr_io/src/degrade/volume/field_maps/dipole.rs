@@ -10,13 +10,17 @@ use super::super::super::op::{Args, OpSpec, Refused, Spec, spec};
 use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::grids::Upsampled;
-use super::phase::{phase_factor, slice_ratio};
-use super::{FieldPlan, peak, wrap};
+use super::phase::phase_factor;
+use super::{FieldPlan, wrap};
 use crate::core::error::Result;
 use crate::core::scoped_par::for_each_run;
 use crate::degrade::C32;
 use crate::kernels::fft::{Conv, Dir, transform_threads};
 use crate::kernels::math::powpos::exp_f32;
+use crate::kernels::select::peak_abs_threads;
+
+/// The floor of the field's peak.
+pub(crate) const FIELD_FLOOR: f32 = 1e-8;
 
 pub(crate) struct Susceptibility {
     pub max_dropout_pct: f64,
@@ -67,7 +71,7 @@ impl VolRun for Susceptibility {
             along: v.geom.b0_axis,
             phase: (std::f64::consts::TAU * v.theta) as f32,
             drop: (-8.0 * v.theta * self.max_dropout_pct) as f32,
-            slice: slice_ratio(v),
+            slice: v.geom.through_slice_ratio(d),
         }))
     }
 }
@@ -125,7 +129,7 @@ impl DipolePlan {
         )?;
         let tops: Vec<f32> = f
             .chunks(vol)
-            .map(|f| peak(f, t, 1e-8, |z| z.re.abs()))
+            .map(|f| peak_abs_threads(f, t, |z| z.re, FIELD_FLOOR))
             .collect();
         let db0 = |i: usize| f[i].re / tops[i / vol];
         phase_factor(
