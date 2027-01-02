@@ -41,12 +41,16 @@ _OVERLAP = 0.25  # the least share of points that must land inside the moving vo
 
 @dataclass(frozen=True)
 class Level:
-    """One resolution: the blur in mm, the number of points, and how many steps of at most ``step`` mm."""
+    """One resolution: the blur in mm, the number of points, and how many steps of at most ``step`` mm.
+
+    Points less than ``margin_mm`` from a face of the fixed volume are left out, up to a quarter of
+    each axis: where a face cuts the anatomy, the blur mixes in values that were never measured."""
 
     blur_mm: float
     points: int
     iterations: int
     step: float
+    margin_mm: float = 0.0
 
 
 LEVELS = (Level(4.0, 10_000, 40, 10.0), Level(2.0, 40_000, 25, 4.0), Level(0.0, 100_000, 25, 2.0))
@@ -218,7 +222,9 @@ def register_run(
     t = t - torch.as_tensor(away, device=f.device)
     value = share = None
     for level in levels:
-        unit = _unit_points(level.points) * np.array(fixed_grid.size) - 0.5
+        size = np.array(fixed_grid.size)
+        margin = np.minimum(level.margin_mm / fixed_grid.spacing, size / 4)
+        unit = margin + _unit_points(level.points) * (size - 2 * margin) - 0.5
         p = torch.as_tensor(fixed_grid.points(unit) - centre, dtype=torch.float32, device=f.device)
         thin, thin_grid = blurred(f, fixed_grid, level.blur_mm)
         val = sample(thin[None], to_index(p, thin_grid, np.eye(4), centre))[0][0]
@@ -256,10 +262,10 @@ def register(
     """The ``kind`` (``translation``, ``rigid`` or ``affine``) transform that lays ``moving`` over
     ``fixed``, two real volumes ``(X, Y, Z)`` on one device.
 
-    ``mutual_information`` compares images of any two contrasts; ``mean_squares`` needs one contrast
-    and matched intensities. ``initial`` is a first guess; without it the search starts from both
-    the volume centres and the centres of mass, each with rotations of 0 and 20 degrees. An affine
-    is best started from a rigid result. Resample with
+    ``mutual_information`` compares images of any two contrasts; ``correlation`` needs one contrast
+    and ``mean_squares`` matched intensities too. ``initial`` is a first guess; without it the search
+    starts from both the volume centres and the centres of mass, each with rotations of 0 and 20
+    degrees. An affine is best started from a rigid result. Resample with
     ``resample_to(moving, moving_grid, fixed_grid, result.matrix)``.
     """
     if kind not in KINDS:

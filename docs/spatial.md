@@ -42,10 +42,14 @@ voxels (`transform:gaussian_filter`).
 
 ## Rigid and affine registration
 
-`register(..., kind="rigid" | "affine" | "translation", metric="mutual_information" | "mean_squares")`.
+`register(..., kind="rigid", metric="mutual_information")`; `kind` is `rigid`, `affine` or
+`translation`, `metric` is `mutual_information`, `correlation` or `mean_squares`.
 
-- The similarity is Mattes' mutual information (Mattes et al., IEEE TMI 2003) on 32 bins, at up to
-  100,000 quasi-random points, coarse to fine, climbed by BFGS.
+- Mutual information is that of Mattes et al. (IEEE TMI 2003) on 32 bins. It compares any two contrasts,
+  but its highest value can lie at a small false turn: 0.2 to 0.4 mm at the edge of a simulated head
+  with 3.6 mm voxels. Between images of one contrast use `correlation`, which ignores a gain and an
+  offset, or `mean_squares`, which needs equal intensities.
+- The similarity is taken at up to 100,000 quasi-random points, coarse to fine, climbed by BFGS.
 - Without `initial` the search starts from the volume centres and from the centres of mass, each with
   rotations of 0 and 20 degrees about every axis. A head turned by more than about 40 degrees needs
   `initial`.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import torch
 
 from spectramr_io import fmri
+from spectramr_io.spatial.similarity import METRICS
 from spectramr_io.subjects.mri.series_target import (
     check_reference,
     follow,
@@ -30,7 +31,7 @@ class SeriesMotionCorrection(VolumeStep):
         image: str = "input",
         target: str | None = None,
         reference: int | None = None,
-        metric: str = "mutual_information",
+        metric: str = "correlation",
         interpolation: str = "bspline",
     ) -> None:
         super().__init__()
@@ -38,7 +39,7 @@ class SeriesMotionCorrection(VolumeStep):
         if reference is not None:
             whole(_USER, 0, reference=reference)
         self.target = one_of(_USER, "target", target, (None, "follow", "own", "keep"))
-        self.metric = one_of(_USER, "metric", metric, ("mutual_information", "mean_squares"))
+        self.metric = one_of(_USER, "metric", metric, tuple(METRICS))
         self.interpolation = one_of(
             _USER, "interpolation", interpolation, ("linear", "nearest", "bspline")
         )

@@ -40,6 +40,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Fixed
 
+- `fmri.correct_motion` and `SeriesMotionCorrection` leave out the points within 12 mm of a face of the scan (`spatial.Level.margin_mm`) and compare volumes by `correlation`, a new metric of `spatial.register`. Where the scan cut a simulated head, the fit was off by up to 0.9 mm at low noise and could change with the number of CPU threads; it is now within 0.1 mm. On a real head the largest error went from 0.11 to 0.10 mm. `cleanup.correct_diffusion` and `DiffusionMotionCorrection` have the margin too: on a smooth simulated head, the false affine of a still volume went from 0.7-2.0 to 0.4-0.7 mm.
 - A `SubjectsLoader` batch on the host holds the entries a native transform adds, changes or removes; it held those of the subject before the transforms.
 
 ## [0.1.4]

@@ -12,7 +12,7 @@ from typing import Any
 
 from spectramr_io.dispatch import exact_products
 
-__all__ = ["BINS", "METRICS", "mean_squares", "mutual_information"]
+__all__ = ["BINS", "METRICS", "correlation", "mean_squares", "mutual_information"]
 
 BINS = 32
 
@@ -80,4 +80,34 @@ def mean_squares(fixed: Any) -> Callable[[Any, Any], tuple[Any, Any]]:
     return measure
 
 
-METRICS = {"mutual_information": mutual_information, "mean_squares": mean_squares}
+def correlation(fixed: Any) -> Callable[[Any, Any], tuple[Any, Any]]:
+    """Pearson's correlation, for images of one contrast: a gain or an offset between the two images
+    leaves it alone. The sums are float64, whose rounding does not steer a search."""
+    import torch
+
+    fixed = fixed.double()
+
+    def measure(moving: Any, inside: Any) -> tuple[Any, Any]:
+        n = inside.sum(1, keepdim=True).clamp(min=1)
+
+        def centred(x: Any) -> tuple[Any, Any]:
+            """``x`` about its mean and its energy, infinite where ``x`` is constant but for rounding:
+            the correlation and its slope are then 0."""
+            raw = ((x * x) * inside).sum(1, keepdim=True)
+            x = (x - (x * inside).sum(1, keepdim=True) / n) * inside
+            energy = (x * x).sum(1, keepdim=True)
+            return x, energy.masked_fill(energy <= 1e-12 * raw, torch.inf)
+
+        (f, ff), (m, mm) = centred(fixed), centred(moving.double())
+        scale = (ff * mm).sqrt()
+        value = (f * m).sum(1, keepdim=True) / scale
+        return value[:, 0], (f / scale - value * m / mm).to(moving.dtype)
+
+    return measure
+
+
+METRICS = {
+    "mutual_information": mutual_information,
+    "mean_squares": mean_squares,
+    "correlation": correlation,
+}

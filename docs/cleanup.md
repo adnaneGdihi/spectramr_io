@@ -99,7 +99,8 @@ core.
 `correct_diffusion(series, grid, bvals, bvecs, reference=None, kind="affine")` registers each volume of
 `(N, X, Y, Z)` to a b = 0 volume by mutual information (`spatial.register`), resamples it once, and turns
 its gradient direction by the rotation of the transform (Leemans and Jones, Magn. Reson. Med. 2009).
-`kind="rigid"` corrects motion only.
+`kind="rigid"` corrects motion only. Points within 12 mm of a face of the scan are left out of the
+comparison (`Level.margin_mm`).
 
 `bvecs` are LPS directions. FSL's files hold voxel axes, with x negated when the affine's determinant is
 positive: undo that sign, multiply by the unit columns of the RAS affine, and negate x and y.

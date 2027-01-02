@@ -19,8 +19,9 @@ from spectramr_io.spatial.resample import resample_to
 __all__ = ["MotionCorrection", "correct_motion", "motion_parameters"]
 
 #: Consecutive volumes are close, so the wide search of ``register`` is left out. The last level stays
-#: blurred: a last level without blur was less accurate on 3 mm voxels.
-LEVELS = (Level(4.0, 20_000, 15, 2.0), Level(2.0, 60_000, 20, 0.5))
+#: blurred: a last level without blur was less accurate on 3 mm voxels. A scan cuts the head, and without
+#: the margin the cut moved the fit by up to 0.5 mm.
+LEVELS = (Level(4.0, 20_000, 15, 2.0, 12.0), Level(2.0, 60_000, 20, 0.5, 12.0))
 
 
 @dataclass(frozen=True)
@@ -65,13 +66,16 @@ def correct_motion(
     grid: Grid,
     *,
     reference: int | None = None,
-    metric: str = "mutual_information",
+    metric: str = "correlation",
     interpolation: str = "bspline",
     levels: tuple[Level, ...] = LEVELS,
 ) -> MotionCorrection:
     """Lays every volume of ``series (X, Y, Z, T)`` over volume ``reference`` (the middle one when
     left out). The fits run outwards from it, each started from its neighbour's result, so a jump of
     several mm between two volumes needs ``levels`` with a coarser start.
+
+    ``metric`` is one of ``register``'s. The volumes share one contrast, where ``correlation`` is
+    highest at the true position; mutual information can be higher at a small false turn.
 
     Neither order of slice timing and motion correction is exact when the head moves.
     """

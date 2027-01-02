@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spectramr_io import spatial
+from spectramr_io.spatial.similarity import METRICS
 from spectramr_io.subjects.mri.volume_frame import content_digest
 from spectramr_io.subjects.mri.volume_options import names_of, one_of
 from spectramr_io.subjects.mri.volume_step import VolumeItem, VolumeStep
@@ -19,7 +20,7 @@ __all__ = ["RegisterToReference"]
 _USER = "register_to_reference"
 _CHOICES = {
     "kind": ("translation", "rigid", "affine"),
-    "metric": ("mutual_information", "mean_squares"),
+    "metric": tuple(METRICS),
     "interpolation": ("linear", "nearest", "bspline"),
 }
 
