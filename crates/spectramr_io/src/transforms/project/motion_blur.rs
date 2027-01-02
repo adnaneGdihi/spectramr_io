@@ -25,12 +25,13 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::conv::dense::correlate3_zero_threads;
 use super::super::super::kernels::math::axis::linspace_f32;
+use super::super::super::rng::Stream;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{
-    Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of,
+    Drawn, ItemDesc, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of,
 };
 use super::intensity_aug::torch_int_name;
 
@@ -92,6 +93,10 @@ pub fn unit(v: [f64; 3]) -> [f32; 3] {
 }
 
 impl MotionBlur {
+    fn stream(&self, ctx: &StageCtx) -> Result<Stream> {
+        ctx.instance_stream(OP, "direction", &self.instance)
+    }
+
     fn direction(&self, ctx: &mut StageCtx) -> Result<[f32; 3]> {
         if let Some(u) = ctx.replayed_as::<Vec<f32>>(OP, "direction", 0)? {
             return <[f32; 3]>::try_from(u.as_slice()).map_err(|_| {
@@ -102,15 +107,30 @@ impl MotionBlur {
             });
         }
         let mut v = [0f64; 3];
-        ctx.instance_stream(OP, "direction", &self.instance)?
-            .fill_normal_f64(0, &mut v)?;
+        self.stream(ctx)?.fill_normal_f64(0, &mut v)?;
         Ok(unit(v))
     }
 }
 
 impl Stage for MotionBlur {
     fn planned(&self) -> Planned {
-        Planned::Refused("its per-instance direction has no device plan")
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        let mut seeds = Vec::new();
+        for image in item.selected(&self.select, true) {
+            // The voxels' type is not described; the device call refuses all but float32.
+            checks(DType::F32, self.kernel_size, &image.shape, self.intensity)?;
+            if self.intensity != 0.0 {
+                seeds.push((image.name.to_owned(), self.stream(ctx)?.seed()));
+            }
+        }
+        Ok(if seeds.is_empty() {
+            Drawn::Skip
+        } else {
+            Drawn::Seeds(seeds)
+        })
     }
 
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {

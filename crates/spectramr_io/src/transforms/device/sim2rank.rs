@@ -37,19 +37,24 @@ pub const REASONS: super::Reasons = &[
     ),
 ];
 
-pub fn message(code: i32, m: &super::MsgCtx) -> String {
-    let file_id = m.file_id;
+/// The text of a code of [`REASONS`] for `who`, whose image a user knows as `image`.
+pub(super) fn reason_of(code: i32, file_id: &str, who: &str, image: &str) -> Option<String> {
     match code {
-        NEGATIVE => format!(
-            "{file_id}: sim2rank_degradation: input has negative values, so it is not a magnitude \
-             image (a signed normalization ran before this transform?); the degradation returns |x|."
-        ),
-        c if c > OP_BASE => format!(
-            "{file_id}: sim2rank_degradation: inverse: the matrix is singular (op status {})",
+        NEGATIVE => Some(format!(
+            "{file_id}: {who}: {image} has negative values, so it is not a magnitude image (a \
+             signed normalization ran before this transform?); the degradation returns |x|."
+        )),
+        c if c > OP_BASE => Some(format!(
+            "{file_id}: {who}: inverse: the matrix is singular (op status {})",
             c - OP_BASE
-        ),
-        c => format!("{file_id}: Sim2RankDegradationTransform status {c}"),
+        )),
+        _ => None,
     }
+}
+
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    reason_of(code, m.file_id, "sim2rank_degradation", "input")
+        .unwrap_or_else(|| format!("{}: Sim2RankDegradationTransform status {code}", m.file_id))
 }
 
 /// The shared stage of a call: every item's options must build the same stage.

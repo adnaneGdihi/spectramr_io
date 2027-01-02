@@ -1,5 +1,6 @@
 //! Python surface of the DICOM reader and writer (`core/dicom*.rs`).
 
+use super::borrowed::borrow;
 use super::buffer::src_of;
 use super::classes::lift_entries::affine_array;
 use super::core::dicom_acq::Acq;
@@ -14,7 +15,6 @@ use super::core::dicom_writer;
 use super::core::names::{List, Names};
 use super::plane::{affine_of, err};
 use super::read::{Record, dict, read_src_out, record, selector, to_py};
-use super::writers_files::borrow;
 use numpy::PyReadonlyArray2;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

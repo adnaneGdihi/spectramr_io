@@ -3,10 +3,11 @@
 //! the hybrid `(ky, x)` space, from `gradient_delay_c`; the phase-encode transform runs on the
 //! transposed planes, so cuFFT sees contiguous columns).
 
-use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, rms, u};
 use crate::backend::cuda::degrade::kplan::native_only;
+use crate::backend::cuda::degrade::{BLOCK, WsCtx};
 use crate::backend::cuda::degrade::{Call, Dev, Outcome};
+use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
@@ -85,12 +86,26 @@ pub(super) fn gradient_delay(
         return Ok(Outcome::Unchanged);
     };
     let [b, c, h, w] = dev.shape;
-    let total = dev.elems() as u64;
-    let buf = dev.at(dev.lay.buf);
     let ws = (dev.at(dev.lay.extra), dev.lay.extra_bytes);
+    let io = (x, dev.at(dev.lay.buf), out);
+    delay_planes((&dev.l, dev.ordinal), [b * c, h, w], cc, io, ws)?;
+    Ok(Outcome::Computed)
+}
+
+/// The ramp `cc` on every `h x w` plane of `x` into `out`, through the scratch `buf` (one complex
+/// batch) and the work area `ws` of `planes w` transforms of length `h`.
+pub(super) fn delay_planes(
+    (l, ordinal): (&Launch, i32),
+    [planes, h, w]: [usize; 3],
+    cc: f32,
+    (x, buf, out): (u64, u64, u64),
+    ws: (u64, usize),
+) -> Result<()> {
+    let n = planes * h * w;
+    let (total, blocks) = (n as u64, grid_checked(n)?);
     let mut a = [Arg::P(x), Arg::P(buf), u(h), u(w), Arg::L(total)];
-    dev.run("ka_transpose", total as usize, &mut a)?;
-    plan::fftn(&dev.l, dev.ordinal, &[h], b * c * w, (buf, buf), ws, false)?;
+    l.run("ka_transpose", blocks, BLOCK, &mut a)?;
+    plan::fftn(l, ordinal, &[h], planes * w, (buf, buf), ws, false)?;
     let s = (1.0 / h as f64) as f32;
     let mut a = [
         Arg::P(buf),
@@ -100,9 +115,8 @@ pub(super) fn gradient_delay(
         Arg::F(cc),
         Arg::F(s),
     ];
-    dev.run("ka_gdelay", total as usize, &mut a)?;
-    plan::fftn(&dev.l, dev.ordinal, &[h], b * c * w, (buf, buf), ws, true)?;
+    l.run("ka_gdelay", blocks, BLOCK, &mut a)?;
+    plan::fftn(l, ordinal, &[h], planes * w, (buf, buf), ws, true)?;
     let mut a = [Arg::P(buf), Arg::P(out), u(w), u(h), Arg::L(total)];
-    dev.run("ka_transpose", total as usize, &mut a)?;
-    Ok(Outcome::Computed)
+    l.run("ka_transpose", blocks, BLOCK, &mut a)
 }

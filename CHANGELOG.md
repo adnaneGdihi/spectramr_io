@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- In `spectramr_io.subjects.mri`, and as `sio.<name>`: `StampAcquiredExtent`, `RefuseSpatialAugmentationOfPaddedSlice`, `RandomBrightness`, `RandomContrast`, `RandomRicianNoise`, `RandomMotionBlur`, `KSpaceTruncation`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`, `RandomB0Distortion` and `CoordinateGridTransform`.
+- The coil stages for a `Subject`, in `spectramr_io.subjects.mri` and as `spectramr_io.<name>`: `CoilDropout`, `CoilSubset`, `CoilWhitening`, `ESPIRiTSensitivityTransform`, `SVDCoilCompressionOnInput`, `CoilCombineTransform`, `ComplexToRealTransform`, `HardwareUnwarp`, `HomomorphicBiasFieldDecomposition`, `HomomorphicBiasFieldCorrection` and `ForegroundMaskExtractor` (the last on the host only).
+- MRI physics stages as plain-argument transforms on `spectramr_io.<name>`: image and k-space
+  normalization, noise gate, synthetic lesions and markers, operator-consistent augmentation, the
+  ultra-low-field renderer, `TargetScanner` with `spectramr_io.low_field`, `DigitalTwinDegradation`,
+  and the acquisition and diffusion metadata loaders.
+- Sampling stages for a `Subject`: `PhysicsInformedMasking`, `ComplementaryRepMasking`, `RetrospectiveImageUndersampling`, `MetaTaskUndersample`, `NonCartesianSimulationTransform`, `MRFSpiralTrajectorySimulation`, `AcquiredMeasurement`, `KeptMeasurementCheck`, `PhysicsSynchronization`, `ScoutAcquisitionTransform` and `PhaseResidualTransform`.
+- Twelve steps on whole volumes as transforms of a `Subject`, on CPU and CUDA: `CanonicalOrientation`, `RegisterToReference`, `NormaliseToTemplate`, `BrainExtraction`, `Deface`, `N4BiasFieldCorrection`, `GibbsUnringing`, `SusceptibilityUnwarp`, `DiffusionMotionCorrection`, `SeriesMotionCorrection`, `SliceTimingCorrection` and `SpatialSmoothing`.
+- `run_chain` and `SubjectsLoader(..., device="cuda")` run a transform that has `apply_device_batch` among the native stages.
+- `degrade_volume` runs nine motion axes on multislice stacks and 3-D volumes, on CPU and CUDA: `rigid_motion`, `pulsatile_motion`, `translation_drift`, `sudden_motion`, `random_motion`, `respiratory_motion`, `local_intermittent_motion`, `mechanical_vibration` and `gradient_scaling_drift`.
+- `degrade_volume_into` and `gpu_volume.degrade_volume` run `b1_transmit`, `dielectric_b1`, `imperfect_fat_sat`, `imperfect_inversion`, `sar_limited_flip`, `field_contrast`, `gfactor_noise` and `pi_residual_aliasing` on multislice stacks and 3-D volumes, on CPU and CUDA, with slice acceleration and a CAIPI shift for the last two.
+- `Degrade`: any degradation of the library on the images of a subject, slice by slice or as a volume, at a fixed severity or one drawn per image, on CPU and CUDA. `degradations()` lists them with their options and inputs.
+- `load` and `save` read and write text arrays (`<U`, `|S`) in `.npy` and `.npz`, as numpy does. The readers that fill a numeric buffer still refuse them.
+- `run_chain` and `SubjectsLoader(..., device="cuda")` run a transform that has `apply_device_batch` among the native stages, also behind a probability or in a `OneOf`.
+- On CUDA, in a call, a `Compose` and `SubjectsLoader(..., device="cuda")`: `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`, `RandomMotionBlur`, `DigitalTwinDegradation`, `NormalizeTransform` and a resample to a reference image.
+- Nine more degradations on a whole volume (`degrade_volume_into`, `gpu_volume.degrade_volume`), multislice and 3-D, on CPU and CUDA: `b0`, `b0_geometric_distortion`, `bias`, `susceptibility`, `coil_miscal`, `geometric_warp`, `gradient_nonlinearity`, `magic_angle` and `concomitant_phase`.
 - `read_twix_pmu`: the ECG, pulse and respiratory signals of a Siemens TWIX measurement and its ECG triggers, on the clock of the readouts.
 - `SubjectsLoader(..., device="cuda")` transforms whole batches on the GPU, and a transform called on a `Subject`, `Image` or tensor on CUDA runs there; `Subject.to` and `Image.to` move one.
 - Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.
@@ -14,11 +30,17 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `phase_scan.acquire_phase`: the echoes of a gradient echo with the phase that the object and the scanner give each of them.
 - `field_separation`: the field of an object in ppm from many scanners, known (`invariant_field`) or not (`separate_fields`).
 - `nufft3d_forward` and `nufft3d_adjoint`: the 3-D non-uniform FFT of a trajectory in radians per voxel and its adjoint, with sample weights, on CPU and CUDA. `nufft_3d.Points3d` has the adjoint too.
+- `degrade_volume` runs `metal_artifact`, `chemical_shift_phase`, `flow_ghosts`, `flow_voids`, `b0_drift`, `gradient_delay`, `gradwarp_residual` and `offres_blur_noncartesian` on volumes and multislice stacks, on CPU and CUDA.
 
 ### Changed
 
+- `Subject.history` replays a subclass that keeps its parent's name with that subclass, not with either of the two.
 - `CropOrPad` in a CUDA chain takes a batch with no image named `input`.
 - 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
+
+### Fixed
+
+- A `SubjectsLoader` batch on the host holds the entries a native transform adds, changes or removes; it held those of the subject before the transforms.
 
 ## [0.1.4]
 

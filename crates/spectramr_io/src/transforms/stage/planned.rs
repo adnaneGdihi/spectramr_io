@@ -128,8 +128,8 @@ pub enum Drawn {
     Whole,
     /// The key of the one stream the device body reads.
     Seed(u64),
-    /// A stream key, and the metadata its draw already decides.
-    Placed(u64, Published),
+    /// A draw, and the metadata it already decides.
+    Placed(Box<Drawn>, Published),
     /// One stream key per image.
     Seeds(Vec<(String, u64)>),
     /// Per image, options beside the stage's own, and a stream key.

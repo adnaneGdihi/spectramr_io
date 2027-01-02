@@ -1,7 +1,7 @@
 """The degradation entry point against the live owners: names, refusals, seeds, θ, options.
 
-The Rust table must hold exactly the 92 names the loader's sources offer, refuse exactly the
-pairs the binder refuses (with the owner's reason), and seed every call as
+The Rust table must hold exactly the 92 names spectraMR's tables offer, refuse exactly the
+axes with no slice kernel there (with the owner's reason), and seed every call as
 ``derive_axis_seed(master, scope)`` does.
 """
 
@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 native = pytest.importorskip("spectramr_io")
-sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
+pytest.importorskip("torch")
+from _degrade_owner import axes, bind_options, no_slice_reason
 from spectramr.infrastructure.physics.degradations.geometry import AcquisitionMode
 from spectramr.infrastructure.physics.degradations.registry import (
     DEGRADATION_REGISTRY,
@@ -32,7 +33,7 @@ def names(source):
 
 def test_the_table_holds_the_owners_names_in_order():
     for source in SCOPE:
-        assert names(source) == list(sources.SOURCES[source].axes()), source
+        assert names(source) == axes(source), source
     assert names("physics_registry") == list(DEGRADATION_REGISTRY)
     assert len(TABLE) == 92
 
@@ -49,9 +50,7 @@ def test_refused_pairs_are_the_binders_refusals():
     for name in sorted(refused):
         with pytest.raises(ValueError) as native_err:
             native.degrade_into("physics_registry", name, x, np.empty_like(x), 0.5, 1)
-        with pytest.raises(ValueError) as owner_err:
-            sources.SOURCES["physics_registry"].bind(name, {}, {})
-        assert str(owner_err.value) in str(native_err.value).replace('"', "'"), name
+        assert no_slice_reason(name) in str(native_err.value).replace('"', "'"), name
 
 
 def test_seeds_are_the_owners_for_every_name():
@@ -85,11 +84,9 @@ def test_unknown_planned_and_bad_calls_raise():
         native.degrade_into("physics_registry", "rician", x, x, 0.5, 1)
 
 
-def test_the_binder_rejects_the_same_options():
-    with pytest.raises(TypeError):
-        sources.SOURCES["physics_registry"].bind("rician", {"sigma": 1.0}, {})
-    with pytest.raises(ValueError):
-        sources.SOURCES["core_library"].bind("gamma", {"g": 1.0}, {})
+def test_the_owner_kernel_rejects_the_same_option():
+    with pytest.raises(TypeError, match="sigma"):
+        bind_options("rician", sigma=1.0)
 
 
 def test_theta_is_clamped_as_the_owner_clamps_it():

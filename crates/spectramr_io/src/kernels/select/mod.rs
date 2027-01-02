@@ -100,7 +100,24 @@ fn extrema<T: Copy, K: Ordered, F: Fn(T) -> K>(x: &[T], key: F) -> Option<(T, T)
 /// torch's peak magnitude in the key's precision, the one owner. 0 then `floor` when empty.
 pub fn peak_abs<T: Copy, K: Real + Ordered>(x: &[T], key: impl Fn(T) -> K, floor: K) -> K {
     let mag = |v: T| key(v).abs();
-    let m = min_max_by(x, mag).map_or(K::ZERO, |(_, hi)| mag(hi));
+    floored(min_max_by(x, mag).map_or(K::ZERO, |(_, hi)| mag(hi)), floor)
+}
+
+/// [`peak_abs`] over `threads` runs, the same value for every thread count.
+pub fn peak_abs_threads<T: Copy + Send + Sync, K: Real + Ordered>(
+    x: &[T],
+    threads: usize,
+    key: impl Fn(T) -> K + Sync,
+    floor: K,
+) -> K {
+    let mag = |v: T| key(v).abs();
+    floored(
+        min_max_by_threads(x, threads, mag).map_or(K::ZERO, |(_, hi)| mag(hi)),
+        floor,
+    )
+}
+
+fn floored<K: Real>(m: K, floor: K) -> K {
     if Real::is_nan(m) || m >= floor {
         m
     } else {

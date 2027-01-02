@@ -245,6 +245,13 @@ impl<'a> Src<'a> {
         Ok(())
     }
 
+    /// The values of samples `0..samples`, sample-major.
+    pub(crate) fn all(&self, samples: usize) -> Result<Vec<f32>> {
+        let mut v = vec![0f32; samples * self.per];
+        self.fill(0, &mut v)?;
+        Ok(v)
+    }
+
     /// The `per` values of sample `b`.
     pub fn sample(&self, b: usize) -> Result<Vec<f32>> {
         let mut v = vec![0f32; self.per];

@@ -51,11 +51,28 @@ RECEIVE = [
     "adc_clipping", "adc_quantization", "antialias_rolloff", "coil_dropout",
     "correlated_coil_noise", "emi_burst", "receiver_gain_drift",
 ]
+MOTION = [
+    "gradient_scaling_drift", "local_intermittent_motion", "mechanical_vibration",
+    "pulsatile_motion", "random_motion", "respiratory_motion", "rigid_motion", "sudden_motion",
+    "translation_drift",
+]
+CHEMISTRY = [
+    "b0_drift", "chemical_shift_phase", "flow_ghosts", "flow_voids", "gradient_delay",
+    "gradwarp_residual", "metal_artifact", "offres_blur_noncartesian",
+]
+FIELD_MAPS = [
+    "b0", "b0_geometric_distortion", "bias", "coil_miscal", "concomitant_phase", "geometric_warp",
+    "gradient_nonlinearity", "magic_angle", "susceptibility",
+]
 PER_SLICE = [
     "cartesian_undersamp", "chemical_shift", "cs_recon_artifacts", "eddy", "fov_foldover", "gibbs",
     "iq_ghost", "nyquist_ghost", "partial_fourier", "radial_undersamp", "recon_apodization",
     "stimulated_echo", "t1_shot_blur", "t2star_blur", "tse_t2_blur", "vd_cartesian", "vd_undersamp",
     "zero_fill_interp",
+]
+CONTRAST = [
+    "b1_transmit", "dielectric_b1", "field_contrast", "gfactor_noise", "imperfect_fat_sat",
+    "imperfect_inversion", "pi_residual_aliasing", "sar_limited_flip",
 ]
 
 
@@ -248,12 +265,13 @@ def test_mode_refusals_carry_the_owners_text_and_class() -> None:
 
 def test_an_axis_without_a_volume_port_is_refused_by_name() -> None:
     ported, unported = nat.degrade_volume_table()
-    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE + PER_SLICE + RECEIVE)
+    assert sorted(ported) == sorted(
+        VOLUME_ONLY + NOISE + PER_SLICE + RECEIVE + MOTION + CONTRAST + CHEMISTRY + FIELD_MAPS
+    )
     x = _x()
-    for name in ("b0", "rigid_motion", "slice_pve"):
-        assert name in unported
-        with pytest.raises(ValueError, match="no volume realisation"):
-            _native(name, x, 0.5, GEOMS[0][2])
+    assert "slice_pve" in unported
+    with pytest.raises(ValueError, match="no volume realisation"):
+        _native("slice_pve", x, 0.5, GEOMS[0][2])
     with pytest.raises(KeyError, match="Unknown degradation"):
         _native("not_an_axis", x, 0.5, GEOMS[0][2])
 

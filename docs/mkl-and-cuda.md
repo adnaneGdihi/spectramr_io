@@ -152,10 +152,21 @@ unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when 
 one says no. A stage that leaves an image's affine on the device ends the chain with an error, except
 `CropOrPad`, whose affines are computed on the host.
 
+A transform with `apply_device_batch(batch, source)` computes in torch on the batch itself: the stages on
+whole volumes (`Deface`, `RegisterToReference`, ...), `NormalizeTransform`, `DigitalTwinDegradation`, which
+gives the device call each item's voxel size, and `_ResampleToReferenceTransform`, which runs `Resample`. It
+runs between the planned stages on the items its gate, or the `OneOf` around it, let through
+(`subjects/batch_steps.py`). `source` holds the host values of the stamps the batch still has as they were
+copied, so the step reads them without waiting for the device; other stamps it reads from the device. With a
+`keep` the step is refused by name. A subclass that overrides `apply_transform` alone does not inherit it.
+
+`PhaseShiftTransform`, `TemporalFlipTransform` and `FrameDropoutTransform` turn their draws into a table of
+source frames on the host, which is also what the host stage copies by, and the device gathers by it
+(`FrameGather`, any dtype). `RandomMotionBlur` takes the key of its instance's direction.
+
 These steps are refused by name before any work is enqueued: every other Python step (`Lambda`, a callable
-`masking_method`, a `keep`), `Affine`, `RandomAffine`, `ElasticDeformation`, `RandomElasticDeformation`,
-`RandomAnisotropy`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`,
-`RandomMotionBlur` and `SyntheticLesionTransform`. A `Compose` subclass with its own Python `apply_transform`
+`masking_method`, a `keep`, and the stages that read files: `BundleMultiEcho`, `ForegroundMaskExtractor`,
+`LoadAcquisitionMetadata`, `LoadDWIMetadata`). A `Compose` subclass with its own Python `apply_transform`
 (`TracedCompose`) is one of them: pass `Compose(chain.transforms)`. An image dtype a stage does not take on the
 device (a `uint8` label under `Flip`) raises by name when the chain reaches that stage.
 

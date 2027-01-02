@@ -32,8 +32,8 @@ use super::{Applied, C32, Ctx};
 const AXIS: &str = "respiratory_motion";
 
 super::op::opts!(Complex RespiratoryMotion = "respiratory_motion" by respiratory {
-    si_axis: String = opt_name("pe"),
-    ap_axis: String = opt_name("ro"),
+    si_axis: Option<String> = opt_nullable_str(),
+    ap_axis: Option<String> = opt_nullable_str(),
     peak_si_mm: f64 = opt(20.0),
     peak_ap_scale: f64 = opt(0.04),
     trace: String = opt_str("breathing"),
@@ -43,15 +43,9 @@ super::op::opts!(Complex RespiratoryMotion = "respiratory_motion" by respiratory
     n_states: std::result::Result<i64, super::super::core::meta::Meta> = opt_int(16),
 });
 
-#[derive(Clone, Copy)]
-enum Axis {
-    Pe,
-    Ro,
-    Slice,
-}
-
-const AXES: Names<Axis> = Names::pairs(
-    &[("pe", Axis::Pe), ("ro", Axis::Ro), ("slice", Axis::Slice)],
+/// The axis names and their index in `(slice, pe, ro)`.
+const AXES: Names<usize> = Names::pairs(
+    &[("pe", 1), ("ro", 2), ("slice", 0)],
     "must be one of {legal}; got {name:?}",
     List::Brackets,
 );
@@ -62,31 +56,65 @@ const REFERENCES: Names<bool> = Names::pairs(
     List::Brackets,
 );
 
-/// `resolve_axes` on a slice: `true` when the axis is `pe`.
-fn axis_is_pe(key: &str, value: &str) -> Result<bool> {
-    match AXES.parse_after(&format!("{AXIS}: {key}"), value)? {
-        Axis::Pe => Ok(true),
-        Axis::Ro => Ok(false),
-        Axis::Slice => Err(Error::Value(format!(
+/// `resolve_axes`: the `(si, ap)` indices in `(slice, pe, ro)`, `default` where not given;
+/// `volume`: the input has slices.
+pub(crate) fn resolve_axes(
+    o: &RespiratoryMotion,
+    default: (&str, &str),
+    volume: bool,
+) -> Result<(usize, usize)> {
+    let index = |key: &str, value: &str| match AXES.parse_after(&format!("{AXIS}: {key}"), value)? {
+        0 if !volume => Err(Error::Value(format!(
             "{AXIS}: {key}='slice' needs a volume; a 2-D slice has none"
         ))),
+        i => Ok(i),
+    };
+    let si_name = o.si_axis.as_deref().unwrap_or(default.0);
+    let si = index("si_axis", si_name)?;
+    let ap = index("ap_axis", o.ap_axis.as_deref().unwrap_or(default.1))?;
+    if si == ap {
+        return Err(Error::Value(format!(
+            "{AXIS}: si_axis and ap_axis must be distinct; both {si_name:?}"
+        )));
+    }
+    Ok((si, ap))
+}
+
+/// The checked breathing model.
+pub(crate) struct Breathing {
+    pub trace: Trace,
+    exhale: bool,
+    /// `n_states - 1`.
+    top: f64,
+}
+
+impl Breathing {
+    /// The state the object is registered to: the lines' mean, or end exhale.
+    pub(crate) fn reference(&self, u: &[f64]) -> f64 {
+        if self.exhale {
+            0.0
+        } else {
+            u.iter().sum::<f64>() / u.len() as f64
+        }
+    }
+
+    /// The pose of each line and every pose's quantised state from the reference.
+    pub(crate) fn levels(&self, u: &[f64], u_ref: f64) -> (Vec<usize>, Vec<f64>) {
+        let raw: Vec<usize> = u
+            .iter()
+            .map(|&v| (v * self.top).round_ties_even() as usize)
+            .collect();
+        let (lines, used) = super::poses::distinct(&raw);
+        let level = |&p: &usize| p as f64 / self.top - u_ref;
+        (lines, used.iter().map(level).collect())
     }
 }
 
 /// Breathing levels above this are not distinguishable in the float64 trace (native-only bound).
 const MAX_STATES: i64 = 1 << 52;
 
-pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Option<Poses>> {
-    let (si_pe, ap_pe) = (
-        axis_is_pe("si_axis", &o.si_axis)?,
-        axis_is_pe("ap_axis", &o.ap_axis)?,
-    );
-    if si_pe == ap_pe {
-        let a = if si_pe { "pe" } else { "ro" };
-        return Err(Error::Value(format!(
-            "{AXIS}: si_axis and ap_axis must be distinct; both {a:?}"
-        )));
-    }
+/// The owner's checks of the options past the axes.
+pub(crate) fn checks(o: &RespiratoryMotion) -> Result<Breathing> {
     let trace = Trace::parse(AXIS, &o.trace)?;
     let exhale = REFERENCES.parse_after(&format!("{AXIS}:"), &o.reference)?;
     let (si_mm, ap_scale) = (o.peak_si_mm, o.peak_ap_scale);
@@ -124,35 +152,31 @@ pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Optio
             )));
         }
     };
+    Ok(Breathing {
+        trace,
+        exhale,
+        top: states - 1.0,
+    })
+}
+
+pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Option<Poses>> {
+    let (si, ap) = resolve_axes(o, ("pe", "ro"), false)?;
+    let (si_pe, ap_pe) = (si == 1, ap == 1);
+    let model = checks(o)?;
     let vox = voxel_mm(ctx, AXIS)?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
     let h = ctx.shape[2];
     let t0 = call_uniform_f64(ctx.draws, ctx.stream, "t0", 0)?;
-    let u = breathing_state(&line_times(h, tr), trace, period, t0);
-    let u_ref = if exhale {
-        0.0
-    } else {
-        u.iter().sum::<f64>() / h as f64
-    };
-    let shift_px = ctx.theta * si_mm / vox[if si_pe { 1 } else { 2 }];
-    let s = ctx.theta * ap_scale;
+    let u = breathing_state(&line_times(h, o.tr_s), model.trace, o.period_s, t0);
+    let u_ref = model.reference(&u);
+    let shift_px = ctx.theta * o.peak_si_mm / vox[si];
+    let s = ctx.theta * o.peak_ap_scale;
     let (lines, f) = if s > 0.0 {
-        let top = states - 1.0;
-        let raw: Vec<usize> = u
-            .iter()
-            .map(|&v| (v * top).round_ties_even() as usize)
-            .collect();
-        let (level, used) = super::poses::distinct(&raw);
-        let f = used
-            .iter()
-            .map(|&p| {
-                let lv = p as f64 / top - u_ref;
-                (lv != 0.0).then_some((1.0 / (1.0 + s * lv) - 1.0) as f32)
-            })
-            .collect();
-        (Some(level), f)
+        let (lines, levels) = model.levels(&u, u_ref);
+        let factor = |&lv: &f64| (lv != 0.0).then_some((1.0 / (1.0 + s * lv) - 1.0) as f32);
+        (Some(lines), levels.iter().map(factor).collect())
     } else {
         (None, Vec::new())
     };

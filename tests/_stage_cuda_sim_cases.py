@@ -168,6 +168,9 @@ def base_cases(real, shell, x):
         "Sim2RankDegradationTransform": real(
             lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1, run_seed=13),
             {"input": x((2, 16, 12, 1), torch.complex64)}),
+        "Degrade": real(
+            lambda: nat.Degrade("gibbs", 0.5, phase_encode_axis=-1, seed=13),
+            {"input": x((2, 16, 12, 1), torch.complex64)}),
         "DigitalTwinDegradation": real(lambda: H.twin(("b0", "gibbs")), {"kspace": x((4, 16, 12, 1))},
                                         image="kspace"),
         "KeptMeasurementCheck": shelled(

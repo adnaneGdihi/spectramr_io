@@ -5,8 +5,8 @@
 //! keeps `>` in its descr, as numpy does. Type codes are `dtype::NPY_CODES`, the reader's table.
 //!
 //! Peak memory: the header + one gather chunk (`publish::BUF`); none for a contiguous array.
-//! Refused, by name: bfloat16 (numpy has no such dtype). Object, string and structured arrays
-//! never reach here: the binding admits numeric dtypes only, where `numpy.save` would pickle.
+//! Refused, by name: bfloat16 (numpy has no such dtype). Object, datetime and structured arrays
+//! never reach here: the binding admits numeric and text dtypes only.
 
 use super::dtype::{DType, NPY_CODES};
 use super::error::{Error, Result};
@@ -35,11 +35,32 @@ pub fn descr(dtype: DType, big: bool) -> Result<String> {
     Ok(format!("{order}{code}"))
 }
 
+/// What an array's elements are in the file: numpy's `descr` and their size in bytes.
+#[derive(Clone, Debug)]
+pub struct Elem {
+    descr: String,
+    size: usize,
+}
+
+impl Elem {
+    pub fn numeric(dtype: DType, big: bool) -> Result<Self> {
+        Ok(Elem {
+            descr: descr(dtype, big)?,
+            size: dtype.size(),
+        })
+    }
+
+    /// Fixed-width text of `size` bytes under numpy's own `descr` (`<U3`, `|S3`).
+    pub fn text(descr: String, size: usize) -> Self {
+        Elem { descr, size }
+    }
+}
+
 /// The whole header (magic, version, length, dict, padding, newline) numpy writes.
-pub fn header(dtype: DType, big: bool, fortran: bool, shape: &[usize]) -> Result<Vec<u8>> {
+pub fn header(descr: &str, fortran: bool, shape: &[usize]) -> Result<Vec<u8>> {
     let mut dict = format!(
         "{{'descr': '{}', 'fortran_order': {}, 'shape': {}, }}",
-        descr(dtype, big)?,
+        descr,
         if fortran { "True" } else { "False" },
         shape::repr(shape)
     );
@@ -78,20 +99,20 @@ pub fn header(dtype: DType, big: bool, fortran: bool, shape: &[usize]) -> Result
     )))
 }
 
-/// One array as `.npy` to `out`; `big` says the view's elements are big-endian.
-pub fn write(out: &mut impl Write, view: &View, dtype: DType, big: bool) -> Result<()> {
-    if view.item() != dtype.size() {
+/// One array as `.npy` to `out`; `elem` says what the view's elements are.
+pub fn write(out: &mut impl Write, view: &View, elem: &Elem) -> Result<()> {
+    if view.item() != elem.size {
         return Err(Error::Value(format!(
             "{} elements are {} bytes, the view's are {}",
-            dtype.name(),
-            dtype.size(),
+            elem.descr,
+            elem.size,
             view.item()
         )));
     }
     let fortran = view.is_f_contiguous() && !view.is_c_contiguous();
     put(
         out,
-        &header(dtype, big, fortran, view.shape())?,
+        &header(&elem.descr, fortran, view.shape())?,
         "the npy header",
     )?;
     let data = if fortran {

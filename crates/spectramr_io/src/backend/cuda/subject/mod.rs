@@ -21,6 +21,8 @@ pub(super) mod coils;
 mod copy;
 mod crop_pad;
 pub(crate) mod crop_pad_stat;
+mod degrade;
+mod degrade_items;
 mod echoes;
 mod fft_heads;
 pub(crate) mod foreground;

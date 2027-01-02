@@ -20,7 +20,7 @@ pub(super) fn object_support(
     let [b, c, h, w] = shape;
     let n = h * w;
     if c * n == 0 {
-        return Ok(object_support_by(|_| 0.0, shape, floor));
+        return object_support_by(|_| 0.0, shape, floor, threads);
     }
     let mut s = Vec::with_capacity(b * n);
     let mut mag = vec![0f32; n];
@@ -58,23 +58,28 @@ fn threshold(s: &mut Vec<f32>, mag: &[f32], floor: f32) {
 
 /// [`object_support`] of the magnitudes `mag(i)` at flat index `i` (a real input's `|x|`).
 pub(super) fn object_support_by(
-    mag_at: impl Fn(usize) -> f32,
+    mag_at: impl Fn(usize) -> f32 + Sync,
     [b, c, h, w]: [usize; 4],
     floor: f32,
-) -> Vec<f32> {
+    threads: usize,
+) -> Result<Vec<f32>> {
     let n = h * w;
     let mut s = Vec::with_capacity(b * n);
     for at in (0..b).map(|i| i * c * n) {
-        // Coil-major, so each coil plane streams once.
+        // Coil-major in each piece, so a piece of every coil plane streams once.
         let mut mag = vec![0f32; n];
-        let mut v = vec![0f32; n];
-        for k in 0..c {
-            v.iter_mut()
-                .enumerate()
-                .for_each(|(p, v)| *v = mag_at(at + k * n + p));
-            coil_max(&mut mag, &v, k == 0);
-        }
+        try_for_chunks(&mut mag, threads, |start, piece| {
+            let mut v = vec![0f32; piece.len()];
+            for k in 0..c {
+                let o = at + k * n + start;
+                v.iter_mut()
+                    .enumerate()
+                    .for_each(|(p, v)| *v = mag_at(o + p));
+                coil_max(piece, &v, k == 0);
+            }
+            Ok(())
+        })?;
         threshold(&mut s, &mag, floor);
     }
-    s
+    Ok(s)
 }

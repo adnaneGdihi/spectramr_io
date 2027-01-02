@@ -108,7 +108,8 @@ def _host_values(key: str, v: Any, b: int) -> list[Any]:
                 f"batch[{key!r}] is a {v.device.type} tensor; reading it would wait for the "
                 "device. Pass meta=[{...}] with host values instead"
             )
-        v = v.reshape(-1).tolist()
+        # One value per item, or one row per item (``measurement_grid``).
+        v = (v if v.ndim > 1 and v.numel() != b else v.reshape(-1)).tolist()
     if isinstance(v, (str, int, float)) or v is None:
         v = [v] * b
     v = list(v)

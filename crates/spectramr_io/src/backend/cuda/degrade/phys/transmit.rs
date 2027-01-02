@@ -6,16 +6,13 @@ use super::maps::{affine, start};
 use super::regions::{Tables, Ws, unit_axes};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
 use crate::backend::cuda::runtime::rt::Arg;
-use crate::core::error::{Error, Result};
-use crate::core::meta::Meta;
+use crate::core::error::Result;
 use crate::degrade::Ctx;
-use crate::degrade::chemical::GAMMA_BAR;
 use crate::degrade::draws::Kind;
 use crate::degrade::grid::{field_axes, mm_axis};
 use crate::degrade::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::op_read::retired_repr;
-use crate::degrade::transmit::{B1Transmit, C_MM_PER_S, DielectricB1};
+use crate::degrade::transmit::{B1Transmit, DielectricB1, given_kappa};
 use crate::degrade::transmit_signal::Signal;
 
 /// `Signal::ratio`'s kernel arguments: mode, alpha, sin alpha, e1, norm.
@@ -44,7 +41,7 @@ fn signal_args(s: &Signal) -> [Arg; 5] {
 
 /// `calibrated_kappa` of `full` (`fp` planes) over the support of `x`, its signal ratio into
 /// `ws.field2` and `out = x ratio` (`transmit_signal.rs`).
-fn calibrate_apply(
+pub(in super::super) fn calibrate_apply(
     ph: &Ph,
     ws: &Ws,
     io: Io,
@@ -97,11 +94,43 @@ fn calibrate_apply(
     Ok(Outcome::Written)
 }
 
+/// `out = x ratio(kappa)` of the host's κ planes (one per batch, sample or coil), in `r`.
+pub(in super::super) fn given_apply(
+    ph: &Ph,
+    io: Io,
+    r: u64,
+    kappa: &[f32],
+    signal: &Signal,
+) -> Result<()> {
+    let [b, c, h, w] = ph.dev.shape;
+    let (n, hw) = (kappa.len(), h * w);
+    ph.dev.l.upload(r, kappa)?;
+    let [m0, m1, m2, m3, m4] = signal_args(signal);
+    let mut a = [
+        Arg::P(r),
+        u(1),
+        Arg::P(0),
+        Arg::P(0),
+        Arg::P(0),
+        u(n / hw),
+        Arg::L(hw as u64),
+        Arg::F(0.0),
+        Arg::F(0.0),
+        m0,
+        m1,
+        m2,
+        m3,
+        m4,
+        Arg::P(r),
+    ];
+    ph.run("ph_ratio", n, &mut a)?;
+    ph.mul(io, r, (b * c) / (n / hw), false)
+}
+
 pub(super) fn b1_transmit(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&B1Transmit::SPEC, opts, B1Transmit::read)?;
     let voxel = voxel_mm_or_none(ctx, "b1_transmit")?;
-    let signal = Signal::of(&o.sequence, o.fa_deg, o.tr_ms, o.t1_ms)?;
-    let peak = o.kappa_peak as f32;
+    let signal = o.signal()?;
     let map = lifted_map(ctx, "kappa_map", "b1_transmit")?;
     if ctx.theta <= 0.0 {
         return Ok(Outcome::Identity);
@@ -109,31 +138,9 @@ pub(super) fn b1_transmit(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
     let [b, c, h, w] = dev.shape;
     let theta = ctx.theta as f32;
     let (ph, ws) = start(dev, b * c)?;
-    if let Some(m) = map {
-        let k: Vec<f32> = m.iter().map(|&k| 1.0 + theta * (k - 1.0)).collect();
-        let r = ph.at(ws.field2);
-        dev.l.upload(r, &k)?;
-        let [m0, m1, m2, m3, m4] = signal_args(&signal);
-        let n = k.len();
-        let mut a = [
-            Arg::P(r),
-            u(1),
-            Arg::P(0),
-            Arg::P(0),
-            Arg::P(0),
-            u(n / (h * w)),
-            Arg::L((h * w) as u64),
-            Arg::F(theta),
-            Arg::F(0.0),
-            m0,
-            m1,
-            m2,
-            m3,
-            m4,
-            Arg::P(r),
-        ];
-        ph.run("ph_ratio", n, &mut a)?;
-        ph.mul(io, r, (b * c) / (n / (h * w)), false)?;
+    if let Some(mut k) = map {
+        given_kappa(&mut k, theta);
+        given_apply(&ph, io, ph.at(ws.field2), &k, &signal)?;
         return Ok(Outcome::Written);
     }
     let draw = ctx.draw("rand", Kind::Uniform, b, 16)?;
@@ -161,30 +168,19 @@ pub(super) fn b1_transmit(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
         Arg::P(pk),
     ];
     ph.run("ph_b1_shape", b * h * w, &mut a)?;
-    let hw = (h * w) as u64;
-    let mut a = [Arg::P(f), Arg::P(pk), u(b), Arg::L(hw), Arg::F(1e-12)];
-    ph.run("ph_div_peak", b * h * w, &mut a)?;
-    affine(&ph, f, b * h * w, 1.0, 1.0, peak)?;
+    ph.over_peak(b, h * w, (f, pk), 1e-12)?;
+    affine(&ph, f, b * h * w, 1.0, 1.0, o.kappa_peak as f32)?;
     calibrate_apply(&ph, &ws, io, f, b, theta, &signal)
 }
 
 pub(super) fn dielectric_b1(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&DielectricB1::SPEC, opts, DielectricB1::read)?;
     let [_, vy, vx] = voxel_mm(ctx, "dielectric_b1")?;
-    let signal = Signal::of(&o.sequence, o.fa_deg, o.tr_ms, o.t1_ms)?;
-    let (b0, eps) = (o.b0_T, o.eps_r);
-    if !(b0 > 0.0 && eps > 0.0) {
-        return Err(Error::Value(format!(
-            "b0_T and eps_r must be positive, got {}, {}",
-            retired_repr(&Meta::Float(b0)),
-            retired_repr(&Meta::Float(eps))
-        )));
-    }
+    let (signal, lambda) = o.checked()?;
     if ctx.theta <= 0.0 {
         return Ok(Outcome::Identity);
     }
     let [_, _, h, w] = dev.shape;
-    let lambda = (C_MM_PER_S / (GAMMA_BAR * b0 * eps.sqrt())) as f32;
     let (ph, ws) = start(dev, dev.shape[0])?;
     let mut t = Tables::new();
     let mut axes = mm_axis(h, vy);

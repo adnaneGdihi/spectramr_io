@@ -1,11 +1,12 @@
-//! Parallel-imaging axes on 2-D slices (`catalogue/recon_sense.py`, `SLICE_2D`): D64 `gfactor_noise`
-//! here, D65 `pi_residual_aliasing` in `sense_pi.rs`, both on [`Setup`], the options, maps and
-//! covariance of the owner's `sense_setup`.
+//! Parallel-imaging axes (`catalogue/recon_sense.py`): D64 `gfactor_noise` here, D65
+//! `pi_residual_aliasing` in `sense_pi.rs`, both on [`Setup`], the options, maps and covariance of
+//! the owner's `sense_setup` on the call's [`Grid`]: a slice, or a volume (`volume/contrast`),
+//! whose context is `[B, C, D H, W]`.
 //!
 //! D64 adds complex noise of std `f32(θ sigma_max) p99(|x|) g(r) sqrt(R / 2)` per real and
 //! imaginary part to every channel, `p99` the sample's `_signal_level` over its channels and `g`
-//! the SENSE g-factor ([`Sense::gfactor`]) of the `R = acceleration[0]` aliased rows. θ <= 0 returns
-//! `x` after `sigma_max` is checked. Maps are the `coil_maps` input `(1|B, C, [1,] H, W)` or, as the
+//! the SENSE g-factor ([`Sense::gfactor`]) of the `R = R_pe R_slice` aliased rows. θ <= 0 returns
+//! `x` after `sigma_max` is checked. Maps are the `coil_maps` input `(1|B, C, [D,] H, W)` or, as the
 //! owner, seeded smooth maps (draw `csm`, `per_sample_rand(B, C, 8)`); `coil_covariance` (real,
 //! `C x C`) is inverted once. Noise draws `re`, `im` are `per_sample_normal_pair`'s layout.
 //!
@@ -15,23 +16,26 @@
 //! against this float64 one, `condition(A_l) 1e-7` (see `native/tests/test_degrade_sense.py` for
 //! the measured bound). Peak memory: the maps and one `(H/R) W R` buffer per call.
 
+use std::borrow::Cow;
+
 use super::super::coils::alias::AliasPlan;
-use super::super::coils::maps_seeded::seeded_smooth_csm;
+use super::super::coils::maps_seeded::seeded_smooth_csm_3d;
 use super::super::coils::sense::Sense;
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::alloc;
 use super::super::kernels::linalg::C64;
-use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
-use super::draws::{Kind, Src, segments};
-use super::grid::field_axes;
+use super::super::kernels::math::elementwise::{
+    CHUNK, magnitude_threads, map_chunks, try_for_chunks,
+};
+use super::draws::{Kind, segments};
+use super::grid::field_axes_3d;
 use super::inputs::voxel_mm_or_none;
 use super::noise::{add_scaled, normal_pair, signal_levels};
-use super::op_read::retired_repr;
 use super::{Applied, C32, Ctx};
 
 mod checks;
-use checks::{acceleration, maps, psi_inverse};
+use checks::{acceleration, caipi, maps, psi_inverse};
 
 super::op::opts!(Complex GfactorNoise = "gfactor_noise" by gfactor_noise {
     acceleration: Option<Meta> = opt_raw(),
@@ -59,53 +63,66 @@ pub(super) fn csm_len(name: &str, coils: usize, (h, w): (usize, usize)) -> Resul
     }
 }
 
+/// The voxel grid of one call.
+#[derive(Clone, Copy)]
+pub(crate) struct Grid {
+    pub dims: [usize; 3],
+    pub voxel: Option<[f64; 3]>,
+    /// A 2-D slice has no slice or kz axis to accelerate.
+    pub slice: bool,
+}
+
+impl Grid {
+    /// The one-slice grid of a 2-D call, its `voxel_mm` input checked.
+    pub fn of_slice(ctx: &Ctx, name: &str) -> Result<Self> {
+        Ok(Self {
+            dims: [1, ctx.shape[2], ctx.shape[3]],
+            voxel: voxel_mm_or_none(ctx, name)?,
+            slice: true,
+        })
+    }
+}
+
 /// The owner's `sense_setup` for one call: validated acceleration, the maps (given or drawn) and
 /// `Psi^-1`.
-pub(crate) struct Setup<'a> {
+pub(crate) struct Setup {
     pub plan: AliasPlan,
     pub coils: usize,
     pub psi_inv: Option<Vec<f64>>,
     given: Option<(Vec<C64>, usize)>,
-    drawn: Option<Src<'a>>,
-    axes: (Vec<f32>, Vec<f32>),
+    /// The `csm` uniforms, `8 coils` a sample.
+    drawn: Vec<f32>,
+    axes: [Vec<f32>; 3],
 }
 
-impl<'a> Setup<'a> {
+impl Setup {
     /// `stride` and `offset` place the `csm` draw in each sample's uniform range; `pi` is the
     /// call's `(acceleration, caipi_shift)` as given.
     pub fn new(
-        ctx: &Ctx<'a>,
+        ctx: &Ctx,
         name: &str,
+        grid: &Grid,
         coils: usize,
         (stride, offset): (usize, usize),
         pi: (&Option<Meta>, &Option<Meta>),
     ) -> Result<Self> {
-        let [b, _, h, w] = ctx.shape;
+        let ([b, ..], [d, h, w]) = (ctx.shape, grid.dims);
         let (r_pe, r_sl) = acceleration(pi.0, name)?;
-        if r_sl != 1 {
+        if grid.slice && r_sl != 1 {
             return Err(Error::Value(format!(
                 "{name}: a 2-D slice has no slice/kz acceleration; got R_slice = {r_sl}"
             )));
         }
-        if coils < r_pe * r_sl {
+        if coils < r_pe.saturating_mul(r_sl) {
             return Err(Error::Value(format!(
                 "{name}: SENSE at R = {r_pe}x{r_sl} needs at least {} coils; got {coils}",
-                r_pe * r_sl
+                r_pe.saturating_mul(r_sl)
             )));
         }
-        match pi.1 {
-            None | Some(Meta::None | Meta::Bool(_)) => {}
-            Some(Meta::Int(v)) if *v >= 0 => {}
-            Some(o) => {
-                return Err(Error::Value(format!(
-                    "{name}: caipi_shift must be an integer >= 0; got {}",
-                    retired_repr(o)
-                )));
-            }
-        }
-        let per = csm_len(name, coils, (h, w))?;
+        let plan = AliasPlan::caipi([d, h], [r_sl, r_pe], caipi(pi.1, (r_pe, r_sl), name)?)?;
+        let per = csm_len(name, coils, (d * h, w))?;
         alloc::reserve(
-            alloc::elems(&[coils, h, w], name, "n_coils")?,
+            alloc::elems(&[coils, d, h, w], name, "n_coils")?,
             16,
             name,
             "n_coils",
@@ -116,25 +133,24 @@ impl<'a> Setup<'a> {
             name,
             "n_coils",
         )?;
-        let voxel = voxel_mm_or_none(ctx, name)?;
         let (given, drawn) = match ctx.inputs.get("coil_maps") {
-            Some(m) => (Some(maps(m, name, (b, coils, h, w))?), None),
-            None => (
-                None,
-                Some(ctx.draw_at("csm", Kind::Uniform, b, per, stride, offset)?),
-            ),
+            Some(m) => (Some(maps(m, name, (b, coils, grid.dims))?), Vec::new()),
+            None => {
+                let u = ctx.draw_at("csm", Kind::Uniform, b, per, stride, offset)?;
+                (None, u.all(b)?)
+            }
         };
         let psi_inv = match ctx.inputs.get("coil_covariance") {
             None => None,
             Some(a) => Some(psi_inverse(a.real()?, &a.shape, coils, name)?),
         };
         Ok(Self {
-            plan: AliasPlan::new(h, r_pe)?,
+            plan,
             coils,
             psi_inv,
             given,
             drawn,
-            axes: field_axes(h, w, voxel),
+            axes: field_axes_3d(grid.dims, grid.voxel).0,
         })
     }
 
@@ -144,13 +160,10 @@ impl<'a> Setup<'a> {
         self.given.as_ref().map(|(v, b)| (v.as_slice(), *b))
     }
 
-    /// The `csm` draw and the map coordinate axes, when the maps are seeded.
+    /// The `csm` uniforms and the map coordinate axes `[zs, ys, xs]` of seeded maps.
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
-    pub(crate) fn drawn(&self) -> Option<(&Src<'a>, &[f32], &[f32])> {
-        let (ys, xs) = (&self.axes.0, &self.axes.1);
-        self.drawn
-            .as_ref()
-            .map(|u| (u, ys.as_slice(), xs.as_slice()))
+    pub(crate) fn drawn(&self) -> (&[f32], &[Vec<f32>; 3]) {
+        (&self.drawn, &self.axes)
     }
 
     pub fn sense(&self, w: usize) -> Sense<'_> {
@@ -162,23 +175,23 @@ impl<'a> Setup<'a> {
         }
     }
 
-    /// Sample `s`'s maps `(C, H, W)`.
-    pub fn csm(&self, ctx: &Ctx, s: usize) -> Result<Vec<C64>> {
-        let [_, _, h, w] = ctx.shape;
+    /// Sample `s`'s maps `(C, [D,] H, W)`.
+    pub fn csm(&self, ctx: &Ctx, s: usize) -> Result<Cow<'_, [C64]>> {
         if let Some((v, batch)) = &self.given {
-            let len = self.coils * h * w;
+            let len = self.coils * ctx.shape[2] * ctx.shape[3];
             let at = (if *batch == 1 { 0 } else { s }) * len;
-            return Ok(v[at..at + len].to_vec());
+            return Ok(Cow::Borrowed(&v[at..at + len]));
         }
-        let u = self
-            .drawn
-            .as_ref()
-            .ok_or_else(|| Error::Value("no coil-map draw".into()))?;
-        let maps = seeded_smooth_csm(&u.sample(s)?, &self.axes.0, &self.axes.1, ctx.threads)?;
-        Ok(maps
-            .iter()
-            .map(|z| C64::new(f64::from(z.re), f64::from(z.im)))
-            .collect())
+        let u = &self.drawn[8 * self.coils * s..][..8 * self.coils];
+        let axes = self.axes.each_ref().map(Vec::as_slice);
+        let maps = seeded_smooth_csm_3d(u, axes, ctx.threads)?;
+        let mut wide = vec![C64::new(0.0, 0.0); maps.len()];
+        map_chunks(&maps, &mut wide, ctx.threads, |a, d| {
+            d.iter_mut()
+                .zip(a)
+                .for_each(|(d, z)| *d = C64::new(f64::from(z.re), f64::from(z.im)));
+        })?;
+        Ok(Cow::Owned(wide))
     }
 }
 
@@ -190,12 +203,12 @@ pub(crate) fn leave_draws(ctx: &Ctx, names: &[&str]) {
 }
 
 /// D64's checks, maps and covariance, and `f32(θ sigma_max)`; `None` when θ <= 0 returns `x`.
-pub(crate) fn gfactor_setup<'a>(
+pub(crate) fn gfactor_setup(
     o: &GfactorNoise,
-    ctx: &Ctx<'a>,
-) -> Result<Option<(Setup<'a>, f32)>> {
+    ctx: &Ctx,
+    grid: &Grid,
+) -> Result<Option<(Setup, f32)>> {
     const NAME: &str = "gfactor_noise";
-    voxel_mm_or_none(ctx, NAME)?;
     let sigma_max = o.sigma_max.0;
     if sigma_max < 0.0 {
         return Err(Error::Value(format!(
@@ -223,19 +236,33 @@ pub(crate) fn gfactor_setup<'a>(
     };
     let [_, _, h, w] = ctx.shape;
     let pi = (&o.acceleration, &o.caipi_shift);
-    let setup = Setup::new(ctx, NAME, coils, (csm_len(NAME, coils, (h, w))?, 0), pi)?;
+    let per = csm_len(NAME, coils, (h, w))?;
+    let setup = Setup::new(ctx, NAME, grid, coils, (per, 0), pi)?;
     Ok(Some((setup, (ctx.theta * sigma_max) as f32)))
 }
 
 fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let Some((setup, scale)) = gfactor_setup(o, ctx)? else {
-        return Ok(Applied::Identity);
-    };
+    let grid = Grid::of_slice(ctx, "gfactor_noise")?;
+    match gfactor_setup(o, ctx, &grid)? {
+        Some((setup, scale)) => add_gfactor_noise(&setup, scale, ctx, buf),
+        None => Ok(Applied::Identity),
+    }
+}
+
+/// D64 past its checks, in place.
+pub(super) fn add_gfactor_noise(
+    setup: &Setup,
+    scale: f32,
+    ctx: &Ctx,
+    buf: &mut [C32],
+) -> Result<Applied> {
     let [b, _, h, w] = ctx.shape;
     let (hw, n) = (h * w, ctx.per_sample());
     let sense = setup.sense(w);
-    let mut g = Vec::with_capacity(b * hw);
-    for s in 0..b {
+    // Maps given once for the batch have one g-map.
+    let solved = setup.given().map_or(b, |(_, batch)| batch);
+    let mut g = Vec::with_capacity(solved * hw);
+    for s in 0..solved {
         g.extend(sense.gfactor(&setup.csm(ctx, s)?, ctx.threads)?);
     }
     let mut mag = vec![0f32; buf.len()];
@@ -253,7 +280,7 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
         for (s, at, len) in segments(start, piece.len(), n) {
             let mut p = (start + at) % n % hw;
             for k in at..at + len {
-                let m = (sigma[s] * g[s * hw + p]) * root;
+                let m = (sigma[s] * g[(s % solved) * hw + p]) * root;
                 add_scaled(&mut piece[k], C32::new(r[k], i[k]), None, m);
                 p = if p + 1 == hw { 0 } else { p + 1 };
             }

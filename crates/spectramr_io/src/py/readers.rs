@@ -6,9 +6,10 @@ use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
 use super::core::jpeg_read::Jpeg;
-use super::core::npy::Npy;
+use super::core::npy::{Npy, NpyText};
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
+use super::core::reader::Reader;
 use super::read::{Record, read_new, read_out, record, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -76,7 +77,8 @@ fn hdf5_open_files() -> usize {
 }
 
 /// `(array, attrs)` of a `.npy`, or of array `key` of a `.npz` (its only array when `None`);
-/// native-endian, in the file's C or Fortran order. Object arrays and exotic dtypes raise.
+/// native-endian, in the file's C or Fortran order. Object arrays and exotic dtypes raise; text
+/// comes back as numpy's `<U` or `|S`.
 #[pyfunction]
 #[pyo3(signature = (path, key=None, selector=None))]
 fn read_npy<'py>(
@@ -85,7 +87,20 @@ fn read_npy<'py>(
     key: Option<&str>,
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Record<'py>> {
-    read_new::<Npy>(py, &path, &self::selector(selector, key))
+    let sel = self::selector(selector, key);
+    let src = py
+        .detach(|| NpyText::open(&path, &sel))
+        .map_err(|e| to_py(NpyText::FORMAT, e))?;
+    let text = src.text();
+    let (array, attrs) = record(py, src)?;
+    let Some((dtype, fortran)) = text else {
+        return Ok((array, attrs));
+    };
+    // The code units are the axis next in memory; the view makes it one element long.
+    let turned = |a: Bound<'py, PyAny>| if fortran { a.getattr("T") } else { Ok(a) };
+    let array = turned(array)?.call_method1("view", (dtype,))?;
+    let array = turned(array.get_item((py.Ellipsis(), 0))?)?;
+    Ok((array, attrs))
 }
 
 /// [`read_npy`] straight into `out` (exact shape and dtype, the file's memory order).

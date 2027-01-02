@@ -8,14 +8,14 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
-use super::super::draws::Kind;
+use super::super::draws::{Kind, Src};
 use super::super::flow::{discs, positive};
 use super::super::{C32, Ctx};
 use super::plan::{InflowPlan, Vessels, VolPlan};
 use super::{Vol, VolRun};
 
 pub(super) const NAME: &str = "inflow_enhancement";
-const N_DRAWS: usize = 11;
+pub(super) const N_DRAWS: usize = 11;
 pub(super) const MAX_CM_S: f64 = 50.0;
 const MM_PER_MS_PER_CM_S: f64 = 0.01;
 
@@ -36,19 +36,19 @@ fn gain_at(depth_mm: f64, v_cm_s: f64, tr_ms: f64, t1_ms: f64, fa_deg: f64) -> f
 }
 
 /// The `vessel_map` input, clamped, with its broadcast strides into the `[B, C, D, H, W]` input.
-fn vessel_map(ctx: &Ctx, full: [usize; 5]) -> Result<Option<Vessels>> {
+fn vessel_map(name: &str, ctx: &Ctx, full: [usize; 5]) -> Result<Option<Vessels>> {
     let Some(m) = ctx.inputs.get("vessel_map") else {
         return Ok(None);
     };
     if m.shape.len() != 5 {
         return Err(Error::Value(format!(
-            "{NAME}: vessel_map must be a tensor of rank 5 like the input; got rank {}",
+            "{name}: vessel_map must be a tensor of rank 5 like the input; got rank {}",
             m.shape.len()
         )));
     }
     if m.shape.iter().zip(full).any(|(s, f)| *s != f && *s != 1) {
         return Err(Error::Value(format!(
-            "{NAME}: vessel_map of shape {:?} does not broadcast to the input {full:?}",
+            "{name}: vessel_map of shape {:?} does not broadcast to the input {full:?}",
             m.shape
         )));
     }
@@ -65,9 +65,22 @@ fn vessel_map(ctx: &Ctx, full: [usize; 5]) -> Result<Option<Vessels>> {
     Ok(Some(Vessels::Map { values, strides }))
 }
 
+/// The `vessel_map` input, else the seeded discs of the samples' eleven uniforms `u`.
+pub(super) fn vessels(name: &str, v: &Vol, u: &Src) -> Result<Vessels> {
+    let [b, _, _, h, w] = v.shape;
+    if let Some(m) = vessel_map(name, v.ctx, v.shape)? {
+        return Ok(m);
+    }
+    let mut all = Vec::with_capacity(b * h * w);
+    for bi in 0..b {
+        all.extend(discs(&u.sample(bi)?, h, w));
+    }
+    Ok(Vessels::Discs(all))
+}
+
 impl VolRun for InflowEnhancement {
     fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
-        let [b, _, d, h, w] = v.shape;
+        let [b, _, d, _, _] = v.shape;
         let (tr, t1, fa) = (
             positive(NAME, "tr_ms", &self.tr_ms)?,
             positive(NAME, "t1_ms", &self.t1_ms)?,
@@ -82,16 +95,7 @@ impl VolRun for InflowEnhancement {
             return Ok(None);
         }
         let u = v.ctx.draw("rand", Kind::Uniform, b, N_DRAWS)?;
-        let vessels = match vessel_map(v.ctx, v.shape)? {
-            Some(m) => m,
-            None => {
-                let mut all = Vec::with_capacity(b * h * w);
-                for bi in 0..b {
-                    all.extend(discs(&u.sample(bi)?, h, w));
-                }
-                Vessels::Discs(all)
-            }
-        };
+        let vessels = vessels(NAME, v, &u)?;
         let pitch = v.geom.voxel_mm.map_or(1.0, |m| m[0]);
         let gain = (0..d)
             .map(|k| {

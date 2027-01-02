@@ -28,7 +28,7 @@ use super::super::core::meta::Meta;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::super::kernels::math::pow_int;
 use super::draws::Kind;
-use super::grid::{field_axes, mm_axis, unit_axis};
+use super::grid::{field_axes_3d, mm_axis};
 use super::inputs::voxel_mm_or_none;
 use super::op_read::retired_repr;
 use super::poses::{Poses, Render};
@@ -45,7 +45,7 @@ super::op::opts!(Complex GradientScalingDrift = "gradient_scaling_drift" by grad
 });
 
 /// `(a, b, c)` of `z^a y^b x^c`, `2 <= a + b + c <= 3`, in `itertools.product` order.
-fn exponents() -> Vec<[u8; 3]> {
+pub(crate) fn exponents() -> Vec<[u8; 3]> {
     let mut e = Vec::with_capacity(16);
     for a in 0..4u8 {
         for b in 0..4u8 {
@@ -59,18 +59,51 @@ fn exponents() -> Vec<[u8; 3]> {
     e
 }
 
-/// D69 past its checks (`None` at θ <= 0): the `y`, `x` axes, the px factors `(fy, fx)`, `-ε`
-/// and the 48 coefficients `f32(randn) f32(7e-5 256)` per sample, axis-major.
+/// D69 past its checks: the `(z, y, x)` axes, the voxels per unit of each, `-ε` and the 48
+/// coefficients `f32(randn) f32(7e-5 256)` per sample, axis-major.
 pub(crate) struct ResidualSetup {
-    pub ys: Vec<f32>,
-    pub xs: Vec<f32>,
-    pub fy: f32,
-    pub fx: f32,
+    pub axes: [Vec<f32>; 3],
+    pub px: [f32; 3],
     pub neg: f32,
     pub cs: Vec<f32>,
 }
 
+impl ResidualSetup {
+    /// Sample `s`'s coefficients.
+    pub(crate) fn sample(&self, s: usize) -> &[f32] {
+        &self.cs[s * 48..][..48]
+    }
+
+    /// The displacement `(dz, dy, dx)` in voxels at the normalised `(z, y, x)`, the monomials
+    /// `terms` summed in order under `cs`.
+    pub(crate) fn at(&self, cs: &[f32], terms: &[[u8; 3]], r: [f32; 3]) -> [f32; 3] {
+        let p = r.map(|v| std::array::from_fn::<f32, 4, _>(|e| pow_int(v, e)));
+        let mut d = [0f32; 3];
+        for (k, &[a, b, c]) in terms.iter().enumerate() {
+            let m = p[0][usize::from(a)] * p[1][usize::from(b)] * p[2][usize::from(c)];
+            for (axis, d) in d.iter_mut().enumerate() {
+                *d += cs[axis * terms.len() + k] * m;
+            }
+        }
+        std::array::from_fn(|a| self.neg * (d[a] * self.px[a]))
+    }
+}
+
+/// [`residual_plan`] of a slice call.
 pub(crate) fn residual_setup(o: &GradwarpResidual, ctx: &Ctx) -> Result<Option<ResidualSetup>> {
+    let [_, _, h, w] = ctx.shape;
+    residual_plan(o, ctx, [1, h, w], || {
+        voxel_mm_or_none(ctx, "gradwarp_residual")
+    })
+}
+
+/// The checks, axes and draws on a `(D, H, W)` grid of the voxel size `voxel` (`None` at θ <= 0).
+pub(crate) fn residual_plan(
+    o: &GradwarpResidual,
+    ctx: &Ctx,
+    n: [usize; 3],
+    voxel: impl FnOnce() -> Result<Option<[f64; 3]>>,
+) -> Result<Option<ResidualSetup>> {
     let eps_max = o.eps_max.0;
     if eps_max < 0.0 {
         return Err(Error::Value(format!(
@@ -78,35 +111,22 @@ pub(crate) fn residual_setup(o: &GradwarpResidual, ctx: &Ctx) -> Result<Option<R
             o.eps_max.1
         )));
     }
-    let voxel = voxel_mm_or_none(ctx, "gradwarp_residual")?;
+    let voxel = voxel()?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
-    let [b, _, h, w] = ctx.shape;
+    let b = ctx.shape[0];
     let t = exponents().len();
     let r = ctx.draw("randn", Kind::Normal, b, 3 * t)?;
-    let ((ys, xs), (fy, fx)) = match voxel {
-        None => (
-            (unit_axis(h), unit_axis(w)),
-            (h as f64 / 2.0, w as f64 / 2.0),
-        ),
-        Some(v) => {
-            let half = ((h / 2) as f64 * v[1]).max((w / 2) as f64 * v[2]);
-            let half = if half == 0.0 { 1.0 } else { half };
-            (field_axes(h, w, voxel), (half / v[1], half / v[2]))
-        }
-    };
+    let (axes, px) = field_axes_3d(n, voxel);
     let (scale, neg) = ((7e-5 * 256.0) as f32, -(ctx.theta * eps_max) as f32);
     let mut cs = Vec::with_capacity(b * 3 * t);
     for s in 0..b {
         cs.extend(r.sample(s)?.iter().map(|&v| v * scale));
     }
-    let (fy, fx) = (fy as f32, fx as f32);
     Ok(Some(ResidualSetup {
-        ys,
-        xs,
-        fy,
-        fx,
+        axes,
+        px: px.map(|v| v as f32),
         neg,
         cs,
     }))
@@ -118,15 +138,7 @@ fn gradwarp_residual(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
-    let Some(ResidualSetup {
-        ys,
-        xs,
-        fy,
-        fx,
-        neg,
-        cs: all,
-    }) = residual_setup(o, ctx)?
-    else {
+    let Some(p) = residual_setup(o, ctx)? else {
         out.copy_from_slice(x);
         return Ok(Applied::Done);
     };
@@ -134,17 +146,10 @@ fn gradwarp_residual(
     let terms = exponents();
     let n = c * h * w;
     for (s, (src, dst)) in x.chunks_exact(n).zip(out.chunks_exact_mut(n)).enumerate() {
-        let t = terms.len();
-        let cs = &all[s * 3 * t..][..3 * t];
+        let cs = p.sample(s);
         let g = slab_grid(h, w, |i| {
-            let (yv, xv) = (ys[i / w], xs[i % w]);
-            let (mut dy, mut dx) = (0f32, 0f32);
-            for (k, &[a, e_y, e_x]) in terms.iter().enumerate() {
-                let m = pow_int(0.0, a.into()) * pow_int(yv, e_y.into()) * pow_int(xv, e_x.into());
-                dy += cs[t + k] * m;
-                dx += cs[2 * t + k] * m;
-            }
-            (neg * (dy * fy), neg * (dx * fx))
+            let [_, dy, dx] = p.at(cs, &terms, [0.0, p.axes[1][i / w], p.axes[2][i % w]]);
+            (dy, dx)
         });
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
     }
@@ -160,7 +165,8 @@ pub(crate) struct DriftSetup {
     pub cx: Vec<f32>,
 }
 
-pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
+/// The owner's checks of D42's options; the number of states (one without a drifting part).
+pub(crate) fn drift_checks(o: &GradientScalingDrift) -> Result<usize> {
     let (max, f) = (o.max_scale.0, o.static_fraction.0);
     let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
@@ -171,25 +177,37 @@ pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<
             o.max_scale.1, o.static_fraction.1
         )));
     }
+    Ok(match states {
+        Ok(n) if f < 1.0 => n as usize,
+        _ => 1,
+    })
+}
+
+/// `|ε|` of state `p` of `n`: `θ max_scale (f + (1 - f) τ)`.
+pub(crate) fn drift_state(o: &GradientScalingDrift, theta: f64, (p, n): (usize, usize)) -> f32 {
+    let (max, f) = (o.max_scale.0, o.static_fraction.0);
+    let tau = if n > 1 {
+        p as f64 / (n - 1) as f64
+    } else {
+        0.0
+    };
+    (theta * max * (f + (1.0 - f) * tau)) as f32
+}
+
+pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
+    let n = drift_checks(o)?;
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 3)?;
-    let n = if f >= 1.0 {
-        1
-    } else {
-        states.unwrap_or(1) as u64
-    };
-    if n > h as u64 {
+    if n > h {
         return Err(Error::Value(format!(
             "n_shots must be in [1, {h}], got {n}"
         )));
     }
-    let lines: Vec<usize> = (0..h as u64)
-        .map(|ky| (ky * n / h as u64) as usize)
-        .collect();
+    let lines: Vec<usize> = (0..h).map(|ky| ky * n / h).collect();
     let signs: Vec<[f32; 2]> = (0..b)
         .map(|s| {
             let us = u.sample(s)?;
@@ -199,12 +217,7 @@ pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<
         .collect::<Result<_>>()?;
     let eps = (0..n)
         .map(|p| {
-            let tau = if n > 1 {
-                p as f64 / (n - 1) as f64
-            } else {
-                0.0
-            };
-            let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
+            let e = drift_state(o, ctx.theta, (p, n));
             signs.iter().map(|g| [e * g[0], e * g[1]]).collect()
         })
         .collect();

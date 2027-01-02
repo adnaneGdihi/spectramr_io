@@ -30,18 +30,15 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::super::core::scoped_par::{threads_for, try_for_each_run};
 use super::super::kernels::alloc;
 use super::super::kernels::math::axis::linspace_f32;
-use super::super::kernels::nufft::{adjoint_into, forward_into, image_to_grid, interp_at};
 use super::draws::{Kind, Src};
 use super::inputs::InputShapes;
+use super::offres_blur::Blur;
 use super::offres_inputs::{counts, readout, unit_map};
-use super::offres_setup::{build_on, setup};
 use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx};
-use std::sync::Arc;
 
 const MAX_CYCLES: f64 = 2.0;
 const DEFAULT_T_RO_MS: f64 = 5.0;
@@ -172,18 +169,19 @@ pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
         .collect()
 }
 
-/// The off-resonance pattern: the caller's unit map `(B, fields, H, W)`, or the seeded draw.
+/// The unit-peak field planes.
 enum Field<'a> {
     Map(Vec<f32>),
     Seeded(Src<'a>),
 }
 
 pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let n = counts(o, ctx.shape, &InputShapes::from(ctx.inputs))?;
     let read = readout(o, &n, ctx.inputs)?;
-    let field = match unit_map(ctx.shape, n.fields, ctx.inputs)? {
-        Some(v) => Field::Map(v),
+    let (fields, hw) = (n.fields, h * w);
+    let field = match unit_map(b, fields * hw, ctx.inputs)? {
+        Some(map) => Field::Map(map),
         None => {
             let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
             // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
@@ -194,116 +192,18 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
     if ctx.theta == 0.0 {
         return Ok(Applied::Identity);
     }
-    // One row of readout positions per spoke; a given trajectory is one row.
-    let (sps, spokes) = (n.table, n.samples / n.table);
-    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
-    reserve_trajectory(sps, spokes)?;
-    let held = match &read.traj {
-        None => setup(h, w, sps, n.spokes, ctx.threads)?,
-        Some(traj) => Arc::new(build_on(h, w, traj, n.spokes, ctx.threads)?),
+    let blur = Blur::new(o.max_cycles, ctx.theta, n, read)?;
+    let unit = |f: usize| match &field {
+        Field::Map(m) => Ok(m[f * hw..][..hw].to_vec()),
+        Field::Seeded(u) => smooth_field(&u.sample(f)?, 1.5, h, w, ctx.threads),
     };
-    let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
-    let (t_ro, fields) = (read.t_ro, n.fields);
-    let (tau, by_seg) = segment_weights(&read.times, l);
-    let idx: Vec<Vec<u32>> = by_seg
-        .iter()
-        .map(|seg| {
-            (0..spokes)
-                .flat_map(|s| seg.iter().map(move |&(p, _)| (s * sps + p) as u32))
-                .collect()
-        })
+    // A per-coil map gives each coil its own field; otherwise the sample's coils share one.
+    let coils = buf.len() / (b * fields * hw);
+    let groups = buf
+        .chunks_exact_mut(coils * hw)
+        .map(|g| g.chunks_exact_mut(hw).collect())
         .collect();
-    let (m, hw, t) = (plan.samples(), h * w, ctx.threads);
-    let zero = C32::new(0.0, 0.0);
-    let scale = (2.0 * std::f64::consts::PI * (cycles / t_ro)) as f32;
-    let kmax = idx.iter().map(Vec::len).max().unwrap_or(0);
-    // A per-coil map gives each coil its own phase table; otherwise the coils share one.
-    let cpf = c / fields;
-    // Coils split evenly over the threads, each in serial order; spare threads go to the NUFFTs.
-    let runs = cpf.div_ceil(cpf.div_ceil(t).max(1)).max(1);
-    let inner = t / runs;
-    let live: Vec<_> = by_seg
-        .iter()
-        .zip(&idx)
-        .zip(&tau)
-        .filter(|((_, ix), _)| !ix.is_empty())
-        .collect();
-    let mut phase = vec![zero; live.len() * hw];
-    let tp = threads_for(size_of_val(phase.as_slice()), t);
-    for f in 0..b * fields {
-        let omega: Vec<f32> = match &field {
-            Field::Map(v) => v[f * hw..][..hw].iter().map(|&v| scale * v).collect(),
-            Field::Seeded(u) => smooth_field(&u.sample(f)?, 1.5, h, w, t)?
-                .into_iter()
-                .map(|v| scale * v)
-                .collect(),
-        };
-        try_for_each_run(&mut phase, hw, tp, |first, run| -> Result<()> {
-            for (rows, &(_, &tl)) in run.chunks_exact_mut(hw).zip(&live[first..]) {
-                for (d, &om) in rows.iter_mut().zip(&omega) {
-                    let (sn, cs) = (om * tl).sin_cos();
-                    *d = C32::new(cs, -sn);
-                }
-            }
-            Ok(())
-        })?;
-        let coils = &mut buf[f * cpf * hw..][..cpf * hw];
-        try_for_each_run(coils, hw, runs, |_, run| -> Result<()> {
-            let mut grid = vec![zero; plan.geo.grid_len()];
-            let (mut tmp, mut rec) = (vec![zero; hw], vec![zero; hw]);
-            let (mut acc, mut y0) = (vec![zero; m], vec![zero; m]);
-            let mut kbin = vec![zero; kmax];
-            // Spare threads take whole segments (one grid each); the sums stay in segment order.
-            let mut bins: Vec<Vec<C32>> = if inner > 1 {
-                live.iter()
-                    .map(|((_, ix), _)| vec![zero; ix.len()])
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            for x in run.chunks_exact_mut(hw) {
-                acc.fill(zero);
-                if inner > 1 {
-                    let xs: &[C32] = x;
-                    try_for_each_run(&mut bins, 1, inner, |first, outs| -> Result<()> {
-                        let (mut g, mut tp) = (vec![zero; plan.geo.grid_len()], vec![zero; hw]);
-                        for (i, out) in (first..).zip(outs.iter_mut()) {
-                            let ph = &phase[i * hw..][..hw];
-                            for ((d, &v), &p) in tp.iter_mut().zip(xs).zip(ph) {
-                                *d = v * p;
-                            }
-                            image_to_grid(plan, &tp, &mut g, 1)?;
-                            interp_at(plan, &g, live[i].0.1, out, 1)?;
-                        }
-                        Ok(())
-                    })?;
-                }
-                for (i, (&((seg, ix), _), ph)) in
-                    live.iter().zip(phase.chunks_exact(hw)).enumerate()
-                {
-                    let out: &[C32] = if inner > 1 {
-                        &bins[i]
-                    } else {
-                        for ((d, &v), &p) in tmp.iter_mut().zip(x.iter()).zip(ph) {
-                            *d = v * p;
-                        }
-                        image_to_grid(plan, &tmp, &mut grid, 1)?;
-                        let out = &mut kbin[..ix.len()];
-                        interp_at(plan, &grid, ix, out, 1)?;
-                        out
-                    };
-                    for ((&j, k), q) in ix.iter().zip(out.iter()).zip(0..) {
-                        acc[j as usize] += *k * seg[q % seg.len()].1;
-                    }
-                }
-                forward_into(plan, x, &mut y0, inner)?;
-                acc.iter_mut().zip(&y0).for_each(|(a, z)| *a -= *z);
-                adjoint_into(plan, &acc, Some(dcf.as_slice()), &mut rec, inner)?;
-                x.iter_mut().zip(&rec).for_each(|(v, r)| *v += *r / gain);
-            }
-            Ok(())
-        })?;
-    }
+    blur.run([h, w], groups, unit, ctx.threads)?;
     Ok(Applied::Computed)
 }
 

@@ -32,24 +32,20 @@ fn source(call: &Call) -> Result<Source> {
     host_source(|k| has(call, k))
 }
 
-/// The shared stage of a call.
-pub(crate) fn stage(call: &Call) -> Result<DigitalTwin> {
-    let mut all = call.items.iter().map(|o| build::<DigitalTwin>(o.clone()));
-    let f = all
-        .next()
-        .ok_or_else(|| Error::Value(format!("{}: no items", call.name)))??;
-    for g in all {
-        let g = g?;
-        let same = (g.pe_w, &g.plan.stages, &g.plan.levels, g.run_seed)
-            == (f.pe_w, &f.plan.stages, &f.plan.levels, f.run_seed);
-        if !same {
-            return Err(Error::Unsupported(format!(
-                "{}: the items of one device call must share the stage's options",
-                call.name
-            )));
-        }
+/// Each item's twin. Items may differ in all but the phase-encode axis, the layout of the one FFT.
+pub(crate) fn twins(call: &Call) -> Result<Vec<DigitalTwin>> {
+    let built = call.items.iter().map(|o| build::<DigitalTwin>(o.clone()));
+    let all: Vec<DigitalTwin> = built.collect::<Result<_>>()?;
+    let Some(first) = all.first() else {
+        return Err(Error::Value(format!("{}: no items", call.name)));
+    };
+    if all.iter().any(|t| t.pe_w != first.pe_w) {
+        return Err(Error::Unsupported(format!(
+            "{}: the items of one device call must share the pe_axis",
+            call.name
+        )));
     }
-    Ok(f)
+    Ok(all)
 }
 
 /// Item `k`'s stamped extent from `meta`, `None` when not stamped.
@@ -94,13 +90,14 @@ pub(crate) fn dims(call: &Call, pe_w: bool) -> Result<([usize; 4], [usize; 2])> 
 }
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    let st = stage(call)?;
+    let twins = twins(call)?;
+    let pe_w = twins[0].pe_w;
     let source = source(call)?;
     let (key, makes_target) = (source.key, source.makes_target(TAG)?);
-    let (_, grid) = dims(call, st.pe_w)?;
+    let (_, grid) = dims(call, pe_w)?;
     let x = input(call, key)?;
-    let mut params = vec![f64::from(u8::from(st.pe_w))];
-    for k in 0..call.items.len() {
+    let mut params = vec![f64::from(u8::from(pe_w))];
+    for (k, st) in twins.iter().enumerate() {
         let stream = StageCtx::per_sample_stream_of(
             meta(call, k, "file_id"),
             meta(call, k, "slice_index"),
@@ -110,7 +107,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         )?;
         let master = master_of(&stream)?;
         let r = extent(call, k)?
-            .map(|v| extent_region(&v, st.pe_w))
+            .map(|v| extent_region(&v, pe_w))
             .transpose()?;
         let (o, n) = st.window(r, grid)?.unwrap_or(([0, 0], grid));
         params.extend([

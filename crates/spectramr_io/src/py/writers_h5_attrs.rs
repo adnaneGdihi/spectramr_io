@@ -1,10 +1,10 @@
 //! `write_h5`'s attribute and string-dataset values, owned for the write: h5py's `attrs[k] = v`
 //! conversions and refusals, and `strings={name: str | bytes}`.
 
+use super::borrowed::borrow;
 use super::core::dtype::DType;
 use super::core::hdf5_ty::Ty;
 use super::core::hdf5_writer::Attr;
-use super::writers_files::borrow;
 use super::writers_h5_payload::bytes_of;
 use super::writers_h5_types::{is_typed, layout};
 use pyo3::exceptions::{PyTypeError, PyValueError};

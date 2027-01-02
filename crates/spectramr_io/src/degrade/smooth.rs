@@ -13,6 +13,15 @@ use super::super::kernels::math::sincos::sincos_f64;
 use super::super::kernels::select::peak_abs;
 use super::grid::unit_axis;
 
+/// The unit-peak fields of up to 1.5 cycles of every 16 uniforms of `u`, one after another.
+pub(super) fn smooth_fields(u: &[f32], h: usize, w: usize, threads: usize) -> Result<Vec<f32>> {
+    let mut f = Vec::with_capacity(u.len() / 16 * h * w);
+    for r in u.chunks(16) {
+        f.extend(smooth_field(r, 1.5, h, w, threads)?);
+    }
+    Ok(f)
+}
+
 /// One sample's field, `H W`, from its `4 n_modes` draws `r` (mode-major, as `per_sample_rand(B,
 /// n_modes, 4)`); chunk-parallel over pixels, each summing its modes in mode order.
 pub(super) fn smooth_field(

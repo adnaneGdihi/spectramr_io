@@ -40,10 +40,20 @@ GM_FLIP(gm_flip_b16, double2)
 // Frame gathers (transforms/cuda/temporal.rs): channel ch of item b takes channel src[b*c+ch],
 // or zeros when it is negative (project/temporal.rs frames).
 // grid (voxel blocks, items * c).
-extern "C" __global__ void gm_frames(const float* x, float* out, const int* src, u32 c, u32 vox) {
+template <class T>
+__device__ __forceinline__ void move_frames(const T* x, T* out, const int* src, u32 c, u32 vox) {
     u32 v = blockIdx.x * blockDim.x + threadIdx.x;
     if (v >= vox) return;
     u64 row = blockIdx.y, item = row / c;
     int f = src[row];
-    out[row * vox + v] = f < 0 ? 0.0f : x[(item * c + (u64)f) * vox + v];
+    out[row * vox + v] = f < 0 ? T() : x[(item * c + (u64)f) * vox + v];
 }
+#define GM_FRAMES(NAME, T)                                                                    \
+    extern "C" __global__ void NAME(const T* x, T* out, const int* src, u32 c, u32 vox) {     \
+        move_frames(x, out, src, c, vox);                                                     \
+    }
+GM_FRAMES(gm_frames, float)
+GM_FRAMES(gm_frames_b1, unsigned char)
+GM_FRAMES(gm_frames_b2, unsigned short)
+GM_FRAMES(gm_frames_b8, u64)
+GM_FRAMES(gm_frames_b16, double2)

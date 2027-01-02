@@ -1,23 +1,27 @@
 use super::*;
+use crate::core::dtype::DType;
 use std::io::Cursor;
+
+fn elem(d: DType) -> Elem {
+    Elem::numeric(d, false).unwrap()
+}
 
 fn archive(deflate: bool) -> Vec<u8> {
     let a: Vec<u8> = (0..24u8).collect();
     let b = [7u8; 3];
     let va = View::contiguous(&a, vec![2, 3], 4).unwrap();
     let vb = View::contiguous(&b, vec![3], 1).unwrap();
+    let (f32s, u8s) = (elem(DType::F32), elem(DType::U8));
     let members = [
         Member {
             key: "x",
             view: &va,
-            dtype: DType::F32,
-            big: false,
+            elem: &f32s,
         },
         Member {
             key: "y",
             view: &vb,
-            dtype: DType::U8,
-            big: false,
+            elem: &u8s,
         },
     ];
     let mut out = Cursor::new(Vec::new());
@@ -52,11 +56,11 @@ fn the_archive_is_deterministic_and_ends_in_an_end_record() {
 fn a_repeated_key_is_refused() {
     let b = [1u8];
     let v = View::contiguous(&b, vec![1], 1).unwrap();
+    let u8s = elem(DType::U8);
     let m = |k| Member {
         key: k,
         view: &v,
-        dtype: DType::U8,
-        big: false,
+        elem: &u8s,
     };
     let e = write(&mut Cursor::new(Vec::new()), &[m("k"), m("k")], false);
     assert!(e.is_err());

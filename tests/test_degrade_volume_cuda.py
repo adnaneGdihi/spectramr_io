@@ -114,6 +114,31 @@ CASES += [
     for axis in axes
     for geom in geoms
 ]
+# The motion axes: every line order (an interleaved stack folds the three schedules).
+MOTION = [
+    "gradient_scaling_drift",
+    "local_intermittent_motion",
+    "mechanical_vibration",
+    "pulsatile_motion",
+    "random_motion",
+    "respiratory_motion",
+    "rigid_motion",
+    "sudden_motion",
+    "translation_drift",
+]
+CASES += [(axis, geom, 5e-6) for axis in MOTION for geom in (MS, MS_SEQ, VOL, VOL_KZ)]
+# The field and geometry axes: bitwise given the plan, but for the susceptibility FFT.
+FIELD_MAPS = (
+    "b0",
+    "b0_geometric_distortion",
+    "bias",
+    "coil_miscal",
+    "concomitant_phase",
+    "geometric_warp",
+    "gradient_nonlinearity",
+    "magic_angle",
+)
+VOL_PE = {"mode": "volume_3d", "b0_axis": "pe"}
 SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
 
 
@@ -160,7 +185,57 @@ def test_device_matches_the_host(axis, geom, tol, shape, dtype):
 
 
 @GPU
-@pytest.mark.parametrize("axis", ["through_plane_pve", "spin_history", "inflow_enhancement"])
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("shape", [*SHAPES, (2, 1, 1, 9, 33), (1, 2, 40, 36, 18)], ids=str)
+@pytest.mark.parametrize("axis", FIELD_MAPS)
+def test_a_field_axis_is_the_hosts_bitwise(axis, shape, dtype):
+    x = _x(shape, dtype)
+    for geom in (MS, VOL) if axis == "concomitant_phase" else (MS, MS_SEQ, VOL, VOL_PE):
+        for theta in (1.0, 0.35):
+            got = _dev(axis, x, theta, geom)
+            np.testing.assert_array_equal(got, _host(axis, x, theta, geom))
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("shape", [*SHAPES, (2, 1, 1, 9, 33), (1, 2, 40, 36, 18)], ids=str)
+@pytest.mark.parametrize("geom", [MS, MS_SEQ, VOL, VOL_PE], ids=["ms", "seq", "vol", "pe"])
+def test_susceptibility_matches_the_host(geom, shape, dtype):
+    x = _x(shape, dtype)
+    for theta in (1.0, 0.35):
+        want = _host("susceptibility", x, theta, geom)
+        assert _relmax(_dev("susceptibility", x, theta, geom), want) <= 1e-5
+
+
+@GPU
+def test_field_options_and_the_foreground_mask_reach_the_device():
+    x = _x(SHAPES[0], "complex64")
+    b, _, d, h, w = SHAPES[0]
+    for axis, opts in [
+        ("b0", {"strength": 0.3}),
+        ("b0_geometric_distortion", {"b0_strength": 0.5, "dwell_time": 2e-5}),
+        ("bias", {"max_log_b": 1.2}),
+        ("coil_miscal", {"max_relative_error": 0.4}),
+        ("concomitant_phase", {"b0_T": 0.1, "duration_ms": 9.0}),
+        ("geometric_warp", {"n_modes": 7, "max_amplitude_px": 3.0}),
+        ("gradient_nonlinearity", {"max_severity": 3e-4}),
+        ("magic_angle", {"collagen_fraction": 1.0, "te": 35.0}),
+    ]:
+        got = _dev(axis, x, 0.9, MS, options=opts)
+        np.testing.assert_array_equal(got, _host(axis, x, 0.9, MS, options=opts), err_msg=axis)
+    for shape in ((b, 1, d, h, w), (1, d, h, w)):
+        mask = (np.random.default_rng(4).uniform(size=shape) > 0.4).astype(np.float32)
+        inp = {"foreground_mask": mask}
+        got = _dev("magic_angle", x, 1.0, VOL, inputs=inp)
+        np.testing.assert_array_equal(got, _host("magic_angle", x, 1.0, VOL, inputs=inp))
+    zero = np.zeros_like(x)
+    np.testing.assert_array_equal(_dev("magic_angle", zero, 1.0, VOL), zero)
+
+
+@GPU
+@pytest.mark.parametrize(
+    "axis", ["through_plane_pve", "spin_history", "inflow_enhancement", *MOTION]
+)
 def test_theta_zero_is_the_identity(axis):
     x = _x(SHAPES[0], "complex64")
     np.testing.assert_array_equal(_dev(axis, x, 0.0, MS), x)
@@ -256,13 +331,45 @@ def test_options_reach_the_device():
 
 
 @GPU
+@pytest.mark.parametrize("geom", [MS, MS_SEQ, VOL], ids=["ms", "seq", "vol"])
+@pytest.mark.parametrize(
+    ("axis", "options"),
+    [
+        ("rigid_motion", {"max_rotation": 0.0, "max_translation": 2.5}),
+        ("respiratory_motion", {"si_axis": "pe", "ap_axis": "slice"}),
+        ("respiratory_motion", {"si_axis": "ro", "ap_axis": "pe", "peak_ap_scale": 0.0}),
+        ("respiratory_motion", {"trace": "constant"}),
+        ("gradient_scaling_drift", {"static_fraction": 1.0}),
+        ("mechanical_vibration", {"axis": "pe"}),
+    ],
+)
+def test_motion_options_reach_the_device(axis, options, geom):
+    # A one-slice stack has no extent along D: every displacement there is dropped.
+    for shape in (SHAPES[0], (2, 1, 1, 16, 11)):
+        x = _x(shape, "complex64")
+        want = _host(axis, x, 1.0, geom, options)
+        assert _relmax(_dev(axis, x, 1.0, geom, options), want) <= 2e-5
+
+
+@GPU
+def test_a_non_finite_voxel_spreads_over_a_pose_as_on_the_host():
+    x = _x(SHAPES[0], "complex64")
+    x[0, 0, 2, 5, 5] = np.nan
+    for axis in MOTION:
+        for geom in (MS_SEQ, VOL):
+            got, want = _dev(axis, x, 0.8, geom), _host(axis, x, 0.8, geom)
+            np.testing.assert_array_equal(np.isnan(got), np.isnan(want), err_msg=axis)
+
+
+@GPU
 def test_refusals_are_the_hosts():
     x = _x(SHAPES[0], "complex64")
     for axis, geom, opts, err in [
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
-        ("rigid_motion", MS, None, "has no volume realisation"),
-        ("b0", VOL, None, "has no volume realisation"),
+        ("rigid_motion", VOL, {"max_rotation": -1.0}, "limits must be >= 0"),
+        ("slice_pve", MS, None, "has no volume realisation"),
+        ("b0_geometric_distortion", VOL, {"dwell_time": 0.0}, "dwell_time must be > 0 s"),
     ]:
         with pytest.raises(ValueError, match=err):
             _host(axis, x, 0.5, geom, options=opts)
@@ -294,6 +401,9 @@ def test_the_host_call_names_the_device_path():
         "coil_dropout",
         "emi_burst",
         "correlated_coil_noise",
+        *MOTION,
+        *FIELD_MAPS,
+        "susceptibility",
     ],
 )
 @pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
@@ -320,6 +430,14 @@ def test_a_slice_fold_matches_the_host(axes, dtype):
     opts = {"axes": axes}
     want = _host("fov_foldover", x, 0.8, VOL, options=opts)
     assert _relmax(_dev("fov_foldover", x, 0.8, VOL, options=opts), want) <= 2e-5
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+def test_a_fold_of_nothing_keeps_the_sign(dtype):
+    x = _x(SHAPES[0], dtype) - 1
+    assert x.real.min() < 0
+    np.testing.assert_array_equal(_dev("fov_foldover", x, 0.0, VOL), x)
 
 
 @GPU

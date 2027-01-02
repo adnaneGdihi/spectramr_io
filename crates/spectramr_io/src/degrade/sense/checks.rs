@@ -52,24 +52,36 @@ pub(super) fn acceleration(given: &Option<Meta>, name: &str) -> Result<(usize, u
     Ok((whole(&pair[0], &what)?, whole(&pair[1], &what)?))
 }
 
-/// `(1|B, C, [1,] H, W)` complex maps, flattened, and their batch.
+/// The CAIPI shift: `caipi_shift`, by default 1 when both axes are accelerated, else 0.
+pub(super) fn caipi(given: &Option<Meta>, (r_pe, r_sl): (usize, usize), name: &str) -> Result<u64> {
+    match given {
+        None | Some(Meta::None) => Ok(u64::from(r_pe > 1 && r_sl > 1)),
+        Some(Meta::Bool(v)) => Ok(u64::from(*v)),
+        Some(Meta::Int(v)) if *v >= 0 => Ok(*v as u64),
+        Some(o) => Err(Error::Value(format!(
+            "{name}: caipi_shift must be an integer >= 0; got {}",
+            retired_repr(o)
+        ))),
+    }
+}
+
+/// `(1|B, C, [D,] H, W)` complex maps, flattened, and their batch; `D` may be left out when 1.
 pub(super) fn maps(
     m: &Input,
     name: &str,
-    (b, c, h, w): (usize, usize, usize, usize),
+    (b, c, [d, h, w]): (usize, usize, [usize; 3]),
 ) -> Result<(Vec<C64>, usize)> {
-    let five = match m.shape.as_slice() {
-        [b0, c0, h0, w0] => [*b0, *c0, 1, *h0, *w0],
-        [b0, c0, d0, h0, w0] => [*b0, *c0, *d0, *h0, *w0],
-        _ => [usize::MAX; 5],
-    };
-    if (five[0] != 1 && five[0] != b) || five[1..] != [c, 1, h, w] {
+    let mut given = m.shape.clone();
+    if given.len() == 4 && d == 1 {
+        given.insert(2, 1);
+    }
+    if given.len() != 5 || (given[0] != 1 && given[0] != b) || given[1..] != [c, d, h, w] {
         return Err(Error::Value(format!(
-            "{name}: coil_maps must be (1|B, {c}, [1,] {h}, {w}); got {}",
-            tuple(&five)
+            "{name}: coil_maps must be (1|B, {c}, [{d},] {h}, {w}); got {}",
+            tuple(&given)
         )));
     }
-    Ok((m.complex(), five[0]))
+    Ok((m.complex(), given[0]))
 }
 
 pub(super) fn psi_inverse(v: &[f64], shape: &[usize], n: usize, name: &str) -> Result<Vec<f64>> {

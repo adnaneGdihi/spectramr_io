@@ -7,7 +7,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::chain::passes;
 use super::sharing;
-use super::{Drawn, ItemDesc, Node, Options, Planned, Published, Stage, StageCtx};
+use super::{Drawn, Gate, ItemDesc, Node, Options, Planned, Published, Stage, StageCtx};
 
 /// One image's device call: per item of the call, its options and its stream key.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,7 +20,8 @@ pub struct ImageCall {
 /// The device work of one stage.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Work {
-    /// A Python step, `id` its number: the caller asks it whether it leaves the items unchanged.
+    /// A Python step, `id` its number: the caller draws its gate and runs it, or asks it whether it
+    /// leaves the items unchanged.
     Python,
     /// No device call.
     Nothing,
@@ -105,6 +106,17 @@ impl Cursor {
         &mut self.items
     }
 
+    /// The items of `rows` that `gate` lets through, each by its own draw.
+    pub fn passing(&mut self, gate: &Gate, rows: Vec<usize>) -> Result<Vec<usize>> {
+        let mut kept = Vec::with_capacity(rows.len());
+        for r in rows {
+            if passes(gate, &mut self.items[r])? {
+                kept.push(r);
+            }
+        }
+        Ok(kept)
+    }
+
     /// The next stage some item runs, `items` describing the batch as the stages so far left it
     /// and `own` giving a stage's options by its node id (`None`: not comparable).
     pub fn next(
@@ -123,13 +135,7 @@ impl Cursor {
         while let Some((path, mut rows)) = self.pending.pop() {
             let node = at(root, &path);
             if let Some(g) = node.gate() {
-                let mut kept = Vec::with_capacity(rows.len());
-                for r in rows {
-                    if passes(g, &mut self.items[r])? {
-                        kept.push(r);
-                    }
-                }
-                rows = kept;
+                rows = self.passing(g, rows)?;
             }
             if rows.is_empty() {
                 continue;
@@ -213,9 +219,9 @@ impl Cursor {
                     return Ok(None);
                 }
                 let split = drawn.into_iter().map(|(_, d)| match d {
-                    Drawn::Placed(seed, p) => {
+                    Drawn::Placed(d, p) => {
                         placed.push(p);
-                        Drawn::Seed(seed)
+                        *d
                     }
                     d => d,
                 });
@@ -267,8 +273,8 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
     }
     for (k, d) in drawn.into_iter().enumerate() {
         let images: Vec<(String, Options, Option<u64>)> = match d {
-            Drawn::Skip | Drawn::Whole => continue,
-            Drawn::Seed(s) | Drawn::Placed(s, _) => {
+            Drawn::Skip | Drawn::Whole | Drawn::Placed(..) => continue,
+            Drawn::Seed(s) => {
                 keys.push(s);
                 continue;
             }

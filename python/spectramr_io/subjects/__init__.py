@@ -19,6 +19,7 @@ from spectramr_io.subjects.artifacts import (
 from spectramr_io.subjects.compose import Compose, OneOf
 from spectramr_io.subjects.constants import DATA, LOCATION
 from spectramr_io.subjects.crop_or_pad import CropOrPad
+from spectramr_io.subjects.degrade import Degrade, degradations
 from spectramr_io.subjects.draws import draw_scope
 from spectramr_io.subjects.elastic import ElasticDeformation, RandomElasticDeformation
 from spectramr_io.subjects.filters import Blur, RandomBlur, RescaleIntensity
@@ -82,6 +83,7 @@ _TRANSFORM_NAMES = [
     "Ghosting",
     "Noise",
     "Spike",
+    "Degrade",
 ]
 _DATA_NAMES = [
     "GridAggregator",
@@ -106,6 +108,7 @@ __all__ = [
     "Compose",
     "Crop",
     "CropOrPad",
+    "Degrade",
     "ElasticDeformation",
     "Flip",
     "Gamma",
@@ -146,6 +149,7 @@ __all__ = [
     "WeightedSampler",
     "ZNormalization",
     "data",
+    "degradations",
     "draw_scope",
     "seed",
     "transforms",

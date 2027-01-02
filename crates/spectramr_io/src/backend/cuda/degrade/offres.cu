@@ -1,5 +1,5 @@
 
-// ---- offres_blur_noncartesian (degrade/cuda/offres.rs): the time-segmented NUFFT stages ----
+// ---- offres_blur_noncartesian (offres_blur.rs): the time-segmented NUFFT stages ----
 // The smooth field as smooth_field computes it: modes from 4 uniforms each in float32, each
 // mode's cosine by float64 angle addition through rt_sincos_d (the host's sincos_f64), rounded
 // once and summed in mode order; its per-sample peak |f| as float bits (ordered as u32).
@@ -31,15 +31,17 @@ extern "C" __global__ void of_impulse(float2* img, unsigned h, unsigned w) {
 }
 
 // Grids (n segments x B C items, segment-major) of x exp(-i om tau_l), apodised and centred;
-// phased = 0 writes the plain image (the s_0 forward) into the first B C grids.
+// phased = 0 writes the plain image (the s_0 forward) into the first B C grids. Image i reads field
+// plane (i / group) per + i % per, over the peak of each pp planes (peak = NULL: a unit field).
 extern "C" __global__ void of_pad(const float2* x, const float* f, const unsigned* peak,
-                                  const float* tau, unsigned l0, unsigned bc, unsigned c,
-                                  unsigned n0, unsigned n1, unsigned k0, unsigned k1,
+                                  unsigned pp, const float* tau, unsigned l0, unsigned bc,
+                                  unsigned group, unsigned per, unsigned n0, unsigned n1, unsigned k0, unsigned k1,
                                   const float* apod0, const float* apod1, float scale,
                                   unsigned phased, float2* grid) {
     unsigned cell = blockIdx.x * blockDim.x + threadIdx.x;
     if (cell >= k0 * k1) return;
-    unsigned g = blockIdx.y, seg = l0 + g / bc, item = g % bc, s = item / c;
+    unsigned g = blockIdx.y, seg = l0 + g / bc, item = g % bc;
+    unsigned s = item / group * per + item % per;
     unsigned r = cell / k1, cc = cell % k1;
     unsigned i0 = (r + n0 / 2) % k0, i1 = (cc + n1 / 2) % k1;
     float2 o = make_float2(0.f, 0.f);
@@ -47,7 +49,7 @@ extern "C" __global__ void of_pad(const float2* x, const float* f, const unsigne
         unsigned long long pix = (unsigned long long)i0 * n1 + i1;
         float2 v = x[(unsigned long long)item * n0 * n1 + pix];
         if (phased) {
-            float top = fmaxf(__uint_as_float(peak[s]), 1.17549435e-38f);
+            float top = peak ? fmaxf(__uint_as_float(peak[s / pp]), 1.17549435e-38f) : 1.f;
             float om = __fmul_rn(scale, __fdiv_rn(f[(unsigned long long)s * n0 * n1 + pix], top));
             float sn, cs;
             sincosf(__fmul_rn(om, tau[seg]), &sn, &cs);

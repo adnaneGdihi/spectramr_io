@@ -102,9 +102,11 @@ def call(transform: Any, data: Any, device: torch.device) -> Any:
     root, pass_index, sample = draws.stage_key() or (None, 0, "")
     batch = _batch(subject, device)
     key = PlaneKey(root, pass_index, [sample], [int(subject._plane_draws)])
+    tensors = {k: v for k, v in subject.items() if isinstance(v, torch.Tensor)}
+    host = {k: v[None] for k, v in tensors.items() if not v.is_cuda}
     with torch.cuda.device(device):
         try:
-            done = run_chain(Compose([transform]), batch, key=key)
+            done = run_chain(Compose([transform]), batch, key=key, host=host)
         finally:
             checks = gpu_status.take(device)
     checks.check()

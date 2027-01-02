@@ -90,7 +90,8 @@ pub fn nifti_at(
 
 /// A C-order `.npy` of `shape` holding `f` as `dtype` (float32 or float64).
 pub fn npy(path: &Path, shape: &[usize], dtype: DType, f: &dyn Fn(&[usize]) -> f32) -> String {
-    let mut out = npy_writer::header(dtype, false, false, shape).unwrap();
+    let mut out =
+        npy_writer::header(&npy_writer::descr(dtype, false).unwrap(), false, shape).unwrap();
     for i in indices(shape, true) {
         match dtype {
             DType::F64 => out.extend(f64::from(f(&i)).to_le_bytes()),

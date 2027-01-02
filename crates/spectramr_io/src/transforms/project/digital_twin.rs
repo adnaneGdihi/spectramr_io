@@ -25,7 +25,7 @@ use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::stage::{Stage, StageCtx};
 use super::acquired_source::{Source, acquired_source};
-use super::sim2rank::{from_canon, to_canon};
+use super::degrade_layout::Layout;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -187,7 +187,11 @@ impl Stage for DigitalTwin {
         let (pe_len, ro_len) = if self.pe_w { (w, h) } else { (h, w) };
         let mut z = vec![C32::default(); x.len() / 2];
         join_pairs(x.view::<f32>()?, plane_after(&sh, 0), &mut z, |v| v);
-        let mut k = to_canon(&z, dims, self.pe_w);
+        let layout = Layout {
+            pe_w: self.pe_w,
+            volume: false,
+        };
+        let mut k = layout.there(&z, &dims, ctx.threads)?;
         let master = self.master(s, ctx)?;
         let pad = self.window(region(s, self.pe_w)?, [pe_len, ro_len])?;
         let t = ctx.threads;
@@ -218,7 +222,7 @@ impl Stage for DigitalTwin {
             out
         };
         fft2c(&mut k, (pe_len, ro_len, 1), Dir::Forward, t)?;
-        let mut ri = channel_stacked_array(&from_canon(&k, dims, self.pe_w), &dims)?;
+        let mut ri = channel_stacked_array(&layout.back(&k, &dims, t)?, &dims)?;
         ri.canonical_nan();
         if ri.shape() != sh.as_slice() {
             return Err(Error::Value(format!(

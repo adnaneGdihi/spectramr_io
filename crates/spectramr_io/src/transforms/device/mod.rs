@@ -28,6 +28,7 @@ pub mod compress;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
+pub mod degrade;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
@@ -59,6 +60,7 @@ pub mod nufft_recon;
 pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
+pub mod prepared;
 pub mod qmap_ulf;
 pub mod rep;
 pub mod rep_nex;
@@ -85,6 +87,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
 use super::super::sample::args::Res;
+use super::project::digital_twin::EXTENT;
 use super::project::lesion::LESION_INPUTS;
 use super::stage::{SELECT_OPTIONS, StageSpec};
 
@@ -114,6 +117,8 @@ pub struct Call<'a> {
     pub image: &'a str,
     /// Each item's resources beside its options (core handles); empty when the stage takes none.
     pub res: &'a [Vec<(String, Res)>],
+    /// Host values a body converts once for its sizing and its launch.
+    pub prepared: prepared::Prepared,
 }
 
 /// What a backend launches.
@@ -206,6 +211,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
+    row!("Degrade", degrade),
     row!("Sim2RankDegradationTransform", sim2rank),
     row!("DigitalTwinDegradation", digital_twin),
     row!("NonCartesianSimulationTransform", non_cartesian),
@@ -372,6 +378,7 @@ pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> 
     match name {
         "CoilCombineTransform" => coil_head::stamps(items),
         "SyntheticLesionTransform" => Ok(LESION_INPUTS.map(str::to_owned).to_vec()),
+        "DigitalTwinDegradation" => Ok(vec![EXTENT.to_owned()]),
         _ => Ok(Vec::new()),
     }
 }

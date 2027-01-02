@@ -15,12 +15,20 @@ from spectramr_io import _native as native
 DEVICE_STEP = "<device>"
 
 
-def _subclasses(cls: type) -> set[type]:
-    subclasses = set(cls.__subclasses__())
-    return subclasses.union(*(_subclasses(c) for c in cls.__subclasses__()))
+def _by_name(cls: type) -> dict[str, type]:
+    """The classes below ``cls``; of a class and its subclass with one name, the subclass, whose
+    arguments the history holds."""
+    found: dict[str, type] = {}
+    for sub in cls.__subclasses__():
+        found |= {sub.__name__: sub} | _by_name(sub)
+    return found
 
 
 class Subject(native.SubjectCore):
+    #: Which names are one image, once ``image_names.record_names`` has read it. On the class,
+    #: since the readers make a subject without ``__init__``.
+    one_image: dict | None = None
+
     def __init__(self, *args: Mapping[str, object], **kwargs: object):
         if args:
             if len(args) == 1 and isinstance(args[0], Mapping):
@@ -32,8 +40,6 @@ class Subject(native.SubjectCore):
             raise TypeError("A subject without images cannot be created")
         self.update_attributes()
         self.applied_transforms: list = []
-        #: Which names are one image, once ``image_names.record_names`` has read it.
-        self.one_image: dict | None = None
 
     def __repr__(self) -> str:
         n = len(self.get_images(intensity_only=False))
@@ -68,7 +74,7 @@ class Subject(native.SubjectCore):
     def get_applied_transforms(self, ignore_intensity: bool = False, image_interpolation=None):
         from spectramr_io.subjects.transform import IntensityTransform, Transform
 
-        by_name = {cls.__name__: cls for cls in _subclasses(Transform)}
+        by_name = _by_name(Transform)
         transforms = []
         for name, arguments in self.applied_transforms:
             if name == DEVICE_STEP:

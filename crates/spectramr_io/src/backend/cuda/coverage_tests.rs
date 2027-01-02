@@ -80,6 +80,7 @@ fn every_cuda_stage_name_is_a_host_op() {
         .into_iter()
         .filter(|c| !host.contains(c))
         .collect();
-    assert!(extra.is_empty(), "CUDA ops with no host stage: {extra:?}");
+    // The call the frame stages are planned as; their host form is `frame_moves::Moves::apply`.
+    assert_eq!(extra, ["stage:FrameGather"], "CUDA ops with no host stage");
     let _ = Source::Registry;
 }

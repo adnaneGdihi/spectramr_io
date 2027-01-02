@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 
 import _balancer_oracle as oracle
+import numpy as np
 import pytest
 import spectramr_io as native
 import torch
@@ -145,6 +146,9 @@ def same(a, b, path="batch"):
         assert len(a) == len(b), f"{path}: length {len(a)} vs {len(b)}"
         for k, (x, y) in enumerate(zip(a, b, strict=True)):
             same(x, y, f"{path}[{k}]")
+    elif isinstance(a, np.ndarray):
+        assert a.dtype == b.dtype, path
+        np.testing.assert_array_equal(a, b, err_msg=path)
     else:
         assert a == b, f"{path}: {a!r} vs {b!r}"
 

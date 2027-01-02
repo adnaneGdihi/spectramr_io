@@ -15,16 +15,27 @@ pub enum Host<'a> {
     Item(Py<PyAny>),
 }
 
-/// The default collate: the lifted subjects' arrays are stacked without a hand-back, straight
-/// into `dest`.
+/// The default collate, straight into `dest`. Where the chains changed only images' data and
+/// affine, the lifted arrays are stacked without a hand-back; a batch in which a stage added,
+/// removed or changed anything else is handed back first, so it holds what `dataset[i]` holds.
 pub fn native<'py>(
     py: Python<'py>,
     hosts: &mut [Host<'_>],
     dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let mut fast = true;
     for h in hosts.iter_mut() {
-        if let Host::Chain(_, ctx) = h {
+        if let Host::Chain(host, ctx) = h {
             warn(py, ctx)?;
+            let lifted = host.lifted.as_ref().expect("lifted after the chain");
+            fast = fast && lifted.only_images(host.work.bind(py))?;
+        }
+    }
+    if !fast {
+        for h in hosts.iter_mut() {
+            if let Host::Chain(host, ctx) = h {
+                host.settle(py, ctx)?;
+            }
         }
     }
     let (mut subjects, mut lifted) = (Vec::new(), Vec::new());
@@ -32,13 +43,7 @@ pub fn native<'py>(
         match h {
             Host::Chain(host, _) => {
                 subjects.push(host.work.bind(py).clone());
-                lifted.push(
-                    &host
-                        .lifted
-                        .as_ref()
-                        .expect("lifted after the chain")
-                        .subject,
-                );
+                lifted.extend(host.lifted.as_ref().map(|l| &l.subject));
             }
             Host::Item(item) => subjects.push(item.bind(py).clone()),
         }

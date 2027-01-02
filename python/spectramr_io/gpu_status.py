@@ -48,6 +48,8 @@ _OPS: list[str] = []  # op id - 1 -> stage name
 _KEPT = 256  # calls whose context is kept, of the ops whose text reads it
 # call id -> (item ids, item option dicts, image key), host memory only (last _KEPT)
 _CALLS: OrderedDict[int, tuple[tuple[str, ...], tuple[dict, ...], str]] = OrderedDict()
+#: Options that hold whole arrays: no text reads them, and keeping one keeps its batch's memory.
+_VOXELS = frozenset({"input_arrays", "image_arrays"})
 _HALF = 10  # int32 per record half: [flag, op, item, code, call, pad, aux0 (2), aux1 (2)]
 # (device, stream handle) -> (record, pinned copy, event, stream); the stream is held so that its
 # handle stays its own
@@ -159,7 +161,8 @@ def reserve(
         _OPS.append(name)
     call = next(_NEXT)
     if _uses_call(name):
-        _CALLS[call] = (tuple(ids), tuple(items), image)
+        kept = tuple({k: v for k, v in o.items() if k not in _VOXELS} for o in items)
+        _CALLS[call] = (tuple(ids), kept, image)
         while len(_CALLS) > _KEPT:
             _CALLS.popitem(last=False)
     return _buffer(device)[0], _OPS.index(name) + 1, call

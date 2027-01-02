@@ -29,6 +29,7 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
+from spectramr_io._stage_names import STAGES
 
 _LAZY = {
     **dict.fromkeys(
@@ -40,15 +41,15 @@ _LAZY = {
     # torchio's names (``spectramr_io.subjects``), so ``sio.`` stands where ``tio.`` did.
     **dict.fromkeys(
         (
-            "Affine", "BiasField", "Blur", "Compose", "Crop", "CropOrPad", "ElasticDeformation",
-            "Flip", "Gamma", "Ghosting", "GridAggregator", "GridSampler", "Image",
+            "Affine", "BiasField", "Blur", "Compose", "Crop", "CropOrPad", "Degrade",
+            "ElasticDeformation", "Flip", "Gamma", "Ghosting", "GridAggregator", "GridSampler", "Image",
             "IntensityTransform", "LabelMap", "LabelSampler", "Lambda", "Noise", "OneOf", "Pad",
             "PatchSampler", "Queue", "RandomAffine", "RandomAnisotropy", "RandomBiasField",
             "RandomBlur", "RandomElasticDeformation", "RandomFlip", "RandomGamma",
             "RandomGhosting", "RandomNoise", "RandomSpike", "Resample", "RescaleIntensity",
             "Resize", "ScalarImage", "SpatialTransform", "Spike", "Subject", "SubjectsDataset",
             "SubjectsLoader", "Transform", "UniformSampler", "WeightedSampler", "ZNormalization",
-            "draw_scope", "seed",
+            "degradations", "draw_scope", "seed",
         ),
         "subjects",
     ),
@@ -65,6 +66,7 @@ _LAZY = {
     **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
     **dict.fromkeys(("nufft3d_forward", "nufft3d_adjoint"), "nufft_3d"),
     **dict.fromkeys(("topk", "kthvalue", "argsort"), "selection"),
+    **{name: "subjects.mri" for names in STAGES.values() for name in names},
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 

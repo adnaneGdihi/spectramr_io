@@ -107,11 +107,11 @@ impl<'a> Args<'a> {
         }
     }
 
-    /// The string `k`, or the owner's default when absent or `None`.
-    pub(super) fn opt_name(&self, k: &'static str, default: &'a str) -> Refused<&'a str> {
+    /// The string `k`, `None` when absent or given as `None`.
+    pub(super) fn opt_nullable_str(&self, k: &'static str) -> Refused<Option<String>> {
         match self.optional(k)? {
-            Some(Meta::None) => Ok(default),
-            _ => self.opt_str(k, default),
+            None | Some(Meta::None) => Ok(None),
+            _ => Ok(Some(self.opt_str(k, "")?.to_owned())),
         }
     }
 

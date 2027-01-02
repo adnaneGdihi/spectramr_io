@@ -20,7 +20,7 @@ use super::super::super::sample::{Domain, Image, Kind};
 use super::super::plane::err;
 use super::image::{ImageCore, affine_of};
 use super::lift_entries::{Held, adopt, affine_array, borrow_tensor, lift_array, put};
-use super::lift_sync::{reorder, sync_layout};
+use super::lift_sync::{is_lifted, reorder, sync_layout};
 use super::meta_py::{As, meta_in, meta_out};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
@@ -35,13 +35,13 @@ pub struct Lifted {
     /// The tensors the borrowed arrays view, alive as long as the subject.
     held: Vec<Held>,
     /// Each lifted image's name and input affine (to tell which affines a stage changed).
-    affines: Vec<(String, Affine)>,
+    pub(super) affines: Vec<(String, Affine)>,
     /// Each lifted image's sources, for a re-lift after a Python step (`Kept`).
     sources: Vec<Source>,
     /// The names of the lifted tensor entries that are not images.
-    arrays: Vec<String>,
+    pub(super) arrays: Vec<String>,
     /// The lifted scalar and text entries, as lifted (to tell which a stage wrote).
-    metas: Vec<(String, Meta)>,
+    pub(super) metas: Vec<(String, Meta)>,
 }
 
 /// The Python objects an image was lifted from: the image, its data tensor (as read), its affine
@@ -233,24 +233,12 @@ impl Lifted {
         let order: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
         let mut kept = Kept::default();
         for (name, entry) in entries {
+            let lifted = is_lifted(&name, &entry, &self.affines, &self.arrays, &self.metas);
             let image = match entry {
-                // A lifted image keeps the `path` the lift gave it; one a stage built replaces
-                // the Python image object (`put`).
-                Entry::Image(image)
-                    if self.affines.iter().any(|(n, _)| *n == name)
-                        && image.meta.iter().any(|(k, _)| k == "path") =>
-                {
-                    image
-                }
-                Entry::Array { ref data, .. }
-                    if data.is_borrowed() && self.arrays.contains(&name) =>
-                {
-                    continue;
-                }
+                Entry::Image(image) if lifted => image,
+                _ if lifted => continue,
                 Entry::Meta(m) => {
-                    if !self.metas.iter().any(|(n, v)| *n == name && *v == m) {
-                        dict(core)?.set_item(&name, meta_out(py, &m, As::Python)?)?;
-                    }
+                    dict(core)?.set_item(&name, meta_out(py, &m, As::Python)?)?;
                     continue;
                 }
                 other => {

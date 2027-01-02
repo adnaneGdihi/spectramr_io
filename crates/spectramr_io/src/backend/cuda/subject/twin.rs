@@ -10,7 +10,7 @@ use crate::backend::cuda::degrade as deg;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
-use crate::transforms::device::digital_twin::{dims, stage};
+use crate::transforms::device::digital_twin::{dims, twins};
 use crate::transforms::device::{Call, Plan};
 
 struct Regions {
@@ -56,10 +56,11 @@ pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
 }
 
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
-    let st = stage(call)?;
+    let twins = twins(call)?;
+    let pe_w = twins[0].pe_w;
     let sim = Sim::new(dev.ordinal, dev.l.stream())?;
     let r = regions(p, call, &sim.0, dev.ordinal)?;
-    let ([c, w, h, d], [np, nr]) = dims(call, st.pe_w)?;
+    let ([c, w, h, d], [np, nr]) = dims(call, pe_w)?;
     let b = call.items.len();
     let g = dev.at(0);
     let (tin, tout) = (dev.at(r.grid), dev.at(r.grid + r.win));
@@ -75,7 +76,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             u(w),
             u(h),
             u(d),
-            Arg::U(st.pe_w.into()),
+            Arg::U(pe_w.into()),
         ];
         if scale {
             a.push(Arg::F(s));
@@ -86,7 +87,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     layout("tw_join", bufs.inputs[0], g, false)?;
     plan::fft2(&sim.0, dev.ordinal, (np, nr), b * d * c, g, g, work, true)?;
     let stream = dev.l.stream();
-    for k in 0..b {
+    for (k, twin) in twins.iter().enumerate() {
         let (o, nw) = window(p, k);
         let gk = g + (8 * k * d * c * np * nr) as u64;
         let m = d * c * nw[0] * nw[1];
@@ -112,7 +113,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             record: (0, 0, 0),
         };
         let master = p.params[1 + 5 * k] as i128;
-        deg::apply_twin_plan(shape, &st.plan, master, (dev.ordinal, stream), bf)?;
+        deg::apply_twin_plan(shape, &twin.plan, master, (dev.ordinal, stream), bf)?;
         let full = d * c * np * nr;
         let mut a = [
             Arg::P(tout),

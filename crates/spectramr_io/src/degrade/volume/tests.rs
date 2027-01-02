@@ -478,7 +478,7 @@ fn a_volume_call_refuses_an_unknown_name_an_unported_axis_and_a_bad_option() {
     let x = vol(SHAPE);
     let e = run("nope", &g, 0.5, &x, &[], &Draws::default()).unwrap_err();
     assert!(matches!(e, Error::Key(_)), "{e}");
-    let e = run("b0", &g, 0.5, &x, &[], &Draws::default()).unwrap_err();
+    let e = run("slice_pve", &g, 0.5, &x, &[], &Draws::default()).unwrap_err();
     assert!(e.to_string().contains("no volume realisation"), "{e}");
     let e = run(
         "through_plane_pve",
@@ -526,10 +526,22 @@ fn the_ported_and_unported_lists_partition_the_registry() {
         "emi_burst",
         "receiver_gain_drift",
     ];
+    let motion = super::motion::ops().map(|o| o.name);
+    let contrast = super::contrast::ops().map(|o| o.name);
+    let chemistry: Vec<&str> = super::chemistry::ops().iter().map(|o| o.name).collect();
+    let fields = super::field_maps::ops().map(|o| o.name);
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        // The noise family, the receive chain and the folded axes also run on a slice.
-        if noise.contains(&a) || receive.contains(&a) || super::per_slice::folds(a) {
+        // These families and the folded axes also run on a slice.
+        let families = [
+            &noise[..],
+            &receive,
+            &motion,
+            &contrast,
+            &chemistry,
+            &fields,
+        ];
+        if families.iter().any(|f| f.contains(&a)) || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

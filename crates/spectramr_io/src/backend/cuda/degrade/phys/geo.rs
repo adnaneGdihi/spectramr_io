@@ -212,7 +212,7 @@ pub(super) fn warp(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> 
 
 pub(super) fn warp_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
-    let modes = warp_modes(&o)?;
+    let modes = warp_modes(&o, 0)?;
     Ok(8 * call.shape[2] * call.shape[3] + 256 + 12 * modes)
 }
 

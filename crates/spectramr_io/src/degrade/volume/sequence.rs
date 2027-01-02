@@ -80,7 +80,7 @@ impl VolRun for FovFoldover {
         // A one-line axis has nothing to fold.
         let (kz, ky) = (kz && d > 1, ky && h > 1);
         if v.theta == 0.0 || !(kz || ky) {
-            return Ok(None);
+            return Ok(Some(VolPlan::Same));
         }
         Ok(Some(VolPlan::Fold(FoldPlan {
             kz,

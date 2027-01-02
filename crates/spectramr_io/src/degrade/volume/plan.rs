@@ -5,9 +5,13 @@
 //! (θ = 0, after the op's own option checks).
 
 use super::super::super::core::error::Result;
-use super::super::{C32, DataMut};
+use super::super::{C32, Data, DataMut};
+use super::chemistry::{self, ChemPlan};
+use super::contrast::{self, ContrastPlan};
 use super::cs::{self, Cs3Plan};
+use super::field_maps::{self, FieldPlan};
 use super::kspace::{self, KspacePlan};
+use super::motion::{self, MotionPlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::receive::{self, ReceivePlan};
 use super::sequence::{self, FoldPlan};
@@ -16,6 +20,8 @@ use crate::degrade::noise::{ComplexGaussian, Rician};
 
 /// One op's plan.
 pub(crate) enum VolPlan {
+    /// The input as it is, a real one with its sign (no plan at all gives `|x|`).
+    Same,
     /// `through_plane_pve`, multislice: the replicate-padded convolution taps along D.
     Taps(Vec<f32>),
     /// `through_plane_pve`, 3-D: the centred kz window.
@@ -40,11 +46,15 @@ pub(crate) enum VolPlan {
     Kspace(KspacePlan),
     Fold(FoldPlan),
     Cs(Cs3Plan),
+    Motion(MotionPlan),
+    Contrast(ContrastPlan),
+    Chemistry(ChemPlan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
         iq: f32,
     },
+    Field(FieldPlan),
 }
 
 /// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
@@ -105,10 +115,39 @@ impl Vessels {
     }
 }
 
+impl VolPlan {
+    /// Whether the op runs on a real input as it is, so its sign is kept.
+    pub(crate) fn keeps_real(&self) -> bool {
+        match self {
+            VolPlan::Same | VolPlan::Fold(_) => true,
+            VolPlan::Contrast(p) => p.keeps_real(),
+            VolPlan::Chemistry(p) => p.keeps_real(),
+            _ => false,
+        }
+    }
+}
+
+/// A plan that [`keeps_real`](VolPlan::keeps_real) on a real input.
+pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
+    match plan {
+        VolPlan::Chemistry(p) => chemistry::run_image(p, v, x, out),
+        VolPlan::Contrast(p) => contrast::run_host(p, v, Data::Real(x), DataMut::Real(out)),
+        VolPlan::Same => {
+            out.copy_from_slice(x);
+            Ok(())
+        }
+        &VolPlan::Fold(p) => {
+            out.copy_from_slice(x);
+            sequence::run_fold(p, v, DataMut::Real(out))
+        }
+        _ => unreachable!("the other plans run on the lifted input"),
+    }
+}
+
 /// `plan` on the host: the identity for `None`.
 pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
     match plan {
-        None => {
+        None | Some(VolPlan::Same) => {
             out.copy_from_slice(x);
             Ok(())
         }
@@ -157,6 +196,12 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
             sequence::run_fold(p, v, DataMut::Complex(out))
         }
         Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
+        Some(VolPlan::Motion(p)) => motion::run_host(p, v, x, out),
+        Some(VolPlan::Contrast(p)) => {
+            contrast::run_host(p, v, Data::Complex(x), DataMut::Complex(out))
+        }
+        Some(VolPlan::Chemistry(p)) => chemistry::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
+        Some(VolPlan::Field(p)) => field_maps::run_host(p, v, x, out),
     }
 }

@@ -157,7 +157,7 @@ def test_planted_violations_raise(tmp_path):
     np.save(tmp_path / "o.npy", np.array([{"a": 1}], dtype=object), allow_pickle=True)
     with pytest.raises(NotImplementedError, match="pickle"):
         native.read_npy(str(tmp_path / "o.npy"))
-    for dtype, feature in [("<f16", "longdouble"), ("<U3", "unicode"), ("<M8[s]", "datetime")]:
+    for dtype, feature in [("<f16", "longdouble"), ("<M8[s]", "datetime")]:
         np.save(tmp_path / "x.npy", np.zeros(3, dtype))
         with pytest.raises(NotImplementedError, match=feature):
             native.read_npy(str(tmp_path / "x.npy"))
@@ -178,3 +178,25 @@ def test_planted_violations_raise(tmp_path):
         native.read_npy(str(good), None, 3)
     with pytest.raises(ValueError, match="key="):
         native.read_npy(str(good), "a")
+
+
+@pytest.mark.parametrize("dtype", ["<U3", ">U3", "S2", "<U1"])
+@pytest.mark.parametrize("sel", [None, 1, slice(None, None, 2)])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_text_is_read_as_numpy_reads_it(tmp_path, dtype, sel, order):
+    want = np.array([["a", "b2", ""], ["xyz", "q", "zz"]]).astype(dtype, order=order)
+    np.save(tmp_path / "s.npy", want)
+    np.savez_compressed(tmp_path / "s.npz", s=want, e=want[:0], z=want[0, 1])
+    got, attrs = native.read_npy(str(tmp_path / "s.npy"), selector=sel)
+    assert got.dtype == want.dtype.newbyteorder("=") and attrs["shape_on_disk"] == (2, 3)
+    np.testing.assert_array_equal(got, want if sel is None else want[sel])
+    for key, part in (("s", want), ("e", want[:0]), ("z", want[0, 1])):
+        got = native.read_npy(str(tmp_path / "s.npz"), key)[0]
+        assert got.shape == part.shape
+        np.testing.assert_array_equal(got, part)
+
+
+def test_text_is_refused_where_numbers_are_read(tmp_path):
+    np.save(tmp_path / "s.npy", np.array(["a", "bc"]))
+    with pytest.raises(NotImplementedError, match="unicode"):
+        native.read_npy_into(str(tmp_path / "s.npy"), None, np.zeros((2, 2), np.uint32))

@@ -5,6 +5,7 @@ crates/spectramr_io/src/py/area.rs,56,py,shim,R-KERN-013,"Python binding of `ker
 crates/spectramr_io/src/py/area_cuda.rs,34,py,shim,R-KERN-013,CUDA binding of the area interpolation (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr...
 crates/spectramr_io/src/py/arith.rs,236,py,owner,R-PYAPI-032,"Bindings of the arithmetic kernels: elementwise ops, |z|, whole-array reductions and RSS."
 crates/spectramr_io/src/py/bart.rs,39,py,shim,R-CORE-069,"Python shim of the BART reader: `read_cfl(path, selector=None) -> (array, attrs)`, a complex64 array in BART's logical index order (..."
+crates/spectramr_io/src/py/borrowed.rs,179,py,impl,R-PYAPI-017,"Borrows an any-strided numpy array for the encoders, never copied: bytes, element type and byte order"
 crates/spectramr_io/src/py/classes/affinity.rs,91,py,owner,R-PYAPI-066,"CPU placement of a loader pass's worker threads (`plane_item_pass(..., cpus=[...])`)."
 crates/spectramr_io/src/py/classes/census_py.rs,81,py,shim,R-TRDEV-002,"`plane_stage_census`: the stage census (`transforms::census`) from Python, one dict per (row, shape) with the median/min/IQR in mill..."
 crates/spectramr_io/src/py/classes/chain.rs,258,py,shim,R-TRDEV-003,"The one runner of the plane's stages: a transform's call, a `Compose`/`OneOf` tree, and an `apply_transform` all lift the subject on..."
@@ -107,7 +108,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,329,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,332,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -130,7 +131,7 @@ crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a pay
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
 crates/spectramr_io/src/py/read_cache.rs,140,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
-crates/spectramr_io/src/py/readers.rs,167,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
+crates/spectramr_io/src/py/readers.rs,182,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."
 crates/spectramr_io/src/py/reorient.rs,74,py,shim,R-CORE-022,Python shims of `core/reorient.rs`: `as_closest_canonical` as data movement on a tensor.
 crates/spectramr_io/src/py/reorient_cuda.rs,33,py,shim,R-CORE-022,CUDA binding of the reorient gather (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io...
@@ -153,7 +154,7 @@ crates/spectramr_io/src/py/window.rs,206,py,shim,R-KERN-054,"Host bindings of th
 crates/spectramr_io/src/py/window_cuda.rs,122,py,shim,R-KERN-054,CUDA bindings of the sliding-window halves (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/writers.rs,163,py,owner,R-PYAPI-018,"Python surface of the writers: argument checks, buffer borrowing and the GIL release around the core encoders (`core/gzip_writer.rs`..."
 crates/spectramr_io/src/py/writers_cast.rs,96,py,shim,R-SAMP-018,"Python surface of the output cast (`sample/cast_output.rs`): the array is borrowed, the result keeps numpy's `order=""K""` layout (axe..."
-crates/spectramr_io/src/py/writers_files.rs,318,py,owner,R-PYAPI-017,"Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy array of any strides is borrowed as a `s..."
+crates/spectramr_io/src/py/writers_files.rs,181,py,owner,R-PYAPI-017,"Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy array of any strides is borrowed as a `s..."
 crates/spectramr_io/src/py/writers_h5.rs,146,py,shim,R-CORE-057,"Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options the owners pass (`compression=""gzip""`, `c..."
 crates/spectramr_io/src/py/writers_h5_attrs.rs,176,py,impl,R-CORE-057,"`write_h5`'s attribute and string-dataset values, owned for the write: h5py's `attrs[k] = v` conversions and refusals, and `strings=..."
 crates/spectramr_io/src/py/writers_h5_rewrite.rs,132,py,owner,R-PYAPI-020,"Python surface of the HDF5 copy-through rewrite and append (`core/hdf5_copy.rs`): `rewrite_h5` is h5py's ""copy every member into a n..."

@@ -1,11 +1,11 @@
 //! CUDA bindings of the volume degradations (`--features cuda`), the device siblings of
 //! `degrade_volume_into`: `gpu_degrade_volume_workspace(axis, shape, dtype, device, theta,
 //! master_seed, geometry, options=None, inputs=None)` and `gpu_degrade_volume(axis, device, stream,
-//! x, out, shape, dtype, theta, master_seed, geometry, workspace, options=None, inputs=None)` on
+//! x, out, shape, dtype, theta, master_seed, geometry, workspace, options=None, inputs=None, status=None, record=None)` on
 //! `(B, C, D, H, W)` complex64 or float32 CUDA tensors. `inputs` are host arrays, as for
-//! `gpu_degrade`; injected draws are the host call's.
+//! `gpu_degrade`, and so are `status` and `record`; injected draws are the host call's.
 
-use super::cuda_arg::{at_least, buf, typestr_of};
+use super::cuda_arg::{at_least, buf, record_of, typestr_of};
 use super::degrade::opts_of;
 use super::degrade_inputs::inputs_of;
 use super::degrade_volume::geometry_of;
@@ -66,7 +66,7 @@ fn gpu_degrade_volume_workspace(
 }
 
 #[pyfunction]
-#[pyo3(signature = (axis, device, stream, x, out, shape, dtype, theta, master_seed, geometry, workspace, options=None, inputs=None))]
+#[pyo3(signature = (axis, device, stream, x, out, shape, dtype, theta, master_seed, geometry, workspace, options=None, inputs=None, status=None, record=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_volume(
     py: Python<'_>,
@@ -83,6 +83,8 @@ fn gpu_degrade_volume(
     workspace: &Bound<'_, PyAny>,
     options: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
+    status: Option<&Bound<'_, PyAny>>,
+    record: Option<(Bound<'_, PyAny>, i32, i32)>,
 ) -> PyResult<()> {
     let real = real_of(dtype)?;
     let shape = shape5(&shape)?;
@@ -92,6 +94,21 @@ fn gpu_degrade_volume(
     let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
     let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;
     let ws = buf(workspace, "workspace", device, Some("|u1"))?;
+    let st = match status {
+        Some(t) => at_least(
+            buf(t, "status", device, Some("<i4"))?,
+            4 * shape[0],
+            "status",
+        )?,
+        None => 0,
+    };
+    let buffers = cuda::Buffers {
+        x: xb,
+        out: ob,
+        workspace: (ws.ptr, ws.bytes),
+        status: st,
+        record: record_of(record, device)?,
+    };
     let geom = geometry_of(geometry)?;
     let call = VolumeCall {
         name: axis,
@@ -102,17 +119,8 @@ fn gpu_degrade_volume(
         geometry: &geom,
     };
     let (opts, inputs) = (opts_of(options)?, inputs_of(inputs)?);
-    py.detach(|| {
-        cuda::apply_volume(
-            &call,
-            real,
-            (device, stream),
-            (xb, ob, (ws.ptr, ws.bytes)),
-            &opts,
-            &inputs,
-        )
-    })
-    .map_err(err)
+    py.detach(|| cuda::apply_volume(&call, real, (device, stream), buffers, &opts, &inputs))
+        .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -83,7 +83,7 @@ impl Ws {
 }
 
 /// Packs host tables into the table region, each 64-byte aligned, and uploads them in one copy.
-pub(super) struct Tables {
+pub(in super::super) struct Tables {
     buf: Vec<f32>,
 }
 
@@ -102,11 +102,7 @@ impl Tables {
 
     /// Every sample's draws of `src` (`per` each), sample-major.
     pub fn draws(&mut self, src: &Src<'_>, b: usize) -> Result<usize> {
-        let mut all = Vec::new();
-        for s in 0..b {
-            all.extend(src.sample(s)?);
-        }
-        Ok(self.push(&all))
+        Ok(self.push(&src.all(b)?))
     }
 
     /// Uploads into `ws.tab`; returns the device base address.
@@ -167,14 +163,25 @@ impl Ph<'_> {
             Arg::P(pk),
         ];
         self.run("ph_sm_field", b * h * w, &mut a)?;
+        self.over_peak(b, h * w, (f, pk), f32::MIN_POSITIVE)
+    }
+
+    /// Each of the `n` fields of `size` values over its peak, floored at `floor`.
+    pub fn over_peak(
+        &self,
+        n: usize,
+        size: usize,
+        (field, peak): (u64, u64),
+        floor: f32,
+    ) -> Result<()> {
         let mut a = [
-            Arg::P(f),
-            Arg::P(pk),
-            u(b),
-            Arg::L((h * w) as u64),
-            Arg::F(f32::MIN_POSITIVE),
+            Arg::P(field),
+            Arg::P(peak),
+            u(n),
+            Arg::L(size as u64),
+            Arg::F(floor),
         ];
-        self.run("ph_div_peak", b * h * w, &mut a)
+        self.run("ph_div_peak", n * size, &mut a)
     }
 
     /// The support's coil-maximum `|x|` into `ws.mag` and its peak bits into `ws.peak()`.

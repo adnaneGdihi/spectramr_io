@@ -17,11 +17,7 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
-from spectramr.data.transforms.sim2rank_sources import SOURCES
-from spectramr.infrastructure.physics.degradations.geometry import (
-    AcquisitionGeometry,
-    AcquisitionMode,
-)
+from _degrade_owner import torch_twin, twin_stage
 
 FFT_RTOL = 1e-6
 OP_BOUND = {"b0_distortion": 4}
@@ -30,7 +26,6 @@ PORTED = (
     "gradient_nonlinearity", "magic_angle", "motion", "noise", "rf_crosstalk", "rf_zipper",
     "spike_noise", "undersampling",
 )  # fmt: skip
-GEOM = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=None)
 MASTER = 4321
 SHAPE = (2, 2, 16, 12)
 
@@ -45,7 +40,8 @@ def make_x(shape=SHAPE, seed=0):
 
 @contextlib.contextmanager
 def recording():
-    """Log ``(kind, values)`` of every torch.rand / randn / randperm / Tensor.normal_ call."""
+    """Log ``(kind, values)`` of every torch.rand / randn / randperm / Tensor.normal_ call, the
+    twin held to its torch stages."""
     log, real = [], (torch.rand, torch.randn, torch.randperm, torch.Tensor.normal_)
 
     def wrap(kind, fn):
@@ -61,7 +57,8 @@ def recording():
     )
     torch.Tensor.normal_ = wrap("normal", real[3])
     try:
-        yield log
+        with torch_twin():
+            yield log
     finally:
         torch.rand, torch.randn, torch.randperm, torch.Tensor.normal_ = real
 
@@ -107,9 +104,8 @@ def native_run(axis, x, theta, draws, chain=None, master=MASTER):
 @pytest.mark.parametrize("theta", [0.0, 0.37, 1.0])
 def test_one_stage_matches_the_python_twin_given_its_draws(axis, theta):
     x = make_x()
-    bound = SOURCES["twin_native"].bind(axis, {}, {})
     with recording() as log:
-        want = bound.run(x, theta, MASTER, geometry=GEOM, inputs={}).numpy()
+        want = twin_stage(axis, x, theta, MASTER).numpy()
     counts = [(STAGE_DRAW[axis], None)] if axis in STAGE_DRAW else []
     draws = draws_of(log, SHAPE[0], counts, axis == "undersampling" and theta > 0)
     got = native_run(axis, x.numpy(), theta, draws)

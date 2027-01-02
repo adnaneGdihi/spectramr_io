@@ -29,6 +29,7 @@ mod levels;
 mod module;
 mod noise;
 mod offres;
+mod offres_blur;
 mod ops;
 pub(crate) mod phys;
 mod planned;
@@ -37,7 +38,7 @@ mod sense;
 mod sense_solve;
 mod table;
 mod twin;
-mod volume;
+pub(super) mod volume;
 
 pub use chain::{ChainBuffers, ChainLayout, apply_chain, chain_workspace};
 pub(super) use dev::Dev;
@@ -142,6 +143,23 @@ fn lifts(real: bool, body: Body) -> bool {
     real && matches!(body, Body::Complex(_) | Body::Twin(_))
 }
 
+/// Checks the `b`-sample status buffer and zeroes it for an op that writes one.
+fn arm_status(l: &Launch, source: Source, name: &str, b: usize, status: u64) -> Result<()> {
+    if status != 0 {
+        l.check_extent(status, 4 * b, "status")?;
+    }
+    if reasons(source, name).is_empty() {
+        return Ok(());
+    }
+    if status == 0 {
+        return Err(Error::Value(format!(
+            "{}/{name} writes a status vector: pass an int32 ({b},) status buffer",
+            source.label()
+        )));
+    }
+    l.zero(status, 4 * b)
+}
+
 /// The workspace bytes of `call` with `opts` on `real` (float32) input, on `ws`'s device with
 /// `ws`'s input shapes.
 pub fn workspace(call: &Call, real: bool, ws: &WsCtx, opts: &[(String, Meta)]) -> Result<Layout> {
@@ -191,9 +209,6 @@ pub fn apply(
     l.check_extent(buffers.x, n, "x")?;
     l.check_extent(buffers.out, n, "out")?;
     l.check_extent(buffers.workspace.0, buffers.workspace.1, "workspace")?;
-    if buffers.status != 0 {
-        l.check_extent(buffers.status, 4 * call.shape[0], "status")?;
-    }
     let shapes = InputShapes::from(inputs);
     let ws = WsCtx {
         ordinal,
@@ -207,17 +222,7 @@ pub fn apply(
             buffers.workspace.1, lay.bytes
         )));
     }
-    if !reasons(call.source, call.name).is_empty() {
-        if buffers.status == 0 {
-            return Err(Error::Value(format!(
-                "{}/{} writes a status vector: pass an int32 ({},) status buffer",
-                call.source.label(),
-                call.name,
-                call.shape[0]
-            )));
-        }
-        l.zero(buffers.status, 4 * call.shape[0])?;
-    }
+    arm_status(&l, call.source, call.name, call.shape[0], buffers.status)?;
     let dev = Dev {
         l,
         ordinal,

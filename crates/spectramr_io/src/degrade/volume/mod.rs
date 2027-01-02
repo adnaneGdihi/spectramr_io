@@ -6,7 +6,10 @@
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
 //! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
-//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]) and the axes whose owner
+//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]), the motion axes
+//! ([`motion`]), the transmit, contrast and parallel-imaging axes ([`contrast`]), the metal,
+//! chemical-shift, flow and gradient-hardware axes ([`chemistry`]), the field and geometry axes
+//! ([`field_maps`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -16,12 +19,14 @@
 //! own options before its θ = 0 shortcut.
 //!
 //! Domain: a complex input gives the owner's complex output; a real input is lifted to complex
-//! once and `|y|` is returned. Draws and seeding are the 2-D table's (`derive_axis_seed(master,
+//! once and `|y|` is returned, unless the op runs in the input's own dtype
+//! ([`plan::VolPlan::keeps_real`]). Draws and seeding are the 2-D table's (`derive_axis_seed(master,
 //! axis)`), equal to the owner's in distribution only unless the owner's draws are injected.
 //! Peak memory: a complex copy of the input for a real input, plus what the kernel states.
 
 pub(crate) mod crosstalk;
 pub(crate) mod cs;
+pub(crate) mod described;
 pub(crate) mod fields;
 pub mod geometry;
 pub(crate) mod history;
@@ -39,7 +44,7 @@ mod specs;
 #[cfg(test)]
 mod tests;
 mod timing;
-mod warp;
+pub(crate) mod warp;
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
@@ -119,8 +124,12 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+pub(crate) mod chemistry;
+pub(crate) mod contrast;
+pub(crate) mod field_maps;
 mod ksample;
 pub(crate) mod kspace;
+pub(crate) mod motion;
 
 fn ops() -> [VolOp; 16] {
     [
@@ -191,7 +200,13 @@ pub struct VolumeCall<'a> {
 
 /// Every op with a kernel of its own.
 fn all_ops() -> impl Iterator<Item = VolOp> {
-    ops().into_iter().chain(kspace::ops())
+    ops()
+        .into_iter()
+        .chain(kspace::ops())
+        .chain(motion::ops())
+        .chain(contrast::ops())
+        .chain(chemistry::ops())
+        .chain(field_maps::ops())
 }
 
 /// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).
@@ -329,16 +344,11 @@ pub fn apply_volume(
     let vol = ch.vol(call);
     let p = ch.kernel.plan(&vol)?;
     let threads = ch.ctx.threads;
-    match (x, &mut out) {
-        (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
-        // The fold keeps a real input's sign, so it is not lifted.
-        (Data::Real(s), DataMut::Real(o)) if matches!(p, Some(plan::VolPlan::Fold(_))) => {
-            o.copy_from_slice(s);
-            if let Some(plan::VolPlan::Fold(f)) = p {
-                sequence::run_fold(f, &vol, DataMut::Real(o))?;
-            }
-        }
-        (Data::Real(s), DataMut::Real(o)) => {
+    let unlifted = p.as_ref().filter(|p| p.keeps_real());
+    match (x, &mut out, unlifted) {
+        (Data::Complex(s), DataMut::Complex(o), _) => plan::run_host(p.as_ref(), &vol, s, o)?,
+        (Data::Real(s), DataMut::Real(o), Some(p)) => plan::run_real(p, &vol, s, o)?,
+        (Data::Real(s), DataMut::Real(o), None) => {
             let n = s.len();
             let mut z = vec![C32::new(0.0, 0.0); n];
             map_chunks(s, &mut z, threads, |a, d| {

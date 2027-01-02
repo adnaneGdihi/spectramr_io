@@ -42,7 +42,7 @@ unsafe impl Element for F16 {
 }
 
 /// The element type of a numpy dtype from its kind and size (either byte order); `None` for
-/// object, string, datetime, structured and extension dtypes. Shared with `writers_files.rs`.
+/// object, string, datetime, structured and extension dtypes. Shared with `borrowed.rs`.
 pub fn elem_of_descr(d: &Bound<'_, PyArrayDescr>) -> Option<DType> {
     use DType::*;
     Some(match (d.kind(), d.itemsize()) {

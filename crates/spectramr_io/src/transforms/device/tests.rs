@@ -30,6 +30,7 @@ pub(super) fn call<'a>(
         seeds: None,
         image: "input",
         res: &[],
+        prepared: Default::default(),
     }
 }
 

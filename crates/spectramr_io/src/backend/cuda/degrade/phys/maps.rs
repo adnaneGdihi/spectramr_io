@@ -62,7 +62,7 @@ pub(super) fn coil_miscal(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
     Ok(Outcome::Written)
 }
 
-pub(super) fn affine(ph: &Ph, f: u64, n: usize, pre: f32, a: f32, c: f32) -> Result<()> {
+pub(in super::super) fn affine(ph: &Ph, f: u64, n: usize, pre: f32, a: f32, c: f32) -> Result<()> {
     let mut args = [
         Arg::P(f),
         Arg::L(n as u64),

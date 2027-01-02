@@ -145,8 +145,8 @@ pub(crate) fn bind<T>(
     Ok(bound)
 }
 
-/// A served row of the degrade table: its kernel and draws, then any of `inputs`, `multicoil` and
-/// `pooled` (`table::Op::BASE` for the rest). Its options are its kernel's spec.
+/// A served row of the degrade table: its kernel and draws, then any of `inputs`, `multicoil`, `pooled`
+/// and `phase_only` (`table::Op::BASE` for the rest). Its options are its kernel's spec.
 macro_rules! row {
     ($kernel:expr, $draws:expr $(, $field:ident: $v:expr)* $(,)?) => {
         super::table::Row::Ported(super::table::Op {
