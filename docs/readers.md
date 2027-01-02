@@ -160,7 +160,7 @@ returns them for the measurement `key` (an index; the last one by default):
 | `trigger_timestamp` | float64 `[beat]`, the times of the ECG triggers; `None` without an ECG channel |
 | `signals` | per channel (`ECG1` to `ECG4`, `PULS`, `RESP`, `EXT1`, `EXT2`): `timestamp` float64, `value` uint16, `mark` uint16, `period_ms` |
 | `line_timestamp` | uint32 `[line]`, the times of the imaging lines, as `read_twix` gives them |
-| `packet_timestamp` | uint32, the first sample of each packet; a step longer than a packet is a gap |
+| `packet_timestamp`, `packet_duration_ms` | uint32 and float64 `[packet]`, the first sample and the length of each packet |
 | `tick_ms` | 2.5, the unit of every time above |
 | `other_sync_lines` | the number of sync lines with another name, which are not decoded (pilot tone, adjustments, the learning phase) |
 
@@ -170,9 +170,18 @@ rr_ms = np.diff(p["trigger_timestamp"]) * p["tick_ms"]
 beat = np.searchsorted(p["trigger_timestamp"], p["line_timestamp"], side="right") - 1  # -1: before the first
 since_r_ms = (p["line_timestamp"] - p["trigger_timestamp"][beat]) * p["tick_ms"]       # where beat >= 0
 breathing = np.interp(p["line_timestamp"], p["signals"]["RESP"]["timestamp"], p["signals"]["RESP"]["value"])
+
+start = p["packet_timestamp"].astype(float)
+end = start + p["packet_duration_ms"] / p["tick_ms"]
+for g in np.flatnonzero(start[1:] - end[:-1] > 1):     # packets are missing: np.interp drew a line there
+    breathing[(p["line_timestamp"] > end[g]) & (p["line_timestamp"] < start[g + 1])] = np.nan
 ```
 
-- All times are ticks since midnight on one clock. They restart at midnight and are returned as stored.
+- All times are ticks since midnight on one clock, returned as stored. They restart at midnight, after
+  34,560,000 ticks: the samples of a packet that spans it run past that number, and the next packet and the next
+  lines start near 0. Add 34,560,000 to those before sorting, interpolating or taking differences.
+- Missing packets are not filled. A packet that lacks a channel it is long enough to sample raises.
+- A trigger held over consecutive samples counts once, at its first sample.
 - `value` is the stored number. The file gives no unit, so none is stated.
 - `mark` is one event word for all channels, sampled at each channel's period. `0x4000` is an ECG trigger;
   the rare `0x2000` is not documented and not counted as one. `PULS` and `RESP` are sampled more coarsely and

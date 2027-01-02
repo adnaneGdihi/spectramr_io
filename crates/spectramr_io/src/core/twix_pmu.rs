@@ -14,13 +14,15 @@
 //! of its first sample in ticks, its number, its duration in 0.1 ms. Then per channel a magic
 //! (`0x0101_0000` ECG1 ... `0x0108_0000` EXT2), the sample period in 0.1 ms, and
 //! `duration / period` (floor) pairs of u16: value, mark. `0x01FF_0000` ends the packet at byte
-//! `n`. A channel with no sample in a short last packet is left out.
+//! `n`. A channel is left out only of a packet shorter than its period; any other absence raises.
 //!
 //! Clock: 2.5 ms ticks since midnight, as `line_timestamp`. Sample `i` is at
 //! `time + i x period / 25` ticks. Checked on the free-running scans of Zenodo 13868462
 //! (syngo MR XA20): the packet's time equals its scan header's TimeStamp, packets of 1000 units are 40 (once
 //! per scan 39) ticks apart, and the last packet's time plus duration is the last readout's time
 //! within a tick. A 39-tick step makes two samples share one time; times are returned as stored.
+//! They restart at midnight (34,560,000 ticks); the samples of a packet that spans it run past that
+//! number, and the next packet starts near 0.
 //! The layout is that of twixtools `PMUblock`, which twixtools itself applies to VD/VE only.
 //!
 //! Anything else raises. The layout is told by its magics, not by the software version: twixtools
@@ -31,7 +33,8 @@
 //!
 //! Marks are one event word for all channels, sampled at each channel's period: a coarser channel
 //! misses events, so a mark in `PULS` or `RESP` is an ECG trigger that fell on its grid, not a
-//! pulse or a breath. Triggers are therefore taken from the ECG leads, which must agree.
+//! pulse or a breath. Triggers are therefore taken from the ECG leads, which must agree. A mark
+//! held over consecutive samples is one trigger, at its first sample.
 
 use super::dtype::DType;
 use super::error::{Error, Result};
@@ -68,11 +71,20 @@ pub struct Channel {
     pub mark: Vec<u16>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Packet {
+    pub time: u32,
+    /// In 0.1 ms.
+    pub duration: u32,
+    /// The channels it holds, by `NAMES`.
+    pub holds: [bool; 8],
+}
+
 #[derive(Debug, Default)]
 pub struct Pmu {
     /// By `NAMES`; `None` for a channel no packet holds.
     pub channels: [Option<Channel>; 8],
-    pub packet_time: Vec<u32>,
+    pub packets: Vec<Packet>,
 }
 
 fn layout(what: impl std::fmt::Display) -> Error {
@@ -142,7 +154,27 @@ impl Pmu {
                 p.len()
             )));
         }
-        self.packet_time.push(time);
+        self.packets.push(Packet {
+            time,
+            duration,
+            holds: seen,
+        });
+        Ok(())
+    }
+
+    /// Raises when a packet lacks a channel of the measurement that it is long enough to sample.
+    pub fn check_channels(&self) -> Result<()> {
+        for (c, ch) in self.channels.iter().enumerate() {
+            let Some(period) = ch.as_ref().map(|ch| ch.period) else {
+                continue;
+            };
+            if let Some(p) = (self.packets.iter()).find(|p| !p.holds[c] && p.duration >= period) {
+                return Err(layout(format_args!(
+                    "the packet at {} of duration {} lacks {}, which others hold",
+                    p.time, p.duration, NAMES[c]
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -155,13 +187,17 @@ impl Pmu {
         if leads.any(|l| l.mark != first.mark || l.time != first.time) {
             return Err(layout("the ECG leads carry different marks"));
         }
-        let marked = first.time.iter().zip(&first.mark);
-        Ok(Some(
-            marked
-                .filter(|&(_, m)| m & TRIGGER != 0)
-                .map(|(&t, _)| t)
-                .collect(),
-        ))
+        // Packets start on whole ticks, so consecutive samples are up to a tick over a period apart.
+        let step = f64::from(first.period) / f64::from(UNITS_PER_TICK) + 1.0;
+        let (mut out, mut held) = (Vec::new(), None::<f64>);
+        for (&t, &m) in first.time.iter().zip(&first.mark) {
+            let on = m & TRIGGER != 0;
+            if on && held.is_none_or(|before| t - before > step) {
+                out.push(t);
+            }
+            held = on.then_some(t);
+        }
+        Ok(Some(out))
     }
 }
 
@@ -212,14 +248,19 @@ pub fn read(path: &Path, key: Option<&str>) -> Result<Attrs> {
             (name, None) => *others.entry(name).or_default() += 1,
         }
     }
-    if pmu.packet_time.is_empty() {
+    if pmu.packets.is_empty() {
         return Err(Error::Value(format!(
             "TWIX measurement {index} holds no PMUData packet (its other sync lines: {others:?})"
         )));
     }
+    pmu.check_channels()?;
     let trigger = pmu.triggers()?.map_or(Attr::None, |t| times(&t));
     let channels = NAMES.iter().zip(&pmu.channels);
     let signals = channels.filter_map(|(n, c)| Some((n.to_string(), signal(c.as_ref()?))));
+    let starts: Vec<u32> = pmu.packets.iter().map(|p| p.time).collect();
+    let durations: Vec<f64> = (pmu.packets.iter())
+        .map(|p| f64::from(p.duration) / 10.0)
+        .collect();
     let lines: Vec<u32> = scan.lines.iter().map(|l| l.head.timestamp).collect();
     Ok(vec![
         ("format".into(), Attr::Str(format_name(Format::Vd).into())),
@@ -228,7 +269,8 @@ pub fn read(path: &Path, key: Option<&str>) -> Result<Attrs> {
         ("tick_ms".into(), Attr::Float(2.5)),
         ("trigger_timestamp".into(), trigger),
         ("signals".into(), Attr::Dict(signals.collect())),
-        ("packet_timestamp".into(), stamps(&pmu.packet_time)),
+        ("packet_timestamp".into(), stamps(&starts)),
+        ("packet_duration_ms".into(), times(&durations)),
         ("line_timestamp".into(), stamps(&lines)),
         (
             "other_sync_lines".into(),

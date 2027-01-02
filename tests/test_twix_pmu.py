@@ -67,6 +67,7 @@ def test_signals_are_the_stored_words_at_their_times(scan):
         assert np.array_equal(signal["timestamp"], want)
     assert len(got["signals"]["RESP"]["value"]) == 10
     assert got["packet_timestamp"].tolist() == [t for t, _, _ in packets]
+    assert got["packet_duration_ms"].tolist() == [100.0, 100.0, 17.5]
     assert got["other_sync_lines"] == {"PMUPTRFData": 1}
 
 
@@ -160,6 +161,41 @@ def test_inconsistent_sizes_raise(tmp_path, edit, match):
     synth.write_twix(path, [[Line(flags=("sync",), stamp=7, seq=seq), END]])
     with pytest.raises(NotImplementedError, match=match):
         native.read_twix_pmu(str(path))
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["later", "earlier"])
+@pytest.mark.parametrize(("lost", "left"), [("ECG1", "RESP"), ("RESP", "ECG1")])
+def test_a_channel_missing_from_a_packet_raises(tmp_path, order, lost, left):
+    both = [("ECG1", 25, [1] * 8, [0] * 8), ("RESP", 200, [3], [0])]
+    packets = [both, [c for c in both if c[0] == left]]
+    path = tmp_path / "hole.dat"
+    synth.write_twix(path, [[*(_sync(8 * k, 200, packets[o]) for k, o in enumerate(order)), END]])
+    with pytest.raises(NotImplementedError, match=f"lacks {lost}"):
+        native.read_twix_pmu(str(path))
+
+
+def test_a_held_mark_is_one_trigger(tmp_path):
+    """Also over a packet border, with its 1-tick overlap, but not over missing packets."""
+    on = 0x4000
+    marks = [
+        (100, [0, on, on, 0]),
+        (104, [0, 0, on, on]),
+        (107, [on, on, 0, on]),
+        (200, [on, 0, 0, 0]),
+    ]
+    lines = [_sync(t, 100, [("ECG1", 25, [0] * 4, m)]) for t, m in marks]
+    path = tmp_path / "held.dat"
+    synth.write_twix(path, [[*lines, END]])
+    assert native.read_twix_pmu(str(path))["trigger_timestamp"].tolist() == [101, 106, 110, 200]
+
+
+def test_times_run_past_midnight_within_a_packet(tmp_path):
+    day = 34_560_000
+    lines = [_sync(t, 100, [("ECG1", 25, [0] * 4, [0] * 4)]) for t in (day - 2, 2)]
+    path = tmp_path / "midnight.dat"
+    synth.write_twix(path, [[*lines, END]])
+    times = native.read_twix_pmu(str(path))["signals"]["ECG1"]["timestamp"]
+    assert times.tolist() == [day - 2, day - 1, day, day + 1, 2, 3, 4, 5]
 
 
 def test_a_period_that_changes_raises(tmp_path):
