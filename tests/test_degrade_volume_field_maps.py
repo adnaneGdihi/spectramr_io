@@ -26,13 +26,28 @@ AXES = sorted(own.CASES)
 # The warps amplify float32 rounding of a position by the image's gradient, more on a longer axis.
 WARPS = ("b0_geometric_distortion", "geometric_warp", "gradient_nonlinearity")
 TOL = dict.fromkeys(AXES, 2e-6) | dict.fromkeys(WARPS, 2e-5) | {"susceptibility": 5e-6}
-SHAPES = [(2, 3, 7, 24, 20), (1, 1, 1, 17, 13), (2, 1, 6, 9, 33), (1, 2, 40, 36, 18), (1, 1, 2, 1, 8)]
+SHAPES = [
+    (2, 3, 7, 24, 20),
+    (1, 1, 1, 17, 13),
+    (2, 1, 6, 9, 33),
+    (1, 2, 40, 36, 18),
+    (1, 1, 2, 1, 8),
+]
 
 
 def _run(axis, x, theta, geom, options=None, draws=None, inputs=None, seed=GOLD_SEED):
     out = np.empty_like(x)
     nat.degrade_volume_into(axis, x, out, theta, seed, geom, options or None, draws, inputs)
     return out
+
+
+def _theirs(*args, **inputs):
+    """The owner's torch result and draws; a skip where there is no torch owner to compare with."""
+    pytest.importorskip("spectramr")
+    try:
+        return own.owner(*args, **inputs)
+    except own.DelegatedError as e:
+        pytest.skip(str(e))
 
 
 def _relmax(a, b):
@@ -52,16 +67,15 @@ def test_the_owners_recorded_output(key):
 @pytest.mark.parametrize("shape", SHAPES, ids=str)
 @pytest.mark.parametrize("axis", AXES)
 def test_the_live_owner(axis, shape):
-    pytest.importorskip("spectramr")
     x = own.image(shape, seed=sum(shape))
     worst = 0.0
     for options, geom in own.CASES[axis]:
         for theta in (0.0, 0.5, 1.0):
-            want, draws = own.owner(axis, x, theta, geom, options)
+            want, draws = _theirs(axis, x, theta, geom, options)
             got = _run(axis, x, theta, geom, options, draws)
             worst = max(worst, _relmax(got, want))
         r = x.real.copy()
-        want, draws = own.owner(axis, r, 1.0, geom, options)
+        want, draws = _theirs(axis, r, 1.0, geom, options)
         got = _run(axis, r, 1.0, geom, options, draws)
         assert got.dtype == np.float32
         worst = max(worst, _relmax(got, np.abs(want)))
@@ -81,19 +95,24 @@ def test_a_foreground_mask_bounds_the_collagen():
         outside = np.broadcast_to(mask == 0, shape)
         np.testing.assert_array_equal(y[outside], x[outside])
         assert gain.max() > 1.01
-        if importlib.util.find_spec("spectramr"):
-            want, draws = own.owner("magic_angle", x, 1.0, own.VOL, options, foreground_mask=mask)
-            inputs = {"foreground_mask": mask}
-            got = _run("magic_angle", x, 1.0, own.VOL, options, draws, inputs)
-            assert _relmax(got, want) <= TOL["magic_angle"]
     with pytest.raises(ValueError, match=r"foreground_mask must be \[B\|1, 1, D, H, W\]"):
         bad = {"foreground_mask": np.ones((3, 6, 16, 14), np.float32)}
         _run("magic_angle", x, 1.0, own.VOL, None, None, bad)
 
 
+@pytest.mark.parametrize("mask_shape", [(2, 1, 6, 16, 14), (1, 6, 16, 14)], ids=str)
+def test_a_foreground_mask_is_the_live_owners(mask_shape):
+    x = own.image((2, 2, 6, 16, 14))
+    mask = np.zeros(mask_shape, np.float32)
+    mask[..., 4:12, 3:9] = 0.5
+    options, inputs = {"collagen_fraction": 0.9}, {"foreground_mask": mask}
+    want, draws = _theirs("magic_angle", x, 1.0, own.VOL, options, **inputs)
+    got = _run("magic_angle", x, 1.0, own.VOL, options, draws, inputs)
+    assert _relmax(got, want) <= TOL["magic_angle"]
+
+
 @pytest.mark.parametrize("axis", [a for a in AXES if a != "concomitant_phase"])
 def test_native_draws_follow_the_owners_distribution(axis):
-    pytest.importorskip("spectramr")
     stats = pytest.importorskip("scipy.stats")
     x = own.image((8, 1, 5, 16, 12))
     size = np.abs(x).mean()
@@ -106,7 +125,7 @@ def test_native_draws_follow_the_owners_distribution(axis):
         theirs = []
         for s in seeds:
             own.SEED = s
-            theirs.append(effect(own.owner(axis, x, 1.0, own.VOL)[0]))
+            theirs.append(effect(_theirs(axis, x, 1.0, own.VOL)[0]))
     finally:
         own.SEED = kept
     ours = [effect(_run(axis, x, 1.0, own.VOL, seed=s)) for s in seeds]
@@ -150,7 +169,7 @@ def test_the_owners_refusals(axis, options, geom, match):
         _run(axis, x, 0.5, geom, options)
     if importlib.util.find_spec("spectramr"):
         with pytest.raises(ValueError, match=match) as theirs:
-            own.owner(axis, x, 0.5, geom, options)
+            _theirs(axis, x, 0.5, geom, options)
         assert str(ours.value) == str(theirs.value)
 
 

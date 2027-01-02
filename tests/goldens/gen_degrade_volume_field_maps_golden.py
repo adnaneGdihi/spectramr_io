@@ -127,8 +127,30 @@ def _layout(axis, log, b):
     return {k: np.concatenate(v).astype(np.float32) for k, v in out.items()}
 
 
+class DelegatedError(RuntimeError):
+    """The owner ran ``spectramr_io`` for the axis, so its output is no reference."""
+
+
+@contextmanager
+def _torch_only():
+    from spectramr_io import _native
+
+    run = _native.degrade_volume_into
+
+    def refuse(axis, *_a, **_k):
+        raise DelegatedError(
+            f"spectraMR runs {axis} on spectramr_io: it is no longer a torch reference"
+        )
+
+    _native.degrade_volume_into = refuse
+    try:
+        yield
+    finally:
+        _native.degrade_volume_into = run
+
+
 def owner(axis, x, theta, geom, options=None, **inputs):
-    """``(y, draws)`` of the owner's ``axis`` on ``x``."""
+    """``(y, draws)`` of the owner's torch ``axis`` on ``x``; :class:`DelegatedError` without one."""
     import torch
     from spectramr.infrastructure.physics.degradations.geometry import (
         AcquisitionGeometry,
@@ -140,7 +162,7 @@ def owner(axis, x, theta, geom, options=None, **inputs):
     mode, voxel = AcquisitionMode(g.pop("mode")), g.pop("voxel_mm", None)
     own = AcquisitionGeometry(mode, voxel and tuple(voxel), **g)
     kw = {k: torch.from_numpy(v) for k, v in inputs.items()} | (options or {})
-    with _recorded() as log:
+    with _recorded() as log, _torch_only():
         y = apply_degradation(axis, torch.from_numpy(x.copy()), theta, SEED, geometry=own, **kw)
     return y.numpy(), _layout(axis, log, x.shape[0])
 
