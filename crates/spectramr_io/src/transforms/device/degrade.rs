@@ -7,24 +7,14 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::degrade::{Degrade, Job, TAG, Theta, degrade_pool};
-use super::sim2rank::{NEGATIVE, OP_BASE, affine_spacing};
+use super::sim2rank::{affine_spacing, reason_of};
 use super::{Call, Plan, build_with, input, same_as};
 
 pub use super::sim2rank::REASONS;
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
-    let (id, image) = (m.file_id, m.image);
-    match code {
-        NEGATIVE => format!(
-            "{id}: {TAG}: image {image:?} has negative values, so it is not a magnitude image (a \
-             signed normalization ran before this transform?); the degradation returns |x|."
-        ),
-        c if c > OP_BASE => format!(
-            "{id}: {TAG}: inverse: the matrix is singular (op status {})",
-            c - OP_BASE
-        ),
-        c => format!("{id}: {TAG} status {c}"),
-    }
+    reason_of(code, m.file_id, TAG, &format!("image {:?}", m.image))
+        .unwrap_or_else(|| format!("{}: {TAG} status {code}", m.file_id))
 }
 
 /// The image's `(C, W, H, D)` and whether it is float32.

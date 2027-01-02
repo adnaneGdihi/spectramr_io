@@ -18,17 +18,6 @@ use super::degrade_spec::{opts_of, truthy};
 
 type Refused<T> = Result<T, Refusal>;
 
-/// The fields of an acquisition geometry, as `degrade_volume_into` and `Degrade` take them.
-pub const GEOMETRY_FIELDS: [&str; 7] = [
-    "mode",
-    "voxel_mm",
-    "slice_thickness_mm",
-    "slice_gap_mm",
-    "slice_order",
-    "line_order",
-    "b0_axis",
-];
-
 fn type_error(text: String) -> Refusal {
     Refusal::owner(Class::Type, text)
 }
@@ -108,14 +97,20 @@ fn row_of(source: Source, axis: &str, acq: Acq) -> Refused<Served> {
 
 /// The input names of the option `k`, each one the axis reads.
 fn names_of(a: &Args<'_>, k: &'static str, axis: &str, row: &Served) -> Refused<Vec<String>> {
-    let names = a.texts(k)?;
-    match names.iter().find(|n| !row.inputs.contains(n)) {
-        Some(n) => Err(type_error(format!(
-            "{TAG}: {axis:?} reads no input {n:?}; it reads {:?}",
-            row.inputs
-        ))),
-        None => Ok(names.into_iter().map(str::to_owned).collect()),
+    let names = a.texts(k)?.into_iter();
+    names
+        .map(|n| reads(axis, row, n).map(|()| n.to_owned()))
+        .collect()
+}
+
+fn reads(axis: &str, row: &Served, input: &str) -> Refused<()> {
+    if row.inputs.contains(&input) {
+        return Ok(());
     }
+    Err(type_error(format!(
+        "{TAG}: {axis:?} reads no input {input:?}; it reads {:?}",
+        row.inputs
+    )))
 }
 
 /// `theta` once or per image in `[0, 1]`, or a `(lo, hi)` range there.
@@ -181,7 +176,8 @@ fn read(a: &Args<'_>) -> Refused<(Degrade, Vec<String>)> {
     let absent = names_of(a, "absent", &axis, &row)?;
     let arrays = names_of(a, "input_names", &axis, &row)?;
     let stated = |n: &str| arrays.iter().any(|x| x == n) || images.iter().any(|(x, _)| x == n);
-    if row.requires.contains(&"qmaps") && !row.inputs.iter().any(|n| stated(n)) {
+    let mut maps = row.inputs.iter().filter(|n| n.starts_with("qmaps"));
+    if row.requires.contains(&"qmaps") && !maps.any(|n| stated(n)) {
         return Err(value(format!(
             "{TAG}: {axis:?} requires input qmaps but none was given; name its images in \
              inputs={{\"qmaps\": {{...}}}}"
@@ -226,12 +222,7 @@ fn images_of(
         let Meta::Str(image) = image else {
             return Err(a.wrong_value("images"));
         };
-        if !row.inputs.contains(&input.as_str()) {
-            return Err(type_error(format!(
-                "{TAG}: {axis:?} reads no input {input:?}; it reads {:?}",
-                row.inputs
-            )));
-        }
+        reads(axis, row, input)?;
         if select.include.as_ref().is_some_and(|i| i.contains(image)) {
             return Err(value(format!(
                 "{TAG}: image {image:?} is the input {input}, so it cannot also be degraded; \

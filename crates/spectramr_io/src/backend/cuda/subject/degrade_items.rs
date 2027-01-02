@@ -60,21 +60,19 @@ pub(super) fn dims(call: &Call) -> Result<([usize; 5], bool)> {
     Ok(([s[0], s[1], s[2], s[3], s[4]], x.dtype == DType::F32))
 }
 
-/// `(canonical bytes, degradation workspace bytes)`.
-fn regions(call: &Call, items: &[Item<'_>], ordinal: i32) -> Result<(usize, usize)> {
+/// The bytes of one canonical buffer, and of both with the status ahead of the kernels' workspace.
+fn regions([b, c, w, h, d]: [usize; 5], real: bool) -> (usize, usize) {
+    let canon = aligned(b * c * w * h * d * if real { 4 } else { 8 });
+    (canon, 2 * canon + aligned(4 * d))
+}
+
+pub(super) fn bytes(call: &Call, items: &[Item<'_>], ordinal: i32) -> Result<usize> {
     let (n, real) = dims(call)?;
     let mut ws = 0;
     for i in items {
         ws = ws.max(i.bytes(real, ordinal)?);
     }
-    let bytes = n.iter().product::<usize>() * if real { 4 } else { 8 };
-    Ok((aligned(bytes), ws))
-}
-
-pub(super) fn bytes(call: &Call, items: &[Item<'_>], ordinal: i32) -> Result<usize> {
-    let (canon, ws) = regions(call, items, ordinal)?;
-    let ([.., d], _) = dims(call)?;
-    Ok(2 * canon + aligned(4 * d) + ws)
+    Ok(regions(n, real).1 + ws)
 }
 
 pub(super) fn run(
@@ -85,13 +83,9 @@ pub(super) fn run(
     items: &[Item<'_>],
 ) -> Result<()> {
     let ([b, c, w, h, d], real) = dims(call)?;
-    let (cb, ws) = regions(call, items, dev.ordinal)?;
-    let (cin, cout, sd, wsp) = (
-        dev.at(0),
-        dev.at(cb),
-        dev.at(2 * cb),
-        dev.at(2 * cb + aligned(4 * d)),
-    );
+    let (cb, held) = regions([b, c, w, h, d], real);
+    let ws = bufs.workspace.1 - held;
+    let (cin, cout, sd, wsp) = (dev.at(0), dev.at(cb), dev.at(2 * cb), dev.at(held));
     let sim = Sim::new(dev.ordinal, dev.l.stream())?;
     let n = b * c * w * h * d;
     dev.l.zero(bufs.status, 4 * b)?;

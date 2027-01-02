@@ -5,10 +5,10 @@
 //! `multislice_2d` or `volume_3d`; `voxel_mm`, `slice_thickness_mm`, `slice_gap_mm`,
 //! `slice_order`, `line_order`, `b0_axis` optional). The GIL is released around the kernel.
 
+use super::super::degrade::served::GEOMETRY_FIELDS;
 use super::super::degrade::volume::geometry::{Fields, Geometry};
 use super::super::degrade::volume::{self, VolumeCall};
 use super::super::degrade::{Data, DataMut};
-use super::super::transforms::project::degrade_build::GEOMETRY_FIELDS;
 use super::degrade::{draws_of, opts_of};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};

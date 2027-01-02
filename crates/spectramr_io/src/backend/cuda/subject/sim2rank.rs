@@ -7,15 +7,7 @@ use crate::core::error::Result;
 use crate::degrade::{Call as DegCall, Inputs, Pool, pooled};
 use crate::transforms::device::sim2rank::{inputs, stage};
 use crate::transforms::device::{Call, Plan};
-use crate::transforms::project::degrade_layout::Layout;
 use crate::transforms::project::sim2rank::Sim2Rank;
-
-fn layout(st: &Sim2Rank) -> Layout {
-    Layout {
-        pe_w: st.pe_w,
-        volume: false,
-    }
-}
 
 fn given(call: &Call, st: &Sim2Rank) -> Result<Vec<Inputs>> {
     (0..call.items.len()).map(|k| inputs(call, st, k)).collect()
@@ -33,7 +25,7 @@ fn items<'a>(
         kernel: Kernel::Slices(DegCall {
             source: st.source,
             name: &st.axis,
-            shape: layout(st).shape([c, w, h, d]),
+            shape: st.layout().shape([c, w, h, d]),
             theta: p.params[1 + 2 * k],
             master_seed: Some(p.params[2 + 2 * k] as i128),
             threads: 1,
@@ -55,5 +47,5 @@ pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let st = stage(call)?;
     let given = given(call, &st)?;
-    degrade_items::run(dev, call, bufs, layout(&st), &items(call, &st, p, &given)?)
+    degrade_items::run(dev, call, bufs, st.layout(), &items(call, &st, p, &given)?)
 }

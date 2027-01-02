@@ -39,9 +39,16 @@ impl Acq {
     }
 }
 
-/// The registry axes that change only the phase, so a magnitude image comes back unchanged.
-/// `tests/test_subjects_degrade.py` runs every axis on a magnitude image to hold this list.
-const PHASE_ONLY: [&str; 1] = ["concomitant_phase"];
+/// The fields of an acquisition geometry, as `degrade_volume_into` and `Degrade` take them.
+pub const GEOMETRY_FIELDS: [&str; 7] = [
+    "mode",
+    "voxel_mm",
+    "slice_thickness_mm",
+    "slice_gap_mm",
+    "slice_order",
+    "line_order",
+    "b0_axis",
+];
 
 /// The image must be complex.
 pub const COMPLEX: &str = "complex";
@@ -80,7 +87,8 @@ pub fn served(source: Source, name: &str, acq: Acq) -> Option<Served> {
         let maps = |r: &Requirement| *r != Requirement::Multicoil;
         let declared = REQUIRES.iter().filter(|(n, r)| *n == name && maps(r));
         requires.extend(declared.map(|(_, r)| r.name()));
-        requires.extend(PHASE_ONLY.contains(&name).then_some(COMPLEX));
+        let phase_only = table::lookup(source, name).is_ok_and(|op| op.phase_only);
+        requires.extend(phase_only.then_some(COMPLEX));
     }
     requires.extend(multicoil.then_some(Requirement::Multicoil.name()));
     Some(Served {

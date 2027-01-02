@@ -176,7 +176,12 @@ impl Degrade {
         self.check_image(name, x.dtype().is_complex())?;
         let dims = dims_of(x, TAG, &format!("image {name:?}"))?;
         let read = |m: &(String, String)| {
-            let map = s.image(&m.1).map_err(|_| absent(m))?;
+            let map = s.image(&m.1).map_err(|_| {
+                Error::Key(format!(
+                    "{TAG}: input {} is read from image {:?}, which the subject does not hold",
+                    m.0, m.1
+                ))
+            })?;
             self.map(m, map.data(), dims, threads)
         };
         let maps = self.images.iter().map(read).collect::<Result<_>>()?;
@@ -249,13 +254,6 @@ pub fn degrade_pool(st: &Degrade) -> Result<Option<Pool>> {
         Acq::Slice => degrade::pooled(st.source, &st.axis)?.then_some(Pool::Call),
         Acq::Volume(_) => None,
     })
-}
-
-/// The refusal of an input whose image the subject does not hold.
-pub fn absent((input, image): &(String, String)) -> Error {
-    Error::Key(format!(
-        "{TAG}: input {input} is read from image {image:?}, which the subject does not hold"
-    ))
 }
 
 impl Stage for Degrade {

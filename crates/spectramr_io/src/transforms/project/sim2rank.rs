@@ -117,11 +117,7 @@ fn geometry(st: &Sim2Rank, img: &Image<'_>) -> Result<Inputs> {
 
 /// [`geometry`] from the image's `(W, H, D)` spacing in mm.
 pub(crate) fn geometry_of(st: &Sim2Rank, s: [f64; 3]) -> Result<Inputs> {
-    let layout = Layout {
-        pe_w: st.pe_w,
-        volume: false,
-    };
-    let voxel = layout.voxel(s).to_vec();
+    let voxel = st.layout().voxel(s).to_vec();
     if !voxel.iter().all(|v| v.is_finite() && *v > 0.0) {
         return Err(Error::Value(format!(
             "sim2rank_degradation: the affine of subject['input'] gives spacing {s:?} mm (W, H, \
@@ -139,60 +135,21 @@ pub(crate) fn geometry_of(st: &Sim2Rank, s: [f64; 3]) -> Result<Inputs> {
     }])
 }
 
-/// Index of voxel `[c, w, h, d]` of a `(C, W, H, D)` image of `dims` in the canonical
-/// `(D, C, PE, RO)` layout (`PE` is `W` when `pe_w`, else `H`).
-pub(super) fn canon_index(dims: [usize; 4], pe_w: bool, [c, w, h, d]: [usize; 4]) -> usize {
-    let [c_n, w_n, h_n, _] = dims;
-    let (p, r, p_len, r_len) = if pe_w {
-        (w, h, w_n, h_n)
-    } else {
-        (h, w, h_n, w_n)
-    };
-    ((d * c_n + c) * p_len + p) * r_len + r
-}
-
-/// The canonical copy of `src` (`(C, W, H, D)` in `dims`).
-pub(super) fn to_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
-    let [c_n, w_n, h_n, d_n] = dims;
-    let mut out = vec![T::default(); src.len()];
-    for c in 0..c_n {
-        for w in 0..w_n {
-            for h in 0..h_n {
-                for d in 0..d_n {
-                    let from = ((c * w_n + w) * h_n + h) * d_n + d;
-                    out[canon_index(dims, pe_w, [c, w, h, d])] = src[from];
-                }
-            }
+impl Sim2Rank {
+    /// Each slice on its own.
+    pub(crate) fn layout(&self) -> Layout {
+        Layout {
+            pe_w: self.pe_w,
+            volume: false,
         }
     }
-    out
-}
-
-/// The inverse of [`to_canon`].
-pub(super) fn from_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
-    let [c_n, w_n, h_n, d_n] = dims;
-    let mut out = vec![T::default(); src.len()];
-    for c in 0..c_n {
-        for w in 0..w_n {
-            for h in 0..h_n {
-                for d in 0..d_n {
-                    let to = ((c * w_n + w) * h_n + h) * d_n + d;
-                    out[to] = src[canon_index(dims, pe_w, [c, w, h, d])];
-                }
-            }
-        }
-    }
-    out
 }
 
 impl Stage for Sim2Rank {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let img = s.image("input")?;
         let x = img.data();
-        let layout = Layout {
-            pe_w: self.pe_w,
-            volume: false,
-        };
+        let layout = self.layout();
         let shape = layout.shape(dims_of(x, WHO, "input")?);
         let (theta, master) = draws(s, ctx, self)?;
         let recorded = if self.record {

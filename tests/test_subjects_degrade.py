@@ -195,6 +195,11 @@ def test_a_draw_needs_a_seed():
         ({"geometry": GEOMETRY["multislice_2d"]}, ValueError, "takes none"),
         ({"mode": "volume_3d", "geometry": {"gap": 1}}, TypeError, "no field"),
         ({"axis": "imperfect_inversion"}, ValueError, "requires input qmaps"),
+        (
+            {"axis": "imperfect_inversion", "inputs": {"voxel_mm": [3.0, 1.0, 1.0]}},
+            ValueError,
+            "requires input qmaps",
+        ),
         ({"axis": "imperfect_inversion", "inputs": QMAPS, "include": ["t1_map"]}, ValueError,
          "cannot also be degraded"),
     ],

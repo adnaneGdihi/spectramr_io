@@ -7,10 +7,11 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape::permuted_shape;
 use super::super::super::degrade::inputs::{Input, Values};
 use super::super::super::degrade::{Data, DataMut};
-use super::super::super::kernels::linalg::eigh::C64;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::layout::{PeAxis, TensorLayout, perm};
 use super::super::promote::{Work, working};
+use super::operator_sim::complex_as;
 use num_complex::Complex;
 
 /// The layout a kernel reads: which in-plane axis is phase-encode, and whether the slices run
@@ -24,9 +25,13 @@ pub struct Layout {
 impl Layout {
     /// The permutation of `(C, W, H, D)` into this layout.
     fn perm(self) -> [usize; 4] {
-        let (pe, ro) = if self.pe_w { (1, 2) } else { (2, 1) };
-        let (first, second) = if self.volume { (0, 3) } else { (3, 0) };
-        [first, second, pe, ro]
+        let pe = if self.pe_w { PeAxis::W } else { PeAxis::H };
+        let [d, c, pe, ro] = perm(TensorLayout::Tio, TensorLayout::Canonical, pe);
+        if self.volume {
+            [c, d, pe, ro]
+        } else {
+            [d, c, pe, ro]
+        }
     }
 
     /// `(W, H, D)` sizes as `(slice, pe, ro)`.
@@ -39,7 +44,8 @@ impl Layout {
         self.perm().map(|p| dims[p])
     }
 
-    fn there<T: Sample + Send + Sync + Default>(
+    /// `src` `(C, W, H, D)` of `dims` in this layout.
+    pub(super) fn there<T: Sample + Send + Sync + Default>(
         self,
         src: &[T],
         dims: &[usize],
@@ -50,7 +56,8 @@ impl Layout {
         Ok(out)
     }
 
-    fn back<T: Sample + Send + Sync + Default>(
+    /// The inverse of [`Layout::there`]; `dims` are the image's.
+    pub(super) fn back<T: Sample + Send + Sync + Default>(
         self,
         src: &[T],
         dims: &[usize],
@@ -116,11 +123,7 @@ pub fn on_canon(
 /// The values of `a` as a degradation input holds them.
 fn values(a: &Array<'_>) -> Result<Values> {
     Ok(match a.dtype() {
-        DType::C128 => Values::Complex(a.view::<C64>()?.to_vec()),
-        DType::C64 => {
-            let v = a.view::<Complex<f32>>()?.iter();
-            Values::Complex(v.map(|z| C64::new(z.re.into(), z.im.into())).collect())
-        }
+        DType::C64 | DType::C128 => Values::Complex(complex_as(a)?),
         dt => Values::Real(match working(dt, a.bytes(), true)? {
             Work::F32(v) => v.iter().map(|&x| f64::from(x)).collect(),
             Work::F64(v) => v.to_vec(),

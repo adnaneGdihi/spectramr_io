@@ -122,3 +122,14 @@ def test_an_input_image_not_in_the_batch_is_refused_by_name():
     change = transform("physics_registry", "imperfect_inversion", "slice", seed=1)
     with pytest.raises(KeyError, match="t1_map"):
         _loader([sio.Subject(scan=image(voxels()))], change, "cuda")
+
+
+@GPU
+def test_the_status_record_keeps_no_input_array():
+    from spectramr_io import gpu_status
+
+    row = ("physics_registry", "imperfect_inversion", "slice")
+    _loader([subject()], transform(*row, seed=1), "cuda")
+    _, items, _ = next(reversed(gpu_status._CALLS.values()))
+    assert items[0]["axis"] == "imperfect_inversion"
+    assert not {"image_arrays", "input_arrays"} & set(items[0])
