@@ -24,7 +24,7 @@ def template(tmp_path_factory) -> str:
 
 
 def _close(name, key, got, want):
-    assert got.is_cuda and got.shape == want.shape and got.dtype == want.dtype, key
+    assert got.shape == want.shape and got.dtype == want.dtype, key
     off = float((got.cpu().double() - want.double()).abs().mean())
     size = float(want.double().abs().mean())
     print(f"PARITY {name} {key} mean|d|/mean|x| = {off / max(size, 1e-12):.3g}")
@@ -38,6 +38,7 @@ def test_a_subject_on_the_device_gives_the_host_result(name, template):
     assert {*got} == {*want}
     for key, value in want.items():
         if hasattr(value, "affine"):
+            assert got[key].data.is_cuda
             _close(name, key, got[key].data, value.data)
             assert type(got[key]) is type(value)
             np.testing.assert_allclose(got[key].affine, value.affine)
@@ -54,13 +55,20 @@ def test_a_loader_on_the_device_gives_the_host_batch(name, template):
     sio.seed(7)
     try:
         want, got = (
-            next(iter(sio.SubjectsLoader(sio.SubjectsDataset(data, chain), 2, device=device)))
+            next(
+                iter(
+                    sio.SubjectsLoader(
+                        sio.SubjectsDataset(data, chain), batch_size=2, device=device
+                    )
+                )
+            )
             for device in (None, "cuda")
         )
     finally:
         sio.seed(None)
     assert {*got} == {*want}
     for key in ("input", "target"):
+        assert got[key]["data"].is_cuda
         _close(name, key, got[key]["data"], want[key]["data"])
         np.testing.assert_allclose(got[key]["affine"], want[key]["affine"])
 
@@ -83,7 +91,9 @@ def test_scans_of_unlike_orientation_end_in_one_batch():
     data[0]["target"] = data[0]["input"]
     chain = sio.Compose([sio.CanonicalOrientation(), sio.CropOrPad((24, 24, 24))])
     want, got = (
-        next(iter(sio.SubjectsLoader(sio.SubjectsDataset(data, chain), 2, device=device)))
+        next(
+            iter(sio.SubjectsLoader(sio.SubjectsDataset(data, chain), batch_size=2, device=device))
+        )
         for device in (None, "cuda")
     )
     assert torch.equal(got["input"]["data"].cpu(), want["input"]["data"])

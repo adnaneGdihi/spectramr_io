@@ -54,11 +54,13 @@ def _members(member: Any) -> Iterator[Any]:
 def _untouched(batch: Mapping[str, Any], start: Mapping[str, Any]) -> dict[str, Any]:
     """The images still over the buffer they began with. The host chain gives every name a stage
     wrote a buffer of its own, where a device stage writes two names of one image once."""
+    from spectramr_io.gpu_chain import _buffer
+
     return {
         k: v
         for k, v in batch.items()
         if isinstance(v, Mapping) and "data" in v and k in start
-        and v["data"].data_ptr() == start[k]["data"].data_ptr()
+        and _buffer(v["data"]) == _buffer(start[k]["data"])
     }  # fmt: skip
 
 

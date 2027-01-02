@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import struct
 
+import nibabel as nib
 import numpy as np
 import pytest
 
@@ -63,14 +63,15 @@ def test_a_missing_file_and_an_unknown_source_are_named(tmp_path):
 
 def test_the_header_gives_the_times_of_its_slice_code(tmp_path):
     path = tmp_path / "c.nii"
-    sio.save(str(path), np.zeros((4, 4, 3, 2), np.float32), affine=np.diag([2.0, 2, 2, 1]))
+    image = nib.Nifti1Image(np.zeros((4, 4, 3, 2), np.float32), np.diag([2.0, 2, 2, 1]))
+    image.to_filename(path)
     st.read_slice_times.cache_clear()
     with pytest.raises(ValueError, match=r"c\.nii"):
         st.read_slice_times(str(path), "header", None)
-    raw = bytearray(path.read_bytes())
-    raw[39], raw[122], raw[123] = 3 << 4, 2, 2 | 8  # slices on axis 2, descending, mm and s
-    struct.pack_into("<f", raw, 132, 0.5)
-    path.write_bytes(raw)
+    image.header.set_dim_info(slice=2)
+    image.header.set_xyzt_units("mm", "sec")
+    image.header["slice_code"], image.header["slice_duration"] = 2, 0.5  # descending
+    image.to_filename(path)
     got = st.read_slice_times(str(path), "header", None)
     np.testing.assert_allclose(got.seconds, [1.0, 0.5, 0.0])
     assert got.axis == 2

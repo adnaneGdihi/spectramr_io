@@ -210,7 +210,8 @@ class VolumeStep(Transform):
         rest = {k: v for k, v in batch.items() if k not in held}
         names = names_of_batch(source)
         items = []
-        for i in range(len(next(iter(held.values()))["data"])):
+        first = next(iter(held.values()))
+        for i in range(len(first["data"])):
             images = {
                 k: Volume(v["data"][i], host_affine(v["affine"][i]), v["type"][i] == LABEL)
                 for k, v in held.items()
@@ -220,7 +221,7 @@ class VolumeStep(Transform):
         out = {**batch}
         stacked: dict[tuple, Any] = {}
         for name in self._in_every_row([item.new for item in items]):
-            like = held.get(name) or {**next(iter(held.values()))}
+            like = held.get(name, first)
             rows = [item.new[name] for item in items]
             one = tuple(map(id, rows))
             if one not in stacked:

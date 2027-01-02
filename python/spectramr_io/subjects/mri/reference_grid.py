@@ -1,5 +1,5 @@
-"""When two images lie on one grid, how ``_ResampleToReferenceTransform`` picks its reference image
-and what it does with another."""
+"""When two images lie on one grid, which image is the reference of a sample, and how another gets
+onto its grid."""
 
 from __future__ import annotations
 

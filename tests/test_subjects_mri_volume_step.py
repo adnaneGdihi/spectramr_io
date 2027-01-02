@@ -118,6 +118,16 @@ def test_an_image_replaced_after_a_chain_is_an_image_apart():
     assert torch.equal(step(out)["image"].data, other.data)
 
 
+def test_a_batch_may_tell_the_names_of_one_image_by_another_batch():
+    [batch] = sio.SubjectsLoader(sio.SubjectsDataset([linked()]))
+    chain, apart = sio.Compose([sio.SpatialSmoothing(9.0)]), dict(batch)
+    apart["image"] = {**batch["image"], "data": batch["image"]["data"].clone()}
+    for source, together in ((None, True), (apart, False)):
+        out = run_with_batch_steps(chain, batch, key=_key(["a"]), source=source)
+        assert torch.equal(out["image"]["data"], out["input"]["data"]) is together
+        assert torch.equal(out["kspace"]["data"], out["input"]["data"])
+
+
 def test_a_stage_before_it_makes_each_name_an_image_of_its_own():
     with pytest.raises(ValueError, match="would keep the face"):
         sio.Compose([sio.ZNormalization(), sio.Deface()])(linked())

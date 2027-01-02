@@ -45,7 +45,7 @@ OPTIONS = {
     "Deface": {},
     "DiffusionMotionCorrection": {"kind": "rigid", "target": "follow"},
     "GibbsUnringing": {"images": ["input", "target"]},
-    "N4BiasFieldCorrection": {"images": ["input", "target"], "field_from": "target"},
+    "N4BiasFieldCorrection": {"images": ["input", "target"], "field_from": "target", "iterations": [5, 5]},
     "NormaliseToTemplate": {"template": TEMPLATE, "iterations": [2]},
     "RegisterToReference": {"kind": "translation"},
     "SeriesMotionCorrection": {"target": "follow"},
