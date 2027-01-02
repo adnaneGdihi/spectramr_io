@@ -6,9 +6,12 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::project::degrade::{Degrade, Job, TAG, Theta, degrade_pool};
-use super::sim2rank::{affine_spacing, reason_of};
-use super::{Call, Plan, build_with, input, same_as};
+use super::super::super::sample::args::Args;
+use super::super::project::degrade::{Degrade, TAG, degrade_pool};
+use super::super::project::degrade_build::declared;
+use super::super::stage::StageSpec;
+use super::sim2rank::reason_of;
+use super::{Call, Plan, default_select, input, same_as};
 
 pub use super::sim2rank::REASONS;
 
@@ -36,43 +39,13 @@ pub(crate) fn image_of(call: &Call) -> Result<([usize; 4], bool)> {
     }
 }
 
-/// Each item's stage, with the draws it was given.
-pub(crate) fn stages(call: &Call) -> Result<Vec<Degrade>> {
-    let none = Vec::new();
-    let one = |(k, o): (usize, &Vec<_>)| {
-        build_with::<Degrade>(o.clone(), call.res.get(k).unwrap_or(&none))
-    };
-    call.items.iter().enumerate().map(one).collect()
-}
-
-/// The call of item `k`.
-pub(crate) fn job(call: &Call, k: usize, st: &Degrade) -> Result<Job> {
-    let (dims, _) = image_of(call)?;
-    let (Theta::Given(theta), Some(seed)) = (&st.theta, &st.seed) else {
-        return Err(Error::Value(format!(
-            "{TAG}: a device call takes the theta and seed the host drew (ChainCursor)"
-        )));
-    };
-    let held = st.image_arrays.as_deref().unwrap_or_default();
-    if held.len() != st.images.len() {
-        return Err(Error::Unsupported(format!(
-            "{TAG}: {} plans from the values of {:?} on the host, and the device call has no host \
-             copy of them; give them as arrays in inputs=...",
-            st.axis,
-            st.images.iter().map(|(_, i)| i).collect::<Vec<_>>()
-        )));
-    }
-    let maps = st.images.iter().zip(held);
-    let maps = maps
-        .map(|(m, a)| st.map(m, a, dims, 1))
-        .collect::<Result<_>>()?;
-    let draw = (theta.get(call.image)?, seed.get(call.image)?);
-    st.job(call.image, draw, affine_spacing(call, k, call.image)?, maps)
-}
-
 pub fn describe(call: &Call) -> Result<Plan> {
     let (_, real) = image_of(call)?;
-    for st in stages(call)? {
+    let spec = &<Degrade as StageSpec>::SPEC;
+    for o in call.items {
+        let mut o = o.clone();
+        default_select(&mut o, &spec.names());
+        let st = declared(&Args::with_resources(spec, &o, &[])?)?;
         st.check_image(call.image, !real)?;
         degrade_pool(&st)?;
     }

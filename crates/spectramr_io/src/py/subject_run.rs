@@ -119,6 +119,7 @@ fn gpu_stage_run<'py>(
         seeds: seeds.as_deref(),
         image,
         res: &res,
+        prepared: Default::default(),
     };
     let (p, need) = if piece {
         piece_plan(&call, ordinal)

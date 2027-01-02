@@ -59,6 +59,7 @@ impl Parts {
             seeds: None,
             image: KEY,
             res: &[],
+            prepared: Default::default(),
         }
     }
 }

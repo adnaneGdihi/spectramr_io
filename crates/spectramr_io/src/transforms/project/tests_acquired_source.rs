@@ -76,6 +76,7 @@ fn plan(name: &str, keys: &[&str]) -> Result<Plan, String> {
         seeds: None,
         image: "input",
         res: &res,
+        prepared: Default::default(),
     };
     let plan = describe(&call).map_err(|e| e.to_string())?;
     Ok(plan.expect("a described stage"))

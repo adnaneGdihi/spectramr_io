@@ -60,6 +60,7 @@ pub mod nufft_recon;
 pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
+pub mod prepared;
 pub mod qmap_ulf;
 pub mod rep;
 pub mod rep_nex;
@@ -115,6 +116,8 @@ pub struct Call<'a> {
     pub image: &'a str,
     /// Each item's resources beside its options (core handles); empty when the stage takes none.
     pub res: &'a [Vec<(String, Res)>],
+    /// Host values a body converts once for its sizing and its launch.
+    pub prepared: prepared::Prepared,
 }
 
 /// What a backend launches.

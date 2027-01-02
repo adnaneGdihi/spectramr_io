@@ -273,6 +273,11 @@ impl StageSpec for Degrade {
     }
 }
 
+/// The stage of `a` without its arrays, which a device plan does not read.
+pub fn declared(a: &Args<'_>) -> Refused<Degrade> {
+    read(a).map(|(stage, _)| stage)
+}
+
 /// The constructor's check: the same reader, before any array is at hand.
 pub struct DegradeCheck;
 
@@ -280,6 +285,6 @@ impl OptionCheck for DegradeCheck {
     const SPEC: Spec = <Degrade as StageSpec>::SPEC;
 
     fn run(a: &Args<'_>) -> Refused<()> {
-        read(a).map(drop)
+        declared(a).map(drop)
     }
 }
