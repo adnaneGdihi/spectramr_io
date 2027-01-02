@@ -39,13 +39,12 @@ class NonCartesianSimulationTransform(NativeStage, Transform):
         self.acceleration = acceleration
         self.enable_noise = enable_noise
         self.noise_level = noise_level
-        self._im_size = None if im_size is None else tuple(int(v) for v in im_size)
         self._native_core = native.NonCartesianCore(pattern, float(acceleration))
 
     def _plane_options(self) -> dict[str, object]:
         return {
             "acquisitions": self._native_core,
-            "im_size": self._im_size,
+            "im_size": None if self.im_size is None else tuple(int(v) for v in self.im_size),
             "enable_noise": self.enable_noise,
             "noise_level": self.noise_level,
         }

@@ -23,8 +23,13 @@ _PATTERN_RECORD: Final[dict[str, str]] = {
 
 LOADER_SAMPLING_PATTERNS: Final[tuple[str, ...]] = tuple(_PATTERN_RECORD)
 
-#: Record entries a pattern states differently from the random line mask.
+#: Record entries a pattern adds, or states differently from the random line mask.
 _PATTERN_OVERRIDES: Final[dict[str, dict[str, str]]] = {
+    "variable_density_1d": {"density_power": str(VD_DENSITY_POWER)},
+    "sle_kappa": {
+        "acceleration_applies_to": "non_acs_samples (same count as the line mask)",
+        "sle_kappa": str(SLE_KAPPA),
+    },
     "equispaced": {
         "acceleration_applies_to": "acquired_lines (the ACS block is added on top)",
         "mask_seed": "none (no draw)",
@@ -83,14 +88,10 @@ class PhysicsInformedMasking(NativeStage, Transform):
             "mask_seed": f"{self.seed} + n_lines",
             "line_axis": self.line_axis,
             "line_axis_plane_dim": "-2" if self.line_axis == "y" else "-1",
-        }
-        if self.pattern == "variable_density_1d":
-            record["density_power"] = str(VD_DENSITY_POWER)
+        } | _PATTERN_OVERRIDES.get(self.pattern, {})
         if self.pattern == "sle_kappa":
-            record["acceleration_applies_to"] = "non_acs_samples (same count as the line mask)"
-            record["sle_kappa"] = str(SLE_KAPPA)
             record["sle_shots"] = (
                 ", ".join(f"{w}x{h}: {n}" for (w, h), n in self._native_mask.shots())
                 or "not built yet"
             )
-        return record | _PATTERN_OVERRIDES.get(self.pattern, {})
+        return record

@@ -8,8 +8,6 @@ from typing import Final
 
 import torch
 
-ROTATION_SCHEDULES: Final[tuple[str, ...]] = ("golden_angle", "linear", "random")
-
 #: Angle between successive interleaves, in radians: ``pi (3 - sqrt 5)``, 137.5 degrees.
 SPIRAL_GOLDEN_ANGLE: Final[float] = math.pi * (3.0 - math.sqrt(5.0))
 
@@ -25,6 +23,8 @@ _ROTATIONS: Final[dict[str, Callable[[torch.Tensor, int, int], torch.Tensor]]] =
     "linear": lambda t, n, _seed: t * (2.0 * math.pi / n),
     "random": _random_angles,
 }
+
+ROTATION_SCHEDULES: Final[tuple[str, ...]] = tuple(_ROTATIONS)
 
 
 def rotation_angles(

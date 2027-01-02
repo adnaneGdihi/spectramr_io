@@ -3,6 +3,7 @@ pickle and in a loader, and on CUDA what the CPU computes."""
 
 from __future__ import annotations
 
+import gc
 import pickle
 import sys
 
@@ -58,6 +59,27 @@ def test_the_input_subject_is_left_alone(name):
     given = subject()
     run(make(), given)
     assert_equal(given, subject())
+
+
+def test_the_history_replays_a_host_subclass_of_the_same_name():
+    """A host may keep a stage's name and take its own arguments."""
+
+    def adapter():
+        class PhysicsInformedMasking(sio.PhysicsInformedMasking):
+            _plane_stage = "PhysicsInformedMasking"
+
+            def __init__(self, direction, **kwargs):
+                super().__init__(line_axis=direction, **kwargs)
+                self.direction, self.args_names = direction, ["direction"]
+
+        return PhysicsInformedMasking
+
+    host = adapter()
+    _, subject = CASES["PhysicsInformedMasking"]
+    (replayed,) = host("x")(subject()).history
+    assert type(replayed) is host and replayed.direction == "x"
+    del host, replayed
+    gc.collect()  # the class would stay the name's owner in later tests
 
 
 def _batch(name, **kw):

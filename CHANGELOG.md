@@ -18,6 +18,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed
 
+- `Subject.history` replays a subclass that keeps its parent's name with that subclass, not with either of the two.
 - `CropOrPad` in a CUDA chain takes a batch with no image named `input`.
 - 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
 
