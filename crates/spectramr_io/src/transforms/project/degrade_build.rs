@@ -5,7 +5,7 @@
 use super::super::super::core::meta::Meta;
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::degrade::inputs::{Input, Values};
-use super::super::super::degrade::served::{Acq, Served, modes, served};
+use super::super::super::degrade::served::{Acq, GEOMETRY_FIELDS, Served, modes, served};
 use super::super::super::degrade::volume::geometry::{Fields, Geometry};
 use super::super::super::degrade::{self, Source};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, numbers_of};
