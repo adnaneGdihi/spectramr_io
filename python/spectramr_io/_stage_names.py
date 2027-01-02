@@ -5,4 +5,16 @@ Apart from that package so that ``import spectramr_io`` reads the names without 
 
 from __future__ import annotations
 
-STAGES: dict[str, tuple[str, ...]] = {}
+STAGES: dict[str, tuple[str, ...]] = {
+    "acquired_extent": ("RefuseSpatialAugmentationOfPaddedSlice", "StampAcquiredExtent"),
+    "coordinate_grid": ("CoordinateGridTransform",),
+    "intensity_augmentation": (
+        "RandomBrightness",
+        "RandomContrast",
+        "RandomMotionBlur",
+        "RandomRicianNoise",
+    ),
+    "kspace_truncation": ("KSpaceTruncation",),
+    "realistic_degradations": ("RandomB0Distortion",),
+    "temporal_aug": ("FrameDropoutTransform", "PhaseShiftTransform", "TemporalFlipTransform"),
+}
