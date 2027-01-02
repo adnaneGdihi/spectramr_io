@@ -1,23 +1,27 @@
 """Steps of a device chain that compute in torch.
 
-Most stages have a CUDA kernel behind a plan (``gpu_chain.run_chain``). A transform with
-``apply_device_batch(batch, source)`` is a torch step instead: the plan runs the members around it,
-and each item's draw counter is carried over the gap, so later stages draw what they draw on the
-host.
+Most stages have a CUDA kernel behind a plan. A transform with ``apply_device_batch(batch, source)``
+is a torch step instead: ``gpu_chain.walk`` runs it between them, on the items its own gate and the
+``OneOf`` and gates around it let through, each drawn as the host draws it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from spectramr_io.subjects.compose import Compose
-
-__all__ = ["has_batch_step", "run_with_batch_steps"]
+__all__ = ["has_batch_step", "is_batch_step", "run_with_batch_steps"]
 
 
-def _is_batch_step(member: Any) -> bool:
-    return hasattr(type(member), "apply_device_batch")
+def is_batch_step(member: Any) -> bool:
+    """Whether ``member`` has a torch form of its own: a subclass that overrides ``apply_transform``
+    alone does something else on the host, so what it inherits is not its form."""
+    for cls in type(member).__mro__:
+        if "apply_device_batch" in vars(cls):
+            return True
+        if "apply_transform" in vars(cls):
+            return False
+    return False
 
 
 def _parts(member: Any) -> Iterable[Any]:
@@ -30,37 +34,38 @@ def _parts(member: Any) -> Iterable[Any]:
 
 def has_batch_step(member: Any) -> bool:
     """Whether ``member`` is a torch step or a stock tree that holds one."""
-    return _is_batch_step(member) or any(map(has_batch_step, _parts(member)))
+    return is_batch_step(member) or any(map(has_batch_step, _parts(member)))
 
 
-def _members(member: Any) -> Iterator[Any]:
-    """The steps of ``member`` in order, with the trees that hold a torch step opened."""
+def _all_torch(member: Any) -> bool:
+    """Whether every step of ``member`` is a torch step."""
+    tree = {"_plane_compose", "_plane_one_of"} & {*vars(type(member))}
+    return is_batch_step(member) or (bool(tree) and all(map(_all_torch, _parts(member))))
+
+
+def refuse_keep(member: Any) -> None:
+    """Refuse a ``keep`` on a torch step or on a tree that holds one."""
     if not has_batch_step(member):
-        yield member
         return
-    drawn = "_plane_one_of" in vars(type(member)) or member.probability < 1
-    if drawn or member.keep is not None:
+    if member.keep is not None:
         raise NotImplementedError(
-            f"{member.name}: a OneOf, a probability below 1 and `keep` have no device form for a "
-            "step on whole volumes; run the chain on the CPU, or the step on its own"
+            f"{member.name}: `keep` has no device form for a step that computes in torch; run the "
+            "chain on the CPU"
         )
-    if _is_batch_step(member):
-        yield member
-        return
     for one in _parts(member):
-        yield from _members(one)
+        refuse_keep(one)
 
 
-def _untouched(batch: Mapping[str, Any], start: Mapping[str, Any]) -> dict[str, Any]:
+def untouched(batch: Mapping[str, Any], start: Mapping[str, Any]) -> dict[str, Any]:
     """The images still over the buffer they began with. The host chain gives every name a stage
     wrote a buffer of its own, where a device stage writes two names of one image once."""
-    from spectramr_io.gpu_chain import _buffer
+    from spectramr_io.batch_rows import buffer_of
 
     return {
         k: v
         for k, v in batch.items()
         if isinstance(v, Mapping) and "data" in v and k in start
-        and _buffer(v["data"]) == _buffer(start[k]["data"])
+        and buffer_of(v["data"]) == buffer_of(start[k]["data"])
     }  # fmt: skip
 
 
@@ -72,34 +77,12 @@ def run_with_batch_steps(
     on_stage: Callable[[str, dict[str, Any]], None] | None = None,
     source: Mapping[str, Any] | None = None,
 ) -> Any:
-    """``run_chain`` of a chain that holds torch steps. ``source`` is a batch whose buffers tell which
-    names are one image for the whole chain; without it they are read before the first torch step,
-    as on the host."""
-    from spectramr_io.gpu_chain import ChainBatch, PlaneKey, run_chain
+    """``run_chain`` of a chain that holds torch steps, which may also run on a CPU batch when it
+    holds nothing else. ``source`` is a host batch whose buffers tell which names are one image for
+    the whole chain and whose other entries a step may read without waiting for the device; without
+    it the names are read before the first torch step, as on the host."""
+    from spectramr_io.gpu_chain import require_cuda, walk
 
-    counters = list(key.counters or [0] * len(key.samples))
-    start = batch
-    held: list[Any] = []
-
-    def flush(now: Mapping[str, Any]) -> Mapping[str, Any]:
-        nonlocal counters
-        if not held:
-            return now
-        at = PlaneKey(key.root, key.pass_index, key.samples, counters)
-        done = run_chain(Compose(held), now, key=at, on_stage=on_stage)
-        counters = done.draws
-        held.clear()
-        return done
-
-    for member in _members(chain):
-        if not _is_batch_step(member):
-            held.append(member)
-            continue
-        batch = flush(batch)
-        source = _untouched(batch, start) if source is None else source
-        batch = member.apply_device_batch(batch, source)
-        if on_stage is not None:
-            on_stage(member.name, batch)
-    out = ChainBatch(flush(batch))
-    out.draws = counters
-    return out
+    if not _all_torch(chain):
+        require_cuda(batch)
+    return walk(chain, batch, key=key, on_stage=on_stage, source=source)

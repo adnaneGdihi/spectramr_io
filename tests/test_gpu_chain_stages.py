@@ -2,8 +2,8 @@
 
 The host's collated output is the reference for every entry: data, dtype, affine, type and
 metadata. So a stage whose host body changes metadata that its device plan leaves alone fails here,
-as does one whose images share a buffer but not their draws. A stage with no case, and that no
-device chain refuses, fails ``test_every_stage_has_a_case_or_is_refused``."""
+as does one whose images share a buffer but not their draws. A stage with no case fails
+``test_every_stage_has_a_case``."""
 
 from __future__ import annotations
 
@@ -35,10 +35,8 @@ PYTHON_STEP = {"DigitalTwinDegradation", "Sim2RankDegradationTransform"}
 ONE_IMAGE = {"OperatorConsistentAugmentation"}
 #: Stages that refuse an image on a second grid, which the host moves on its own.
 ONE_GRID = {"RandomAnisotropy", "_EnsureMinimumSpatialSize"}
-#: No device plan yet; `run_chain` refuses each by name.
-REFUSED = {
-    "PhaseShiftTransform", "TemporalFlipTransform", "FrameDropoutTransform", "RandomMotionBlur",
-}  # fmt: skip
+#: The call the frame stages make, no stage of its own.
+CALLS = {"FrameGather"}
 PAIR = {"input": 0.5, "target": 1.5}
 MINMAX = {
     "strategy": "minmax", "eps": 1e-8, "out_range": (0.0, 1.0), "percentile": None, "clamp": None,
@@ -70,6 +68,10 @@ SINGLE = {
     "RandomRicianNoise": lambda: _augment("RandomRicianNoise", 0.05),
     "RandomBrightness": lambda: _augment("RandomBrightness", (0.8, 1.2)),
     "RandomContrast": lambda: _augment("RandomContrast", (0.8, 1.2)),
+    "RandomMotionBlur": lambda: _augment("RandomMotionBlur", 0.5, 3),
+    "PhaseShiftTransform": lambda: _project().PhaseShiftTransform(2),
+    "TemporalFlipTransform": lambda: _project().TemporalFlipTransform(p=1.0),
+    "FrameDropoutTransform": lambda: _project().FrameDropoutTransform(0.4),
     "Noise": lambda: T.Noise(mean=0.0, std=PAIR, seed={"input": 1, "target": 2}),
     "Gamma": lambda: T.Gamma(PAIR),
     "Blur": lambda: T.Blur({k: (v, v, v) for k, v in PAIR.items()}),
@@ -153,10 +155,10 @@ def _same(name, key, d, w):
 
 
 @GPU
-def test_every_stage_has_a_case_or_is_refused():
+def test_every_stage_has_a_case():
     from spectramr_io import gpu_stage
 
-    assert set(gpu_stage.stage_ops()) - {*NAMES} - DATASET_LEVEL == REFUSED
+    assert set(gpu_stage.stage_ops()) - {*NAMES} - DATASET_LEVEL == CALLS
 
 
 @GPU
@@ -233,17 +235,3 @@ def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p, also):
     assert set(got) == set(want), sorted(set(got) ^ set(want))
     for k, w in want.items():
         _same(name, k, got[k], w)
-
-
-@pytest.mark.parametrize("name", sorted(REFUSED))
-def test_a_stage_without_a_device_plan_is_refused(name):
-    """The refusals are the plan's, so a stage that gains one must gain a case above."""
-    build = {
-        "PhaseShiftTransform": lambda: _project().PhaseShiftTransform(2),
-        "TemporalFlipTransform": lambda: _project().TemporalFlipTransform(),
-        "FrameDropoutTransform": lambda: _project().FrameDropoutTransform(0.4),
-        "RandomMotionBlur": lambda: _augment("RandomMotionBlur", 0.5, 3),
-    }
-    stage = build[name]()
-    with pytest.raises(NotImplementedError, match="has no place in a device chain"):
-        _native.ChainCursor(T.Compose([stage]), ROOT, 0, IDS, [0] * B)

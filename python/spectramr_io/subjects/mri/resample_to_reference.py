@@ -3,11 +3,15 @@
 ``grid_step(reference, name, grids)`` decides per image, from ``{name: ((X, Y, Z), affine)}``, and
 returns ``keep`` or ``resample``. A resample is ``Resample`` with the reference image as its target;
 an image that is kept keeps its affine (``EnsureSpatialConsistency`` gives all images one). In a
-chain the transform is a Python step, since the walk needs every image."""
+chain the transform is a Python step, since the walk needs every image; on CUDA the same ``Resample``
+runs there."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import numpy as np
 
 from spectramr_io.subjects.resample import Resample
 from spectramr_io.subjects.subject import Subject
@@ -44,6 +48,29 @@ class _ResampleToReferenceTransform(Transform):
             if step == "resample":
                 subject = Resample(target=ref, include=[name])(subject)
         return subject
+
+    def apply_device_batch(self, batch: Mapping[str, Any], source: Any) -> Mapping[str, Any]:
+        """The walk on a collated CUDA batch; items that need unlike walks are left to a run item by
+        item."""
+        from spectramr_io.gpu_chain import PlaneKey, UnevenBatchError, run_chain
+
+        images = {k: v for k, v in batch.items() if isinstance(v, Mapping) and "affine" in v}
+        if len(images) < 2:
+            return batch
+        sizes = {k: (*v["data"].shape[2:], 1)[:3] for k, v in images.items()}
+        n = len(next(iter(images.values()))["data"])
+        walks = [
+            self._steps({k: (sizes[k], np.asarray(v["affine"][i])) for k, v in images.items()})
+            for i in range(n)
+        ]
+        ref, steps = walks[0]
+        if any(walk != walks[0] for walk in walks):
+            raise UnevenBatchError(f"{self.name}: the items of the batch need unlike resamples")
+        for name, step in steps.items():
+            if step == "resample":
+                one = Resample(target=ref, include=[name])
+                batch = run_chain(one, batch, key=PlaneKey(None, 0, range(n)))
+        return batch
 
     def _plane_keeps(self, images: dict) -> bool:
         """Whether the walk leaves these images (``{name: ((C, X, Y, Z), affine)}``) as they are."""

@@ -40,9 +40,10 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         "Affine" | "RandomAffine" => super::affine::table_bytes(call)?,
         "RandomAnisotropy" => super::resample::table_bytes(call)?,
         "ImageNormalizationTransform" => super::image_norm::table_bytes(call),
-        "PhaseShiftTransform" | "TemporalFlipTransform" | "FrameDropoutTransform" => {
-            super::temporal::table_bytes(call)?
-        }
+        "FrameGather"
+        | "PhaseShiftTransform"
+        | "TemporalFlipTransform"
+        | "FrameDropoutTransform" => super::temporal::table_bytes(call)?,
         _ => super::intensity::table_bytes(call)? + super::rescale::table_bytes(call)?,
     })
 }

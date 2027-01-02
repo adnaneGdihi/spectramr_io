@@ -6,7 +6,7 @@ import pytest
 from _mri_physics import (
     GPU,
     alone_and_in_compose,
-    assert_refused_on_device,
+    assert_device_matches,
     drawn,
     rand,
     sio,
@@ -65,5 +65,5 @@ def test_the_axis_is_required_and_recorded():
 
 
 @GPU
-def test_cuda_is_refused():
-    assert_refused_on_device(_stage(), _subject)
+def test_cuda_matches_the_host():
+    assert_device_matches(_stage(), _subject, 5e-5, ["input", "target", "kspace"])

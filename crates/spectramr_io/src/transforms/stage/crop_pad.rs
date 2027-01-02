@@ -267,7 +267,7 @@ impl Stage for CropOrPad {
     fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
         let stream = ctx.stream("CropOrPad")?;
         Ok(Drawn::Placed(
-            stream.seed(),
+            Box::new(Drawn::Seed(stream.seed())),
             self.moved(item, Some(&stream))?,
         ))
     }

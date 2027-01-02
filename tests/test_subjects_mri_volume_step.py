@@ -157,18 +157,26 @@ def test_rows_of_unlike_shapes_are_left_to_a_run_item_by_item():
         sio.CanonicalOrientation().apply_device_batch(batch, batch)
 
 
-@pytest.mark.parametrize(
-    "tree",
-    [
-        lambda s: sio.OneOf([s]),
-        lambda s: sio.Compose([s], p=0.5),
-        lambda s: sio.Compose([sio.Compose([s], keep={"input": "raw"})]),
-    ],
-    ids=["one_of", "gate", "keep"],
-)
-def test_a_tree_without_a_device_form_is_refused_by_name(tree):
+def test_a_keep_has_no_device_form():
+    tree = sio.Compose([sio.Compose([sio.Deface()], keep={"input": "raw"})])
     with pytest.raises(NotImplementedError, match="no device form"):
-        run_with_batch_steps(tree(sio.Deface()), {}, key=_key(["a"]))
+        run_with_batch_steps(tree, {}, key=_key(["a"]))
+
+
+@pytest.mark.parametrize(
+    "tree", [lambda s: sio.OneOf([s]), lambda s: sio.Compose([s], p=0.5)], ids=["one_of", "gate"]
+)
+def test_a_gate_and_a_choice_run_as_on_the_host(tree):
+    chain, ids = tree(sio.SpatialSmoothing(9.0)), list("abcdef")
+    [batch] = sio.SubjectsLoader(sio.SubjectsDataset([linked()] * len(ids)), batch_size=len(ids))
+    share_names(batch, [linked()] * len(ids))
+    got = run_with_batch_steps(chain, batch, key=PlaneKey(3, 0, ids))
+    for k, sample in enumerate(ids):
+        with sio.draw_scope(sample, seed=3):
+            want = chain(linked())
+        assert got.draws[k] == want._plane_draws
+        for name in ("image", "kspace", "input", "target"):
+            assert torch.equal(got[name]["data"][k], want[name].data), (k, name)
 
 
 WRONG_OPTIONS = [

@@ -13,7 +13,7 @@ use super::filters::RandomBlur;
 use super::flip::RandomFlip;
 use super::gamma_bias::{RandomBiasField, RandomGamma};
 use super::intensity::RandomNoise;
-use super::{DrawKey, ItemDesc, Options, Select, Stage, StageCtx};
+use super::{DrawKey, ItemDesc, Options, Planned, Select, Stage, StageCtx};
 
 pub(super) const ITEMS: usize = 24;
 
@@ -217,18 +217,23 @@ fn the_blur_call_carries_each_images_spacing() {
 
 #[test]
 fn a_stage_without_a_plan_is_refused_before_any_draw() {
-    let shift = super::super::project::temporal::PhaseShift {
-        max_shift: 2,
-        keys: vec!["input".into()],
-        include_zero: true,
-    };
+    struct Unplanned;
+    impl Stage for Unplanned {
+        fn planned(&self) -> Planned {
+            Planned::Refused("it is planted")
+        }
+
+        fn apply(&self, _: &mut Subject<'_>, _: &mut StageCtx) -> Result<()> {
+            Ok(())
+        }
+    }
     let tree = Node::Compose {
         gate: gate("Compose", 1.0),
-        children: vec![node(0, "PhaseShiftTransform", 1.0, Box::new(shift))],
+        children: vec![node(0, "Unplanned", 1.0, Box::new(Unplanned))],
     };
     let e = Cursor::new(&tree, vec![context(0)]).err().unwrap();
     assert!(
-        matches!(e, Error::Unsupported(ref m) if m.contains("PhaseShiftTransform")),
+        matches!(e, Error::Unsupported(ref m) if m.contains("Unplanned")),
         "{e:?}"
     );
 }

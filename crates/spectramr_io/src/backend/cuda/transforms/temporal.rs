@@ -1,14 +1,16 @@
-//! `PhaseShiftTransform`, `TemporalFlipTransform` and `FrameDropoutTransform` on the device: each
-//! moves or zeroes whole frames (the channel axis), so one gather per element (`gm_frames`) over a
-//! host table of source frames is bitwise the host's copy (`project/temporal.rs frames`). Draws
-//! come from the item's stream key as the host's first draw of the op. A dropout that keeps no
-//! frame needs the op's second draw, which one key cannot give, so that item is refused.
+//! Frame moves on the device: `FrameGather`, the call a chain makes for `PhaseShiftTransform`,
+//! `TemporalFlipTransform` and `FrameDropoutTransform` with the host's own table of source frames
+//! (`project/frame_moves.rs`), and the three stages by name from one stream key per item. Each
+//! moves or zeroes whole frames (the channel axis) by one gather per element in any dtype by its
+//! size (`gm_frames`), so the result is bitwise the host's copy. Called by name, a dropout that keeps
+//! no frame needs the op's second draw, which one key cannot give, so that item is refused.
 
 use super::common::{aligned, built, u};
 use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::rng::Stream;
+use crate::transforms::project::frame_moves::{gathered, masked, reversed, rolled};
 use crate::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 
 fn stream(call: &Call, k: usize) -> Result<Stream> {
@@ -24,52 +26,50 @@ fn stream(call: &Call, k: usize) -> Result<Stream> {
 /// Item `k`'s source frame per output frame (`-1`: zeros).
 fn sources(call: &Call, k: usize) -> Result<Vec<i32>> {
     let n = call.shape[1];
-    let same: Vec<i32> = (0..n as i32).collect();
-    match call.name {
+    let same = || (0..n).map(Some).collect();
+    let table = match call.name {
+        "FrameGather" => {
+            let t = gathered(&call.items[k])?;
+            if t.len() != n || t.iter().flatten().any(|&f| f >= n) {
+                return Err(Error::Index(format!(
+                    "FrameGather takes one source per frame, each below {n}, got {t:?}"
+                )));
+            }
+            t
+        }
         "PhaseShiftTransform" => {
             let o = built::<PhaseShift>(call, k)?;
             if o.max_shift == 0 {
-                return Ok(same);
+                same()
+            } else {
+                let mut d = [0u64];
+                stream(call, k)?.fill_below((2 * o.max_shift + 1) as u64, 0, &mut d)?;
+                rolled(n, o.shift(d[0]))
             }
-            let mut d = [0u64];
-            stream(call, k)?.fill_below((2 * o.max_shift + 1) as u64, 0, &mut d)?;
-            let mut shift = d[0] as i64 - o.max_shift;
-            if shift == 0 && !o.include_zero {
-                shift = 1;
-            }
-            Ok((0..n as i64)
-                .map(|c| (c - shift).rem_euclid(n.max(1) as i64) as i32)
-                .collect())
         }
         "TemporalFlipTransform" => {
             let o = built::<TemporalFlip>(call, k)?;
             let mut d = [0f64];
             stream(call, k)?.fill_uniform_f64(0, &mut d)?;
-            Ok(if d[0] >= o.p {
-                same
-            } else {
-                same.into_iter().rev().collect()
-            })
+            if d[0] < o.p { reversed(n) } else { same() }
         }
         _ => {
             let o = built::<FrameDropout>(call, k)?;
-            if o.rate == 0.0 {
-                return Ok(same);
-            }
             let mut d = vec![0f64; n];
-            stream(call, k)?.fill_uniform_f64(0, &mut d)?;
-            if !d.iter().any(|&v| v >= o.rate) {
+            if o.rate != 0.0 {
+                stream(call, k)?.fill_uniform_f64(0, &mut d)?;
+            }
+            let keep = o.kept(&d);
+            if !keep.contains(&true) {
                 return Err(Error::Unsupported(format!(
                     "FrameDropoutTransform kept no frame of item {k}; its fallback draw needs \
-                     the op's second stream key"
+                     the op's second stream key, so call it in a chain"
                 )));
             }
-            Ok(d.iter()
-                .zip(same)
-                .map(|(&v, c)| if v >= o.rate { c } else { -1 })
-                .collect())
+            masked(&keep)
         }
-    }
+    };
+    Ok(table.iter().map(|f| f.map_or(-1, |f| f as i32)).collect())
 }
 
 pub(super) fn table_bytes(call: &Call) -> Result<usize> {
@@ -84,6 +84,13 @@ pub(super) fn frames(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     let t = dev.table(0, &src)?;
     let [_, c, nx, ny, nz] = call.shape;
     let mut a = [Arg::P(x), Arg::P(out), Arg::P(t), u(c), u(nx * ny * nz)];
+    let kernel = match call.dtypes.0.size() {
+        1 => "gm_frames_b1",
+        2 => "gm_frames_b2",
+        8 => "gm_frames_b8",
+        16 => "gm_frames_b16",
+        _ => "gm_frames",
+    };
     dev.c
-        .run("gm_frames", super::geom::grid(call)?, super::BLOCK, &mut a)
+        .run(kernel, super::geom::grid(call)?, super::BLOCK, &mut a)
 }

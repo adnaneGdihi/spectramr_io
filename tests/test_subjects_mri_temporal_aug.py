@@ -6,7 +6,7 @@ import pytest
 from _mri_simple import (
     GPU,
     assert_deterministic,
-    assert_refused_on_device,
+    assert_device_matches,
     drawn,
     sio,
     subject,
@@ -54,5 +54,5 @@ def test_refusals(make, message):
 
 @GPU
 @pytest.mark.parametrize("name", STAGES)
-def test_a_device_call_is_refused_by_name(name):
-    assert_refused_on_device(getattr(sio, name)(**STAGES[name]), subject(CINE))
+def test_the_device_moves_the_frames_the_host_moves(name):
+    assert_device_matches(getattr(sio, name)(**STAGES[name]), subject(CINE))

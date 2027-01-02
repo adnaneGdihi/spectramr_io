@@ -126,11 +126,11 @@ class _Run:
         try:
             for part, source, group in zip(moved, host, groups, strict=True):
                 key = PlaneKey(self.root, self.pass_index, group)
-                done += run_chain_parts(self.chain, chain_input(part, source), key=key)
+                done += run_chain_parts(self.chain, chain_input(part, source), key=key, host=source)
         finally:
             self.checks.append(gpu_status.take(self.device))
-        keys = done[0].keys()
-        if any(d.keys() != keys for d in done):
+        keys = done[0].keys()  # as in the host collate, the first subject says which
+        if any(keys - d.keys() for d in done):
             raise RuntimeError("the subjects of a batch have different entries after the transform")
         return {k: _joined([d[k] for d in done], k) for k in keys}
 

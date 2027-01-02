@@ -8,7 +8,7 @@ use super::super::super::sample::Kind;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::cursor::{Cursor, ImageCall, Next, Work};
 use super::super::super::transforms::stage::{
-    DrawKey, ImageDesc, ItemDesc, Node, Options, Published, StageCtx,
+    DrawKey, Gate, ImageDesc, ItemDesc, Missing, Node, Options, Published, StageCtx,
 };
 use super::super::plane::err;
 use super::chain::warn;
@@ -25,13 +25,15 @@ type BatchImage = (String, Vec<usize>, Vec<String>, Vec<[f64; 16]>, usize);
 type Call<'py> = (Option<String>, Vec<Bound<'py, PyDict>>, Option<Vec<u64>>);
 /// What a stage publishes for one item: `[(image, affine)]` and `{entry: value}`.
 type Told<'py> = (Vec<(String, Affine)>, Bound<'py, PyDict>);
-/// `(stage, rows, calls, per row what it publishes, [(image, the images it also serves)])`.
+/// `(stage, rows, calls, per row what it publishes, [(image, the images it also serves)], the
+/// torch step to run instead of calls)`.
 type Step<'py> = (
     String,
     Vec<usize>,
     Vec<Call<'py>>,
     Vec<Told<'py>>,
     Vec<(String, Vec<String>)>,
+    Option<Bound<'py, PyAny>>,
 );
 
 #[pyclass(module = "spectramr_io")]
@@ -39,6 +41,8 @@ pub struct ChainCursor {
     plan: Plan,
     node: Node,
     cursor: Cursor,
+    /// Per Python step, its gate when it is a torch step (`batch_steps.is_batch_step`).
+    torch: Vec<Option<Gate>>,
 }
 
 fn affine(v: &[f64; 16]) -> Affine {
@@ -146,11 +150,12 @@ impl ChainCursor {
 #[pymethods]
 impl ChainCursor {
     /// `chain` for one item per entry of `samples`, their draws keyed by `(root, pass_index,
-    /// sample)` from the counters `counters` on. A step no device chain runs raises here.
+    /// sample)` from the counters `counters` on; without a `root` the first draw raises. A step no
+    /// device chain runs raises here.
     #[new]
     fn new(
         chain: &Bound<'_, PyAny>,
-        root: &Bound<'_, PyAny>,
+        root: Option<&Bound<'_, PyAny>>,
         pass_index: i64,
         samples: Vec<String>,
         counters: Vec<u64>,
@@ -164,9 +169,18 @@ impl ChainCursor {
         }
         let mut plan = Plan::default();
         let node = stages::node(chain, &mut plan)?;
-        let mut refused = Vec::new();
+        let (mut refused, mut torch) = (Vec::new(), Vec::new());
+        let steps = chain.py().import("spectramr_io.subjects.batch_steps")?;
         for (step, name) in plan.python.iter().zip(plan.python_names(chain.py())?) {
-            if hook(step.bind(chain.py()))?.is_none() {
+            let step = step.bind(chain.py());
+            let served = steps.call_method1("is_batch_step", (step,))?.is_truthy()?
+                && step.getattr("keep")?.is_none();
+            torch.push(if served {
+                Some(stages::gate(step)?)
+            } else {
+                None
+            });
+            if !served && hook(step)?.is_none() {
                 refused.push(name);
             }
         }
@@ -175,18 +189,23 @@ impl ChainCursor {
                 "a device chain runs no Python step, and these members are: {refused:?}"
             )));
         }
-        let root = root.str()?.to_string();
+        let root = root.map(|r| r.str().map(|r| r.to_string())).transpose()?;
         let item = |(sample, draws)| {
-            let key = DrawKey {
-                root: root.clone(),
+            let key = root.clone().ok_or(Missing::Root).map(|root| DrawKey {
+                root,
                 pass: pass_index,
                 sample,
-            };
-            StageCtx::new(Ok(key), draws, 1)
+            });
+            StageCtx::new(key, draws, 1)
         };
         let items = samples.into_iter().zip(counters).map(item).collect();
         let cursor = Cursor::new(&node, items).map_err(err)?;
-        Ok(ChainCursor { plan, node, cursor })
+        Ok(ChainCursor {
+            plan,
+            node,
+            cursor,
+            torch,
+        })
     }
 
     /// Each item's draw counter, as the host chain leaves its subject's.
@@ -245,6 +264,14 @@ impl ChainCursor {
                 None => return Ok(None),
                 Some(n) if n.work == Work::Python => {
                     let step = self.plan.python[n.id as usize].bind(py);
+                    if let Some(gate) = &self.torch[n.id as usize] {
+                        let rows = self.cursor.passing(gate, n.rows).map_err(err)?;
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        let (name, step) = (gate.name.clone(), Some(step.clone()));
+                        return Ok(Some((name, rows, vec![], vec![], vec![], step)));
+                    }
                     n.rows.iter().try_for_each(|&r| keeps(step, &descs[r], r))?;
                 }
                 Some(n) => break n,
@@ -269,7 +296,10 @@ impl ChainCursor {
         let published = published.into_iter().map(|Published { affines, entries }| {
             let d = PyDict::new(py);
             for (k, v) in entries {
-                d.set_item(k, meta_out(py, &v, As::Tensor)?)?;
+                // The host hands a list of flags back as one, which a collate keeps.
+                let flags = matches!(&v, Meta::List(l) if matches!(l.first(), Some(Meta::Bool(_))));
+                let to = if flags { As::Python } else { As::Tensor };
+                d.set_item(k, meta_out(py, &v, to)?)?;
             }
             Ok((affines, d))
         });
@@ -279,6 +309,7 @@ impl ChainCursor {
             calls,
             published.collect::<PyResult<_>>()?,
             once,
+            None,
         )))
     }
 }

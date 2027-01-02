@@ -76,14 +76,14 @@ def test_a_loader_on_cuda_gives_the_batches_of_the_host(name):
 
 
 @GPU
-def test_a_walk_that_keeps_every_image_runs_on_cuda_and_another_is_refused():
+def test_a_walk_runs_on_cuda_whether_it_keeps_every_image_or_moves_one():
     t = sio._ResampleToReferenceTransform(by_shape)
     s = pair()
     got = t(s.to("cuda"))
     assert got["target"].data.is_cuda and torch.equal(got["target"].data.cpu(), s["target"].data)
     uneven = sio.Subject(input=image(), target=image((1, 6, 8, 6)))
-    with pytest.raises(NotImplementedError, match="_ResampleToReferenceTransform"):
-        t(uneven.to("cuda"))
+    got, want = t(uneven.to("cuda"))["target"].data, t(uneven)["target"].data
+    assert got.is_cuda and torch.equal(got.cpu(), want)
 
 
 @GPU

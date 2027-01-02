@@ -14,11 +14,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
-
 from spectramr_io import _native, dispatch, gpu, gpu_stage, gpu_status
+from spectramr_io.batch_rows import (
+    UNEVEN,
+    UnevenBatchError,
+    as_held,
+    buffer_of,
+    merged,
+    publish,
+    rows_of,
+)
 from spectramr_io.degradation_chain import ChainLink, DegradationChain
-from spectramr_io.hooks import NO_SEED
 
 _REG = "physics_registry"
 
@@ -88,11 +94,6 @@ def degrade_chain(
     return out
 
 
-class UnevenBatchError(NotImplementedError, ValueError):
-    """A gate passed some items only and the stage changed their shape or entries. One tensor per
-    image cannot hold such a batch: run its items apart (:func:`run_chain_parts`) or on the host."""
-
-
 @dataclass(frozen=True)
 class PlaneKey:
     """What the draws of a plane chain are keyed by: the root seed, the pass, each item's sample
@@ -127,10 +128,6 @@ def chain_input(moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, 
     return out
 
 
-def _buffer(t: Any) -> tuple:
-    return t.data_ptr(), t.shape, t.stride(), t.dtype
-
-
 #: The fields every image dict has.
 _FIELDS = {"data", "affine", "type", "path", "stem"}
 
@@ -153,61 +150,9 @@ def _described(batch: Mapping[str, Any]) -> list[tuple]:
                 )
             affines = v["affine"].reshape(-1, 16).tolist()
             alone = key in owners or not set(v) <= _FIELDS
-            one = buffers.setdefault((key,) if alone else _buffer(v["data"]), len(buffers))
+            one = buffers.setdefault((key,) if alone else buffer_of(v["data"]), len(buffers))
             out.append((key, list(v["data"].shape), list(v["type"]), affines, one))
     return out
-
-
-def _rows(v: Any, rows: list[int], b: int, made: dict) -> Any:
-    """Items ``rows`` of the batch value ``v``; no index is sent to the device. ``made`` keeps
-    the tensor of a buffer already taken, so images that share one still do."""
-    import torch
-
-    if isinstance(v, Mapping):
-        return {k: _rows(x, rows, b, made) for k, x in v.items()}
-    if isinstance(v, torch.Tensor) and v.dim() and v.shape[0] == b:
-        if rows == list(range(rows[0], rows[-1] + 1)):
-            return v[rows[0] : rows[-1] + 1]
-        if _buffer(v) not in made:
-            made[_buffer(v)] = torch.stack([v[r] for r in rows])
-        return made[_buffer(v)]
-    if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == b:
-        return v[rows]
-    if isinstance(v, (list, tuple)) and len(v) == b:
-        return [v[r] for r in rows]
-    return v
-
-
-def _merged(name: str, key: str, old: Any, new: Any, rows: list[int], made: dict) -> Any:
-    """``old`` with items ``rows`` replaced by ``new``'s."""
-    import torch
-
-    if isinstance(old, Mapping):
-        if set(old) != set(new):
-            raise UnevenBatchError(_UNEVEN.format(name, f"fields of {key!r}"))
-        return {k: _merged(name, f"{key}.{k}", x, new[k], rows, made) for k, x in old.items()}
-    at = {r: i for i, r in enumerate(rows)}
-    if isinstance(old, (torch.Tensor, np.ndarray)):
-        if old.shape[1:] != new.shape[1:] or old.dtype != new.dtype:
-            raise UnevenBatchError(_UNEVEN.format(name, f"shape or dtype of {key!r}"))
-        items = [new[at[r]] if r in at else old[r] for r in range(old.shape[0])]
-        if isinstance(old, np.ndarray):
-            return np.stack(items)
-        pair = (_buffer(old), _buffer(new))
-        if pair not in made:
-            made[pair] = torch.stack(items)
-        return made[pair]
-    if isinstance(old, (list, tuple)):
-        return [new[at[r]] if r in at else v for r, v in enumerate(old)]
-    if old != new:
-        raise UnevenBatchError(_UNEVEN.format(name, f"value of {key!r}"))
-    return old
-
-
-_UNEVEN = (
-    "{}: a gate passed only some items of the batch, and the stage changed the {}; the items no "
-    "longer form one batch"
-)
 
 
 #: Stages the host computes in float32 whatever a real image's dtype, float64 apart: a device
@@ -239,9 +184,7 @@ def _lifted(name: str, v: Any, options: Any) -> tuple[Any, Any]:
     return v, None
 
 
-def _each(
-    name: str, batch: dict[str, Any], calls: list[tuple], rows: list[int]
-) -> dict[str, Any]:
+def _each(name: str, batch: dict[str, Any], calls: list[tuple], rows: list[int]) -> dict[str, Any]:
     """The device calls of one stage on the items ``rows`` of the chain's batch."""
     for image, options, seeds in calls:
         kw, back = {}, None
@@ -257,28 +200,13 @@ def _each(
     return batch
 
 
-def _publish(
-    batch: dict[str, Any],
-    before: Mapping[str, Any],
-    published: list[tuple[list, dict[str, Any]]],
-    dev: Any,
-) -> None:
-    """The stage's host metadata: images' affines, and its entries collated as the host collate
-    does, tensors on the device as the rest of a moved batch."""
-    import torch
-
-    for column in zip(*(affines for affines, _ in published), strict=True):
-        key = column[0][0]
-        affine = np.array([a for _, a in column], dtype=np.float64)
-        # An array or a tensor, as the batch's collate made it (a new image has none yet).
-        old = before[key] if key in before else next(filter(gpu_stage._is_image, before.values()))
-        like = isinstance(old["affine"], torch.Tensor)
-        batch[key] = {**batch[key], "affine": torch.tensor(affine) if like else affine}
-    for key in published[0][1]:
-        v = _native.plane_collate([{key: entries[key]} for _, entries in published])[key]
-        if isinstance(v, torch.Tensor):
-            v = v.pin_memory().to(dev, non_blocking=True)
-        batch[key] = v
+def _torch_step(step: Any, batch: Mapping[str, Any], source: Mapping[str, Any]) -> dict[str, Any]:
+    """``step.apply_device_batch``, its affines in the form the batch holds them in."""
+    done = dict(step.apply_device_batch(batch, source))
+    for key, v in done.items():
+        if isinstance(v, Mapping) and "affine" in v and v is not batch.get(key):
+            done[key] = {**v, "affine": as_held(v["affine"], key, batch)}
+    return done
 
 
 def run_chain(
@@ -287,6 +215,7 @@ def run_chain(
     *,
     key: PlaneKey,
     on_stage: Callable[[str, dict[str, Any]], None] | None = None,
+    host: Mapping[str, Any] | None = None,
 ) -> ChainBatch:
     """The plane chain ``chain`` (a ``Compose`` tree) on a collated batch of CUDA tensors.
 
@@ -298,66 +227,105 @@ def run_chain(
     share the output; no device stage writes into its input. ``on_stage(name, batch)`` sees the
     batch after each stage. A step with no device form raises by name before anything is
     enqueued; a Python step with ``_plane_keeps`` raises when it would change an item. A step with
-    ``apply_device_batch`` runs that (``subjects/batch_steps.py``), and the stages on each side of it
-    are checked when their turn comes. Work goes to the device's current stream; nothing waits for
-    it, so data checks surface in
-    ``gpu.check()``, or in the batch's own ``gpu.take()``. A batch the device cannot hold as one
-    tensor per image raises :class:`UnevenBatchError`.
+    ``apply_device_batch`` runs that (``subjects/batch_steps.py``); ``host`` is the batch before its
+    copy to the device, whose stamps such a step reads without waiting. Work goes to the device's
+    current stream; nothing waits for it, so data checks surface in ``gpu.check()``, or in the
+    batch's own ``gpu.take()``. A batch the device cannot hold as one tensor per image raises
+    :class:`UnevenBatchError`.
     """
-    from spectramr_io.subjects.batch_steps import has_batch_step, run_with_batch_steps
-
     gpu.init()
-    if has_batch_step(chain):
-        return run_with_batch_steps(chain, batch, key=key, on_stage=on_stage)
+    require_cuda(batch)
+    return walk(chain, batch, key=key, on_stage=on_stage, host=host)
+
+
+def require_cuda(batch: Mapping[str, Any]) -> None:
+    """Refuse a batch without an image on CUDA: a planned stage would find nothing to do in it."""
+    if not any(map(gpu_stage._is_image, batch.values())):
+        raise ValueError("run_chain: the batch holds no image dict with CUDA data")
+
+
+def walk(
+    chain: Any,
+    batch: Mapping[str, Any],
+    *,
+    key: PlaneKey,
+    on_stage: Callable[[str, dict[str, Any]], None] | None = None,
+    source: Mapping[str, Any] | None = None,
+    host: Mapping[str, Any] | None = None,
+) -> ChainBatch:
+    """The loop of :func:`run_chain`. ``source`` is ``run_with_batch_steps``'s; without one the names
+    that are one image are read before the first torch step."""
+    from spectramr_io.subjects.batch_steps import refuse_keep, untouched
+
+    refuse_keep(chain)
     samples = [str(s) for s in key.samples]
     b = len(samples)
     counters = [0] * b if key.counters is None else [int(k) for k in key.counters]
-    root = 0 if key.root is None else int(key.root)
+    root = None if key.root is None else int(key.root)
     cursor = _native.ChainCursor(chain, root, int(key.pass_index), samples, counters)
-    images = [v["data"] for v in batch.values() if gpu_stage._is_image(v)]
-    if not images:
-        raise ValueError("run_chain: the batch holds no image dict with CUDA data")
-    dev, single = images[0].device, set(_native.gpu_transform_ops())
     out: dict[str, Any] = dict(batch)
+    given = (host or {}) if source is None else source
+    # The host's value of an entry, good while the batch holds the one it was copied to.
+    hosted = {
+        k: (batch[k], v) for k, v in given.items() if k in batch and not isinstance(v, Mapping)
+    }
+    names = None if source is None else {k: v for k, v in given.items() if isinstance(v, Mapping)}
     while (step := cursor.next(_described(out))) is not None:
-        name, rows, calls, published, once = step
-        if key.root is None and cursor.counters != counters:
-            raise RuntimeError(NO_SEED.format(name))
-        if calls and calls[0][0] is None and name in single:
-            raise NotImplementedError(f"{name} runs per image, and its plan names none")
-        whole, taken = len(rows) == b, {}
-        part = out if whole else {k: _rows(v, rows, b, taken) for k, v in out.items()}
-        served = {twin: kept for kept, twins in once for twin in twins}
-        done = _each(name, {k: v for k, v in part.items() if k not in served}, calls, rows)
-        for twin, kept in served.items():
-            done[twin] = {
-                **done[kept],
-                **{k: part[twin][k] for k in ("path", "stem") if k in part[twin]},
-            }
-        done = {k: done[k] for k in [*(k for k in part if k in done), *done]}
-        _publish(done, part, published, dev)
-        if not whole:
+        name, rows, calls, published, once, torch_step = step
+        whole = len(rows) == b
+        taken: dict = {}
+        part = out if whole else {k: rows_of(v, rows, b, taken) for k, v in out.items()}
+        held: dict[str, Any] = {}
+        if torch_step is not None:
+            names = untouched(out, batch) if names is None else names
+            now = names | {k: v for k, (old, v) in hosted.items() if out.get(k) is old}
+            now = now if whole else {k: rows_of(v, rows, b, taken) for k, v in now.items()}
+            done = _torch_step(torch_step, part, now)
+        else:
+            done, held = _native_stage(name, part, rows, calls, published, once)
+        if whole:
+            hosted |= {k: (done[k], v) for k, v in held.items()}
+        else:
             if set(done) != set(out):
-                raise UnevenBatchError(_UNEVEN.format(name, "keys"))
-            merged: dict = {}
+                raise UnevenBatchError(UNEVEN.format(name, "keys"))
+            made: dict = {}
             done = {
-                k: v if done[k] is part[k] else _merged(name, k, v, done[k], rows, merged)
+                k: v if done[k] is part[k] else merged(name, k, v, done[k], rows, made)
                 for k, v in out.items()
             }
         out = done
         if on_stage is not None:
             on_stage(name, out)
-    if key.root is None and cursor.counters != counters:  # gates that passed no item
-        raise RuntimeError(NO_SEED.format(chain.name))
     result = ChainBatch(out)
     result.draws = cursor.counters
     return result
 
 
-def run_chain_parts(chain: Any, batch: Mapping[str, Any], *, key: PlaneKey) -> list[ChainBatch]:
+def _native_stage(
+    name: str, part: dict[str, Any], rows: list[int], calls: list, published: list, once: list
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One planned stage on ``part``, the items ``rows`` of the batch: the batch after it, and the
+    host values of the tensors it published."""
+    dev = next(v["data"].device for v in part.values() if gpu_stage._is_image(v))
+    if calls and calls[0][0] is None and name in _native.gpu_transform_ops():
+        raise NotImplementedError(f"{name} runs per image, and its plan names none")
+    served = {twin: kept for kept, twins in once for twin in twins}
+    done = _each(name, {k: v for k, v in part.items() if k not in served}, calls, rows)
+    for twin, kept in served.items():
+        done[twin] = {
+            **done[kept],
+            **{k: part[twin][k] for k in ("path", "stem") if k in part[twin]},
+        }
+    done = {k: done[k] for k in [*(k for k in part if k in done), *done]}
+    return done, publish(done, part, published, dev)
+
+
+def run_chain_parts(
+    chain: Any, batch: Mapping[str, Any], *, key: PlaneKey, host: Mapping[str, Any] | None = None
+) -> list[ChainBatch]:
     """:func:`run_chain` as one batch, or as a batch of one per item when its items end up unlike."""
     try:
-        return [run_chain(chain, batch, key=key)]
+        return [run_chain(chain, batch, key=key, host=host)]
     except UnevenBatchError:
         b = len(key.samples)
         if b == 1:
@@ -366,8 +334,9 @@ def run_chain_parts(chain: Any, batch: Mapping[str, Any], *, key: PlaneKey) -> l
     return [
         run_chain(
             chain,
-            {k: _rows(v, [i], b, {}) for k, v in batch.items()},
+            {k: rows_of(v, [i], b, {}) for k, v in batch.items()},
             key=PlaneKey(key.root, key.pass_index, [key.samples[i]], [counters[i]]),
+            host=None if host is None else {k: rows_of(v, [i], b, {}) for k, v in host.items()},
         )
         for i in range(b)
     ]

@@ -5,12 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import torch
+
 from spectramr_io import _native as native
 from spectramr_io.subjects.mri.pe_axis import check_pe_axis
 from spectramr_io.subjects.mri.voxel_spacing import VOXEL_SPACING_KEY, batch_voxel_spacing
 from spectramr_io.subjects.transform import NativeStage, Transform
 
 __all__ = ["DigitalTwinDegradation"]
+
+#: The stamp of a padded slice's own extent.
+_EXTENT = "acquired_extent"
 
 
 class DigitalTwinDegradation(Transform):
@@ -49,27 +54,42 @@ class DigitalTwinDegradation(Transform):
         self.plan_levels = dict(plan_levels or {})
 
     def apply_transform(self, subject: Any) -> Any:
-        overrides = None
-        if any(name == "motion" for name, _ in self.plan_stages):
-            voxel_mm = self._motion_voxel_mm(subject)
-            if voxel_mm != self.plan_levels.get("motion_voxel_mm"):
-                overrides = {"plan_levels": {**self.plan_levels, "motion_voxel_mm": voxel_mm}}
+        levels = self._levels(subject, 1)[0]
+        overrides = None if levels == self.plan_levels else {"plan_levels": levels}
         return native.plane_stage_apply(self, subject, overrides)
 
     _plane_native_apply = apply_transform
 
-    def _motion_voxel_mm(self, subject: Any) -> float:
-        """The mean in-plane voxel size the motion of ``subject`` is converted with."""
+    def apply_device_batch(self, batch: Mapping[str, Any], source: Any) -> dict[str, Any]:
+        """The stage on a collated CUDA batch, each item at its own voxel size. The two stamps it reads
+        are host values: ``source``'s, or the batch's own, which waits for the device."""
+        from spectramr_io import gpu_stage
+
+        stamps = {k: source.get(k, batch[k]) for k in (VOXEL_SPACING_KEY, _EXTENT) if k in batch}
+        if isinstance(stamps.get(_EXTENT), torch.Tensor):
+            stamps[_EXTENT] = stamps[_EXTENT].cpu()
+        n = next(len(v["data"]) for v in batch.values() if isinstance(v, Mapping) and "data" in v)
+        options = self._plane_options()
+        items = [{**options, "plan_levels": levels} for levels in self._levels(stamps, n)]
+        done = gpu_stage.stage(self._plane_stage, {**batch, **stamps}, items)
+        return {**done, **{k: batch[k] for k in stamps}}
+
+    def _levels(self, stamps: Any, n: int) -> list[dict[str, Any]]:
+        """Each of the ``n`` items' levels, with the mean in-plane voxel size its motion is converted
+        with."""
+        if all(name != "motion" for name, _ in self.plan_stages):
+            return [self.plan_levels] * n
         if "motion_voxel_mm" in self.plan_levels:
-            return float(self.plan_levels["motion_voxel_mm"])
-        rows = batch_voxel_spacing(subject)
+            one = float(self.plan_levels["motion_voxel_mm"])
+            return [{**self.plan_levels, "motion_voxel_mm": one}] * n
+        rows = batch_voxel_spacing(stamps)
         if rows is None:
             raise ValueError(
                 "DigitalTwinDegradation: motion is in mm and the voxel size is unknown; set the "
                 f"level motion_voxel_mm or stamp the subject's {VOXEL_SPACING_KEY}"
             )
-        row_mm, col_mm = rows[0].tolist()
-        return 0.5 * (row_mm + col_mm)
+        sizes = [0.5 * (row_mm + col_mm) for row_mm, col_mm in rows.tolist()]
+        return [{**self.plan_levels, "motion_voxel_mm": mm} for mm in sizes]
 
     def applied_record(self) -> dict[str, Any]:
         """The declared axis and seed, for the provenance of a sample. An SNR in dB is a power

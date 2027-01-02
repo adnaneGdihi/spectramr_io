@@ -10,19 +10,18 @@ from _mri_simple import (
     GPU,
     assert_deterministic,
     assert_device_matches,
-    assert_refused_on_device,
     drawn,
     sio,
     subject,
     torch,
 )
 
-#: Each stage with the device's tolerance; None: no device plan.
+#: Each stage with the device's tolerance.
 STAGES = {
     "RandomBrightness": (((0.5, 1.5),), 0.0),
     "RandomContrast": (((0.5, 1.5),), 1e-6),
     "RandomRicianNoise": ((0.1,), 1e-6),
-    "RandomMotionBlur": ((0.8, 3), None),
+    "RandomMotionBlur": ((0.8, 3), 0.0),
 }
 
 
@@ -79,10 +78,6 @@ def test_refusals():
 
 @GPU
 @pytest.mark.parametrize("name", STAGES)
-def test_the_device_computes_what_the_host_does_or_refuses(name):
+def test_the_device_computes_what_the_host_does(name):
     args, tol = STAGES[name]
-    stage = getattr(sio, name)(*args)
-    if tol is None:
-        assert_refused_on_device(stage, subject())
-    else:
-        assert_device_matches(stage, subject(), tol)
+    assert_device_matches(getattr(sio, name)(*args), subject(), tol)
