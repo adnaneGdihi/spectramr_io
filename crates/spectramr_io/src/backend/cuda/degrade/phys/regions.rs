@@ -83,7 +83,7 @@ impl Ws {
 }
 
 /// Packs host tables into the table region, each 64-byte aligned, and uploads them in one copy.
-pub(super) struct Tables {
+pub(in super::super) struct Tables {
     buf: Vec<f32>,
 }
 

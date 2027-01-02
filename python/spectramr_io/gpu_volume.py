@@ -3,7 +3,8 @@
 ``degrade_volume`` picks the backend from ``x``: a CUDA tensor runs the device kernels
 (``--features cuda`` wheel; a build without them raises), a numpy array or CPU tensor the host's
 ``degrade_volume_into``. Both run the same host plan, so the draws, the checks and the refusals are
-one. On CUDA nothing waits for the device: the call is enqueued on ``x``'s device's current stream.
+one. On CUDA nothing waits for the device: the call is enqueued on ``x``'s device's current stream,
+and a singular parallel-imaging solve, where the host raises, is reported by ``gpu_status.check``.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ def degrade_volume(
 def _device(axis, x, theta, master_seed, geom, opts, inp, out):
     import torch
 
-    from spectramr_io import dispatch, gpu
+    from spectramr_io import dispatch, gpu, gpu_status
 
     if not hasattr(_native, "gpu_degrade_volume"):
         raise RuntimeError(
@@ -73,6 +74,10 @@ def _device(axis, x, theta, master_seed, geom, opts, inp, out):
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=x.device)
     stream = dispatch.frame(x.device)[1]
+    status, rec = None, None
+    if _native.gpu_degrade_reasons("physics_registry", axis):
+        status = torch.empty(shape[0], dtype=torch.int32, device=x.device)
+        rec = gpu_status.reserve(f"physics_registry/{axis}", (), x.device)
     _native.gpu_degrade_volume(
         axis,
         dev,
@@ -87,5 +92,9 @@ def _device(axis, x, theta, master_seed, geom, opts, inp, out):
         ws,
         opts,
         inp,
+        status=status,
+        record=rec,
     )
+    if status is not None:
+        gpu_status.landed(x.device)
     return out

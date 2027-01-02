@@ -526,10 +526,12 @@ fn the_ported_and_unported_lists_partition_the_registry() {
         "emi_burst",
         "receiver_gain_drift",
     ];
+    let contrast = super::contrast::ops().map(|o| o.name);
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        // The noise family, the receive chain and the folded axes also run on a slice.
-        if noise.contains(&a) || receive.contains(&a) || super::per_slice::folds(a) {
+        // These families and the folded axes also run on a slice.
+        let both = noise.contains(&a) || receive.contains(&a) || contrast.contains(&a);
+        if both || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

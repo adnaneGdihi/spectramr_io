@@ -1,10 +1,11 @@
-//! The per-set SENSE solve launch (`sn_gfactor`, `sn_unfold`): the fixed-size kernels hold each
+//! The per-set SENSE solve launch (`sn_gfactor`, `sn_unfold`, and a volume's `vc_*`): the fixed-size kernels hold each
 //! thread's arrays in registers and local memory up to [`MAX_C`] coils and `R` = [`MAX_R`]; past
 //! either the `_g` twins run the same body on arrays in the workspace, in chunks of sets bounded by
 //! [`CAP`]. Both run the host's arithmetic in its order, so either path matches it bitwise.
 
-use crate::backend::cuda::degrade::{Call, Dev};
-use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::degrade::{BLOCK, Call};
+use crate::backend::cuda::runtime::common::grid_checked;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::coils::alias::AliasPlan;
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -25,15 +26,6 @@ pub(super) enum Solve {
 }
 
 impl Solve {
-    fn kernel(self, general: bool) -> &'static str {
-        match (self, general) {
-            (Solve::Gfactor, false) => "sn_gfactor",
-            (Solve::Gfactor, true) => "sn_gfactor_g",
-            (Solve::Unfold, false) => "sn_unfold",
-            (Solve::Unfold, true) => "sn_unfold_g",
-        }
-    }
-
     fn per_set(self, c: usize, r: usize) -> usize {
         DC * match self {
             Solve::Gfactor => 2 * c * r + 4 * r * r,
@@ -65,25 +57,30 @@ pub(super) fn scratch(
     let Ok(plan) = AliasPlan::new(h, r) else {
         return 0;
     };
-    if !general(c, plan.size()) {
-        return 0;
-    }
-    let r = plan.size();
-    chunk(solve, c, r, b * plan.sets() * w) * solve.per_set(c, r)
+    arrays(solve, (c, plan.size(), b * plan.sets() * w))
 }
 
-/// One solve over `total` sets with `args` (the fixed kernel's), `scr` the [`scratch`] bytes.
+/// Workspace bytes for the arrays of `total` solves of `c` coils at `R = r` (0 on the fixed path).
+pub(super) fn arrays(solve: Solve, (c, r, total): (usize, usize, usize)) -> usize {
+    if !general(c, r) {
+        return 0;
+    }
+    chunk(solve, c, r, total) * solve.per_set(c, r)
+}
+
+/// One solve over `total` sets with `args` (those of the fixed kernel `name`; the general one is
+/// `{name}_g`), `scr` the [`arrays`] bytes and `l` the kernels' module.
 pub(super) fn solve(
-    dev: &Dev,
-    solve: Solve,
+    l: &Launch,
+    (solve, name): (Solve, &str),
     (c, r, total): (usize, usize, usize),
     scr: u64,
     args: &[Arg],
 ) -> Result<()> {
     if !general(c, r) {
-        return dev.run(solve.kernel(false), total, &mut args.to_vec());
+        return l.run(name, grid_checked(total)?, BLOCK, &mut args.to_vec());
     }
-    let n = chunk(solve, c, r, total);
+    let (n, name) = (chunk(solve, c, r, total), format!("{name}_g"));
     let mut a = args.to_vec();
     a.extend([Arg::P(scr), Arg::L(0), Arg::L(0)]);
     let k = a.len();
@@ -91,7 +88,7 @@ pub(super) fn solve(
         let tn = n.min(total - t0);
         a[k - 2] = Arg::L(t0 as u64);
         a[k - 1] = Arg::L(tn as u64);
-        dev.run(solve.kernel(true), tn, &mut a)?;
+        l.run(&name, grid_checked(tn)?, BLOCK, &mut a)?;
     }
     Ok(())
 }

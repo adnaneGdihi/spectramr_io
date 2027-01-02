@@ -11,7 +11,7 @@ use super::geometry::Mode;
 use super::{VolumeCall, owns};
 
 /// Folded in both modes.
-const BOTH_MODES: [&str; 6] = [
+const BOTH_MODES: [&str; 7] = [
     "radial_undersamp",
     "nyquist_ghost",
     "t2star_blur",
@@ -19,6 +19,8 @@ const BOTH_MODES: [&str; 6] = [
     "stimulated_echo",
     // A readout gain and white noise: the same in either mode's k-space, in distribution.
     "antialias_rolloff",
+    // Each slice or kz partition is its own ky echo train, and the FFT over kz cancels.
+    "sar_limited_flip",
 ];
 
 /// Folded for a multislice stack; the 3-D realisation is a kernel of its own.
@@ -40,6 +42,9 @@ const MULTISLICE: [&str; 13] = [
 
 /// The inputs that carry a slice axis.
 const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
+
+/// Folded axes whose 2-D call states the geometry's `voxel_mm` as an input.
+const READS_VOXEL: [&str; 1] = ["sar_limited_flip"];
 
 /// Whether the volume realisation of `name` is this fold.
 pub(crate) fn folds(name: &str) -> bool {
@@ -68,11 +73,19 @@ pub(crate) fn check_draws(call: &VolumeCall, draws: &Draws) -> Result<()> {
 /// `call` as the 2-D axis on `(B, C D, H, W)`, with the inputs folded the same way.
 pub(crate) fn fold<'a>(call: &VolumeCall<'a>, inputs: &Inputs) -> Result<(Call<'a>, Inputs)> {
     let [b, c, d, h, w] = call.shape;
-    let folded = inputs
+    let mut folded = inputs
         .as_slice()
         .iter()
         .map(|a| fold_input(a, call.shape))
         .collect::<Result<Vec<_>>>()?;
+    if READS_VOXEL.contains(&call.name) {
+        let voxel = call.geometry.voxel_mm;
+        folded.push(Input {
+            name: "voxel_mm".into(),
+            shape: voxel.map_or(Vec::new(), |_| vec![3]),
+            values: voxel.map_or(Values::None, |v| Values::Real(v.to_vec())),
+        });
+    }
     let two_d = Call {
         source: Source::Registry,
         name: call.name,

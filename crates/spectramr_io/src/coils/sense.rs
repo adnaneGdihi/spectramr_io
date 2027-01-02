@@ -1,4 +1,5 @@
-//! SENSE on the aliased sets of [`AliasPlan`] (`degradations/catalogue/sense_core.py`, `R_z = 1`).
+//! SENSE on the aliased sets of [`AliasPlan`] (`degradations/catalogue/sense_core.py`). A plane is
+//! the plan's rows by `w` columns: `(H, W)` of a slice, `(D H, W)` of a volume.
 //! With `E` the `C x R` maps at a set's members, `A = E^H Psi^-1 E` and `A_l = A + 1e-6 mean(Re
 //! diag A) I`: the g-factor is `g_j = sqrt(Re [A_l^-1]_jj Re A_jj)` (Pruessmann 1999, Eq. 13) and
 //! the unfolding of the aliased coil values `y` is `A_l^-1 E^H Psi^-1 y` (Eq. 6).
@@ -14,7 +15,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::C64;
 use super::super::kernels::linalg::inv::invert;
-use super::alias::{AliasPlan, Pad, gather, scatter};
+use super::alias::{AliasPlan, Pad, Row, gather, scatter};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -46,6 +47,8 @@ struct Scratch {
     mp: Vec<C64>,
     gain: Vec<f32>,
     set: Vec<C32>,
+    /// The rows of the set being solved.
+    rows: Vec<Row>,
 }
 
 impl Sense<'_> {
@@ -68,6 +71,7 @@ impl Sense<'_> {
             mp: z(n),
             gain: vec![0.0; n],
             set: vec![C32::default(); n],
+            rows: Vec::with_capacity(n),
         }
     }
 
@@ -129,6 +133,8 @@ impl Sense<'_> {
         scoped_par::try_for_each_run(&mut buf, w * n, threads, |first, run| -> Result<()> {
             let mut sc = self.scratch();
             for (k, row) in run.chunks_mut(w * n).enumerate() {
+                sc.rows.clear();
+                sc.rows.extend(self.plan.members(first + k));
                 for (x, out) in row.chunks_mut(n).enumerate() {
                     point(first + k, x, &mut sc, out)?;
                 }
@@ -136,15 +142,12 @@ impl Sense<'_> {
             Ok(())
         })?;
         let mut plane = vec![R::default(); self.plan.rows() * w];
-        for y0 in 0..sets {
-            for x in 0..w {
-                scatter(
-                    &mut plane,
-                    w,
-                    &self.plan,
-                    (y0, x),
-                    &buf[(y0 * w + x) * n..][..n],
-                );
+        let mut rows = Vec::with_capacity(n);
+        for (set, vals) in buf.chunks(w * n).enumerate() {
+            rows.clear();
+            rows.extend(self.plan.members(set));
+            for (x, v) in vals.chunks(n).enumerate() {
+                scatter(&mut plane, w, &rows, x, v);
             }
         }
         Ok(plane)
@@ -166,14 +169,14 @@ impl Sense<'_> {
     pub fn gfactor(&self, csm: &[C64], threads: usize) -> Result<Vec<f32>> {
         self.check(csm.len())?;
         let (n, hw) = (self.plan.size(), self.plan.rows() * self.w);
-        self.sweep(threads, |y0, x, sc, out: &mut [f32]| {
+        self.sweep(threads, |_, x, sc, out: &mut [f32]| {
             let mut e = std::mem::take(&mut sc.e);
             for (k, o) in e.chunks_mut(n).enumerate() {
                 gather(
                     &csm[k * hw..(k + 1) * hw],
                     self.w,
-                    &self.plan,
-                    (y0, x),
+                    &sc.rows,
+                    x,
                     Pad::Replicate,
                     o,
                 );
@@ -200,8 +203,8 @@ impl Sense<'_> {
                 gather(
                     &csm[k * hw..(k + 1) * hw],
                     self.w,
-                    &self.plan,
-                    (y0, x),
+                    &sc.rows,
+                    x,
                     Pad::Replicate,
                     o,
                 );
@@ -242,32 +245,31 @@ impl Sense<'_> {
             ));
         }
         let (n, hw) = (self.plan.size(), self.plan.rows() * self.w);
-        self.sweep(threads, |y0, xi, sc, out: &mut [C32]| {
+        self.sweep(threads, |_, xi, sc, out: &mut [C32]| {
             let (mut e, mut ep) = (std::mem::take(&mut sc.e), std::mem::take(&mut sc.ep));
-            let at = (y0, xi);
             for k in 0..self.coils {
                 let plane = k * hw..(k + 1) * hw;
                 let row = k * n..(k + 1) * n;
                 gather(
                     &csm[plane.clone()],
                     self.w,
-                    &self.plan,
-                    at,
+                    &sc.rows,
+                    xi,
                     Pad::Replicate,
                     &mut e[row.clone()],
                 );
                 gather(
                     &eps[plane.clone()],
                     self.w,
-                    &self.plan,
-                    at,
+                    &sc.rows,
+                    xi,
                     Pad::Replicate,
                     &mut sc.gain,
                 );
                 for (j, g) in sc.gain.iter().enumerate() {
                     ep[row.start + j] = e[row.start + j] * f64::from(1.0 + g);
                 }
-                gather(&x[plane], self.w, &self.plan, at, Pad::Zero, &mut sc.set);
+                gather(&x[plane], self.w, &sc.rows, xi, Pad::Zero, &mut sc.set);
                 let sum = sc.set.iter().fold(C32::default(), |a, v| a + v);
                 sc.y[k] = C64::new(f64::from(sum.re), f64::from(sum.im));
             }

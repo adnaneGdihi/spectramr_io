@@ -9,20 +9,20 @@
 
 mod b0;
 mod chem;
-mod contrast;
+pub(super) mod contrast;
 pub(super) mod fields;
 mod flow;
 mod geo;
 mod magic;
-mod maps;
+pub(super) mod maps;
 mod metal;
-mod prep;
+pub(super) mod prep;
 mod ramps;
-mod regions;
+pub(super) mod regions;
 mod rician;
 mod slab;
 mod sus;
-mod transmit;
+pub(super) mod transmit;
 
 use super::{BLOCK, Dev, Outcome};
 use crate::backend::cuda::runtime::common::grid_checked;

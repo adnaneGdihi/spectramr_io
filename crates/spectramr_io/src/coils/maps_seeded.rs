@@ -1,9 +1,9 @@
 //! Seeded smooth coil maps of one sample (`degradations/catalogue/sense_core.py::
-//! seeded_smooth_csm` on a one-slice plane, `z = 0`): coil `c` is a Gaussian lobe of width
+//! seeded_smooth_csm`; a slice is the plane `z = 0`): coil `c` is a Gaussian lobe of width
 //! `0.6 + 0.3 u_3` centred on a jittered Fibonacci-sphere point of radius 1.2, times the phase
 //! `exp(i (pi t_c . r + phi_c))`, the maps scaled to unit sum of squares per pixel. The eight
-//! uniforms of coil `c` are `u[8 c..8 c + 8]` (the owner's `per_sample_rand(B, C, 8)`), `ys` and
-//! `xs` the coordinate axes. Every step runs in the owner's float32 order; `exp`, `sin` and `cos`
+//! uniforms of coil `c` are `u[8 c..8 c + 8]` (the owner's `per_sample_rand(B, C, 8)`), `zs`,
+//! `ys` and `xs` the coordinate axes. Every step runs in the owner's float32 order; `exp`, `sin` and `cos`
 //! are libm against SLEEF, an ulp or two. Peak memory: the maps plus one float32 `rss` plane.
 
 use super::super::core::error::Result;
@@ -41,16 +41,17 @@ pub(crate) fn lobe(i: usize, coils: usize, u: &[f32]) -> Lobe {
     }
 }
 
-fn plane(l: &Lobe, ys: &[f32], xs: &[f32], out: &mut [C32]) {
+fn plane(l: &Lobe, z: f32, ys: &[f32], xs: &[f32], out: &mut [C32]) {
     let (pi, w2) = (std::f64::consts::PI as f32, 2.0 * (l.width * l.width));
-    let rz = l.centre[0] * l.centre[0];
+    let dz = z - l.centre[0];
+    let rz = dz * dz;
     for (y, row) in ys.iter().zip(out.chunks_mut(xs.len())) {
         let dy = y - l.centre[1];
         for (x, v) in xs.iter().zip(row) {
             let dx = x - l.centre[2];
             let r2 = (rz + dy * dy) + dx * dx;
             let amp = exp_f32(-r2 / w2);
-            let s = (l.tilt[0] * 0.0 + l.tilt[1] * y) + l.tilt[2] * x;
+            let s = (l.tilt[0] * z + l.tilt[1] * y) + l.tilt[2] * x;
             let phase = pi * s + l.phi0;
             let (sn, cs) = sincos_f32(phase);
             *v = C32::new(amp * cs, amp * sn);
@@ -60,13 +61,26 @@ fn plane(l: &Lobe, ys: &[f32], xs: &[f32], out: &mut [C32]) {
 
 /// The `(C, H, W)` maps of `u.len() / 8` coils.
 pub fn seeded_smooth_csm(u: &[f32], ys: &[f32], xs: &[f32], threads: usize) -> Result<Vec<C32>> {
-    let (coils, hw) = (u.len() / 8, ys.len() * xs.len());
+    seeded_smooth_csm_3d(u, [&[0.0], ys, xs], threads)
+}
+
+/// The `(C, D, H, W)` maps of `u.len() / 8` coils on the axes `[zs, ys, xs]`.
+pub(crate) fn seeded_smooth_csm_3d(
+    u: &[f32],
+    [zs, ys, xs]: [&[f32]; 3],
+    threads: usize,
+) -> Result<Vec<C32>> {
+    let slice = ys.len() * xs.len();
+    let (coils, hw) = (u.len() / 8, zs.len() * slice);
     let mut maps = vec![C32::new(0.0, 0.0); coils * hw];
     let threads = scoped_par::threads_for(maps.len() * 16, threads);
     scoped_par::try_for_each_run(&mut maps, hw, threads, |first, run| -> Result<()> {
         for (k, p) in run.chunks_mut(hw).enumerate() {
             let c = first + k;
-            plane(&lobe(c, coils, &u[c * 8..c * 8 + 8]), ys, xs, p);
+            let l = lobe(c, coils, &u[c * 8..c * 8 + 8]);
+            for (&z, p) in zs.iter().zip(p.chunks_mut(slice)) {
+                plane(&l, z, ys, xs, p);
+            }
         }
         Ok(())
     })?;

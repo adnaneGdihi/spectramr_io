@@ -1,5 +1,5 @@
 //! D54 `imperfect_inversion` and D53 `imperfect_fat_sat` on the device: the host's checks, draws
-//! and constants (`transmit_prep::{inversion_setup, fat_sat_setup}`), then one pass adding the
+//! and constants (`transmit_prep::{inversion_setup, fat_sat_slice}`), then one pass adding the
 //! residual in phase (`phasor::add_in_phase`: `z / |z|` in float64, bitwise; the atan2 chain for
 //! a zero or non-finite `z`). D53's per-plane `p99(|x|)` is the stage's radix selection
 //! (`levels::select_levels`, bitwise the host's torch rule), its support the object support,
@@ -10,7 +10,8 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::transmit_prep::{
-    FatSatSetup, ImperfectFatSat, ImperfectInversion, fat_sat_setup, inversion_setup,
+    FatSatSetup, ImperfectFatSat, ImperfectInversion, InversionSetup, fat_sat_slice,
+    inversion_setup,
 };
 use crate::degrade::{Call, Ctx};
 
@@ -30,19 +31,27 @@ pub(super) fn inversion_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Re
 
 pub(super) fn inversion(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&ImperfectInversion::SPEC, opts, ImperfectInversion::read)?;
-    let Some(((bm, cm), t1, pd, gain, neg_ti)) = inversion_setup(&o, ctx)? else {
+    let Some(s) = inversion_setup(&o, ctx)? else {
         return Ok(Outcome::Identity);
     };
-    let [b, c, h, w] = dev.shape;
     let ph = Ph::new(dev)?;
     let ws = inv_ws(dev.shape);
     ph.check(&ws)?;
-    let (a1, a2) = (
-        ph.at(ws.aux),
-        ph.at(ws.aux + (4 * t1.len()).next_multiple_of(256)),
-    );
-    dev.l.upload(a1, &t1)?;
-    dev.l.upload(a2, &pd)?;
+    recovery(&ph, &s, ph.at(ws.aux), io)?;
+    Ok(Outcome::Written)
+}
+
+/// Bytes of [`recovery`]'s two maps of `n` values each.
+pub(in super::super) fn recovery_bytes(n: usize) -> usize {
+    (4 * n).next_multiple_of(256) + 4 * n
+}
+
+/// D54's residual added in phase, the maps uploaded to `at`.
+pub(in super::super) fn recovery(ph: &Ph, s: &InversionSetup, at: u64, io: Io) -> Result<()> {
+    let [b, c, h, w] = ph.dev.shape;
+    let (a1, a2) = (at, at + (4 * s.t1.len()).next_multiple_of(256) as u64);
+    ph.dev.l.upload(a1, &s.t1)?;
+    ph.dev.l.upload(a2, &s.pd)?;
     let mut a = [
         Arg::P(io.x),
         Arg::P(io.out),
@@ -52,75 +61,83 @@ pub(super) fn inversion(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outc
         u(b),
         u(c),
         Arg::L((h * w) as u64),
-        u(bm),
-        u(cm),
-        Arg::F(gain),
-        Arg::F(neg_ti),
+        u(s.bm),
+        u(s.cm),
+        Arg::F(s.gain),
+        Arg::F(s.neg_ti),
     ];
-    ph.run("pr_inversion", dev.elems(), &mut a)?;
-    Ok(Outcome::Written)
+    ph.run("pr_inversion", ph.dev.elems(), &mut a)
 }
 
 /// D53: the s_fat field in `field`, s_b0 in `field2`, the levels and keys (or the maps) in aux.
-fn fat_ws(shape: [usize; 4]) -> (Ws, Levels, usize) {
+pub(in super::super) fn fat_ws(shape: [usize; 4]) -> Ws {
     let [b, c, ..] = shape;
     let n: usize = shape.iter().product();
-    let lv = Levels::new(0, b * c, b * c);
-    let keys = lv.bytes.next_multiple_of(256);
-    (Ws::with_aux(shape, b, keys + 8 * n), lv, keys)
+    Ws::with_aux(shape, b, keys_at(b * c) + 8 * n)
+}
+
+/// Where the keys sit in `aux`, past the selection's buffers for `planes` planes.
+fn keys_at(planes: usize) -> usize {
+    Levels::new(0, planes, planes).bytes.next_multiple_of(256)
 }
 
 pub(super) fn fat_sat_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
-    Ok(fat_ws(call.shape).0.bytes)
+    Ok(fat_ws(call.shape).bytes)
 }
 
 pub(super) fn fat_sat(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&ImperfectFatSat::SPEC, opts, ImperfectFatSat::read)?;
-    let Some(FatSatSetup {
-        r_b0,
-        r_fat,
-        b0_map,
-        fat_map,
-        a,
-        t,
-        ffs,
-        band,
-    }) = fat_sat_setup(&o, ctx)?
-    else {
+    let Some(s) = fat_sat_slice(&o, ctx)? else {
         return Ok(Outcome::Identity);
     };
+    let [_, _, h, w] = dev.shape;
+    let ph = Ph::new(dev)?;
+    let ws = fat_ws(dev.shape);
+    ph.check(&ws)?;
+    let mut t = Tables::new();
+    let ax = t.push(&unit_axes(h, w));
+    let (ub, uf) = (t.push(&s.u_b0), t.push(&s.u_fat));
+    let base = t.upload(&ph, &ws)?;
+    let at = |o: usize| base + 4 * o as u64;
+    residual_fat(&ph, &ws, &s, io, |fat, dst| {
+        ph.smooth(&ws, at(if fat { uf } else { ub }), at(ax), 1.5, dst)
+    })?;
+    Ok(Outcome::Written)
+}
+
+/// D53's residual added in phase on the regions of [`fat_ws`]; `smooth(fat, dst)` writes the
+/// unit-peak fat field, or the `b0` one, of every sample.
+pub(in super::super) fn residual_fat(
+    ph: &Ph,
+    ws: &Ws,
+    s: &FatSatSetup,
+    io: Io,
+    smooth: impl Fn(bool, u64) -> Result<()>,
+) -> Result<()> {
+    let dev = ph.dev;
     let [b, c, h, w] = dev.shape;
     let n = dev.elems();
-    let ph = Ph::new(dev)?;
-    let (ws, _, keys_off) = fat_ws(dev.shape);
-    ph.check(&ws)?;
     // The selection's buffers sit at the head of `aux`, addressed from the workspace base.
     let lv = Levels::new(dev.lay.extra + ws.aux, b * c, b * c);
-    let keys = ph.at(ws.aux + keys_off);
-    let mut t_ = Tables::new();
-    let ax = t_.push(&unit_axes(h, w));
-    let ub = t_.draws(&r_b0, b)?;
-    let uf = t_.draws(&r_fat, b)?;
-    let base = t_.upload(&ph, &ws)?;
-    let at = |o: usize| base + 4 * o as u64;
+    let keys = ph.at(ws.aux + keys_at(b * c));
     let (sfat, sb0) = (ph.at(ws.field), ph.at(ws.field2));
     // A given map takes the place of its field; both maps share the keys' bytes.
     let (mut fm, mut bm) = (0u64, 0u64);
-    match &b0_map {
+    match &s.b0_map {
         Some(m) => {
             bm = keys + 4 * n as u64;
             dev.l.upload(bm, m)?;
         }
-        None => ph.smooth(&ws, at(ub), at(ax), 1.5, sb0)?,
+        None => smooth(false, sb0)?,
     }
     let (mut lvl, mut mag, mut pk) = (0u64, 0u64, 0u64);
-    match &fat_map {
+    match &s.fat_map {
         Some(m) => {
             fm = keys;
             dev.l.upload(fm, m)?;
         }
         None => {
-            ph.smooth(&ws, at(uf), at(ax), 1.5, sfat)?;
+            smooth(true, sfat)?;
             if io.real {
                 let mut k = [Arg::P(io.x), Arg::L(n as u64), Arg::P(keys)];
                 ph.run("pr_abs_keys", n, &mut k)?;
@@ -136,7 +153,7 @@ pub(super) fn fat_sat(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcom
                 dev.run("cs_keys", n, &mut k)?;
             }
             select_levels(dev, &lv, keys, (b * c, h * w), 1.0)?;
-            ph.support(&ws, io)?;
+            ph.support(ws, io)?;
             (lvl, mag, pk) = (dev.at(lv.lam), ph.at(ws.mag), ph.at(ws.peak()));
         }
     }
@@ -154,11 +171,10 @@ pub(super) fn fat_sat(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcom
         Arg::P(lvl),
         Arg::P(mag),
         Arg::P(pk),
-        Arg::F(ffs),
-        Arg::F(a),
-        Arg::F(t),
-        Arg::F(band),
+        Arg::F(s.ffs),
+        Arg::F(s.a),
+        Arg::F(s.t),
+        Arg::F(s.band),
     ];
-    ph.run("pr_fat_sat", n, &mut args)?;
-    Ok(Outcome::Written)
+    ph.run("pr_fat_sat", n, &mut args)
 }

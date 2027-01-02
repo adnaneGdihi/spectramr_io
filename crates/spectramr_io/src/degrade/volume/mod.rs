@@ -6,7 +6,8 @@
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
 //! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
-//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]) and the axes whose owner
+//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]), the transmit, contrast
+//! and parallel-imaging axes ([`contrast`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -16,7 +17,8 @@
 //! own options before its θ = 0 shortcut.
 //!
 //! Domain: a complex input gives the owner's complex output; a real input is lifted to complex
-//! once and `|y|` is returned. Draws and seeding are the 2-D table's (`derive_axis_seed(master,
+//! once and `|y|` is returned, unless the op runs in the input's own dtype
+//! ([`plan::VolPlan::keeps_real`]). Draws and seeding are the 2-D table's (`derive_axis_seed(master,
 //! axis)`), equal to the owner's in distribution only unless the owner's draws are injected.
 //! Peak memory: a complex copy of the input for a real input, plus what the kernel states.
 
@@ -119,6 +121,7 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+pub(crate) mod contrast;
 mod ksample;
 pub(crate) mod kspace;
 
@@ -191,7 +194,10 @@ pub struct VolumeCall<'a> {
 
 /// Every op with a kernel of its own.
 fn all_ops() -> impl Iterator<Item = VolOp> {
-    ops().into_iter().chain(kspace::ops())
+    ops()
+        .into_iter()
+        .chain(kspace::ops())
+        .chain(contrast::ops())
 }
 
 /// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).
@@ -331,12 +337,8 @@ pub fn apply_volume(
     let threads = ch.ctx.threads;
     match (x, &mut out) {
         (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
-        // The fold keeps a real input's sign, so it is not lifted.
-        (Data::Real(s), DataMut::Real(o)) if matches!(p, Some(plan::VolPlan::Fold(_))) => {
-            o.copy_from_slice(s);
-            if let Some(plan::VolPlan::Fold(f)) = p {
-                sequence::run_fold(f, &vol, DataMut::Real(o))?;
-            }
+        (Data::Real(s), DataMut::Real(o)) if p.as_ref().is_some_and(plan::VolPlan::keeps_real) => {
+            plan::run_real(p.as_ref(), &vol, s, o)?;
         }
         (Data::Real(s), DataMut::Real(o)) => {
             let n = s.len();

@@ -16,7 +16,8 @@
 //!
 //! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
 //! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
-//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
+//! sequence blurs are line factors of [`kspace`]), the transmit, contrast and parallel-imaging
+//! axes in [`contrast`]; the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
@@ -24,10 +25,11 @@
 
 use super::dev::{abs_n, lift_n};
 use super::module::MODULE;
-use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx};
+use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx, reasons};
 use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::runtime::{cublas, plan};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::C32;
@@ -36,10 +38,11 @@ use crate::degrade::volume::plan::{ShiftField, ShiftPlan, Vessels, VolPlan};
 use crate::degrade::volume::pve::window_matrix;
 use crate::degrade::volume::receive::ReceivePlan;
 use crate::degrade::volume::{VolumeCall, check, fields, per_slice};
-use crate::degrade::{Draws, Inputs};
+use crate::degrade::{Draws, Inputs, Source};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+pub(in crate::backend::cuda) mod contrast;
 mod kspace;
 mod moves;
 mod noise;
@@ -92,7 +95,8 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Tones(p) => vec![complex_bits(&p.weights), complex_bits(&p.tone)],
         VolPlan::Apodize(p) => vec![bits(&p.window)],
         VolPlan::Kspace(p) => kspace::tables(p, [d, h, w]),
-        VolPlan::Ghost { .. } => Vec::new(),
+        // It uploads its own: their places depend on the axis.
+        VolPlan::Ghost { .. } | VolPlan::Contrast(_) => Vec::new(),
         VolPlan::Fold(_) => sequence::fold_tables([d, h]),
         VolPlan::Cs(p) => sequence::cs_tables(p),
         VolPlan::Shift(p) => {
@@ -192,6 +196,10 @@ fn regions(
             r.tmp = take(bytes);
             r.fft = (take(work), work);
         }
+        Some(VolPlan::Contrast(p)) => {
+            r.tmp_bytes = contrast::bytes(p, shape, ordinal)?;
+            r.tmp = take(r.tmp_bytes);
+        }
         Some(VolPlan::Cs(p)) => {
             let (bytes, work) = sequence::cs_bytes(shape, p, ordinal)?;
             r.tmp = take(bytes);
@@ -207,9 +215,9 @@ fn regions(
     Ok(r)
 }
 
-/// A real input is lifted to complex for every plan but the fold, which keeps its sign.
+/// A real input is lifted to complex unless the op keeps its sign.
 fn lifted(plan: Option<&VolPlan>, real: bool) -> bool {
-    real && !matches!(plan, Some(VolPlan::Fold(_)))
+    real && !plan.is_some_and(VolPlan::keeps_real)
 }
 
 /// The call's host plan (after every host check), its tables and the workspace regions: the one
@@ -279,12 +287,14 @@ struct Vd {
     l: Launch,
     ordinal: i32,
     stream: u64,
-    /// The input's dtype is float32 (only the fold reads it: the other bodies see the lift).
+    /// The input's dtype is float32 (read by the ops that keep it: the others see the lift).
     real: bool,
     shape: [usize; 5],
     ws: u64,
     r: Regions,
     tabs: Vec<u64>,
+    status: u64,
+    theta: f64,
 }
 
 impl Vd {
@@ -299,27 +309,27 @@ impl Vd {
     }
 }
 
-/// `call` on the device batch `x` into `out` (same shape and dtype, not overlapping), with the
-/// workspace `ws`, enqueued on `stream`, as [`crate::degrade::volume::apply_volume`] would.
+/// `call` on the device batch `buffers.x` into `buffers.out` (same shape and dtype, not
+/// overlapping), enqueued on `stream`, as [`crate::degrade::volume::apply_volume`] would.
 pub fn apply_volume(
     call: &VolumeCall,
     real: bool,
     (ordinal, stream): (i32, u64),
-    (x, out, ws): (u64, u64, (u64, usize)),
+    buffers: Buffers,
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
     if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
-        let buffers = Buffers {
-            x,
-            out,
-            workspace: ws,
-            status: 0,
-            record: Default::default(),
-        };
         return cuda::apply(&two_d, real, (ordinal, stream), buffers, opts, &folded);
     }
+    let Buffers {
+        x,
+        out,
+        workspace: ws,
+        status,
+        record,
+    } = buffers;
     let n: usize = call.shape.iter().product();
     let (plan, tabs, r) = prepared(call, real, ordinal, opts, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
@@ -333,6 +343,16 @@ pub fn apply_volume(
             ws.1, r.bytes
         )));
     }
+    if !reasons(Source::Registry, call.name).is_empty() {
+        if status == 0 {
+            return Err(Error::Value(format!(
+                "{} writes a status vector: pass an int32 ({},) status buffer",
+                call.name, call.shape[0]
+            )));
+        }
+        l.check_extent(status, 4 * call.shape[0], "status")?;
+        l.zero(status, 4 * call.shape[0])?;
+    }
     let mut vd = Vd {
         l,
         ordinal,
@@ -342,6 +362,8 @@ pub fn apply_volume(
         ws: ws.0,
         r,
         tabs: Vec::new(),
+        status,
+        theta: call.theta,
     };
     let mut o = r.tab;
     for t in &tabs {
@@ -372,10 +394,11 @@ pub fn apply_volume(
         }
     };
     match (lift, done == xc) {
-        (true, _) => abs_n(&vd.l, n, done, out),
-        (false, true) => vd.l.copy(out, x, bytes),
-        (false, false) => Ok(()),
+        (true, _) => abs_n(&vd.l, n, done, out)?,
+        (false, true) => vd.l.copy(out, x, bytes)?,
+        (false, false) => {}
     }
+    status::fold((ordinal, stream), (status, 0), call.shape[0], record)
 }
 
 fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> {
@@ -395,6 +418,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         &VolPlan::Ghost { dc, iq } => kspace::ghost(vd, (dc, iq), (x, out)),
         &VolPlan::Fold(fp) => sequence::fold(vd, fp, (x, out)),
         VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
+        VolPlan::Contrast(cp) => contrast::run(vd, cp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

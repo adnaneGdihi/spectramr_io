@@ -144,14 +144,20 @@ impl Input {
         }
     }
 
-    /// A real map broadcast to the call's `[B, C, H, W]` as torch broadcasts (rank <= 4, each
-    /// dimension equal or 1, aligned right), in float32 as the owners' `.to(dtype)`.
-    pub fn broadcast(&self, axis: &str, shape: [usize; 4]) -> Result<Vec<f32>> {
+    /// A real map broadcast to `shape` (the call's `[B, C, H, W]` or `[B, C, D, H, W]`) as torch
+    /// broadcasts (rank <= N, each dimension equal or 1, aligned right), in float32 as the
+    /// owners' `.to(dtype)`.
+    pub fn broadcast<const N: usize>(&self, axis: &str, shape: [usize; N]) -> Result<Vec<f32>> {
         self.broadcast_as(&self.shape, axis, shape)
     }
 
     /// [`Input::broadcast`] reading the values as shaped `dims` (as many values).
-    fn broadcast_as(&self, dims: &[usize], axis: &str, shape: [usize; 4]) -> Result<Vec<f32>> {
+    pub(super) fn broadcast_as<const N: usize>(
+        &self,
+        dims: &[usize],
+        axis: &str,
+        shape: [usize; N],
+    ) -> Result<Vec<f32>> {
         let v = self.real()?;
         let full = aligned(dims, shape).ok_or_else(|| {
             Error::Value(format!(
@@ -160,34 +166,33 @@ impl Input {
             ))
         })?;
         let all = c_strides(&full);
-        let stride: Vec<usize> = (0..4)
-            .map(|d| if full[d] == 1 { 0 } else { all[d] })
-            .collect();
-        let [b, c, h, w] = shape;
-        let mut out = Vec::with_capacity(b * c * h * w);
-        for i in 0..b {
-            for j in 0..c {
-                for y in 0..h {
-                    let row = i * stride[0] + j * stride[1] + y * stride[2];
-                    out.extend((0..w).map(|x| v[row + x * stride[3]] as f32));
-                }
+        let stride = |d: usize| if full[d] == 1 { 0 } else { all[d] };
+        let (w, step) = (shape[N - 1], stride(N - 1));
+        let rows: usize = shape[..N - 1].iter().product();
+        let mut out = Vec::with_capacity(rows * w);
+        for r in 0..rows {
+            let (mut rest, mut at) = (r, 0);
+            for d in (0..N - 1).rev() {
+                at += rest % shape[d] * stride(d);
+                rest /= shape[d];
             }
+            out.extend((0..w).map(|x| v[at + x * step] as f32));
         }
         Ok(out)
     }
 }
 
-/// `dims` aligned right to rank 4 (`1` in front) when each is equal to `shape`'s or 1.
-fn aligned(dims: &[usize], shape: [usize; 4]) -> Option<[usize; 4]> {
+/// `dims` aligned right to rank N (`1` in front) when each is equal to `shape`'s or 1.
+pub(super) fn aligned<const N: usize>(dims: &[usize], shape: [usize; N]) -> Option<[usize; N]> {
     let r = dims.len();
-    let fits = r <= 4
+    let fits = r <= N
         && dims
             .iter()
-            .zip(&shape[4 - r..])
+            .zip(&shape[N - r..])
             .all(|(&m, &n)| m == n || m == 1);
     fits.then(|| {
-        let mut full = [1usize; 4];
-        full[4 - r..].copy_from_slice(dims);
+        let mut full = [1usize; N];
+        full[N - r..].copy_from_slice(dims);
         full
     })
 }
