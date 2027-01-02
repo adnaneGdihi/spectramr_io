@@ -9,7 +9,7 @@ import pytest
 
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from _layout_stage_cases import image
+from _layout_stage_cases import AFFINE, image
 
 SHAPE = (5, 4, 3)
 
@@ -17,7 +17,7 @@ SHAPE = (5, 4, 3)
 def _echo(folder, k, dtype=np.float32, shape=SHAPE):
     x = (np.random.default_rng(k).random(shape) * 100).astype(dtype)
     path = folder / f"sub-01_echo-{k}.nii"
-    sio.write_nifti(str(path), x, affine=np.diag([1.0, 1.5, 2.0, 1.0]))
+    sio.write_nifti(str(path), x, affine=AFFINE)
     return str(path), x
 
 

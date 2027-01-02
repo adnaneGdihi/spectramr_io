@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import spectramr_io as sio
 import torch
+from _device_parity import assert_bitwise, assert_close
 
 AFFINE = np.diag([1.0, 1.5, 2.0, 1.0])
 SHAPE = (1, 8, 8, 6)
@@ -40,10 +41,23 @@ def scoped(transform, subject, *, pass_index=0, seed=5):
         return transform(subject)
 
 
+def by_shape(reference, name, grids):
+    """A rule for ``_ResampleToReferenceTransform``: another shape is another grid."""
+    return "keep" if grids[reference][0] == grids[name][0] else "resample"
+
+
+def same_values(got, want, bound, what):
+    assert (got.shape, got.dtype) == (want.shape, want.dtype), what
+    if bound:
+        assert_close(got, want, bound, what)
+    else:
+        assert_bitwise(got, want, what)
+
+
 CASES = {
-    "SlabToChannel": (lambda: sio.SlabToChannel(), pair, 0.0),
-    "SelectMiddleSlice": (lambda: sio.SelectMiddleSlice(), pair, 0.0),
-    "EnsureSpatialConsistency": (lambda: sio.EnsureSpatialConsistency(), pair, 0.0),
+    "SlabToChannel": (sio.SlabToChannel, pair, 0.0),
+    "SelectMiddleSlice": (sio.SelectMiddleSlice, pair, 0.0),
+    "EnsureSpatialConsistency": (sio.EnsureSpatialConsistency, pair, 0.0),
     "SmartGeometricStandardization": (
         lambda: sio.SmartGeometricStandardization((12, 20)), pair, 2e-5),
     "_EnsureMinimumSpatialSize": (lambda: sio._EnsureMinimumSpatialSize((9, 5, 9)), pair, 0.0),
@@ -69,6 +83,4 @@ def same(got, want, bound=0.0):
         if not torch.is_tensor(w):
             assert g == w, key
             continue
-        assert (g.shape, g.dtype) == (w.shape, w.dtype), key
-        off = (g.cpu() - w).abs().max() if bound else 0.0
-        assert off <= bound * w.abs().max() if bound else torch.equal(g.cpu(), w), (key, off)
+        same_values(g, w, bound, key)

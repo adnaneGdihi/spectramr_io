@@ -61,9 +61,5 @@ class JointKSpaceImageRotation(NativeStage, Transform):
         declared = joint_rotation_options(
             angle_distribution, num_samples, group, max_shift_px, seed, run_seed, include_keys
         )
-        self._declared = tuple(declared)
         for name, value in declared.items():
             setattr(self, name, value)
-
-    def _plane_options(self) -> dict[str, object]:
-        return {name: getattr(self, name) for name in self._declared if name != "num_samples"}

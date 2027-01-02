@@ -6,11 +6,7 @@ import pytest
 
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from _layout_stage_cases import image
-
-
-def by_shape(reference, name, grids):
-    return "keep" if grids[reference][0] == grids[name][0] else "resample"
+from _layout_stage_cases import by_shape, image
 
 
 def _subject(**shapes):

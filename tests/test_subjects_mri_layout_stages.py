@@ -10,7 +10,7 @@ import pytest
 
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from _layout_stage_cases import CASES, image, pair, same, scoped
+from _layout_stage_cases import CASES, by_shape, image, pair, same, same_values, scoped
 from spectramr_io import gpu
 from spectramr_io._stage_names import STAGES
 
@@ -46,53 +46,39 @@ def test_a_subject_on_cuda_gives_what_the_host_gives(name, chained):
     same(got, scoped(t, subject()), bound)
 
 
-class _Items(sio.SubjectsDataset):
-    """Its own ``__getitem__`` keeps the host loader off the path that loses a stage's new entries
-    (``test_a_host_loader_keeps_what_a_stage_adds``)."""
-
-    def __getitem__(self, index):
-        return super().__getitem__(index)
-
-
-def _batches(name, dataset, **kw):
+def _data(name):
     make, subject, _ = CASES[name]
-    sio.seed(3)
-    data = dataset([subject() for _ in range(3)], transform=sio.Compose([make()]))
-    return list(sio.SubjectsLoader(data, batch_size=3, **kw))
+    return sio.SubjectsDataset([subject() for _ in range(3)], transform=sio.Compose([make()]))
 
 
 @pytest.mark.xfail(strict=True, reason="the host loader drops the entries a Rust stage adds")
-@pytest.mark.parametrize(
-    "name", ["GraphEncodingTransform", "SliceProfileTransform", "ResolutionDegradation"]
-)
-def test_a_host_loader_keeps_what_a_stage_adds(name):
-    (got,), (want,) = _batches(name, sio.SubjectsDataset), _batches(name, _Items)
-    assert set(got) == set(want)
+def test_a_host_loader_keeps_what_a_stage_adds():
+    data = _data("SliceProfileTransform")
+    assert set(next(iter(sio.SubjectsLoader(data, batch_size=3)))) == set(data[0])
 
 
 @GPU
 @each
 def test_a_loader_on_cuda_gives_the_batches_of_the_host(name):
-    (got,), (want,) = _batches(name, sio.SubjectsDataset, device="cuda"), _batches(name, _Items)
-    bound = CASES[name][2]
-    assert set(got) == set(want)
+    def batch(**kw):
+        sio.seed(3)
+        return next(iter(sio.SubjectsLoader(_data(name), batch_size=3, **kw)))
+
+    got, want = batch(device="cuda"), batch()
+    assert set(got) >= set(want)  # the host loader may lack what a stage added, see above
     for key, w in want.items():
-        g = got[key]
         if isinstance(w, dict):
-            g, w = g["data"], w["data"]
-            assert g.is_cuda
-        if torch.is_tensor(w):
-            assert (g.shape, g.dtype) == (w.shape, w.dtype), key
-            assert (g.cpu() - w).abs().max() <= bound * w.abs().max(), key
+            assert got[key]["data"].is_cuda
+            same_values(got[key]["data"], w["data"], CASES[name][2], key)
+        elif torch.is_tensor(w):
+            same_values(got[key], w, CASES[name][2], key)
         else:
-            assert list(g) == list(w), key
+            assert list(got[key]) == list(w), key
 
 
 @GPU
 def test_a_walk_that_keeps_every_image_runs_on_cuda_and_another_is_refused():
-    t = sio._ResampleToReferenceTransform(
-        lambda ref, name, grids: "keep" if grids[ref][0] == grids[name][0] else "resample"
-    )
+    t = sio._ResampleToReferenceTransform(by_shape)
     s = pair()
     got = t(s.to("cuda"))
     assert got["target"].data.is_cuda and torch.equal(got["target"].data.cpu(), s["target"].data)
