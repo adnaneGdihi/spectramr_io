@@ -12,7 +12,10 @@ import inspect
 
 import torch
 from spectramr.config.schemas.severity_axes import NATIVE_DEGRADATION_AXES
-from spectramr.infrastructure.physics.degradations.geometry import AcquisitionMode
+from spectramr.infrastructure.physics.degradations.geometry import (
+    AcquisitionGeometry,
+    AcquisitionMode,
+)
 from spectramr.infrastructure.physics.degradations.registry import (
     DEGRADATION_REGISTRY,
     derive_axis_seed,
@@ -72,6 +75,22 @@ def bind_options(axis: str, **options) -> None:
     """``options`` against the live kernel's own signature."""
     impl = DEGRADATION_REGISTRY[axis].implementations[AcquisitionMode.SLICE_2D]
     inspect.signature(impl.kernel).bind_partial(**options)
+
+
+def registry_axis(axis: str, x: torch.Tensor, theta: float, master: int, **options):
+    """Registry axis ``axis`` on the slices ``x``."""
+    from spectramr.infrastructure.physics.degradations.apply_axis import apply_registry_axis
+
+    geometry = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=None)
+    return apply_registry_axis(axis, x, theta, master, geometry=geometry, **options)
+
+
+def core_axis(axis: str, x: torch.Tensor, theta: float, master: int) -> torch.Tensor:
+    """Core library operation ``axis`` on the slices ``x``."""
+    from spectramr.core.seeding import generator_from_seed
+
+    seed = derive_axis_seed(master, f"core_library/{axis}")
+    return library()[axis](x, theta, generator_from_seed(seed))
 
 
 def twin_stage(axis: str, x: torch.Tensor, theta: float, master: int) -> torch.Tensor:
