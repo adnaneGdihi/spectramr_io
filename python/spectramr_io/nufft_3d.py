@@ -106,7 +106,11 @@ class Points3d:
         import torch
 
         if x.dtype != torch.complex64 or tuple(x.shape[1:]) != self.cells:
-            raise ValueError(f"Points3d: x must be complex64 (C, {self.cells}), got {x.shape}")
+            raise ValueError(
+                f"Points3d: x must be complex64 (C, {self.cells}), got {x.dtype} {tuple(x.shape)}"
+            )
+        if not len(x):
+            return x.new_zeros((0, self.count))
         for axis in (3, 2, 1):
             shape = [1, 1, 1, 1]
             shape[axis] = -1
@@ -141,12 +145,16 @@ class Points3d:
         import torch
 
         if y.dtype != torch.complex64 or y.ndim != 2 or y.shape[1] != self.count:
-            raise ValueError(f"Points3d: y must be complex64 (C, {self.count}), got {y.shape}")
+            raise ValueError(
+                f"Points3d: y must be complex64 (C, {self.count}), got {y.dtype} {tuple(y.shape)}"
+            )
         turn = self._shift.conj()
         if weights is not None:
             if weights.dtype != torch.float32 or tuple(weights.shape) != (self.count,):
                 raise ValueError(f"Points3d: weights must be float32 ({self.count},)")
             turn = turn * weights
+        if not len(y):
+            return y.new_zeros((0, *self.cells))
         coils = y.shape[0]
         values = torch.view_as_real((y * turn).T.contiguous()).flatten(1)
         kz, ky, kx = (len(r) for r in self._rows)
@@ -154,7 +162,7 @@ class Points3d:
         across, down = (torch.arange(w.shape[1], device=y.device) for w in (wx, wy))
         plane = (down[:, None] * kx + across).flatten()
         flat = values.new_zeros((kz * ky * kx, 2 * coils))
-        size = max(1, _CHUNK // (max(coils, 1) * WIDTH**2))
+        size = max(1, _CHUNK // (coils * WIDTH**2))
         for at in range(0, self.count, size):
             s = slice(at, at + size)
             index = ((fz[s] * ky + fy[s]) * kx + fx[s])[:, None] + plane
@@ -260,7 +268,9 @@ def forward_entry(traj: Any, images: Any, *, frame: Any = None) -> Any:
     if images.ndim < 3:
         raise ValueError(f"{FORWARD}: images must be (..., D, H, W), got {tuple(images.shape)}")
     lead, size = images.shape[:-3], images.shape[-3:]
-    out = trajectory_points(traj, size).forward(images.reshape(-1, *size))
+    out = trajectory_points(traj, size).forward(
+        images.flatten(0, -4) if len(lead) else images[None]
+    )
     return out.reshape(*lead, traj.shape[1])
 
 
@@ -273,7 +283,7 @@ def adjoint_entry(
         raise ValueError(
             f"{ADJOINT}: samples must be (..., {points.count}), got {tuple(samples.shape)}"
         )
-    out = points.adjoint(samples.reshape(-1, points.count), weights)
+    out = points.adjoint(samples.flatten(0, -2) if samples.ndim > 1 else samples[None], weights)
     return out.reshape(*samples.shape[:-1], *points.cells)
 
 

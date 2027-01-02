@@ -182,3 +182,47 @@ def test_a_trajectory_it_does_not_take_is_refused():
         nufft3d_adjoint(traj, y, size, w.double())
     with pytest.raises(ValueError, match="requires grad"):
         nufft3d_forward(traj, x.clone().requires_grad_())
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("lead", [(0,), (2, 0), (0, 3)])
+def test_an_empty_batch_gives_an_empty_result(device, lead):
+    size, traj = (4, 6, 5), _case((4, 6, 5))[0].to(device)
+    images = torch.zeros(*lead, *size, dtype=torch.complex64, device=device)
+    got = nufft3d_forward(traj, images)
+    assert got.shape == (*lead, 400) and got.dtype == torch.complex64 and got.device == traj.device
+    got = nufft3d_adjoint(traj, got, size, torch.ones(400, device=device))
+    assert got.shape == images.shape and got.dtype == torch.complex64
+
+
+def test_a_refused_dtype_is_named():
+    traj, x, y, _ = _case((4, 6, 5))
+    with pytest.raises(ValueError, match="got torch.complex128"):
+        nufft3d_forward(traj, x.to(torch.complex128))
+    with pytest.raises(ValueError, match="got torch.complex128"):
+        nufft3d_adjoint(traj, y.to(torch.complex128), (4, 6, 5))
+
+
+def test_the_largest_angle_is_the_2d_kernels():
+    from spectramr_io import _native
+
+    def takes(call):
+        try:
+            call()
+        except ValueError:
+            return False
+        return True
+
+    def both(k):
+        flat = torch.tensor([[k], [0.0]]).numpy()
+        image, out = torch.zeros(8, 8, dtype=torch.complex64), torch.zeros(1, dtype=torch.complex64)
+        return (
+            takes(lambda: _native.nufft2d_forward_into(flat, image.numpy(), out.numpy())),
+            takes(lambda: nufft3d_forward(torch.tensor([[k], [0.0], [0.0]]), image[None])),
+        )
+
+    k, seen = torch.tensor(math.pi), []
+    for _ in range(24):  # one float32 step at a time, past the bound
+        seen.append(both(float(k)))
+        k = torch.nextafter(k, torch.tensor(4.0))
+    assert all(a == b for a, b in seen) and seen[0] == (True, True) and seen[-1] == (False, False)
