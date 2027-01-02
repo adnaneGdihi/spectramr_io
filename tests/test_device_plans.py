@@ -59,6 +59,7 @@ FRAME_MOVES = {
 @GPU
 @pytest.mark.parametrize("name", FRAME_MOVES)
 def test_frame_moves_are_the_hosts_to_the_bit(name):
+    """Each is one ``FrameGather`` call per image on the device."""
     assert_same_on_device(FRAME_MOVES[name](), [_pair(k) for k in range(5)])
 
 
