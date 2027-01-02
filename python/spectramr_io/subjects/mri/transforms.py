@@ -7,6 +7,7 @@ from typing import Any
 import torch
 
 from spectramr_io import _native as native
+from spectramr_io import dispatch
 from spectramr_io.subjects.transform import IntensityTransform
 
 __all__ = ["NormalizeTransform"]
@@ -30,10 +31,10 @@ class NormalizeTransform(IntensityTransform):
         return self.forward(data) if isinstance(data, torch.Tensor) else super().__call__(data)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.requires_grad or x.device.type != "cpu":
+        if x.requires_grad or dispatch.by_backend(x, {"cpu": False, "cuda": True}):
             raise ValueError(
                 "NormalizeTransform on the plane runs on CPU tensors without autograd, got "
-                f"{x.device.type} requires_grad={x.requires_grad}"
+                f"{x.device} requires_grad={x.requires_grad}"
             )
         if not (x.is_floating_point() or x.is_complex()):
             x = x.to(torch.float32)

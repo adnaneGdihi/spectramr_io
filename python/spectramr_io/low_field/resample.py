@@ -8,10 +8,11 @@ it: the transfer is nearly flat, then drops. The window is the degradation ``rec
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import torch
 
-from spectramr_io import _native, gpu
+from spectramr_io import _native, dispatch, gpu
 from spectramr_io.low_field.fourier import centred_ft
 
 __all__ = ["resample_inplane_kspace"]
@@ -19,10 +20,7 @@ __all__ = ["resample_inplane_kspace"]
 _WINDOW = ("physics_registry", "recon_apodization")
 
 
-def _ft2(x: torch.Tensor, *, inverse: bool = False) -> torch.Tensor:
-    """:func:`centred_ft` over the last two axes of complex64, by the native kernel on the CPU."""
-    if x.device.type != "cpu":
-        return centred_ft(x, 2, inverse=inverse)
+def _ft2_cpu(x: torch.Tensor, *, inverse: bool) -> torch.Tensor:
     src = x.resolve_conj().contiguous().numpy()
     if inverse:
         return torch.from_numpy(_native.ifft2c(src))
@@ -31,14 +29,27 @@ def _ft2(x: torch.Tensor, *, inverse: bool = False) -> torch.Tensor:
     return out
 
 
-def _windowed(image: torch.Tensor, strength: float) -> torch.Tensor:
-    """Complex ``[S, H, W]`` after a Hamming window of ``strength`` over its k-space."""
-    options, x = {"window": "hamming"}, image[:, None].contiguous()
-    if x.is_cuda:
-        return gpu.degrade(*_WINDOW, x, strength, 0, options=options)[:, 0]
+def _ft2(x: torch.Tensor, *, inverse: bool = False) -> torch.Tensor:
+    """:func:`centred_ft` over the last two axes of complex64, by the native kernel on the CPU."""
+    cuda = partial(centred_ft, ndim=2)
+    return dispatch.by_backend(x, {"cpu": _ft2_cpu, "cuda": cuda})(x, inverse=inverse)
+
+
+def _windowed_cpu(x: torch.Tensor, strength: float, options: dict[str, str]) -> torch.Tensor:
     out = torch.empty_like(x)
     _native.degrade_into(*_WINDOW, x.numpy(), out.numpy(), strength, 0, options=options)
-    return out[:, 0]
+    return out
+
+
+def _windowed_cuda(x: torch.Tensor, strength: float, options: dict[str, str]) -> torch.Tensor:
+    return gpu.degrade(*_WINDOW, x, strength, 0, options=options)
+
+
+def _windowed(image: torch.Tensor, strength: float) -> torch.Tensor:
+    """Complex ``[S, H, W]`` after a Hamming window of ``strength`` over its k-space."""
+    x = image[:, None].contiguous()
+    window = dispatch.by_backend(x, {"cpu": _windowed_cpu, "cuda": _windowed_cuda})
+    return window(x, strength, {"window": "hamming"})[:, 0]
 
 
 def _centre_ramp(n: int, m: int, device: torch.device) -> torch.Tensor:
