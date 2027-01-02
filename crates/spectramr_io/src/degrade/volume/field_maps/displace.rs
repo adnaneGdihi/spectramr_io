@@ -36,6 +36,9 @@ use multiversion::multiversion;
 /// The floor of the centred polynomial's peak.
 pub(crate) const POLY_FLOOR: f32 = 1e-8;
 
+/// A map of one row of triples in place.
+type RowMap<'a> = Box<dyn Fn(&mut [[f32; 3]]) + Sync + 'a>;
+
 /// A subject's displacement field before its peak is known.
 pub(crate) enum DisplacePlan {
     /// `dx = (poly / peak g0 + noise / peak g1) / bw`.
@@ -242,7 +245,7 @@ impl DisplacePlan {
     }
 
     /// The raw triples of a row to `(dz, dy, dx)` in voxels, from the sample's peaks.
-    fn scaled(&self, raw: &[[f32; 3]], threads: usize) -> Box<dyn Fn(&mut [[f32; 3]]) + Sync + '_> {
+    fn scaled(&self, raw: &[[f32; 3]], threads: usize) -> RowMap<'_> {
         match self {
             Self::Readout { gains, bw, .. } => {
                 let smooth = peak_abs_threads(raw, threads, |t| t[0], POLY_FLOOR);
