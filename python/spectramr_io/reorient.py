@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import sys
 from math import prod
 from typing import Any
 
@@ -24,7 +25,7 @@ import numpy as np
 
 from spectramr_io import _native, dispatch
 
-__all__ = ["canonical_tensor"]
+__all__ = ["c_contiguous", "canonical_tensor"]
 
 
 def _split(shape: tuple[int, ...]) -> tuple[tuple[int, ...], tuple[int, int, int]]:
@@ -33,17 +34,47 @@ def _split(shape: tuple[int, ...]) -> tuple[tuple[int, ...], tuple[int, int, int
     return shape[:-3], (shape[-3], shape[-2], shape[-1])
 
 
+def c_contiguous(x: np.ndarray) -> np.ndarray:
+    """``np.ascontiguousarray``, on the native kernel when the last three axes are reversed in
+    memory: a file-ordered 3-D volume, or a channel-first stack of them. One thread inside a
+    ``DataLoader`` worker, the process's grant otherwise."""
+    k = x.ndim - 3
+    if x.flags.c_contiguous or k < 0 or x.dtype.hasobject:
+        return np.ascontiguousarray(x)
+    reversed_ = x.transpose(*range(k), k + 2, k + 1, k)
+    if not reversed_.flags.c_contiguous:
+        return np.ascontiguousarray(x)
+    data = sys.modules.get("torch.utils.data")
+    threads = 1 if data is not None and data.get_worker_info() is not None else None
+    lead, shape = x.shape[:k], reversed_.shape[k:]
+    return _gather(reversed_, x.shape, prod(lead), shape, (2, 1, 0), (False,) * 3, threads)
+
+
+def _gather(
+    src: np.ndarray,
+    out_shape: tuple[int, ...],
+    lead: int,
+    shape: tuple[int, ...],
+    perm: Any,
+    flips: Any,
+    threads: int | None,
+) -> np.ndarray:
+    """``reorient_cpu`` of the C-contiguous ``(lead, *shape)`` bytes of ``src``."""
+    out = np.empty(out_shape, dtype=src.dtype)
+    _native.reorient_cpu(
+        src.reshape(-1).view(np.uint8), out.reshape(-1).view(np.uint8), src.itemsize, lead,
+        shape, perm, flips, threads,
+    )  # fmt: skip
+    return out
+
+
 def _numpy(x: np.ndarray, affine: Any) -> tuple[np.ndarray, np.ndarray, str]:
     if x.dtype.hasobject:
         raise TypeError("x must not hold Python objects")
     lead, shape = _split(x.shape)
     perm, flips, new_affine = _native.reorient_plan(affine, shape)
-    src = np.ascontiguousarray(x)
-    out = np.empty((*lead, *(shape[p] for p in perm)), dtype=x.dtype)
-    _native.reorient_cpu(
-        src.reshape(-1).view(np.uint8), out.reshape(-1).view(np.uint8), x.itemsize, prod(lead),
-        shape, perm, flips,
-    )  # fmt: skip
+    out_shape = (*lead, *(shape[p] for p in perm))
+    out = _gather(np.ascontiguousarray(x), out_shape, prod(lead), shape, perm, flips, None)
     return out, new_affine, "cpu"
 
 

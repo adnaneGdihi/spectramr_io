@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.reorient import c_contiguous
 
 __all__ = ["read_maps"]
 
@@ -25,7 +26,7 @@ def _read(path: str) -> np.ndarray:
     if path.endswith(".npy"):
         return np.asarray(_native.read_npy(path)[0])
     if path.endswith((".nii", ".nii.gz")):
-        return np.asarray(_native.read_nifti(path)[0], dtype=np.float64)
+        return c_contiguous(np.asarray(_native.read_nifti(path)[0], dtype=np.float64))
     raise ValueError(f"Unsupported file format: {path}")
 
 

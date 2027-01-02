@@ -12,6 +12,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `phase_scan.acquire_phase`: the echoes of a gradient echo with the phase that the object and the scanner give each of them.
 - `field_separation`: the field of an object in ppm from many scanners, known (`invariant_field`) or not (`separate_fields`).
 
+### Changed
+
+- 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
+
 ## [0.1.4]
 
 ### Changed data

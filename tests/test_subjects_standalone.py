@@ -121,6 +121,29 @@ def test_slice_dataset_refuses_what_it_cannot_probe(tmp_path):
         sio.SliceDataset([tmp_path / "a.npz"])
 
 
+@pytest.mark.parametrize("shape", [(21, 34, 19), (3, 21, 34, 19), (2, 2, 5, 6, 7)])
+@pytest.mark.parametrize("dtype", ["uint8", "int16", "float32", "complex128"])
+def test_c_contiguous_matches_numpy_on_file_ordered_volumes(shape, dtype):
+    from spectramr_io.reorient import c_contiguous
+
+    k = len(shape) - 3
+    stored = shape[:k] + shape[k:][::-1]
+    base = (np.arange(np.prod(shape)) % 251).astype(dtype).reshape(stored)
+    x = base.transpose(*range(k), k + 2, k + 1, k)
+    got = c_contiguous(x)
+    assert got.flags.c_contiguous and got.shape == shape
+    np.testing.assert_array_equal(got, x)
+    np.testing.assert_array_equal(c_contiguous(x[..., ::2]), x[..., ::2])
+
+
+def test_a_loader_worker_reorders_the_same_volume(tmp_path):
+    volume = np.random.default_rng(0).random((70, 66, 68), dtype=np.float32)
+    sio.save(str(tmp_path / "v.nii"), volume, affine=np.eye(4))
+    data = sio.VolumeDataset([str(tmp_path / "v.nii")])
+    for batch in torch.utils.data.DataLoader(data, num_workers=1):
+        np.testing.assert_array_equal(batch["image"][0].numpy(), volume)
+
+
 def test_saving_to_another_suffix_raises(tmp_path):
     with pytest.raises(ValueError, match="NIfTI"):
         _subject().t1.save(tmp_path / "x.png")

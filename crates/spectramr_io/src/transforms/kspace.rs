@@ -8,6 +8,7 @@
 //! the real part of the inverse. Equivalence: allclose (the FFT is rustfft's, not pocketfft's).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, FftReal, transform_threads};
 use super::super::kernels::math::Real;
 use num_complex::Complex;
@@ -23,10 +24,16 @@ fn spectrum<T: FftReal + Real>(
             x.len()
         )));
     }
-    let mut k: Vec<Complex<T>> = x
-        .iter()
-        .map(|&v| Complex::new(v, <T as Real>::ZERO))
-        .collect();
+    let mut k: Vec<Complex<T>> = Vec::with_capacity(x.len());
+    let t = scoped_par::threads_for(x.len() * std::mem::size_of::<Complex<T>>(), threads);
+    let spare = &mut k.spare_capacity_mut()[..x.len()];
+    scoped_par::for_each_run(spare, 1, t, |first, run| {
+        for (o, &v) in run.iter_mut().zip(&x[first..]) {
+            o.write(Complex::new(v, <T as Real>::ZERO));
+        }
+    });
+    // SAFETY: the runs above cover the first `x.len()` slots, and each writes all of its own.
+    unsafe { k.set_len(x.len()) };
     transform_threads(
         None,
         &mut k,
@@ -54,10 +61,23 @@ fn real_inverse<T: FftReal>(
         Conv::Centred,
         threads,
     )?;
-    for (o, v) in out.iter_mut().zip(&k) {
-        *o = super::super::kernels::math::canon::canon(v.re);
-    }
+    let t = scoped_par::threads_for(std::mem::size_of_val(k.as_slice()), threads);
+    scoped_par::for_each_run(out, 1, t, |first, run| {
+        for (o, v) in run.iter_mut().zip(&k[first..]) {
+            *o = super::super::kernels::math::canon::canon(v.re);
+        }
+    });
     Ok(())
+}
+
+/// `max |v|` over `ch`, NaN if any is: each thread folds its run, then the runs fold alike.
+fn spectrum_peak<T: Real>(ch: &[Complex<T>], threads: usize) -> T {
+    let max = |m: T, v: T| if v > m || T::is_nan(v) { v } else { m };
+    let t = scoped_par::threads_for(std::mem::size_of_val(ch), threads);
+    let run = |c: &[Complex<T>]| c.iter().map(|v| T::hypot(v.re, v.im)).fold(T::LOWEST, max);
+    scoped_par::map_runs(ch, t, run)
+        .into_iter()
+        .fold(T::LOWEST, max)
 }
 
 /// The restored centre planes of `Ghosting._get_slices_to_restore` on an axis of length `n`.
@@ -94,12 +114,18 @@ pub fn ghosting<T: FftReal + Real>(
     let inner: usize = shape[axis + 2..].iter().product();
     let keep = restored(n, restore);
     let w = <T as Real>::from_f64(1.0 - intensity);
-    for (i, v) in k.iter_mut().enumerate() {
-        let j = (i / inner) % n;
-        if j.is_multiple_of(num_ghosts) && !keep.contains(&j) {
-            *v = Complex::new(v.re * w, v.im * w);
+    // one `inner` run is one index along `axis`, so whole runs are scaled or skipped
+    let t = scoped_par::threads_for(std::mem::size_of_val(k.as_slice()), threads);
+    scoped_par::for_each_run(&mut k, inner.max(1), t, |first, run| {
+        for (r, plane) in run.chunks_mut(inner.max(1)).enumerate() {
+            let j = (first + r) % n.max(1);
+            if j.is_multiple_of(num_ghosts) && !keep.contains(&j) {
+                for v in plane {
+                    *v = Complex::new(v.re * w, v.im * w);
+                }
+            }
         }
-    }
+    });
     real_inverse(k, shape, out, threads)
 }
 
@@ -141,16 +167,7 @@ pub fn spike<T: FftReal + Real>(
     let f = <T as Real>::from_f64(intensity);
     for ch in k.chunks_mut(n.max(1)) {
         for idx in &at {
-            let peak = ch.iter().map(|v| <T as Real>::hypot(v.re, v.im)).fold(
-                <T as Real>::LOWEST,
-                |m, v| {
-                    if v > m || <T as Real>::is_nan(v) {
-                        v
-                    } else {
-                        m
-                    }
-                },
-            );
+            let peak = spectrum_peak(ch, threads);
             let r = ramp(spatial, *idx);
             let a = peak * f;
             let (re, im) = (

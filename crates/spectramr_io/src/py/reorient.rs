@@ -34,6 +34,7 @@ fn reorient_plan<'py>(
 /// `flips` then `perm`), both as the bytes of `elem`-byte elements.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (src, dst, elem, lead, shape, perm, flips, threads=None))]
 fn reorient_cpu(
     py: Python<'_>,
     src: PyReadonlyArray1<'_, u8>,
@@ -43,9 +44,13 @@ fn reorient_cpu(
     shape: [usize; 3],
     perm: [usize; 3],
     flips: [bool; 3],
+    threads: Option<usize>,
 ) -> PyResult<()> {
     let g = Gather::new(lead, shape, perm, flips).map_err(err)?;
-    let threads = scoped_par::threads().map_err(|e| err(e.into()))?;
+    let threads = match threads {
+        Some(n) => n,
+        None => scoped_par::threads().map_err(|e| err(e.into()))?,
+    };
     let (s, d) = (
         super::c_slice("src", &src)?,
         super::c_slice_mut("dst", &mut dst)?,

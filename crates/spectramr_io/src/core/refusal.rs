@@ -193,7 +193,7 @@ impl fmt::Display for Refusal {
             Refusal::NoSeed { op } => write!(
                 f,
                 "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
-                 installed (seed_and_check_health installs one per run)"
+                 installed: call spectramr_io.seed(n) (spectramr installs a plan per run)"
             ),
             Refusal::Shape { what, got, want } => {
                 write!(f, "{what} has shape {got:?}, the result is {want:?}")

@@ -154,3 +154,34 @@ fn refusals_name_the_problem() {
     let empty = Gather::new(2, [0, 3, 3], [2, 1, 0], [true; 3]).unwrap();
     assert!(empty.is_empty() && reorient_into(&empty, 4, &[], &mut [], 2).is_ok());
 }
+
+/// Extents past one block, every orientation, and thread counts that split inside a tile group.
+#[test]
+fn blocked_gathers_match_the_element_formula() {
+    let shape = [67, 70, 69];
+    for perm in PERMS {
+        for bits in 0..8 {
+            let flips = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
+            let g = Gather::new(2, shape, perm, flips).unwrap();
+            let src: Vec<u8> = (0..g.len() * 4).map(|i| (i % 251) as u8).collect();
+            let [n0, n1, n2] = g.dims;
+            let want: Vec<u8> = (0..g.len())
+                .flat_map(|o| {
+                    let (b, r) = (o / (n0 * n1 * n2), o % (n0 * n1 * n2));
+                    let (i, j, k) = (r / (n1 * n2), (r / n2) % n1, r % n2);
+                    let at = b as isize * g.vol as isize
+                        + g.base
+                        + i as isize * g.strides[0]
+                        + j as isize * g.strides[1]
+                        + k as isize * g.strides[2];
+                    src[at as usize * 4..at as usize * 4 + 4].to_vec()
+                })
+                .collect();
+            for threads in [1, 3, 8] {
+                let mut dst = vec![0u8; src.len()];
+                reorient_into(&g, 4, &src, &mut dst, threads).unwrap();
+                assert!(dst == want, "{perm:?} {flips:?} {threads} threads");
+            }
+        }
+    }
+}
