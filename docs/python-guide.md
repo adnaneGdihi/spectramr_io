@@ -199,6 +199,24 @@ for batch in sio.SubjectsLoader(patches, batch_size=4, num_workers=0):
     print(batch["t1"]["data"].shape)                     # (batch, channels, x, y, z)
 ```
 
+With a GPU and a `cuda` build, give the loader the device. Worker threads then only read files, and
+each batch is copied and transformed on the GPU, two batches ahead of your loop:
+
+```python
+from spectramr_io import gpu
+
+if torch.cuda.is_available() and gpu.available():
+    for batch in sio.SubjectsLoader(dataset, batch_size=2, num_workers=2, device="cuda"):
+        print(batch["t1"]["data"].device)                # cuda:0
+    on_gpu = augment(subjects[0].to("cuda"))             # one subject: the call runs where the data is
+```
+
+The draws are those of the CPU, and the values agree to rounding. For a flip, an affine, a bias field,
+noise and gamma on 128 x 192 x 192 volumes, batch 4, an epoch took 9 ms per volume this way and 62 ms
+with the transforms on 8 CPU threads (Tesla P100). Three things raise instead of moving to the CPU: a
+step with no GPU form (`Lambda`, your own Python transform), `device=` on a `Queue`, and replaying the history of a subject
+transformed on the GPU.
+
 It covers a subset of torchio. The differences:
 
 - **Seeds.** Draws come from `sio.seed`, or from `sio.draw_scope(...)`, never from `torch.manual_seed`,

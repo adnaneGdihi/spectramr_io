@@ -2463,7 +2463,7 @@ python/spectramr_io/ms_course.py,73,py,impl,R-TWIN-015,Multiple sclerosis over t
 python/spectramr_io/net_volume.py,251,py,impl,R-TWIN-016,Nets of vessels painted into the layers of a patient and their moving cells
 python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
-python/spectramr_io/nufft_3d.py,182,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points
+python/spectramr_io/nufft_3d.py,313,py,owner,R-TWIN-019,3-D non-uniform Fourier transform of volumes to scattered or lattice points and its adjoint
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/patient_course.py,170,py,owner,R-TWIN-015,"Disease over time, from any starting :class:TissueMaps"

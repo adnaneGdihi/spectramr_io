@@ -16,6 +16,12 @@ _DEFAULTS: dict[str, Callable[..., Any]] = {
     "note_pass": lambda dataset, batches: None,
 }
 _hooks = dict(_DEFAULTS)
+
+#: Raised by a random operation that has no root seed.
+NO_SEED = (
+    "{} draws random parameters, the draw scope gives no seed and no SeedPlan "
+    "is installed: call spectramr_io.seed(n) (spectramr installs a plan per run)"
+)
 _seed: int | None = None
 
 
