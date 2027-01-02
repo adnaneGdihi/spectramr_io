@@ -160,7 +160,8 @@ pub(crate) struct DriftSetup {
     pub cx: Vec<f32>,
 }
 
-pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
+/// The owner's checks of D42's options; the number of states (one without a drifting part).
+pub(crate) fn drift_checks(o: &GradientScalingDrift) -> Result<usize> {
     let (max, f) = (o.max_scale.0, o.static_fraction.0);
     let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
@@ -171,25 +172,37 @@ pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<
             o.max_scale.1, o.static_fraction.1
         )));
     }
+    Ok(match states {
+        Ok(n) if f < 1.0 => n as usize,
+        _ => 1,
+    })
+}
+
+/// `|ε|` of state `p` of `n`: `θ max_scale (f + (1 - f) τ)`.
+pub(crate) fn drift_state(o: &GradientScalingDrift, theta: f64, (p, n): (usize, usize)) -> f32 {
+    let (max, f) = (o.max_scale.0, o.static_fraction.0);
+    let tau = if n > 1 {
+        p as f64 / (n - 1) as f64
+    } else {
+        0.0
+    };
+    (theta * max * (f + (1.0 - f) * tau)) as f32
+}
+
+pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
+    let n = drift_checks(o)?;
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 3)?;
-    let n = if f >= 1.0 {
-        1
-    } else {
-        states.unwrap_or(1) as u64
-    };
-    if n > h as u64 {
+    if n > h {
         return Err(Error::Value(format!(
             "n_shots must be in [1, {h}], got {n}"
         )));
     }
-    let lines: Vec<usize> = (0..h as u64)
-        .map(|ky| (ky * n / h as u64) as usize)
-        .collect();
+    let lines: Vec<usize> = (0..h).map(|ky| ky * n / h).collect();
     let signs: Vec<[f32; 2]> = (0..b)
         .map(|s| {
             let us = u.sample(s)?;
@@ -199,12 +212,7 @@ pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<
         .collect::<Result<_>>()?;
     let eps = (0..n)
         .map(|p| {
-            let tau = if n > 1 {
-                p as f64 / (n - 1) as f64
-            } else {
-                0.0
-            };
-            let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
+            let e = drift_state(o, ctx.theta, (p, n));
             signs.iter().map(|g| [e * g[0], e * g[1]]).collect()
         })
         .collect();

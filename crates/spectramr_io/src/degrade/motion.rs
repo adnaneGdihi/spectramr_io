@@ -137,7 +137,8 @@ pub(crate) fn core_plan(_: &CoreMotion, ctx: &Ctx) -> Plan {
     Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
+/// The owner's checks of D43's numbers.
+pub(crate) fn vibration_checks(o: &Vibration) -> Result<()> {
     let (amp, freq, tr) = (o.max_amplitude_mm, o.frequency_hz, o.tr_s);
     if amp.is_nan() || amp < 0.0 || freq.is_nan() || freq < 0.0 || tr.is_nan() || tr <= 0.0 {
         return Err(Error::Value(format!(
@@ -145,6 +146,12 @@ pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
              {tr:?}"
         )));
     }
+    Ok(())
+}
+
+pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
+    let (amp, freq, tr) = (o.max_amplitude_mm, o.frequency_hz, o.tr_s);
+    vibration_checks(o)?;
     let fixed = fixed_axis(&o.axis)?;
     let [b, _, h, _] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 2)?;

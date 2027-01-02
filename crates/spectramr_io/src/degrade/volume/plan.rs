@@ -8,6 +8,7 @@ use super::super::super::core::error::Result;
 use super::super::{C32, DataMut};
 use super::cs::{self, Cs3Plan};
 use super::kspace::{self, KspacePlan};
+use super::motion::{self, MotionPlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::receive::{self, ReceivePlan};
 use super::sequence::{self, FoldPlan};
@@ -40,6 +41,7 @@ pub(crate) enum VolPlan {
     Kspace(KspacePlan),
     Fold(FoldPlan),
     Cs(Cs3Plan),
+    Motion(MotionPlan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
@@ -157,6 +159,7 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
             sequence::run_fold(p, v, DataMut::Complex(out))
         }
         Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
+        Some(VolPlan::Motion(p)) => motion::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
     }
 }

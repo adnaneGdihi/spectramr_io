@@ -32,7 +32,7 @@ super::op::numbers!(Complex LocalIntermittent = "local_intermittent_motion" by l
 
 /// One axis's region `(centre, semi)` from the draws `u_centre`, `u_semi` (an axis of one pixel
 /// does not bound the region: `poses::region_term` is 0 there).
-fn axis_region(n: usize, u_centre: f32, u_semi: f32) -> (f32, f32) {
+pub(crate) fn axis_region(n: usize, u_centre: f32, u_semi: f32) -> (f32, f32) {
     if n == 1 {
         return (0.0, 1.0);
     }
@@ -45,7 +45,8 @@ fn axis_region(n: usize, u_centre: f32, u_semi: f32) -> (f32, f32) {
     (centre, u_semi * 0.2f32 + 0.2f32)
 }
 
-pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Result<Option<Poses>> {
+/// The owner's checks of the options.
+pub(crate) fn checks(o: &LocalIntermittent) -> Result<()> {
     let (peak_mm, frac, tr) = (o.peak_mm, o.max_block_fraction, o.tr_s);
     if peak_mm.is_nan() || peak_mm < 0.0 {
         return Err(Error::Value(format!(
@@ -60,6 +61,12 @@ pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Resul
     if tr.is_nan() || tr <= 0.0 {
         return Err(Error::Value(format!("{AXIS}: tr_s must be > 0; got {tr}")));
     }
+    Ok(())
+}
+
+pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Result<Option<Poses>> {
+    checks(o)?;
+    let (peak_mm, frac) = (o.peak_mm, o.max_block_fraction);
     let vox = voxel_mm(ctx, AXIS)?;
     if ctx.theta <= 0.0 {
         return Ok(None);
