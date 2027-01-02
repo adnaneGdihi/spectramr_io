@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from spectramr_io import _native as native
+from spectramr_io.dispatch import require_host
 from spectramr_io.gpu import _torch_ranks_in_input_dtype
 from spectramr_io.subjects.transform import IntensityTransform, NativeStage
 
@@ -60,13 +61,9 @@ def _flat(inputs: Inputs) -> dict[str, Any]:
 def _array(name: str, v: Any) -> torch.Tensor:
     """The input ``v`` as a host tensor of a float or complex dtype the kernels read."""
     t = v if isinstance(v, torch.Tensor) else torch.as_tensor(np.asarray(v))
-    if t.device.type != "cpu":
-        raise TypeError(
-            f"Degrade: input {name!r} is on {t.device}; the kernels plan from its values on the "
-            "host, so give a CPU tensor or an array"
-        )
+    t = require_host(t, f"Degrade: input {name!r} (give a CPU tensor or an array)")
     kept = (torch.float32, torch.float64, torch.complex64, torch.complex128)
-    return (t if t.dtype in kept else t.double()).contiguous()
+    return t if t.dtype in kept else t.double()
 
 
 class Degrade(NativeStage, IntensityTransform):
