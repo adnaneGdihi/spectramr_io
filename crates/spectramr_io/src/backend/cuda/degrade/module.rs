@@ -30,7 +30,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("sense_pi.cu"),
         include_str!("core_lv.cu"),
         include_str!("volume.cu"),
-        include_str!("volume_cs.cu")
+        include_str!("volume_cs.cu"),
+        include_str!("volume_chemistry.cu")
     ),
     kernels: &[
         "st_lift",
@@ -138,5 +139,16 @@ pub(crate) static MODULE: Module = Module {
         "vo_block_copy",
         "vo_cs_soft",
         "vo_cs_crop",
+        "vc_metal_map",
+        "vc_metal_ends",
+        "vc_metal_place",
+        "vc_metal_sort",
+        "vc_metal_gather",
+        "vc_range",
+        "vc_fat",
+        "vc_vessel",
+        "vc_add",
+        "vc_ramp",
+        "vc_warp",
     ],
 };

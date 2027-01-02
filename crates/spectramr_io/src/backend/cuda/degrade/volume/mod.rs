@@ -16,10 +16,12 @@
 //!
 //! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
 //! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
-//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
+//! sequence blurs are line factors of [`kspace`]), the metal, chemical-shift, flow and
+//! gradient-hardware axes in [`chemistry`]; the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
 //!
-//! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
+//! A real input is lifted to complex once and `|y|` returned, as the host does, except by a plan that
+//! keeps its sign. Workspace:
 //! [`Regions`]; it is sized from the same plan, so a workspace query runs the host plan too.
 
 use super::dev::{abs_n, lift_n};
@@ -40,7 +42,9 @@ use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+mod chemistry;
 mod kspace;
+mod metal;
 mod moves;
 mod noise;
 mod receive;
@@ -75,7 +79,7 @@ fn complex_bits(v: &[C32]) -> Vec<u32> {
 }
 
 /// The plan's tables in upload order, as 32-bit words.
-fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
+fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5], volume: bool) -> Vec<Vec<u32>> {
     let lin = || {
         [d, h, w]
             .into_iter()
@@ -95,6 +99,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Ghost { .. } => Vec::new(),
         VolPlan::Fold(_) => sequence::fold_tables([d, h]),
         VolPlan::Cs(p) => sequence::cs_tables(p),
+        VolPlan::Chemistry(p) => chemistry::tables(p, [d, h, w], volume),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -112,10 +117,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
             t
         }
         VolPlan::Inflow(p) => {
-            let v = match &p.vessels {
-                Vessels::Discs(v) | Vessels::Map { values: v, .. } => bits(v),
-            };
-            vec![bits(&p.gain), v]
+            vec![bits(&p.gain), bits(p.vessels.values())]
         }
     }
 }
@@ -197,6 +199,9 @@ fn regions(
             r.tmp = take(bytes);
             r.fft = (take(work), work);
         }
+        Some(VolPlan::Chemistry(p)) => {
+            chemistry::regions(p, shape, (volume, ordinal), &mut r, &mut take)?;
+        }
         _ => {}
     }
     r.tab = take(0);
@@ -207,9 +212,9 @@ fn regions(
     Ok(r)
 }
 
-/// A real input is lifted to complex for every plan but the fold, which keeps its sign.
+/// A real input is lifted to complex for every plan that does not keep its sign.
 fn lifted(plan: Option<&VolPlan>, real: bool) -> bool {
-    real && !matches!(plan, Some(VolPlan::Fold(_)))
+    real && !plan.is_some_and(VolPlan::keeps_sign)
 }
 
 /// The call's host plan (after every host check), its tables and the workspace regions: the one
@@ -230,7 +235,10 @@ fn prepared(
     let draws = Draws::default();
     let n = call.shape.iter().product();
     let plan = check(call, (n, n), true, opts, &draws, inputs)?.plan(call)?;
-    let tabs = plan.as_ref().map_or(Vec::new(), |p| tables(p, call.shape));
+    let volume = call.geometry.mode == Mode::Volume3d;
+    let tabs = plan
+        .as_ref()
+        .map_or(Vec::new(), |p| tables(p, call.shape, volume));
     let folded = match plan {
         Some(
             VolPlan::Gaussian { .. }
@@ -239,7 +247,6 @@ fn prepared(
         ) => noise::folded_bytes(call, ordinal, opts, inputs)?,
         _ => 0,
     };
-    let volume = call.geometry.mode == Mode::Volume3d;
     let r = regions(
         plan.as_ref(),
         &tabs,
@@ -279,7 +286,7 @@ struct Vd {
     l: Launch,
     ordinal: i32,
     stream: u64,
-    /// The input's dtype is float32 (only the fold reads it: the other bodies see the lift).
+    /// The input's dtype is float32 (the plans that keep its sign read it: the other bodies see the lift).
     real: bool,
     shape: [usize; 5],
     ws: u64,
@@ -378,6 +385,17 @@ pub fn apply_volume(
     }
 }
 
+/// The vessel weights' kernel arguments: the table at `t`, whether it holds discs, and its strides.
+fn vessel_args(t: u64, v: &Vessels) -> Vec<Arg> {
+    let (discs, strides) = match v {
+        Vessels::Discs(_) => (1, [0usize; 5]),
+        Vessels::Map { strides, .. } => (0, *strides),
+    };
+    let mut a = vec![Arg::P(t), Arg::U(discs)];
+    a.extend(strides.map(|s| Arg::L(s as u64)));
+    a
+}
+
 fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> {
     let [b, c, d, h, w] = vd.shape;
     let n = vd.n();
@@ -395,6 +413,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         &VolPlan::Ghost { dc, iq } => kspace::ghost(vd, (dc, iq), (x, out)),
         &VolPlan::Fold(fp) => sequence::fold(vd, fp, (x, out)),
         VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
+        VolPlan::Chemistry(p) => chemistry::run(vd, volume, p, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),
@@ -437,12 +456,8 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Shift(s) => shift(vd, s, (x, out)),
         VolPlan::History(hp) => history(vd, hp, (x, out)),
         VolPlan::Inflow(ip) => {
-            let (discs, st) = match &ip.vessels {
-                Vessels::Discs(_) => (1, [0usize; 5]),
-                Vessels::Map { strides, .. } => (0, *strides),
-            };
-            let mut a = vec![Arg::P(x), Arg::P(out), Arg::P(t[0]), Arg::P(t[1]), u(discs)];
-            a.extend(st.iter().map(|&s| Arg::L(s as u64)));
+            let mut a = vec![Arg::P(x), Arg::P(out), Arg::P(t[0])];
+            a.extend(vessel_args(t[1], &ip.vessels));
             a.extend([u(c), u(d), u(h), u(w), Arg::L(n as u64)]);
             vd.run("vo_inflow", n, &mut a)
         }

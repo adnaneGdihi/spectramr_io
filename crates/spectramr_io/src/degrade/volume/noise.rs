@@ -67,13 +67,25 @@ pub(super) fn folded<'a>(v: &Vol<'a>) -> Ctx<'a> {
 
 /// The centred unitary FFT over the mode's encoded axes of the whole planes `buf` holds, in place.
 pub(super) fn encoded_fft(buf: &mut [C32], v: &Vol, dir: Dir) -> Result<()> {
+    encoded_fft_of(None, buf, v, dir, true)
+}
+
+/// [`encoded_fft`] of `src` into `buf` (`None`: in place), without the `readout` axis if so told.
+pub(super) fn encoded_fft_of(
+    src: Option<&[C32]>,
+    buf: &mut [C32],
+    v: &Vol,
+    dir: Dir,
+    readout: bool,
+) -> Result<()> {
     let [_, _, d, h, w] = v.shape;
     let n = buf.len() / (d * h * w);
     let (shape, axes): (&[usize], &[usize]) = match v.geom.mode {
         Mode::Multislice2d => (&[n * d, h, w], &[1, 2]),
         Mode::Volume3d => (&[n, d, h, w], &[1, 2, 3]),
     };
-    transform_threads(None, buf, shape, axes, dir, Conv::Centred, v.threads)
+    let axes = &axes[..axes.len() - usize::from(!readout)];
+    transform_threads(src, buf, shape, axes, dir, Conv::Centred, v.threads)
 }
 
 impl VolRun for ComplexGaussian {

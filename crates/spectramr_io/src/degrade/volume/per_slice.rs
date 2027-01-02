@@ -1,7 +1,7 @@
 //! The per-slice volume realisations (the owner's `adapters.per_slice` with `Fold.SHARED`): the
 //! 2-D axis on `(B, C D, H, W)`, so a subject gets one realisation and a statistic the kernel
 //! takes over the coils covers the whole volume. No kernel of its own: host and CUDA run the 2-D
-//! stage, with its draws, options, refusals and domain. A `fat_fraction_map` input is the owner's
+//! stage, with its draws, options, refusals and domain. A [`VOLUME_INPUTS`] input is the owner's
 //! `(B, 1|C, D, H, W)` and is folded with `x`.
 
 use super::super::super::core::error::{Error, Result};
@@ -22,7 +22,7 @@ const BOTH_MODES: [&str; 6] = [
 ];
 
 /// Folded for a multislice stack; the 3-D realisation is a kernel of its own.
-const MULTISLICE: [&str; 13] = [
+const MULTISLICE: [&str; 14] = [
     "cartesian_undersamp",
     "vd_undersamp",
     "vd_cartesian",
@@ -36,10 +36,11 @@ const MULTISLICE: [&str; 13] = [
     "cs_recon_artifacts",
     "recon_apodization",
     "zero_fill_interp",
+    "offres_blur_noncartesian",
 ];
 
 /// The inputs that carry a slice axis.
-const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
+const VOLUME_INPUTS: [&str; 2] = ["fat_fraction_map", "b0_map_hz"];
 
 /// Whether the volume realisation of `name` is this fold.
 pub(crate) fn folds(name: &str) -> bool {

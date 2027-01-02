@@ -526,10 +526,12 @@ fn the_ported_and_unported_lists_partition_the_registry() {
         "emi_burst",
         "receiver_gain_drift",
     ];
+    let chemistry: Vec<&str> = super::chemistry::ops().iter().map(|o| o.name).collect();
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        // The noise family, the receive chain and the folded axes also run on a slice.
-        if noise.contains(&a) || receive.contains(&a) || super::per_slice::folds(a) {
+        // The noise family, the receive chain, the metal, chemical-shift, flow and
+        // gradient-hardware axes and the folded axes also run on a slice.
+        if [&noise[..], &receive, &chemistry].concat().contains(&a) || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

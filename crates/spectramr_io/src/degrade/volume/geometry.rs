@@ -47,6 +47,8 @@ pub struct Geometry {
     pub slice_gap_mm: f64,
     pub slice_order: SliceOrder,
     pub line_order: LineOrder,
+    /// The image axis along B0: 0 slice, 1 phase encode, 2 readout.
+    pub b0_axis: usize,
 }
 
 /// The geometry as the binding reads it from a dict, every field optional but `mode`.
@@ -115,13 +117,16 @@ impl Geometry {
                 ],
             )?,
         };
-        if let Some(b) = f.b0_axis.as_deref()
-            && !["slice", "pe", "ro"].contains(&b)
-        {
-            return Err(Error::Value(format!(
-                "b0_axis must be one of ['pe', 'ro', 'slice'], got {b:?}"
-            )));
-        }
+        let b0_axis = match f.b0_axis.as_deref() {
+            None | Some("slice") => 0,
+            Some("pe") => 1,
+            Some("ro") => 2,
+            Some(b) => {
+                return Err(Error::Value(format!(
+                    "b0_axis must be one of ['pe', 'ro', 'slice'], got {b:?}"
+                )));
+            }
+        };
         let voxel_mm = match &f.voxel_mm {
             None => None,
             Some(v) => match v.as_slice() {
@@ -169,6 +174,7 @@ impl Geometry {
             slice_gap_mm: gap,
             slice_order,
             line_order,
+            b0_axis,
         })
     }
 

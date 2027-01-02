@@ -4,8 +4,9 @@
 //! draws and every table have one owner. `None` from [`super::VolRun::plan`] is the identity
 //! (θ = 0, after the op's own option checks).
 
-use super::super::super::core::error::Result;
+use super::super::super::core::error::{Error, Result};
 use super::super::{C32, DataMut};
+use super::chemistry::{self, ChemPlan};
 use super::cs::{self, Cs3Plan};
 use super::kspace::{self, KspacePlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
@@ -40,6 +41,7 @@ pub(crate) enum VolPlan {
     Kspace(KspacePlan),
     Fold(FoldPlan),
     Cs(Cs3Plan),
+    Chemistry(ChemPlan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
@@ -94,6 +96,12 @@ pub(crate) enum Vessels {
 }
 
 impl Vessels {
+    pub(crate) fn values(&self) -> &[f32] {
+        match self {
+            Vessels::Discs(v) | Vessels::Map { values: v, .. } => v,
+        }
+    }
+
     /// The weight of element `(b, c, k, j, i)` of the `[B, C, D, H, W]` input.
     pub(crate) fn at(&self, at: [usize; 5], [_, _, _, h, w]: [usize; 5]) -> f32 {
         match self {
@@ -102,6 +110,29 @@ impl Vessels {
                 values[at.iter().zip(strides).map(|(p, s)| p * s).sum::<usize>()]
             }
         }
+    }
+}
+
+impl VolPlan {
+    /// Whether a real input is not lifted to complex: the plan keeps its dtype and sign.
+    pub(crate) fn keeps_sign(&self) -> bool {
+        match self {
+            VolPlan::Fold(_) => true,
+            VolPlan::Chemistry(p) => p.keeps_sign(),
+            _ => false,
+        }
+    }
+}
+
+/// A plan that [`keeps_sign`](VolPlan::keeps_sign) on a real input.
+pub(crate) fn run_real(p: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
+    if let VolPlan::Chemistry(p) = p {
+        return chemistry::run_image(p, v, x, out);
+    }
+    out.copy_from_slice(x);
+    match p {
+        &VolPlan::Fold(f) => sequence::run_fold(f, v, DataMut::Real(out)),
+        _ => Err(Error::Value("this volume axis runs on complex data".into())),
     }
 }
 
@@ -157,6 +188,7 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
             sequence::run_fold(p, v, DataMut::Complex(out))
         }
         Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
+        Some(VolPlan::Chemistry(p)) => chemistry::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
     }
 }
