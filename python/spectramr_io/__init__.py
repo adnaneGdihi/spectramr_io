@@ -29,6 +29,7 @@ from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
+from spectramr_io._stage_names import STAGES
 
 _LAZY = {
     **dict.fromkeys(
@@ -65,6 +66,7 @@ _LAZY = {
     **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
     **dict.fromkeys(("nufft3d_forward", "nufft3d_adjoint"), "nufft_3d"),
     **dict.fromkeys(("topk", "kthvalue", "argsort"), "selection"),
+    **{name: "subjects.mri" for names in STAGES.values() for name in names},
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 
