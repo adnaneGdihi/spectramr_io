@@ -155,6 +155,7 @@ pub mod nifti_writer;
 mod nifti_x87;
 pub mod noise_store;
 pub mod npy;
+mod npy_descr;
 mod npy_group;
 mod npy_read;
 pub mod npy_writer;

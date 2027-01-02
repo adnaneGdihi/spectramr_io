@@ -40,10 +40,10 @@ def test_a_large_strided_array_crosses_the_gather_chunk(tmp_path):
 
 @pytest.mark.parametrize(
     "bad",
-    [np.array(["a", "b"]), np.array([object(), 1], dtype=object), np.zeros(2, "M8[s]")],
-    ids=["str", "object", "datetime"],
+    [np.array([object(), 1], dtype=object), np.zeros(2, "M8[s]")],
+    ids=["object", "datetime"],
 )
-def test_non_numeric_arrays_raise_where_numpy_would_pickle_or_store_text(tmp_path, bad):
+def test_an_array_that_is_neither_numbers_nor_text_raises(tmp_path, bad):
     with pytest.raises(TypeError, match="numeric"):
         native.write_npy(tmp_path / "x.npy", bad)
     assert not list(tmp_path.iterdir())
@@ -90,3 +90,11 @@ def test_atomic_creates_missing_parents_like_the_owner(tmp_path):
 def test_call_releases_the_gil(tmp_path):
     a = np.ones((4096, 4096), np.float64)[:, ::2]
     assert_releases_the_gil(lambda: native.write_npy(tmp_path / "g.npy", a))
+
+
+@pytest.mark.parametrize("dtype", ["<U3", ">U3", "S2"])
+def test_text_is_written_as_numpy_writes_it(tmp_path, dtype):
+    a = np.array([["a", "b2", ""], ["xyz", "q", "zz"]]).astype(dtype)
+    for i, part in enumerate([a, a[:, ::2], a.T, a[1, 0:1], a[:0], np.array(a[0, 1])]):
+        native.write_npy(tmp_path / f"{i}.npy", part)
+        assert (tmp_path / f"{i}.npy").read_bytes() == _numpy_bytes(part)

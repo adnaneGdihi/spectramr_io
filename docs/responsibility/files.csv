@@ -625,7 +625,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,259,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,262,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -655,17 +655,18 @@ crates/spectramr_io/src/core/nifti_writer_tests.rs,124,cpu,test-support,R-CORE-0
 crates/spectramr_io/src/core/nifti_x87.rs,128,cpu,impl,R-CORE-031,x87 80-bit extended float emulation
 crates/spectramr_io/src/core/noise_store.rs,327,cpu,owner,R-CORE-098,M4Raw noise covariance JSON store
 crates/spectramr_io/src/core/noise_store_tests.rs,143,cpu,test-support,R-CORE-098,Tests of noise store
-crates/spectramr_io/src/core/npy.rs,297,cpu,owner,R-CORE-075,npy and npz member Reader
+crates/spectramr_io/src/core/npy.rs,290,cpu,owner,R-CORE-075,npy and npz member Reader
+crates/spectramr_io/src/core/npy_descr.rs,50,cpu,impl,R-CORE-075,A numpy descr to element type order and text width
 crates/spectramr_io/src/core/npy_group.rs,84,cpu,impl,R-CORE-075,Short run grouping for npy read
 crates/spectramr_io/src/core/npy_read.rs,101,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
-crates/spectramr_io/src/core/npy_writer.rs,110,cpu,owner,R-CORE-076,numpy.save byte-identical writer
-crates/spectramr_io/src/core/npy_writer_tests.rs,41,cpu,test-support,R-CORE-076,Tests of npy writer
+crates/spectramr_io/src/core/npy_writer.rs,131,cpu,owner,R-CORE-076,numpy.save byte-identical writer
+crates/spectramr_io/src/core/npy_writer_tests.rs,42,cpu,test-support,R-CORE-076,Tests of npy writer
 crates/spectramr_io/src/core/npz.rs,249,cpu,owner,R-CORE-077,Zip central directory and member read
 crates/spectramr_io/src/core/npz_list.rs,81,cpu,owner,R-CORE-078,npz members with shape and dtype
 crates/spectramr_io/src/core/npz_stream.rs,140,cpu,owner,R-CORE-080;R-CORE-077,Forward deflate stream of one npz member
 crates/spectramr_io/src/core/npz_stream_tests.rs,83,cpu,test-support,R-CORE-080,Tests of forward stream restart and tail checks
-crates/spectramr_io/src/core/npz_writer.rs,224,cpu,owner,R-CORE-079,numpy.savez writer via zipfile layout
-crates/spectramr_io/src/core/npz_writer_tests.rs,63,cpu,test-support,R-CORE-079,Tests of npz writer
+crates/spectramr_io/src/core/npz_writer.rs,222,cpu,owner,R-CORE-079,numpy.savez writer via zipfile layout
+crates/spectramr_io/src/core/npz_writer_tests.rs,67,cpu,test-support,R-CORE-079,Tests of npz writer
 crates/spectramr_io/src/core/nrrd.rs,215,cpu,owner,R-CORE-027,NRRD Reader
 crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header parse
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
@@ -835,7 +836,7 @@ crates/spectramr_io/src/datasets/tests_bart_radial.rs,179,cpu,test-support,R-DAT
 crates/spectramr_io/src/datasets/tests_cine.rs,204,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_clean_refs.rs,103,cpu,test-support,R-DATA-011,Tests for R-DATA-011
 crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA-007,Tests for R-DATA-007
-crates/spectramr_io/src/datasets/tests_files.rs,152,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_files.rs,153,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,283,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
@@ -849,10 +850,10 @@ crates/spectramr_io/src/datasets/tests_kinds_table.rs,139,cpu,test-support,R-DAT
 crates/spectramr_io/src/datasets/tests_kinds_volume.rs,88,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
 crates/spectramr_io/src/datasets/tests_option_table.rs,256,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_pde.rs,338,cpu,test-support,R-DATA-014,Tests for R-DATA-014
-crates/spectramr_io/src/datasets/tests_preprocessed.rs,194,cpu,test-support,R-DATA-011,Tests for R-DATA-011
+crates/spectramr_io/src/datasets/tests_preprocessed.rs,195,cpu,test-support,R-DATA-011,Tests for R-DATA-011
 crates/spectramr_io/src/datasets/tests_quantitative.rs,269,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_sources.rs,169,cpu,test-support,R-DATA-001,Tests for R-DATA-001
-crates/spectramr_io/src/datasets/tests_steps.rs,43,cpu,test-support,R-DATA-005,Tests for R-DATA-005
+crates/spectramr_io/src/datasets/tests_steps.rs,44,cpu,test-support,R-DATA-005,Tests for R-DATA-005
 crates/spectramr_io/src/datasets/tests_synthetic.rs,227,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_universal_dicom.rs,134,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_unpaired.rs,179,cpu,test-support,R-DATA-012,Tests for R-DATA-012
@@ -1384,6 +1385,7 @@ crates/spectramr_io/src/py/area.rs,56,py,shim,R-KERN-013,"Python binding of `ker
 crates/spectramr_io/src/py/area_cuda.rs,34,py,shim,R-KERN-013,CUDA binding of the area interpolation (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr...
 crates/spectramr_io/src/py/arith.rs,236,py,owner,R-PYAPI-032,"Bindings of the arithmetic kernels: elementwise ops, |z|, whole-array reductions and RSS."
 crates/spectramr_io/src/py/bart.rs,39,py,shim,R-CORE-069,"Python shim of the BART reader: `read_cfl(path, selector=None) -> (array, attrs)`, a complex64 array in BART's logical index order (..."
+crates/spectramr_io/src/py/borrowed.rs,179,py,impl,R-PYAPI-017,"Borrows an any-strided numpy array for the encoders, never copied: bytes, element type and byte order"
 crates/spectramr_io/src/py/bruker.rs,63,py,shim,R-CORE-142;R-CORE-143,Python shims of the Bruker readers
 crates/spectramr_io/src/py/classes/affinity.rs,91,py,owner,R-PYAPI-066,"CPU placement of a loader pass's worker threads (`plane_item_pass(..., cpus=[...])`)."
 crates/spectramr_io/src/py/classes/census_py.rs,81,py,shim,R-TRDEV-002,"`plane_stage_census`: the stage census (`transforms::census`) from Python, one dict per (row, shape) with the median/min/IQR in mill..."
@@ -1489,7 +1491,7 @@ crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-0
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
 crates/spectramr_io/src/py/mat.rs,61,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,216,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
-crates/spectramr_io/src/py/mod.rs,331,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
+crates/spectramr_io/src/py/mod.rs,332,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
 crates/spectramr_io/src/py/nex.rs,116,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
 crates/spectramr_io/src/py/nex_cuda.rs,63,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
@@ -1517,7 +1519,7 @@ crates/spectramr_io/src/py/pulseq.rs,144,cpu,glue,R-TWIN-009,Python bindings of 
 crates/spectramr_io/src/py/read.rs,300,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
 crates/spectramr_io/src/py/read_cache.rs,140,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
 crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
-crates/spectramr_io/src/py/readers.rs,167,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
+crates/spectramr_io/src/py/readers.rs,182,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."
 crates/spectramr_io/src/py/reorient.rs,74,py,shim,R-CORE-022,Python shims of `core/reorient.rs`: `as_closest_canonical` as data movement on a tensor.
 crates/spectramr_io/src/py/reorient_cuda.rs,33,py,shim,R-CORE-022,CUDA binding of the reorient gather (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io...
@@ -1555,7 +1557,7 @@ crates/spectramr_io/src/py/window.rs,206,py,shim,R-KERN-054,"Host bindings of th
 crates/spectramr_io/src/py/window_cuda.rs,122,py,shim,R-KERN-054,CUDA bindings of the sliding-window halves (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/writers.rs,163,py,owner,R-PYAPI-018,"Python surface of the writers: argument checks, buffer borrowing and the GIL release around the core encoders (`core/gzip_writer.rs`..."
 crates/spectramr_io/src/py/writers_cast.rs,96,py,shim,R-SAMP-018,"Python surface of the output cast (`sample/cast_output.rs`): the array is borrowed, the result keeps numpy's `order=""K""` layout (axe..."
-crates/spectramr_io/src/py/writers_files.rs,318,py,owner,R-PYAPI-017,"Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy array of any strides is borrowed as a `s..."
+crates/spectramr_io/src/py/writers_files.rs,181,py,owner,R-PYAPI-017,"Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy array of any strides is borrowed as a `s..."
 crates/spectramr_io/src/py/writers_h5.rs,146,py,shim,R-CORE-057,"Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options the owners pass (`compression=""gzip""`, `c..."
 crates/spectramr_io/src/py/writers_h5_attrs.rs,176,py,impl,R-CORE-057,"`write_h5`'s attribute and string-dataset values, owned for the write: h5py's `attrs[k] = v` conversions and refusals, and `strings=..."
 crates/spectramr_io/src/py/writers_h5_rewrite.rs,132,py,owner,R-PYAPI-020,"Python surface of the HDF5 copy-through rewrite and append (`core/hdf5_copy.rs`): `rewrite_h5` is h5py's ""copy every member into a n..."

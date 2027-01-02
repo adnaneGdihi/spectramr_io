@@ -1,7 +1,8 @@
 //! `.npy`, and `.npz` members (a zip of `.npy`), as a `Reader`: format versions 1-3, either byte
 //! order, C or Fortran order, plain numeric dtypes. The selection is pread straight into the
 //! caller's buffer and swapped in place when the file's byte order differs. Object arrays need
-//! pickle and are refused, as is every dtype without an exact native element type.
+//! pickle and are refused, as is every dtype without an exact native element type. Text (`<U3`,
+//! `|S3`) is read by [`NpyText`] only, as its code units on one more axis, the one next in memory.
 //!
 //! Runs: a file is pread run by run, a whole array in one pread; short runs close together are
 //! grouped into one window read (`npy_group.rs`).
@@ -12,22 +13,21 @@
 //! length before anything is allocated. No threads; the byte swap is `multiversion` SIMD over the
 //! contiguous output.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output; deflated `.npz` = output + the inflated member.
-//! Sizes are checked against the file length before allocation. No threads; the byte swap is
-//! `multiversion` SIMD over the output.
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
-//! - object, string, datetime and structured dtypes raise `NotImplementedError`
+//! - object, text outside [`NpyText`], datetime and structured dtypes raise `NotImplementedError`
 //!   instead of unpickling or converting (`test_planted_violations_raise`).
 
 use super::convert::swap_in_place;
-use super::dtype::{DType, NPY_CODES};
+use super::dtype::DType;
 use super::error::{Error, Result};
+use super::npy_descr::{parse_descr, parse_text};
 use super::npy_read::read_selection;
 use super::npz::{self, Member};
 use super::npz_stream::Stream;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
+use super::shape::count;
 use super::staged;
 use super::uninit;
 use std::fs::File;
@@ -44,10 +44,14 @@ pub(super) enum Data {
     Stream(Box<Stream>, u64),
 }
 
-pub struct Npy {
+/// `TEXT`: text arrays are read too, as `u32` (`U`) or `u8` (`S`) code units: the last
+/// axis of a C array, the first of a Fortran one.
+pub struct NpyReader<const TEXT: bool> {
     data: Data,
     descr: String,
     dtype: DType,
+    /// Code units per element of a text array.
+    width: Option<usize>,
     swap: bool,
     fortran: bool,
     shape: Vec<usize>,
@@ -55,33 +59,9 @@ pub struct Npy {
     key: Option<String>,
 }
 
-/// `descr` to the element type and whether it is stored big-endian.
-fn parse_descr(descr: &str) -> Result<(DType, bool)> {
-    let (order, code) = match descr.as_bytes().first() {
-        Some(b'<' | b'>' | b'|' | b'=') => descr.split_at(1),
-        _ => ("=", descr),
-    };
-    let big = order == ">" || (order == "=" && cfg!(target_endian = "big"));
-    let found = NPY_CODES
-        .iter()
-        .find(|r| r.0 == code || (code == "?" && r.1 == DType::Bool));
-    let dtype = match found.map(|r| r.1) {
-        Some(d) => d,
-        _ => {
-            let what = match code.as_bytes().first() {
-                Some(b'O') => "object arrays need pickle, which this reader never runs",
-                Some(b'U') => "unicode strings",
-                Some(b'S' | b'a') => "byte strings",
-                Some(b'V') => "void/structured records",
-                Some(b'M' | b'm') => "datetime64/timedelta64",
-                Some(b'f' | b'c' | b'g') => "this float width (longdouble)",
-                _ => "this dtype",
-            };
-            return Err(Error::Unsupported(format!("dtype {descr:?}: {what}")));
-        }
-    };
-    Ok((dtype, big))
-}
+pub type Npy = NpyReader<false>;
+/// [`Npy`] that also reads text.
+pub type NpyText = NpyReader<true>;
 
 /// The text after `'key':` in the header dict, leading spaces dropped.
 fn field<'a>(text: &'a str, key: &str) -> Result<&'a str> {
@@ -163,7 +143,7 @@ pub(super) fn read_head(file: &File, offset: u64, have: u64) -> Result<Vec<u8>> 
     Ok(head)
 }
 
-impl Npy {
+impl<const TEXT: bool> NpyReader<TEXT> {
     fn new(
         data: Data,
         head: &[u8],
@@ -176,10 +156,12 @@ impl Npy {
         let text = head.get(from..start).filter(|_| start as u64 <= have);
         let text = text.ok_or_else(|| Error::Value("truncated npy header".into()))?;
         let (descr, fortran, shape) = parse_header(&String::from_utf8_lossy(text))?;
-        let (dtype, big) = parse_descr(&descr)?;
-        let total = shape
-            .iter()
-            .try_fold(dtype.size(), |a, &n| a.checked_mul(n));
+        let (dtype, width, big) = match parse_text(&descr).filter(|_| TEXT) {
+            Some((unit, n, big)) => (unit, Some(n), big),
+            None => parse_descr(&descr).map(|(d, big)| (d, None, big))?,
+        };
+        let item = dtype.size().checked_mul(width.unwrap_or(1));
+        let total = item.and_then(|b| count(&shape)?.checked_mul(b));
         let need = total.and_then(|t| t.checked_add(start));
         if need.is_none_or(|n| (n as u64) > have) {
             return Err(Error::Value(format!(
@@ -190,12 +172,13 @@ impl Npy {
             Data::File(f, base) => Data::File(f, base + start as u64),
             Data::Stream(s, _) => Data::Stream(s, start as u64),
         };
-        Ok(Npy {
+        Ok(NpyReader {
             data,
             dims: resolve(&sel.items, &shape)?,
             swap: big != cfg!(target_endian = "big") && dtype.size() > 1,
             descr,
             dtype,
+            width,
             fortran,
             shape,
             key,
@@ -215,9 +198,15 @@ impl Npy {
             }
         }
     }
+
+    /// numpy's native dtype of a text array, and whether it is in Fortran order.
+    pub fn text(&self) -> Option<(String, bool)> {
+        let kind = if self.dtype == DType::U32 { 'U' } else { 'S' };
+        self.width.map(|n| (format!("{kind}{n}"), self.fortran))
+    }
 }
 
-impl Reader for Npy {
+impl<const TEXT: bool> Reader for NpyReader<TEXT> {
     const FORMAT: &'static str = "npy";
 
     /// A `.npy` file, or the array `sel.key` of a `.npz` (its only array when `None`).
@@ -242,9 +231,13 @@ impl Reader for Npy {
 
     fn layout(&self) -> Layout {
         let order = if self.fortran { Order::F } else { Order::C };
+        let mut shape = out_shape(&self.dims);
+        if let Some(n) = self.width {
+            shape.insert(if self.fortran { 0 } else { shape.len() }, n);
+        }
         Layout {
             dtype: self.dtype,
-            shape: out_shape(&self.dims),
+            shape,
             order,
         }
     }
@@ -271,7 +264,7 @@ impl Reader for Npy {
 
     /// One `pread` per run into `out` (Fortran: reversed shape), then the byte swap.
     fn read_into_uninit(mut self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
-        let size = self.dtype.size();
+        let size = self.dtype.size() * self.width.unwrap_or(1);
         let key = self.key.clone().unwrap_or_default();
         // A Fortran array is the C array of the reversed shape; its output is Fortran too.
         let (mut shape, mut dims) = (self.shape.clone(), self.dims.clone());

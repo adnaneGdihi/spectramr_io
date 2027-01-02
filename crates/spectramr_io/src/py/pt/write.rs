@@ -4,8 +4,8 @@
 //! (GIL released), so a refused payload leaves nothing behind. A torch tensor off the host is
 //! copied to it, and its path goes into the returned stamp.
 
+use super::super::borrowed::borrow;
 use super::super::plane::{elem_of_descr, err};
-use super::super::writers_files::borrow;
 use crate::core::dtype::DType;
 use crate::core::pt_dump::{Key, Node};
 use crate::core::pt_list::{MAX_DEPTH, MAX_VISITS};

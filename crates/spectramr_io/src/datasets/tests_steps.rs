@@ -9,7 +9,8 @@ use super::tests_files::{indices, scratch, val};
 
 /// A float32 `.npy` of logical `shape` holding `val`, its bytes in Fortran or C order.
 fn write(path: &std::path::Path, shape: &[usize], fortran: bool, big: bool) -> String {
-    let mut out = npy_writer::header(DType::F32, big, fortran, shape).unwrap();
+    let mut out =
+        npy_writer::header(&npy_writer::descr(DType::F32, big).unwrap(), fortran, shape).unwrap();
     for i in indices(shape, !fortran) {
         let v = val(&i);
         out.extend(if big {

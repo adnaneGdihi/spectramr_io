@@ -6,10 +6,10 @@
 //! GIL is released for the write, which is published through `core/publish.rs`. File I/O is
 //! host-only: there is no device path.
 
+use super::borrowed::{Borrowed, borrow};
 use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Extra, Text};
 use super::core::publish::publish;
 use super::plane::err;
-use super::writers_files::{Borrowed, borrow};
 use super::writers_h5_attrs::{AttrValue, attr_values, string_values};
 use super::writers_h5_build::{from_item, thread_count, typed_views};
 use super::writers_h5_opts::{
