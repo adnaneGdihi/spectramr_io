@@ -16,7 +16,7 @@
 //!
 //! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
 //! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
-//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
+//! sequence blurs are line factors of [`kspace`]), the motion axes in [`motion`]; the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
@@ -41,6 +41,7 @@ use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
 mod kspace;
+pub(crate) mod motion;
 mod moves;
 mod noise;
 mod receive;
@@ -95,6 +96,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Ghost { .. } => Vec::new(),
         VolPlan::Fold(_) => sequence::fold_tables([d, h]),
         VolPlan::Cs(p) => sequence::cs_tables(p),
+        VolPlan::Motion(p) => motion::tables(p, [d, h, w]),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -172,7 +174,10 @@ fn regions(
             r.part = take(4 * b * RBLK);
             r.peak = take(4 * b);
         }
-        Some(VolPlan::Kspace(_)) => {
+        Some(VolPlan::Motion(_) | VolPlan::Kspace(_)) => {
+            if matches!(plan, Some(VolPlan::Motion(_))) {
+                r.tmp = take(8 * n);
+            }
             let (dims, batch) = noise::grid(shape, volume);
             let fft = plan::work_bytes_at(ordinal, &dims, batch, plan::Precision::C64)?;
             r.fft = (take(fft), fft);
@@ -395,6 +400,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         &VolPlan::Ghost { dc, iq } => kspace::ghost(vd, (dc, iq), (x, out)),
         &VolPlan::Fold(fp) => sequence::fold(vd, fp, (x, out)),
         VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
+        VolPlan::Motion(mp) => motion::run(vd, mp, volume, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

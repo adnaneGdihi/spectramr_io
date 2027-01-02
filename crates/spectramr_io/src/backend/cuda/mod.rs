@@ -45,6 +45,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &status::STATUS,
     &degrade::MODULE,
     &degrade::phys::PHYS,
+    &degrade::volume::motion::MOTION,
     &subject::sim::MODULE,
     &transforms::MODULE,
     &transforms::lanec::MODULE,
