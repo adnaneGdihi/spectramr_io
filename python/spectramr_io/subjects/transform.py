@@ -72,7 +72,11 @@ class Transform(native.TransformCore, metaclass=ABCMeta):
 
         if (device := on_device.cuda_device(data)) is not None and self.probability > 0:
             return on_device.call(self, data, device)
-        return super().__call__(data)
+        out = super().__call__(data)
+        if isinstance(data, Subject) and isinstance(out, Subject):
+            # Which names are one image holds within this call; the caller may replace one after it.
+            out.one_image = data.one_image
+        return out
 
     def _plane_templates(self) -> dict[str, tuple[str, dict[str, object]]]:
         """Per history tag, the ``(name, arguments)`` a native stage's records start from; the

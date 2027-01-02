@@ -25,6 +25,10 @@ def _by_name(cls: type) -> dict[str, type]:
 
 
 class Subject(native.SubjectCore):
+    #: Which names are one image, once ``image_names.record_names`` has read it. On the class,
+    #: since the readers make a subject without ``__init__``.
+    one_image: dict | None = None
+
     def __init__(self, *args: Mapping[str, object], **kwargs: object):
         if args:
             if len(args) == 1 and isinstance(args[0], Mapping):
@@ -36,8 +40,6 @@ class Subject(native.SubjectCore):
             raise TypeError("A subject without images cannot be created")
         self.update_attributes()
         self.applied_transforms: list = []
-        #: Which names are one image, once ``image_names.record_names`` has read it.
-        self.one_image: dict | None = None
 
     def __repr__(self) -> str:
         n = len(self.get_images(intensity_only=False))

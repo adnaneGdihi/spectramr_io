@@ -297,12 +297,18 @@ def run_chain(
     history is not kept. Images over one buffer run once where the stage treats them alike, and
     share the output; no device stage writes into its input. ``on_stage(name, batch)`` sees the
     batch after each stage. A step with no device form raises by name before anything is
-    enqueued; a Python step with ``_plane_keeps`` raises when it would change an item. Work goes
-    to the device's current stream; nothing waits for it, so data checks surface in
+    enqueued; a Python step with ``_plane_keeps`` raises when it would change an item. A step with
+    ``apply_device_batch`` runs that (``subjects/batch_steps.py``), and the stages on each side of it
+    are checked when their turn comes. Work goes to the device's current stream; nothing waits for
+    it, so data checks surface in
     ``gpu.check()``, or in the batch's own ``gpu.take()``. A batch the device cannot hold as one
     tensor per image raises :class:`UnevenBatchError`.
     """
+    from spectramr_io.subjects.batch_steps import has_batch_step, run_with_batch_steps
+
     gpu.init()
+    if has_batch_step(chain):
+        return run_with_batch_steps(chain, batch, key=key, on_stage=on_stage)
     samples = [str(s) for s in key.samples]
     b = len(samples)
     counters = [0] * b if key.counters is None else [int(k) for k in key.counters]

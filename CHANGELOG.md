@@ -13,6 +13,8 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
   ultra-low-field renderer, `TargetScanner` with `spectramr_io.low_field`, `DigitalTwinDegradation`,
   and the acquisition and diffusion metadata loaders.
 - Sampling stages for a `Subject`: `PhysicsInformedMasking`, `ComplementaryRepMasking`, `RetrospectiveImageUndersampling`, `MetaTaskUndersample`, `NonCartesianSimulationTransform`, `MRFSpiralTrajectorySimulation`, `AcquiredMeasurement`, `KeptMeasurementCheck`, `PhysicsSynchronization`, `ScoutAcquisitionTransform` and `PhaseResidualTransform`.
+- Twelve steps on whole volumes as transforms of a `Subject`, on CPU and CUDA: `CanonicalOrientation`, `RegisterToReference`, `NormaliseToTemplate`, `BrainExtraction`, `Deface`, `N4BiasFieldCorrection`, `GibbsUnringing`, `SusceptibilityUnwarp`, `DiffusionMotionCorrection`, `SeriesMotionCorrection`, `SliceTimingCorrection` and `SpatialSmoothing`.
+- `run_chain` and `SubjectsLoader(..., device="cuda")` run a transform that has `apply_device_batch` among the native stages.
 - `read_twix_pmu`: the ECG, pulse and respiratory signals of a Siemens TWIX measurement and its ECG triggers, on the clock of the readouts.
 - `SubjectsLoader(..., device="cuda")` transforms whole batches on the GPU, and a transform called on a `Subject`, `Image` or tensor on CUDA runs there; `Subject.to` and `Image.to` move one.
 - Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.

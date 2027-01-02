@@ -217,6 +217,21 @@ with the transforms on 8 CPU threads (Tesla P100). Three things raise instead of
 step with no GPU form (`Lambda`, your own Python transform), `device=` on a `Queue`, and replaying the history of a subject
 transformed on the GPU.
 
+Steps on whole volumes go into the same `Compose`, on either device: `CanonicalOrientation`,
+`RegisterToReference`, `NormaliseToTemplate`, `BrainExtraction`, `Deface`, `N4BiasFieldCorrection`,
+`GibbsUnringing`, `SusceptibilityUnwarp`, `DiffusionMotionCorrection`, `SeriesMotionCorrection`,
+`SliceTimingCorrection` and `SpatialSmoothing`. They read the images `input` and `target` unless told otherwise:
+
+```python
+at = np.array([[2.0, 0, 0, -40], [0, 2, 0, -40], [0, 0, 2, -40], [0, 0, 0, 1]])   # voxel size and position
+scan = sio.Subject(input=sio.ScalarImage(tensor=torch.rand(1, 40, 40, 40), affine=at))
+smooth = sio.Compose([sio.CanonicalOrientation(), sio.SpatialSmoothing(fwhm_mm=6.0)])
+print(smooth(scan)["input"].data.shape)
+```
+
+An image under several names over one tensor changes under all of them, when no step before it changed
+them. `target` is always an image of its own.
+
 It covers a subset of torchio. The differences:
 
 - **Seeds.** Draws come from `sio.seed`, or from `sio.draw_scope(...)`, never from `torch.manual_seed`,

@@ -11,6 +11,7 @@ and for the one in the transform its input and the working set.
 
 from __future__ import annotations
 
+import functools
 from collections import deque
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -21,7 +22,9 @@ import torch
 from spectramr_io import _native as native
 from spectramr_io import dispatch
 from spectramr_io.subjects import draws
+from spectramr_io.subjects.batch_steps import has_batch_step
 from spectramr_io.subjects.image import Image
+from spectramr_io.subjects.image_names import MetadataHead, share_names
 from spectramr_io.subjects.transform import Transform
 
 #: Batches in flight.
@@ -67,11 +70,16 @@ def _layout(subject: Mapping[str, Any]) -> tuple:
     return tuple((k, one(v)) for k, v in subject.items())
 
 
-def _parts(subjects: list[Any]) -> list[dict[str, Any]]:
-    """One collated batch when the subjects stack, else one per subject."""
+def _parts(subjects: list[Any], *, names: bool = False) -> list[dict[str, Any]]:
+    """One collated batch when the subjects stack, else one per subject. ``names``: the chain holds
+    a step that reads which names are one image, so those share a buffer."""
     groups = [subjects] if len({_layout(s) for s in subjects}) == 1 else [[s] for s in subjects]
     # Page-locked here, so the pass has nothing to copy a second time.
-    return [native.plane_collate(g, pin=True) for g in groups]
+    parts = [native.plane_collate(g, pin=True) for g in groups]
+    if names:
+        for part, group in zip(parts, groups, strict=True):
+            share_names(part, group)
+    return parts
 
 
 def _joined(values: list[Any], key: str) -> Any:
@@ -137,8 +145,12 @@ def batches(loader: Any) -> Iterator[dict[str, Any]]:
         raise ValueError("a loader has a device_chain or a device=, not both")
     gpu.init()
     dataset = loader.dataset
-    raw = SubjectsDataset(dataset._subjects, load_getitem=dataset.load_getitem)
-    live, pass_index, seed = loader._open_pass(raw, _parts, pin=True, slots=False)
+    names = has_batch_step(dataset._transform)
+    # An empty head hands the items on over the storages their names share.
+    head = MetadataHead([]) if names else None
+    raw = SubjectsDataset(dataset._subjects, head, load_getitem=dataset.load_getitem)
+    collate = functools.partial(_parts, names=names)
+    live, pass_index, seed = loader._open_pass(raw, collate, pin=True, slots=False)
     root = draws.plan_root() if seed is None else seed
     run = _Run(dataset._transform, root, pass_index, loader._plane_batches, loader.device)
     idle = _IDLE.setdefault(loader.device, [])
