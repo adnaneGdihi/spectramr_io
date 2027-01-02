@@ -11,6 +11,9 @@ from collections.abc import Mapping
 
 from spectramr_io import _native as native
 
+#: The history entry of a call that ran on a CUDA device, whose drawn parameters are not kept.
+DEVICE_STEP = "<device>"
+
 
 def _subclasses(cls: type) -> set[type]:
     subclasses = set(cls.__subclasses__())
@@ -44,6 +47,20 @@ class Subject(native.SubjectCore):
         new.one_image = self.one_image
         return new
 
+    def to(self, device) -> Subject:
+        """A copy with every image on ``device``; transforms called on it run there."""
+        from spectramr_io.subjects.image import Image
+        from spectramr_io.transfer import to_device
+
+        images = {k: v for k, v in self.items() if isinstance(v, Image)}
+        # In one call, so images that share a buffer still do.
+        moved = to_device({k: v.data for k, v in images.items()}, device, non_blocking=False)
+        new = self.copy()
+        for name, v in images.items():
+            new[name] = v._with_data(moved[name])
+        new.update_attributes()
+        return new
+
     @property
     def history(self):
         return self.get_applied_transforms()
@@ -54,6 +71,11 @@ class Subject(native.SubjectCore):
         by_name = {cls.__name__: cls for cls in _subclasses(Transform)}
         transforms = []
         for name, arguments in self.applied_transforms:
+            if name == DEVICE_STEP:
+                raise RuntimeError(
+                    "a transform ran on a CUDA device, which keeps no parameters to replay; run it "
+                    "on the CPU to get a history"
+                )
             transform = by_name[name](**arguments)
             if ignore_intensity and isinstance(transform, IntensityTransform):
                 continue

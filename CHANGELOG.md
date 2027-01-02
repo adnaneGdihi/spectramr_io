@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- `SubjectsLoader(..., device="cuda")` transforms whole batches on the GPU, and a transform called on a `Subject`, `Image` or tensor on CUDA runs there; `Subject.to` and `Image.to` move one.
 - Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.
 - `phase_budget.phase_budget`: the phase of every cell at a sample of a scan, apart by cause (encoding, field of the scanner and of the tissue, concomitant field, pulses, receive coils).
 - `phase_phantom`: balls and tubes of known susceptibility in a bath, drawn from a seed, with their field in closed form.
@@ -14,6 +15,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed
 
+- `CropOrPad` in a CUDA chain takes a batch with no image named `input`.
 - 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
 
 ## [0.1.4]

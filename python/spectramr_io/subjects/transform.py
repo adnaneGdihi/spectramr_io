@@ -67,6 +67,13 @@ class Transform(native.TransformCore, metaclass=ABCMeta):
         self.label_keys = label_keys
         self.args_names: list[str] = []
 
+    def __call__(self, data):
+        from spectramr_io.subjects import on_device
+
+        if (device := on_device.cuda_device(data)) is not None and self.probability > 0:
+            return on_device.call(self, data, device)
+        return super().__call__(data)
+
     def _plane_templates(self) -> dict[str, tuple[str, dict[str, object]]]:
         """Per history tag, the ``(name, arguments)`` a native stage's records start from; the
         stage fills in what it drew or computed."""

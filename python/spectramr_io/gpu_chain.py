@@ -18,6 +18,7 @@ import numpy as np
 
 from spectramr_io import _native, dispatch, gpu, gpu_stage, gpu_status
 from spectramr_io.degradation_chain import ChainLink, DegradationChain
+from spectramr_io.hooks import NO_SEED
 
 _REG = "physics_registry"
 
@@ -89,15 +90,16 @@ def degrade_chain(
 
 class UnevenBatchError(NotImplementedError, ValueError):
     """A gate passed some items only and the stage changed their shape or entries. One tensor per
-    image cannot hold such a batch, so the caller runs it on its host chain."""
+    image cannot hold such a batch: run its items apart (:func:`run_chain_parts`) or on the host."""
 
 
 @dataclass(frozen=True)
 class PlaneKey:
     """What the draws of a plane chain are keyed by: the root seed, the pass, each item's sample
-    (as ``draw_scope`` takes them) and each item's draw counter (0 when not given)."""
+    (as ``draw_scope`` takes them) and each item's draw counter (0 when not given). A chain that
+    draws raises when ``root`` is None."""
 
-    root: int
+    root: int | None
     pass_index: int
     samples: Sequence[Any]
     counters: Sequence[int] | None = None
@@ -109,12 +111,16 @@ class ChainBatch(dict):
     draws: list[int]
 
 
+def stays_on_host(key: str) -> bool:
+    """Whether a stage reads the batch entry ``key`` on the host."""
+    return key in gpu_stage._META_KEYS or key.startswith("_")
+
+
 def chain_input(moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, Any]:
     """``moved`` (``to_device(host, ...)``) with what a chain reads on the host taken from
     ``host``: each image's affine, the items' standing meta (``file_id``, ``slice_index``) and the
     private stamps a stage consumes (a leading underscore)."""
-    stamps = {k for k in moved if k in gpu_stage._META_KEYS or k.startswith("_")}
-    out = {k: host[k] if k in stamps else v for k, v in moved.items()}
+    out = {k: host[k] if stays_on_host(k) else v for k, v in moved.items()}
     for key, v in moved.items():
         if gpu_stage._is_image(v):
             out[key] = {**v, "affine": host[key].get("affine")}
@@ -209,6 +215,11 @@ _UNEVEN = (
 _FLOAT32_WORK = {"Affine", "ElasticDeformation", "RandomElasticDeformation"}
 
 
+#: Whole-batch stages that read their grid off one image, by default ``input``. Every image has
+#: that grid, or the stage refuses the batch, so a batch without an ``input`` names its first.
+_ANY_IMAGE = {"CropOrPad"}
+
+
 def _lifted(name: str, v: Any, options: Any) -> tuple[Any, Any]:
     """``v``, an image, as the float32 the device stage ``name`` reads, and the dtype its output goes
     back to (None: it stays)."""
@@ -238,6 +249,8 @@ def _each(
             kw = {"image": image}
             lifted, back = _lifted(name, batch[image], options)
             batch = {**batch, image: lifted}
+        elif name in _ANY_IMAGE and "input" not in batch:
+            kw = {"image": next(k for k, v in batch.items() if gpu_stage._is_image(v))}
         batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds, rows=rows, **kw))
         if back is not None:
             batch[image] = {**batch[image], "data": batch[image]["data"].to(back)}
@@ -293,7 +306,8 @@ def run_chain(
     samples = [str(s) for s in key.samples]
     b = len(samples)
     counters = [0] * b if key.counters is None else [int(k) for k in key.counters]
-    cursor = _native.ChainCursor(chain, int(key.root), int(key.pass_index), samples, counters)
+    root = 0 if key.root is None else int(key.root)
+    cursor = _native.ChainCursor(chain, root, int(key.pass_index), samples, counters)
     images = [v["data"] for v in batch.values() if gpu_stage._is_image(v)]
     if not images:
         raise ValueError("run_chain: the batch holds no image dict with CUDA data")
@@ -301,6 +315,8 @@ def run_chain(
     out: dict[str, Any] = dict(batch)
     while (step := cursor.next(_described(out))) is not None:
         name, rows, calls, published, once = step
+        if key.root is None and cursor.counters != counters:
+            raise RuntimeError(NO_SEED.format(name))
         if calls and calls[0][0] is None and name in single:
             raise NotImplementedError(f"{name} runs per image, and its plan names none")
         whole, taken = len(rows) == b, {}
@@ -325,6 +341,27 @@ def run_chain(
         out = done
         if on_stage is not None:
             on_stage(name, out)
+    if key.root is None and cursor.counters != counters:  # gates that passed no item
+        raise RuntimeError(NO_SEED.format(chain.name))
     result = ChainBatch(out)
     result.draws = cursor.counters
     return result
+
+
+def run_chain_parts(chain: Any, batch: Mapping[str, Any], *, key: PlaneKey) -> list[ChainBatch]:
+    """:func:`run_chain` as one batch, or as a batch of one per item when its items end up unlike."""
+    try:
+        return [run_chain(chain, batch, key=key)]
+    except UnevenBatchError:
+        b = len(key.samples)
+        if b == 1:
+            raise
+    counters = key.counters or [0] * b
+    return [
+        run_chain(
+            chain,
+            {k: _rows(v, [i], b, {}) for k, v in batch.items()},
+            key=PlaneKey(key.root, key.pass_index, [key.samples[i]], [counters[i]]),
+        )
+        for i in range(b)
+    ]
