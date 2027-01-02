@@ -99,6 +99,12 @@ impl InputShapes {
         Self(given)
     }
 
+    /// These shapes but for `name`.
+    pub(crate) fn without(mut self, name: &str) -> Self {
+        self.0.retain(|a| a.name != name);
+        self
+    }
+
     /// The input `name` unless absent or given as `None`.
     pub fn get(&self, name: &str) -> Option<&InputShape> {
         self.0

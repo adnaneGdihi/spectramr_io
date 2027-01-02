@@ -52,12 +52,7 @@ pub(crate) fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
         )));
     }
     let f = a.broadcast(AXIS, [b, 1, h, w])?;
-    let key = |v: f32| v;
-    if let Some((lo, hi)) = min_max_by(&f, key)
-        && (lo < 0.0 || hi > 1.0)
-    {
-        return Err(Error::Value(format!("{AXIS}: fat_map must lie in [0, 1]")));
-    }
+    check_fractions(&f)?;
     Ok(Some(f))
 }
 
@@ -76,7 +71,21 @@ pub(crate) fn phase_setup<'a>(
     ctx: &Ctx<'a>,
     b: usize,
 ) -> Result<Option<Phase<'a>>> {
-    let (b0, ff, sigma, sweep) = (o.b0_T, o.fat_fraction, o.sigma_ppm, o.max_te_sweep);
+    check_options(o)?;
+    let given = fat_map(ctx)?;
+    let u = match given {
+        Some(_) => None,
+        None => Some(ctx.draw("rand", Kind::Uniform, b, 16)?),
+    };
+    if ctx.theta <= 0.0 {
+        return Ok(None);
+    }
+    let (cs, sn) = fat_phase(o, ctx.theta);
+    Ok(Some(Phase { given, u, cs, sn }))
+}
+
+pub(crate) fn check_options(o: &ChemicalShiftPhase) -> Result<()> {
+    let (b0, ff, sigma) = (o.b0_T, o.fat_fraction, o.sigma_ppm);
     if !(b0 > 0.0 && sigma > 0.0) {
         return Err(Error::Value(format!(
             "{AXIS}: b0_T and sigma_ppm must be > 0; got {b0}, {sigma}"
@@ -87,23 +96,42 @@ pub(crate) fn phase_setup<'a>(
             "{AXIS}: fat_fraction must be in [0, 1]; got {ff}"
         )));
     }
-    let given = fat_map(ctx)?;
-    let u = match given {
-        Some(_) => None,
-        None => Some(ctx.draw("rand", Kind::Uniform, b, 16)?),
-    };
-    if ctx.theta <= 0.0 {
-        return Ok(None);
-    }
-    let df = -chemical_shift_pixels(b0, 1.0, sigma);
-    let te_ms = 1e3 * (1.0 / df.abs()) * (1.0 + 0.5 * ctx.theta * sweep);
+    Ok(())
+}
+
+/// `(cos, sin)` of the fat phase at θ.
+pub(crate) fn fat_phase(o: &ChemicalShiftPhase, theta: f64) -> (f32, f32) {
+    let df = -chemical_shift_pixels(o.b0_T, 1.0, o.sigma_ppm);
+    let te_ms = 1e3 * (1.0 / df.abs()) * (1.0 + 0.5 * theta * o.max_te_sweep);
     let phi = 2.0 * std::f64::consts::PI * df * te_ms * 1e-3;
-    Ok(Some(Phase {
-        given,
-        u,
-        cs: phi.cos() as f32,
-        sn: phi.sin() as f32,
-    }))
+    (phi.cos() as f32, phi.sin() as f32)
+}
+
+/// The map of a smooth field's values onto `[0, ff]`.
+pub(crate) fn fat_fraction(field: &[f32], ff: f32) -> impl Fn(f32) -> f32 + Sync + use<> {
+    let (lo, hi) = min_max_by(field, |v: f32| v).unwrap_or((0.0, 0.0));
+    let span = hi - lo;
+    let span = if span.is_nan() {
+        span
+    } else {
+        span.max(f32::MIN_POSITIVE)
+    };
+    move |v| ff * (v - lo) / span
+}
+
+/// `|(1 - f) + f e^{iφ}|` of the fat phase `(cos, sin)`.
+pub(crate) fn fat_gain(f: f32, (cs, sn): (f32, f32)) -> f32 {
+    crate::kernels::math::Real::hypot((1.0 - f) + f * cs, f * sn)
+}
+
+/// A fat map's values in `[0, 1]`, else the owner's refusal.
+pub(crate) fn check_fractions(f: &[f32]) -> Result<()> {
+    match min_max_by(f, |v: f32| v) {
+        Some((lo, hi)) if lo < 0.0 || hi > 1.0 => {
+            Err(Error::Value(format!("{AXIS}: fat_map must lie in [0, 1]")))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn chemical_shift_phase(
@@ -124,22 +152,12 @@ fn chemical_shift_phase(
             (Some(m), _) => m[s * n..][..n].to_vec(),
             (None, Some(u)) => {
                 let field = smooth_field(&u.sample(s)?, 1.5, h, w, ctx.threads)?;
-                let key = |v: f32| v;
-                let (lo, hi) = min_max_by(&field, key).unwrap_or((0.0, 0.0));
-                let span = hi - lo;
-                let span = if span.is_nan() {
-                    span
-                } else {
-                    span.max(f32::MIN_POSITIVE)
-                };
-                field.iter().map(|&v| ff as f32 * (v - lo) / span).collect()
+                let f = fat_fraction(&field, ff as f32);
+                field.into_iter().map(f).collect()
             }
             (None, None) => unreachable!("the draws are read without a map"),
         };
-        gain.extend(
-            f.iter()
-                .map(|&f| crate::kernels::math::Real::hypot((1.0 - f) + f * cs, f * sn)),
-        );
+        gain.extend(f.iter().map(|&f| fat_gain(f, (cs, sn))));
     }
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(o)) => {

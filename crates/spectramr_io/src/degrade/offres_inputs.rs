@@ -162,18 +162,12 @@ pub(crate) fn readout(o: &OffresBlur, c: &Counts, inputs: &Inputs) -> Result<Rea
     })
 }
 
-/// The given map scaled to unit peak per map sample and broadcast over the batch,
-/// `(B, fields, H, W)`; `None` without a map (the seeded field is drawn).
-pub(crate) fn unit_map(
-    shape: [usize; 4],
-    fields: usize,
-    inputs: &Inputs,
-) -> Result<Option<Vec<f32>>> {
-    let [b, _, h, w] = shape;
+/// The given map, `one` values per map sample, scaled to unit peak per map sample and broadcast
+/// over the batch of `b`; `None` without a map (the seeded field is drawn).
+pub(crate) fn unit_map(b: usize, one: usize, inputs: &Inputs) -> Result<Option<Vec<f32>>> {
     let Some(m) = inputs.get("b0_map_hz") else {
         return Ok(None);
     };
-    let one = fields * h * w;
     let mut unit: Vec<f32> = m.real()?.iter().map(|&v| v as f32).collect();
     for sample in unit.chunks_exact_mut(one) {
         let peak = sample

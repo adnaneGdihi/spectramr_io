@@ -22,17 +22,10 @@ pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize
 pub(super) fn residual(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&GradwarpResidual::SPEC, opts, GradwarpResidual::read)?;
     let ph = Ph::new(dev)?;
-    let Some(ResidualSetup {
-        ys,
-        xs,
-        fy,
-        fx,
-        neg,
-        cs,
-    }) = residual_setup(&o, ctx)?
-    else {
+    let Some(ResidualSetup { axes, px, neg, cs }) = residual_setup(&o, ctx)? else {
         return lifted_identity(&ph, io);
     };
+    let ([_, ys, xs], [_, fy, fx]) = (axes, px);
     let [b, c, h, w] = dev.shape;
     let (ct, at) = (ph.at(0), ph.at((192 * b).next_multiple_of(256)));
     dev.l.upload(ct, &cs)?;

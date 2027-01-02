@@ -29,6 +29,7 @@ mod levels;
 mod module;
 mod noise;
 mod offres;
+mod offres_blur;
 mod ops;
 pub(crate) mod phys;
 mod planned;
