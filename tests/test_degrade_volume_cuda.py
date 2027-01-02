@@ -114,6 +114,19 @@ CASES += [
     for axis in axes
     for geom in geoms
 ]
+# The motion axes: every line order (an interleaved stack folds the three schedules).
+MOTION = [
+    "gradient_scaling_drift",
+    "local_intermittent_motion",
+    "mechanical_vibration",
+    "pulsatile_motion",
+    "random_motion",
+    "respiratory_motion",
+    "rigid_motion",
+    "sudden_motion",
+    "translation_drift",
+]
+CASES += [(axis, geom, 5e-6) for axis in MOTION for geom in (MS, MS_SEQ, VOL, VOL_KZ)]
 SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
 
 
@@ -160,7 +173,7 @@ def test_device_matches_the_host(axis, geom, tol, shape, dtype):
 
 
 @GPU
-@pytest.mark.parametrize("axis", ["through_plane_pve", "spin_history", "inflow_enhancement"])
+@pytest.mark.parametrize("axis", ["through_plane_pve", "spin_history", "inflow_enhancement", *MOTION])
 def test_theta_zero_is_the_identity(axis):
     x = _x(SHAPES[0], "complex64")
     np.testing.assert_array_equal(_dev(axis, x, 0.0, MS), x)
@@ -256,12 +269,43 @@ def test_options_reach_the_device():
 
 
 @GPU
+@pytest.mark.parametrize("geom", [MS, MS_SEQ, VOL], ids=["ms", "seq", "vol"])
+@pytest.mark.parametrize(
+    ("axis", "options"),
+    [
+        ("rigid_motion", {"max_rotation": 0.0, "max_translation": 2.5}),
+        ("respiratory_motion", {"si_axis": "pe", "ap_axis": "slice"}),
+        ("respiratory_motion", {"si_axis": "ro", "ap_axis": "pe", "peak_ap_scale": 0.0}),
+        ("respiratory_motion", {"trace": "constant"}),
+        ("gradient_scaling_drift", {"static_fraction": 1.0}),
+        ("mechanical_vibration", {"axis": "pe"}),
+    ],
+)
+def test_motion_options_reach_the_device(axis, options, geom):
+    # A one-slice stack has no extent along D: every displacement there is dropped.
+    for shape in (SHAPES[0], (2, 1, 1, 16, 11)):
+        x = _x(shape, "complex64")
+        want = _host(axis, x, 1.0, geom, options)
+        assert _relmax(_dev(axis, x, 1.0, geom, options), want) <= 2e-5
+
+
+@GPU
+def test_a_non_finite_voxel_spreads_over_a_pose_as_on_the_host():
+    x = _x(SHAPES[0], "complex64")
+    x[0, 0, 2, 5, 5] = np.nan
+    for axis in MOTION:
+        for geom in (MS_SEQ, VOL):
+            got, want = _dev(axis, x, 0.8, geom), _host(axis, x, 0.8, geom)
+            np.testing.assert_array_equal(np.isnan(got), np.isnan(want), err_msg=axis)
+
+
+@GPU
 def test_refusals_are_the_hosts():
     x = _x(SHAPES[0], "complex64")
     for axis, geom, opts, err in [
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
-        ("rigid_motion", MS, None, "has no volume realisation"),
+        ("rigid_motion", VOL, {"max_rotation": -1.0}, "limits must be >= 0"),
         ("b0", VOL, None, "has no volume realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
@@ -294,6 +338,7 @@ def test_the_host_call_names_the_device_path():
         "coil_dropout",
         "emi_burst",
         "correlated_coil_noise",
+        *MOTION,
     ],
 )
 @pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
