@@ -8,6 +8,7 @@
 use super::super::degrade::volume::geometry::{Fields, Geometry};
 use super::super::degrade::volume::{self, VolumeCall};
 use super::super::degrade::{Data, DataMut};
+use super::super::transforms::project::degrade_build::GEOMETRY_FIELDS;
 use super::degrade::{draws_of, opts_of};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
@@ -17,23 +18,13 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-const KEYS: [&str; 7] = [
-    "mode",
-    "voxel_mm",
-    "slice_thickness_mm",
-    "slice_gap_mm",
-    "slice_order",
-    "line_order",
-    "b0_axis",
-];
-
 pub(super) fn geometry_of(d: &Bound<'_, PyDict>) -> PyResult<Geometry> {
     if let Some((k, _)) = d.iter().find(|(k, _)| {
         k.extract::<String>()
-            .is_ok_and(|k| !KEYS.contains(&k.as_str()))
+            .is_ok_and(|k| !GEOMETRY_FIELDS.contains(&k.as_str()))
     }) {
         return Err(PyTypeError::new_err(format!(
-            "geometry has no field {k}; fields: {KEYS:?}"
+            "geometry has no field {k}; fields: {GEOMETRY_FIELDS:?}"
         )));
     }
     let get = |k: &str| d.get_item(k).ok().flatten().filter(|v| !v.is_none());

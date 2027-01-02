@@ -2,6 +2,10 @@
 
 The degradation table, its parity against the Python owners and its throughput.
 
+`sio.Degrade` runs every row of the 2-D and the volume table on a subject (stage `Degrade`,
+`transforms/project/degrade.rs`; its rows come from `degrade/served.rs`, which reads the tables). The
+Sim2Rank stage below runs the 2-D rows on the image `input` with the seeds of a run.
+
 ## Sim2Rank degradations (`degrade/`, not wired)
 
 Owner ruling (2026-12-05): the loader's degradations are Rust; the torch owners stay only for

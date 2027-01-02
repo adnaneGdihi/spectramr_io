@@ -28,6 +28,7 @@ pub mod compress;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
+pub mod degrade;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
@@ -206,6 +207,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
+    row!("Degrade", degrade),
     row!("Sim2RankDegradationTransform", sim2rank),
     row!("DigitalTwinDegradation", digital_twin),
     row!("NonCartesianSimulationTransform", non_cartesian),

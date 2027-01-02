@@ -22,6 +22,7 @@
 
 pub(crate) mod crosstalk;
 pub(crate) mod cs;
+pub(crate) mod described;
 pub(crate) mod fields;
 pub mod geometry;
 pub(crate) mod history;

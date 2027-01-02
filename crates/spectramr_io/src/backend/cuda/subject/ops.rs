@@ -3,11 +3,11 @@
 use super::single_call::{checked_bytes, checked_run, complex_bytes, complex_run};
 use super::{Bytes, Run};
 use super::{
-    acquired, alias, b0, b0_distortion, b1, checks, coil, coils, copy, crop_pad, echoes, fft_heads,
-    foreground, graph, homomorphic, hu, joint, kept, kspace_norm, layout, marker, meta_task, mrf,
-    noise_gate, non_cartesian, nufft_recon, operator, pmask, rep, rep_nex, rep_shift, resample,
-    resample_ref, resolution, scale, sfc_keys, sim2rank, slice_profile, smart, truncation, twin,
-    ulf, undersample,
+    acquired, alias, b0, b0_distortion, b1, checks, coil, coils, copy, crop_pad, degrade, echoes,
+    fft_heads, foreground, graph, homomorphic, hu, joint, kept, kspace_norm, layout, marker,
+    meta_task, mrf, noise_gate, non_cartesian, nufft_recon, operator, pmask, rep, rep_nex,
+    rep_shift, resample, resample_ref, resolution, scale, sfc_keys, sim2rank, slice_profile, smart,
+    truncation, twin, ulf, undersample,
 };
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
@@ -29,6 +29,7 @@ pub(super) const OPS: &[(&str, Bytes, Run)] = &[
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
     ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    ("Degrade", degrade::bytes, degrade::run),
     (
         "Sim2RankDegradationTransform",
         sim2rank::bytes,

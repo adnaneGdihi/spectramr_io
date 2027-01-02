@@ -178,6 +178,7 @@ const PRECISION: &[Row] = &[
     ("stage:ScoutAcquisitionTransform", Bitwise, "_heads_cases.py"),
     ("stage:SelectMiddleSlice", Bitwise, "test_stage_cuda_layout.py"),
     ("stage:SfcConformalFmriKeys", Bitwise, "_heads_cases.py"),
+    ("stage:Degrade", RelPeak(1e-4), "test_subjects_degrade_cuda.py"),
     ("stage:Sim2RankDegradationTransform", RelPeak(5e-5), "test_stage_cuda_sim.py"),
     ("stage:SimulateULFFromQMaps", RelPeak(1e-5), "test_stage_cuda_ulf_sim.py"),
     ("stage:SlabToChannel", Bitwise, "test_stage_cuda_layout.py"),

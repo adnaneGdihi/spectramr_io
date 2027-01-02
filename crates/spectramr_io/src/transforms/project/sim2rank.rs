@@ -17,20 +17,20 @@
 //! computes in float32 via `working`), a negative real input (the owner's magnitude check), θ
 //! outside `[0, 1]`. Peak memory: the canonical input and output, one copy each.
 
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::degrade::inputs::{Input, Values};
-use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Pool, Source};
+use super::super::super::degrade::{self, Call, Draws, Inputs, Pool, Source};
 use super::super::super::rng::Stream;
 use super::super::super::rng::replay::Replayed;
 use super::super::super::sample::Image;
-use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
-use num_complex::Complex;
+use super::degrade_layout::{Layout, dims_of, on_canon};
 
 /// The stream salt of the master seed and of θ (the owner's two keyed generators).
 const MASTER: &str = "sim2rank_degradation|master";
+/// The owner's name in an error text.
+const WHO: &str = "sim2rank_degradation";
 const THETA: &str = "sim2rank_degradation|theta";
 
 pub struct Sim2Rank {
@@ -117,8 +117,11 @@ fn geometry(st: &Sim2Rank, img: &Image<'_>) -> Result<Inputs> {
 
 /// [`geometry`] from the image's `(W, H, D)` spacing in mm.
 pub(crate) fn geometry_of(st: &Sim2Rank, s: [f64; 3]) -> Result<Inputs> {
-    let (pe, ro) = if st.pe_w { (s[0], s[1]) } else { (s[1], s[0]) };
-    let voxel = vec![s[2], pe, ro];
+    let layout = Layout {
+        pe_w: st.pe_w,
+        volume: false,
+    };
+    let voxel = layout.voxel(s).to_vec();
     if !voxel.iter().all(|v| v.is_finite() && *v > 0.0) {
         return Err(Error::Value(format!(
             "sim2rank_degradation: the affine of subject['input'] gives spacing {s:?} mm (W, H, \
@@ -186,16 +189,11 @@ impl Stage for Sim2Rank {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let img = s.image("input")?;
         let x = img.data();
-        let sh = x.shape().to_vec();
-        if sh.len() != 4 {
-            return Err(Error::Value(format!(
-                "sim2rank_degradation reads a (C, W, H, D) image; input has shape {sh:?}"
-            )));
-        }
-        let dims = [sh[0], sh[1], sh[2], sh[3]];
-        let [c, w, h, d] = dims;
-        let (pe_len, ro_len) = if self.pe_w { (w, h) } else { (h, w) };
-        let shape = [d, c, pe_len, ro_len];
+        let layout = Layout {
+            pe_w: self.pe_w,
+            volume: false,
+        };
+        let shape = layout.shape(dims_of(x, WHO, "input")?);
         let (theta, master) = draws(s, ctx, self)?;
         let recorded = if self.record {
             Some(i64::try_from(master).map_err(|_| {
@@ -222,50 +220,9 @@ impl Stage for Sim2Rank {
             Some(KernelDraws(d32, d64)) => Draws::new(d32).with_f64(d64),
             None => Draws::new(Vec::new()).with_f64(Vec::new()),
         };
-        let out = match x.dtype() {
-            DType::C64 => {
-                let src = to_canon(x.view::<Complex<f32>>()?, dims, self.pe_w);
-                let mut o = vec![Complex::<f32>::default(); src.len()];
-                degrade::apply(
-                    &call,
-                    Data::Complex(&src),
-                    DataMut::Complex(&mut o),
-                    &self.options,
-                    &given,
-                    &inputs,
-                )?;
-                Array::owned(&sh, from_canon(&o, dims, self.pe_w))?
-            }
-            DType::F32 => {
-                let v = x.view::<f32>()?;
-                if v.iter().any(|&a| a < 0.0) {
-                    return Err(Error::Value(
-                        "sim2rank_degradation: input has negative values, so it is not a \
-                         magnitude image (a signed normalization ran before this transform?); \
-                         the degradation returns |x|."
-                            .into(),
-                    ));
-                }
-                let src = to_canon(v, dims, self.pe_w);
-                let mut o = vec![0f32; src.len()];
-                degrade::apply(
-                    &call,
-                    Data::Real(&src),
-                    DataMut::Real(&mut o),
-                    &self.options,
-                    &given,
-                    &inputs,
-                )?;
-                Array::owned(&sh, from_canon(&o, dims, self.pe_w))?
-            }
-            dt => {
-                return Err(Error::Type(format!(
-                    "sim2rank_degradation on the plane takes a complex64 or float32 image, not \
-                     torch.{}",
-                    dt.name()
-                )));
-            }
-        };
+        let out = on_canon(x, layout, (WHO, "input"), ctx.threads, |x, o| {
+            degrade::apply(&call, x, o, &self.options, &given, &inputs)
+        })?;
         let mut new = img.clone();
         new.set_data(out)?;
         s.insert("input".into(), Entry::Image(new));
