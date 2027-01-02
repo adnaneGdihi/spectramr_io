@@ -7,7 +7,7 @@ import pytest
 from _mri_physics import (
     GPU,
     alone_and_in_compose,
-    assert_refused_on_device,
+    assert_device_matches,
     rand,
     sio,
     subject,
@@ -119,10 +119,10 @@ def test_a_complex_image_is_refused_and_the_record_says_simulated():
 
 
 @GPU
-def test_cuda_takes_a_batch_and_refuses_a_subject():
+def test_cuda_gives_what_the_host_does():
     _, host, source = _batch()
     want = _step().apply_device_batch(host, source)["input"]["data"]
     got = _step().apply_device_batch(_batch("cuda")[1], source)["input"]["data"]
     assert got.is_cuda
     torch.testing.assert_close(got.cpu(), want, rtol=0, atol=1e-4 * float(want.max()))
-    assert_refused_on_device(_step(), _subject)
+    assert_device_matches(_step(), _subject, 1e-4, ("input", "target"))

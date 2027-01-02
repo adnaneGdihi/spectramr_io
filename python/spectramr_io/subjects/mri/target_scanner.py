@@ -124,11 +124,11 @@ class TargetScanner(Transform):
     def apply_device_batch(self, batch: Mapping[str, Any], source: Any) -> dict[str, Any]:
         """The step on a collated batch, for a pipeline that transforms whole batches.
 
-        ``source`` is the batch as the loader gave it: its ``voxel_spacing_mm`` is read when
-        ``batch`` has that key. ``SubjectsLoader`` does not call this.
+        Where ``source``, the batch as the loader gave it, holds the ``voxel_spacing_mm`` of
+        ``batch``, it is read from there.
         """
         target, stamps = batch["target"], {**batch}
-        if VOXEL_SPACING_KEY in batch:
+        if VOXEL_SPACING_KEY in batch and VOXEL_SPACING_KEY in source:
             stamps[VOXEL_SPACING_KEY] = source[VOXEL_SPACING_KEY]
         data = target["data"]
         spacings = self._spacings(stamps, target["affine"])
