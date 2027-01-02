@@ -130,7 +130,7 @@ impl Render {
             for (row, g) in (first..).zip(run.chunks_exact_mut(3 * w)) {
                 let (k, j) = (slices[row / h], row % h);
                 let near = [lin[0][k], lin[1][j]];
-                for (i, g) in g.chunks_exact_mut(3).enumerate() {
+                for (i, g) in g.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let p = point.at([az[k], ay[j], ax[i]], [near[0], near[1], lin[2][i]]);
                     g.copy_from_slice(&p);
                 }
