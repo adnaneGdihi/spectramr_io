@@ -57,6 +57,8 @@ CASES = {
 #: Ops whose entries take no ``threads`` at all.
 NO_THREADS = {
     "reorient",
+    "nufft:forward3d",
+    "nufft:adjoint3d",
     "window:weight",
     "scanner_twin:scan",
     "scanner_twin:play",
