@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 ### Added
 
 - In `spectramr_io.subjects.mri`, and as `sio.<name>`: `StampAcquiredExtent`, `RefuseSpatialAugmentationOfPaddedSlice`, `RandomBrightness`, `RandomContrast`, `RandomRicianNoise`, `RandomMotionBlur`, `KSpaceTruncation`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`, `RandomB0Distortion` and `CoordinateGridTransform`.
+- The coil stages for a `Subject`, in `spectramr_io.subjects.mri` and as `spectramr_io.<name>`: `CoilDropout`, `CoilSubset`, `CoilWhitening`, `ESPIRiTSensitivityTransform`, `SVDCoilCompressionOnInput`, `CoilCombineTransform`, `ComplexToRealTransform`, `HardwareUnwarp`, `HomomorphicBiasFieldDecomposition`, `HomomorphicBiasFieldCorrection` and `ForegroundMaskExtractor` (the last on the host only).
 - `read_twix_pmu`: the ECG, pulse and respiratory signals of a Siemens TWIX measurement and its ECG triggers, on the clock of the readouts.
 - `SubjectsLoader(..., device="cuda")` transforms whole batches on the GPU, and a transform called on a `Subject`, `Image` or tensor on CUDA runs there; `Subject.to` and `Image.to` move one.
 - Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.

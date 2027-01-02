@@ -26,4 +26,15 @@ STAGES: dict[str, tuple[str, ...]] = {
     "resolution_degradation": ("ResolutionDegradation",),
     "slab_transforms": ("SelectMiddleSlice", "SlabToChannel"),
     "slice_profile": ("SliceProfileTransform",),
+    "coil_subset": ("CoilDropout", "CoilSubset"),
+    "coil_whitening": ("CoilWhitening",),
+    "espirit_sensitivity": ("ESPIRiTSensitivityTransform",),
+    "foreground_mask_extractor": ("ForegroundMaskExtractor",),
+    "hardware_unwarp": ("HardwareUnwarp",),
+    "homomorphic_bias_field": (
+        "HomomorphicBiasFieldCorrection",
+        "HomomorphicBiasFieldDecomposition",
+    ),
+    "kspace_coil_transforms": ("CoilCombineTransform", "ComplexToRealTransform"),
+    "svd_coil_compression": ("SVDCoilCompressionOnInput",),
 }
