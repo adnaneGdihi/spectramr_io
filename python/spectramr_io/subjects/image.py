@@ -7,6 +7,7 @@ with the owner's reader (``data/encodings.py``) until the plane's readers take o
 
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -110,6 +111,17 @@ class Image(native.ImageCore):
         ]
         parts.append(f"dtype: {self.data.type()}" if self.is_loaded else f'path: "{self.path}"')
         return f"{type(self).__name__}({'; '.join(parts)})"
+
+    def to(self, device) -> Image:
+        """A copy with its data on ``device``."""
+        return self._with_data(self.data.to(device))
+
+    def _with_data(self, data: torch.Tensor) -> Image:
+        """A copy that holds ``data``. The image is loaded first, for its affine to be copied."""
+        self.load()
+        new = copy.copy(self)
+        new.set_data(data)
+        return new
 
     def load(self) -> None:
         if self.is_loaded:
