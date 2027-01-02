@@ -2,7 +2,7 @@
 //! plus random bins (planted below: the old fallback must fail the "equals the file" check).
 
 use super::super::core::dtype::DType;
-use super::super::core::npy_writer::header;
+use super::super::core::npy_writer::{descr, header};
 use super::family::Family;
 use super::learned::Pattern;
 use super::schedule::Schedule;
@@ -14,7 +14,7 @@ fn npy(name: &str, dtype: DType, fortran: bool, shape: &[usize], bytes: &[u8]) -
     let dir = std::env::temp_dir().join(format!("l9g_learned_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
-    let mut f = header(dtype, false, fortran, shape).unwrap();
+    let mut f = header(&descr(dtype, false).unwrap(), fortran, shape).unwrap();
     f.extend_from_slice(bytes);
     std::fs::write(&p, f).unwrap();
     p.to_string_lossy().into_owned()

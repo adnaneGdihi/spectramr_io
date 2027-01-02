@@ -11,9 +11,8 @@
 //!
 //! Peak memory: one gather chunk + the deflate state (~300 KiB); members are streamed.
 
-use super::dtype::DType;
 use super::error::{Error, Result};
-use super::npy_writer;
+use super::npy_writer::{self, Elem};
 use super::npz::{CENTRAL, END, END64, END64_LOCATOR, LOCAL};
 use super::publish::{Counted, write_err};
 use super::strided::View;
@@ -39,8 +38,7 @@ const DEFLATE_LEVEL: u32 = 6;
 pub struct Member<'a> {
     pub key: &'a str,
     pub view: &'a View<'a>,
-    pub dtype: DType,
-    pub big: bool,
+    pub elem: &'a Elem,
 }
 
 struct Entry {
@@ -195,12 +193,12 @@ pub fn write<W: Write + Seek>(out: &mut W, members: &[Member], deflate: bool) ->
         let (crc, size) = if deflate {
             let z = DeflateEncoder::new(&mut *out, Compression::new(DEFLATE_LEVEL));
             let mut t = Counted::with_crc(z);
-            npy_writer::write(&mut t, m.view, m.dtype, m.big)?;
+            npy_writer::write(&mut t, m.view, m.elem)?;
             t.inner.finish().map_err(&werr)?;
             (t.crc.as_ref().map_or(0, flate2::Crc::sum), t.n)
         } else {
             let mut t = Counted::with_crc(&mut *out);
-            npy_writer::write(&mut t, m.view, m.dtype, m.big)?;
+            npy_writer::write(&mut t, m.view, m.elem)?;
             (t.crc.as_ref().map_or(0, flate2::Crc::sum), t.n)
         };
         let stop = out.stream_position().map_err(&werr)?;

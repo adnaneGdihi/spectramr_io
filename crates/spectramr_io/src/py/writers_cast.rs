@@ -5,13 +5,13 @@
 use super::super::core::names::named;
 use super::super::sample::cast_output::{CastNan, cast_threads, target};
 use super::alloc;
+use super::borrowed::borrow;
 use super::core::cast_kernel::{Dst, Target};
 use super::core::dtype::DType;
 use super::core::half::F16;
 use super::core::scoped_par;
 use super::core::strided::View;
 use super::plane::err;
-use super::writers_files::borrow;
 use numpy::{PyArrayDyn, PyArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

@@ -20,7 +20,8 @@ fn opts(kspace: &[&str]) -> Vec<(String, Meta)> {
 
 /// A complex64 `.npy` of `shape`: element `i` is `val(i) + 1j * (val(i) + 0.25)`.
 fn npy_c64(path: &Path, shape: &[usize]) -> String {
-    let mut out = npy_writer::header(DType::C64, false, false, shape).unwrap();
+    let mut out =
+        npy_writer::header(&npy_writer::descr(DType::C64, false).unwrap(), false, shape).unwrap();
     for i in indices(shape, true) {
         out.extend(val(&i).to_le_bytes());
         out.extend((val(&i) + 0.25).to_le_bytes());

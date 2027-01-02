@@ -7,6 +7,7 @@ mod area;
 mod area_cuda;
 mod arith;
 mod bart;
+mod borrowed;
 mod bruker;
 mod buffer;
 mod classes;

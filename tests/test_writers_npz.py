@@ -121,3 +121,11 @@ def test_a_failure_mid_write_leaves_no_partial_file(tmp_path):
     done = failing_write(call, str(dest), 1 << 20)
     assert "OSError" in done.stdout, done.stdout + done.stderr
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("compressed", [True, False])
+def test_a_text_member_reads_back_in_numpy(tmp_path, compressed):
+    names = np.array(["s1", "subject-02", ""])
+    native.write_npz(tmp_path / "t.npz", {"names": names, "x": np.arange(3.0)}, compressed)
+    with np.load(tmp_path / "t.npz") as got:
+        np.testing.assert_array_equal(got["names"], names)

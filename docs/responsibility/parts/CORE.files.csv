@@ -130,7 +130,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,259,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,262,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -160,17 +160,18 @@ crates/spectramr_io/src/core/nifti_writer_tests.rs,124,cpu,test-support,R-CORE-0
 crates/spectramr_io/src/core/nifti_x87.rs,128,cpu,impl,R-CORE-031,x87 80-bit extended float emulation
 crates/spectramr_io/src/core/noise_store.rs,327,cpu,owner,R-CORE-098,M4Raw noise covariance JSON store
 crates/spectramr_io/src/core/noise_store_tests.rs,143,cpu,test-support,R-CORE-098,Tests of noise store
-crates/spectramr_io/src/core/npy.rs,297,cpu,owner,R-CORE-075,npy and npz member Reader
+crates/spectramr_io/src/core/npy.rs,290,cpu,owner,R-CORE-075,npy and npz member Reader
+crates/spectramr_io/src/core/npy_descr.rs,50,cpu,impl,R-CORE-075,A numpy descr to element type order and text width
 crates/spectramr_io/src/core/npy_group.rs,84,cpu,impl,R-CORE-075,Short run grouping for npy read
 crates/spectramr_io/src/core/npy_read.rs,101,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
-crates/spectramr_io/src/core/npy_writer.rs,110,cpu,owner,R-CORE-076,numpy.save byte-identical writer
-crates/spectramr_io/src/core/npy_writer_tests.rs,41,cpu,test-support,R-CORE-076,Tests of npy writer
+crates/spectramr_io/src/core/npy_writer.rs,131,cpu,owner,R-CORE-076,numpy.save byte-identical writer
+crates/spectramr_io/src/core/npy_writer_tests.rs,42,cpu,test-support,R-CORE-076,Tests of npy writer
 crates/spectramr_io/src/core/npz.rs,249,cpu,owner,R-CORE-077,Zip central directory and member read
 crates/spectramr_io/src/core/npz_list.rs,81,cpu,owner,R-CORE-078,npz members with shape and dtype
 crates/spectramr_io/src/core/npz_stream.rs,140,cpu,owner,R-CORE-080;R-CORE-077,Forward deflate stream of one npz member
 crates/spectramr_io/src/core/npz_stream_tests.rs,83,cpu,test-support,R-CORE-080,Tests of forward stream restart and tail checks
-crates/spectramr_io/src/core/npz_writer.rs,224,cpu,owner,R-CORE-079,numpy.savez writer via zipfile layout
-crates/spectramr_io/src/core/npz_writer_tests.rs,63,cpu,test-support,R-CORE-079,Tests of npz writer
+crates/spectramr_io/src/core/npz_writer.rs,222,cpu,owner,R-CORE-079,numpy.savez writer via zipfile layout
+crates/spectramr_io/src/core/npz_writer_tests.rs,67,cpu,test-support,R-CORE-079,Tests of npz writer
 crates/spectramr_io/src/core/nrrd.rs,215,cpu,owner,R-CORE-027,NRRD Reader
 crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header parse
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
