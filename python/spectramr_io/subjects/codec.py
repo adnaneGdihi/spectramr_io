@@ -44,7 +44,9 @@ def write_nifti(tensor: torch.Tensor, affine: np.ndarray, path: str | Path) -> N
 
     low = str(path).lower()
     if not low.endswith((".nii", ".nii.gz", ".hdr", ".img")):
-        raise ValueError(f"an image is saved as NIfTI (.nii, .nii.gz, .hdr, .img), not {str(path)!r}")
+        raise ValueError(
+            f"an image is saved as NIfTI (.nii, .nii.gz, .hdr, .img), not {str(path)!r}"
+        )
 
     array = tensor.detach().cpu().numpy()
     channels = array.shape[0]

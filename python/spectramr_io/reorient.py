@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from math import prod
 from typing import Any
 
@@ -25,7 +26,7 @@ import numpy as np
 
 from spectramr_io import _native, dispatch
 
-__all__ = ["c_contiguous", "canonical_tensor"]
+__all__ = ["c_contiguous", "canonical_shape", "canonical_tensor"]
 
 
 def _split(shape: tuple[int, ...]) -> tuple[tuple[int, ...], tuple[int, int, int]]:
@@ -96,3 +97,10 @@ def canonical_tensor(x: Any, affine: Any) -> tuple[Any, np.ndarray, str]:
         provenance=prov,
     )  # fmt: skip
     return out, new_affine, prov["backends"]["reorient"]
+
+
+def canonical_shape(shape: Sequence[int], affine: Any) -> tuple[tuple[int, int, int], np.ndarray]:
+    """The three spatial extents and the affine that :func:`canonical_tensor` gives, from a header."""
+    size = tuple(int(n) for n in shape)
+    order, _, new_affine = _native.reorient_plan(affine, size)
+    return tuple(size[i] for i in order), new_affine

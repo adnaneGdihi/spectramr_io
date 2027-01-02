@@ -152,6 +152,11 @@ unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when 
 one says no. A stage that leaves an image's affine on the device ends the chain with an error, except
 `CropOrPad`, whose affines are computed on the host.
 
+A transform with `apply_device_batch(batch, source)` computes in torch on the batch itself: the stages on
+whole volumes (`Deface`, `RegisterToReference`, ...) do. The plan runs the members around it and the draw
+counters go on over it (`subjects/batch_steps.py`). Inside a `OneOf`, with a probability below 1 or with a
+`keep` it is refused by name.
+
 These steps are refused by name before any work is enqueued: every other Python step (`Lambda`, a callable
 `masking_method`, a `keep`), `Affine`, `RandomAffine`, `ElasticDeformation`, `RandomElasticDeformation`,
 `RandomAnisotropy`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`,
