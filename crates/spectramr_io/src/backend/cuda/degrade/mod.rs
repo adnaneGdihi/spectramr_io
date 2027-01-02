@@ -37,7 +37,7 @@ mod sense;
 mod sense_solve;
 mod table;
 mod twin;
-mod volume;
+pub(super) mod volume;
 
 pub use chain::{ChainBuffers, ChainLayout, apply_chain, chain_workspace};
 pub(super) use dev::Dev;

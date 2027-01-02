@@ -142,7 +142,7 @@ fn every_read_kind_keeps_the_retired_readers_text() {
         (
             "a string",
             Meta::Int(2),
-            refused(&Meta::Int(2), |a| a.opt_name("k", "d").map(str::len)),
+            refused(&Meta::Int(2), |a| a.opt_nullable_str("k")),
             r#"option "k" must be a string, got Int(2)"#,
         ),
         (

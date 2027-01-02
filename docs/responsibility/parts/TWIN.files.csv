@@ -113,6 +113,7 @@ crates/spectramr_io/src/patient/states.rs,183,cpu,impl,R-TWIN-003,The lesion sta
 crates/spectramr_io/src/patient/stroke.rs,152,cpu,impl,R-TWIN-003,Ischaemic stroke
 crates/spectramr_io/src/patient/structure.rs,47,cpu,impl,R-TWIN-003,Values of ligaments and tears
 crates/spectramr_io/src/patient/tests.rs,153,cpu,test-support,R-TWIN-003,Unit tests
+crates/spectramr_io/src/patient/thorax.rs,169,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
 crates/spectramr_io/src/patient/tissue.rs,304,cpu,impl,R-TWIN-003,"The tissue and lesion values of the patient twin, each with its status"
 crates/spectramr_io/src/patient/torso/abdomen.rs,237,cpu,impl,R-TWIN-003,"The abdomen of true shape, organ by organ"
 crates/spectramr_io/src/patient/torso/change.rs,92,cpu,impl,R-TWIN-003,"What a disease changes in the size of an organ, and pairs that are refused"
@@ -131,7 +132,6 @@ crates/spectramr_io/src/patient/torso/spine.rs,94,cpu,impl,R-TWIN-003,"Vertebrae
 crates/spectramr_io/src/patient/torso/tissues.rs,247,cpu,impl,R-TWIN-003,Tissues and lesion states of the trunk of true shape
 crates/spectramr_io/src/patient/torso/uterine.rs,138,cpu,impl,R-TWIN-003,Diseases of the uterus and the ovaries
 crates/spectramr_io/src/patient/torso/wall.rs,204,cpu,impl,R-TWIN-003,"Outline, ribs and muscles of the abdominal wall"
-crates/spectramr_io/src/patient/thorax.rs,169,cpu,impl,R-TWIN-003,The chest as a volume: its rows of organs and its draws
 crates/spectramr_io/src/patient/true_arch.rs,68,cpu,impl,R-TWIN-003,"Arches, nerves and ligaments of the true lumbar spine"
 crates/spectramr_io/src/patient/true_base.rs,187,cpu,impl,R-TWIN-003,"Cerebellum, brain stem, ventricles and eyes of the true brain"
 crates/spectramr_io/src/patient/true_brain.rs,259,cpu,impl,R-TWIN-003,The brain with its parts in place

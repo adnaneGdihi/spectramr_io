@@ -7,7 +7,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::inputs::{Input, Values};
 use super::super::{Call, Draws, Inputs, Source};
-use super::geometry::Mode;
+use super::geometry::{Mode, SliceOrder};
 use super::{VolumeCall, owns};
 
 /// Folded in both modes.
@@ -38,6 +38,10 @@ const MULTISLICE: [&str; 13] = [
     "zero_fill_interp",
 ];
 
+/// Folded for an interleaved stack, where every slice is acquired over the whole scan; a
+/// sequential stack and a volume have a kernel of their own (the owner's `_multislice`).
+const INTERLEAVED: [&str; 3] = ["translation_drift", "sudden_motion", "random_motion"];
+
 /// The inputs that carry a slice axis.
 const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
 
@@ -48,7 +52,11 @@ pub(crate) fn folds(name: &str) -> bool {
 
 /// Whether `call` runs as this fold: an axis with its own kernel in the mode does not.
 pub(crate) fn applies(call: &VolumeCall) -> bool {
-    folds(call.name) && !owns(call.name, call.geometry.mode)
+    let g = call.geometry;
+    if g.mode == Mode::Multislice2d && INTERLEAVED.contains(&call.name) {
+        return g.slice_order == SliceOrder::Interleaved;
+    }
+    folds(call.name) && !owns(call.name, g.mode)
 }
 
 /// Injected `antialias_rolloff` noise is k-space noise of the mode; the 2-D kernel would read it as

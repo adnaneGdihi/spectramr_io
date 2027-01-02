@@ -23,7 +23,7 @@ crates/spectramr_io/src/degrade/fold.rs,175,cpu,owner,R-DEG-021,fov_foldover pha
 crates/spectramr_io/src/degrade/gamma.rs,101,cpu,impl,R-DEG-022,Elementwise gamma map per instruction set
 crates/spectramr_io/src/degrade/geometric.rs,147,cpu,owner,R-DEG-025,b0_geometric_distortion pull-back
 crates/spectramr_io/src/degrade/geowarp.rs,176,cpu,owner,R-DEG-026,geometric_warp and gradient nonlinearity
-crates/spectramr_io/src/degrade/gradwarp.rs,231,cpu,impl,R-DEG-026,gradwarp_residual and gradient drift slab warps
+crates/spectramr_io/src/degrade/gradwarp.rs,239,cpu,impl,R-DEG-026,gradwarp_residual and gradient drift slab warps
 crates/spectramr_io/src/degrade/grid.rs,29,cpu,impl,R-DEG-027,float32 unit/mm axes for slab volumes
 crates/spectramr_io/src/degrade/inputs.rs,270,cpu,owner,R-DEG-003,Named auxiliary inputs and their shapes
 crates/spectramr_io/src/degrade/interference.rs,355,cpu,owner,R-DEG-016,"Spike, EMI and zipper interference"
@@ -36,7 +36,7 @@ crates/spectramr_io/src/degrade/magic.rs,206,cpu,owner,R-DEG-031;R-DEG-035,magic
 crates/spectramr_io/src/degrade/markers.rs,189,cpu,impl,R-DEG-039,Corner fiducial markers and the coil-map RSS embed of the twin
 crates/spectramr_io/src/degrade/metal.rs,256,cpu,owner,R-DEG-030,metal_artifact sphere
 crates/spectramr_io/src/degrade/mod.rs,398,cpu,glue,R-DEG-001,"Module list, apply entry point and shared Ctx/Applied types"
-crates/spectramr_io/src/degrade/motion.rs,173,cpu,owner,R-DEG-012,Translational motion plans
+crates/spectramr_io/src/degrade/motion.rs,180,cpu,owner,R-DEG-012,Translational motion plans
 crates/spectramr_io/src/degrade/noise.rs,320,cpu,owner,R-DEG-015,Gaussian and Rician additive noise
 crates/spectramr_io/src/degrade/offres.rs,315,cpu,owner,R-DEG-038,D59 off-resonance blur on radial gridding
 crates/spectramr_io/src/degrade/offres_setup.rs,78,cpu,impl,R-DEG-038,Trajectory-only setup built once per shape
@@ -46,8 +46,8 @@ crates/spectramr_io/src/degrade/op_read.rs,209,cpu,impl,R-DEG-002,Typed option r
 crates/spectramr_io/src/degrade/phase.rs,230,cpu,owner,R-DEG-010,"Stimulated echo, eddy, delay, concomitant, IQ line phases"
 crates/spectramr_io/src/degrade/poses.rs,207,cpu,impl,R-DEG-013,Per-line pose plans for pose-rendered motion
 crates/spectramr_io/src/degrade/receive.rs,180,cpu,owner,R-DEG-018,"Gain drift, ADC clipping, quantisation"
-crates/spectramr_io/src/degrade/regional.rs,100,cpu,impl,R-DEG-013,local_intermittent_motion plan
-crates/spectramr_io/src/degrade/respiratory.rs,172,cpu,impl,R-DEG-013;R-DEG-011,respiratory_motion plan
+crates/spectramr_io/src/degrade/regional.rs,107,cpu,impl,R-DEG-013,local_intermittent_motion plan
+crates/spectramr_io/src/degrade/respiratory.rs,196,cpu,impl,R-DEG-013;R-DEG-011,respiratory_motion plan
 crates/spectramr_io/src/degrade/sar.rs,116,cpu,impl,R-DEG-014,SAR-limited flip line weights via EPG
 crates/spectramr_io/src/degrade/sense.rs,264,cpu,owner,R-DEG-019,SENSE setup and gfactor_noise
 crates/spectramr_io/src/degrade/sense/checks.rs,86,cpu,impl,R-DEG-019,Refusal checks for SENSE inputs
@@ -88,14 +88,21 @@ crates/spectramr_io/src/degrade/volume/geometry.rs,198,cpu,impl,R-DEG-041,Acquis
 crates/spectramr_io/src/degrade/volume/history.rs,244,cpu,impl,R-DEG-041,spin_history
 crates/spectramr_io/src/degrade/volume/history_steps.rs,100,cpu,impl,R-DEG-041,spin_history timing helpers and hop table
 crates/spectramr_io/src/degrade/volume/inflow.rs,127,cpu,impl,R-DEG-041,inflow_enhancement
-crates/spectramr_io/src/degrade/volume/mod.rs,356,cpu,owner,R-DEG-041,Volume op table and apply_volume
-crates/spectramr_io/src/degrade/volume/plan.rs,162,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
+crates/spectramr_io/src/degrade/volume/mod.rs,358,cpu,owner,R-DEG-041,Volume op table and apply_volume
+crates/spectramr_io/src/degrade/volume/motion/cyclic.rs,141,cpu,impl,R-DEG-041,pulsatile_motion and respiratory_motion states
+crates/spectramr_io/src/degrade/volume/motion/mod.rs,219,cpu,impl,R-DEG-041,"Motion axes on volumes: the plan, the host gather of pose lines and the line phase"
+crates/spectramr_io/src/degrade/volume/motion/render.rs,186,cpu,impl,R-DEG-041,Grid of a motion pose from its axis values and numbers
+crates/spectramr_io/src/degrade/volume/motion/rigid.rs,142,cpu,impl,R-DEG-041,"rigid_motion shots, rotations and line shifts"
+crates/spectramr_io/src/degrade/volume/motion/schedules.rs,147,cpu,impl,R-DEG-041,"translation_drift, sudden_motion, random_motion and mechanical_vibration line shifts"
+crates/spectramr_io/src/degrade/volume/motion/states.rs,118,cpu,impl,R-DEG-041,local_intermittent_motion and gradient_scaling_drift states
+crates/spectramr_io/src/degrade/volume/motion/tests.rs,114,cpu,test-support,R-DEG-041,Motion axis invariants
+crates/spectramr_io/src/degrade/volume/plan.rs,165,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
 crates/spectramr_io/src/degrade/volume/profile.rs,115,cpu,impl,R-DEG-041,Slice profile taps and slab coverage
 crates/spectramr_io/src/degrade/volume/pve.rs,146,cpu,impl,R-DEG-041,through_plane_pve
 crates/spectramr_io/src/degrade/volume/sequence.rs,106,cpu,impl,R-DEG-041;R-DEG-014;R-DEG-021,"Volume TSE T2 blur, T1 shot blur and FOV foldover as folds along one axis"
 crates/spectramr_io/src/degrade/volume/slice_shift.rs,159,cpu,impl,R-DEG-041,off_resonance_slice_shift
 crates/spectramr_io/src/degrade/volume/specs.rs,85,cpu,impl,R-DEG-041,Option specs of the volume ops
-crates/spectramr_io/src/degrade/volume/tests.rs,572,cpu,test-support,R-DEG-041,Volume axis invariants and refusals
+crates/spectramr_io/src/degrade/volume/tests.rs,574,cpu,test-support,R-DEG-041,Volume axis invariants and refusals
 crates/spectramr_io/src/degrade/volume/timing.rs,94,cpu,impl,R-DEG-041,Line times and shot index
 crates/spectramr_io/src/degrade/volume/warp.rs,50,cpu,impl,R-DEG-041,Slab warp along D
 crates/spectramr_io/src/degrade/warp.rs,347,cpu,owner,R-DEG-013,Pose-rendered motion via grid_sample and rigid plans
