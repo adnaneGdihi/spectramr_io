@@ -17,4 +17,13 @@ STAGES: dict[str, tuple[str, ...]] = {
     "kspace_truncation": ("KSpaceTruncation",),
     "realistic_degradations": ("RandomB0Distortion",),
     "temporal_aug": ("FrameDropoutTransform", "PhaseShiftTransform", "TemporalFlipTransform"),
+    "geometric": ("EnsureSpatialConsistency", "SmartGeometricStandardization"),
+    "graph_encoding": ("GraphEncodingTransform",),
+    "joint_rotation": ("JointKSpaceImageRotation",),
+    "minimum_spatial_size": ("_EnsureMinimumSpatialSize",),
+    "multi_echo": ("BundleMultiEcho",),
+    "resample_to_reference": ("_ResampleToReferenceTransform",),
+    "resolution_degradation": ("ResolutionDegradation",),
+    "slab_transforms": ("SelectMiddleSlice", "SlabToChannel"),
+    "slice_profile": ("SliceProfileTransform",),
 }
