@@ -14,6 +14,7 @@ torch = pytest.importorskip("torch")
 from _volume_samples import OPTIONS, affine, head, linked, stage, subject, write_template
 from spectramr_io.gpu_chain import PlaneKey, UnevenBatchError
 from spectramr_io.subjects.batch_steps import run_with_batch_steps
+from spectramr_io.subjects.image_names import share_names
 from spectramr_io.subjects.mri.volume_step import outlined_chain, regridding_steps
 
 NAMES = sorted(OPTIONS)
@@ -109,6 +110,15 @@ def test_every_name_of_a_defaced_image_is_cleared():
     assert given.one_image is None and out.one_image is None
 
 
+def test_a_subject_made_without_its_constructor_runs_a_chain():
+    bare = sio.Subject.__new__(sio.Subject)
+    for name, image in linked().items():
+        bare[name] = image
+    bare.applied_transforms = []
+    for chain in (sio.Flip(0), sio.Compose([sio.SpatialSmoothing(9.0)])):
+        assert set(chain(bare)) == set(bare)
+
+
 def test_an_image_replaced_after_a_chain_is_an_image_apart():
     step = sio.SpatialSmoothing(9.0)
     out = sio.Compose([step])(linked())
@@ -120,6 +130,7 @@ def test_an_image_replaced_after_a_chain_is_an_image_apart():
 
 def test_a_batch_may_tell_the_names_of_one_image_by_another_batch():
     [batch] = sio.SubjectsLoader(sio.SubjectsDataset([linked()]))
+    share_names(batch, [linked()])
     chain, apart = sio.Compose([sio.SpatialSmoothing(9.0)]), dict(batch)
     apart["image"] = {**batch["image"], "data": batch["image"]["data"].clone()}
     for source, together in ((None, True), (apart, False)):

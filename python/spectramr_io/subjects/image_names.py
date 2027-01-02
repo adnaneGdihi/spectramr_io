@@ -8,12 +8,12 @@ truth when a sample without a target file serves its input there.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spectramr_io.subjects.compose import Compose
 
-__all__ = ["MetadataHead", "names_of_batch", "names_of_subject", "record_names"]
+__all__ = ["MetadataHead", "names_of_batch", "names_of_subject", "record_names", "share_names"]
 
 
 def _linked(tensors: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -42,6 +42,16 @@ def names_of_batch(source: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
     return _linked(
         {k: v["data"] for k, v in source.items() if isinstance(v, Mapping) and "data" in v}
     )
+
+
+def share_names(batch: dict[str, Any], subjects: Sequence[Any]) -> None:
+    """Put the names that are one image in every one of ``subjects`` over one buffer of ``batch``,
+    their collated form, in which each name has its own."""
+    rows = [_linked({k: v.data for k, v in s.items() if hasattr(v, "affine")}) for s in subjects]
+    for name, others in rows[0].items():
+        for other in others:
+            if all(other in row[name] for row in rows):
+                batch[other]["data"] = batch[name]["data"]
 
 
 class MetadataHead(Compose):

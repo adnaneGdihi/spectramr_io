@@ -74,11 +74,14 @@ def test_a_loader_on_the_device_gives_the_host_batch(name, template):
 
 
 def test_every_name_of_a_defaced_image_is_cleared_and_a_changed_one_is_refused():
-    out = sio.Deface()(linked().to("cuda"))
-    gone = out["target"].data == 0
-    assert float(gone.float().mean()) > 0.05
-    for name in ("image", "kspace", "input"):
-        assert float(out[name].data[gone].abs().max()) == 0, name
+    data = sio.SubjectsDataset([linked(), linked()], transform=sio.Deface())
+    [batch] = sio.SubjectsLoader(data, batch_size=2, device="cuda")
+    for out in (sio.Deface()(linked().to("cuda")), batch):
+        x = {k: out[k]["data"] for k in ("image", "kspace", "input", "target")}
+        gone = x.pop("target") == 0
+        assert float(gone.float().mean()) > 0.05
+        for name, data in x.items():
+            assert float(data[gone].abs().max()) == 0, name
     with pytest.raises(ValueError, match="would keep the face"):
         sio.Compose([sio.ZNormalization(), sio.Deface()])(linked().to("cuda"))
 
