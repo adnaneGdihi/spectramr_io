@@ -35,13 +35,13 @@ pub struct Lifted {
     /// The tensors the borrowed arrays view, alive as long as the subject.
     held: Vec<Held>,
     /// Each lifted image's name and input affine (to tell which affines a stage changed).
-    affines: Vec<(String, Affine)>,
+    pub(super) affines: Vec<(String, Affine)>,
     /// Each lifted image's sources, for a re-lift after a Python step (`Kept`).
     sources: Vec<Source>,
     /// The names of the lifted tensor entries that are not images.
-    arrays: Vec<String>,
+    pub(super) arrays: Vec<String>,
     /// The lifted scalar and text entries, as lifted (to tell which a stage wrote).
-    metas: Vec<(String, Meta)>,
+    pub(super) metas: Vec<(String, Meta)>,
 }
 
 /// The Python objects an image was lifted from: the image, its data tensor (as read), its affine

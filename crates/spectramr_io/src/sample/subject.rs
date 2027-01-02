@@ -248,6 +248,10 @@ impl<'a> Subject<'a> {
         &self.history
     }
 
+    pub fn entries(&self) -> &[(String, Entry<'a>)] {
+        &self.entries
+    }
+
     /// The entries and the history, by value (the binding moves stage outputs out).
     pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
         (self.entries, self.history)
