@@ -94,6 +94,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5], volume: bool) -> Vec<Vec<
             .map(|n| bits(&linspace_f32(-1.0, 1.0, n)))
     };
     match plan {
+        VolPlan::Same => vec![],
         VolPlan::Taps(t) | VolPlan::SliceGain(t) => vec![bits(t)],
         VolPlan::KzWindow(win) => {
             let m = window_matrix(win);
@@ -393,7 +394,7 @@ pub fn apply_volume(
         (x, out)
     };
     let done = match &plan {
-        None => xc,
+        None | Some(VolPlan::Same) => xc,
         Some(p) => {
             match p {
                 VolPlan::Gaussian { .. }
@@ -438,6 +439,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
     let plane = (h * w) as u64;
     let t = &vd.tabs;
     match p {
+        VolPlan::Same => Err(Error::Value("the identity runs no kernel".into())),
         VolPlan::Gaussian { .. } | VolPlan::Rician { .. } => Err(Error::Value(
             "the folded noise axes run the 2-D stage".into(),
         )),

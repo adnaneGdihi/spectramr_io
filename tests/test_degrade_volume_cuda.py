@@ -233,7 +233,9 @@ def test_field_options_and_the_foreground_mask_reach_the_device():
 
 
 @GPU
-@pytest.mark.parametrize("axis", ["through_plane_pve", "spin_history", "inflow_enhancement", *MOTION])
+@pytest.mark.parametrize(
+    "axis", ["through_plane_pve", "spin_history", "inflow_enhancement", *MOTION]
+)
 def test_theta_zero_is_the_identity(axis):
     x = _x(SHAPES[0], "complex64")
     np.testing.assert_array_equal(_dev(axis, x, 0.0, MS), x)
@@ -428,6 +430,14 @@ def test_a_slice_fold_matches_the_host(axes, dtype):
     opts = {"axes": axes}
     want = _host("fov_foldover", x, 0.8, VOL, options=opts)
     assert _relmax(_dev("fov_foldover", x, 0.8, VOL, options=opts), want) <= 2e-5
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+def test_a_fold_of_nothing_keeps_the_sign(dtype):
+    x = _x(SHAPES[0], dtype) - 1
+    assert x.real.min() < 0
+    np.testing.assert_array_equal(_dev("fov_foldover", x, 0.0, VOL), x)
 
 
 @GPU

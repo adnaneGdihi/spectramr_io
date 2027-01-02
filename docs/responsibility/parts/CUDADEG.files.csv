@@ -69,7 +69,7 @@ crates/spectramr_io/src/backend/cuda/degrade/volume/chemistry.rs,273,cuda,impl,R
 crates/spectramr_io/src/backend/cuda/degrade/volume/contrast/mod.rs,210,cuda,impl,R-DEG-041,"Volume B1+ scaling, fat saturation, inversion and field contrast on device batches"
 crates/spectramr_io/src/backend/cuda/degrade/volume/contrast/sense.rs,241,cuda,impl,R-DEG-041,Volume g-factor noise and parallel-imaging residual on device batches
 crates/spectramr_io/src/backend/cuda/degrade/volume/metal.rs,78,cuda,impl,R-DEG-041;R-DEG-030,metal_artifact on device volumes: the splat as a sorted gather
-crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,504,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
+crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,506,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/motion.rs,127,cuda,impl,R-DEG-041,The volume motion axes on device batches (own NVRTC module and cuFFT)
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,176,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
 crates/spectramr_io/src/backend/cuda/degrade/volume/sequence.rs,233,cuda,impl,R-DEG-041;R-DEG-014;R-DEG-021;R-DEG-020,"Volume TSE T2 and T1 shot blur, FOV foldover and CS artefacts on device batches"

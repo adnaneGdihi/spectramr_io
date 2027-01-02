@@ -20,6 +20,8 @@ use crate::degrade::noise::{ComplexGaussian, Rician};
 
 /// One op's plan.
 pub(crate) enum VolPlan {
+    /// The input as it is, a real one with its sign (no plan at all gives `|x|`).
+    Same,
     /// `through_plane_pve`, multislice: the replicate-padded convolution taps along D.
     Taps(Vec<f32>),
     /// `through_plane_pve`, 3-D: the centred kz window.
@@ -117,7 +119,7 @@ impl VolPlan {
     /// Whether the op runs on a real input as it is, so its sign is kept.
     pub(crate) fn keeps_real(&self) -> bool {
         match self {
-            VolPlan::Fold(_) => true,
+            VolPlan::Same | VolPlan::Fold(_) => true,
             VolPlan::Contrast(p) => p.keeps_real(),
             VolPlan::Chemistry(p) => p.keeps_real(),
             _ => false,
@@ -130,6 +132,10 @@ pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> R
     match plan {
         VolPlan::Chemistry(p) => chemistry::run_image(p, v, x, out),
         VolPlan::Contrast(p) => contrast::run_host(p, v, Data::Real(x), DataMut::Real(out)),
+        VolPlan::Same => {
+            out.copy_from_slice(x);
+            Ok(())
+        }
         &VolPlan::Fold(p) => {
             out.copy_from_slice(x);
             sequence::run_fold(p, v, DataMut::Real(out))
@@ -141,7 +147,7 @@ pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> R
 /// `plan` on the host: the identity for `None`.
 pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
     match plan {
-        None => {
+        None | Some(VolPlan::Same) => {
             out.copy_from_slice(x);
             Ok(())
         }

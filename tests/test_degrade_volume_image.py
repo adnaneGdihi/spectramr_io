@@ -92,3 +92,9 @@ def test_theta_zero_is_the_identity(axis):
 def test_the_owners_refusals(axis, options, match):
     with pytest.raises(ValueError, match=match):
         _run(axis, _noise((1, 1, 4, 6, 6)), 0.5, options)
+
+
+@pytest.mark.parametrize(("shape", "theta"), [((1, 2, 5, 8, 7), 0.0), ((1, 2, 1, 8, 7), 0.6)])
+def test_a_fold_of_nothing_keeps_the_sign_of_a_real_volume(shape, theta):
+    x = _noise(shape).real.copy()
+    np.testing.assert_array_equal(_run("fov_foldover", x, theta, {"axes": "slice"}), x)
