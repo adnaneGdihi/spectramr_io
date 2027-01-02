@@ -182,9 +182,27 @@ def test_the_vibration_axis_is_one_of_the_mode():
     assert _relmax(y, X) > 1e-3
 
 
+@pytest.mark.parametrize("mode", GEOMS)
+def test_the_start_of_the_heartbeat_covers_the_whole_cycle(mode):
+    """Without a beat every line has the start's bin of four, whose pulse is the sine of its centre:
+    the same in the first two quarters, the opposite in the last two."""
+    options = {"base_freq_hz": 0.0, "n_phase_bins": 4}
+    a, b, c, d = (
+        _volume(
+            "pulsatile_motion", X, GEOMS[mode], options=options, draws={"phase0": np.array([u])}
+        )
+        for u in (0.1, 0.4, 0.6, 0.9)
+    )
+    _same(b, a)
+    _same(d, c)
+    assert _relmax(c, a) > 1e-2
+
+
 @pytest.mark.parametrize("mode", ["seq", "vol"])
 @pytest.mark.parametrize(
-    "axis", [a for a in AXES if a not in ("translation_drift", "sudden_motion")]
+    # pulsatile_motion: the owner's start covers 1 rad of the cycle, native's all of it.
+    "axis",
+    [a for a in AXES if a not in ("translation_drift", "sudden_motion", "pulsatile_motion")],
 )
 def test_native_draws_match_the_owners_in_distribution(axis, mode):
     stats = pytest.importorskip("scipy.stats")

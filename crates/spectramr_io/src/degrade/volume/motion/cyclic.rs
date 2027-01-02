@@ -3,8 +3,8 @@
 //! - D7 `pulsatile_motion` (`volume/motion_pulsatile.py`): line `l` sees the phase `(2π f t_l +
 //!   φ0) mod 2π` in one of `n_phase_bins` bins; a bin's pose is the radial field `peak env(r) r`
 //!   (isotropic in mm, `peak = θ max_amplitude_px voxel_pe`) times the sine of the bin's centre.
-//!   Draw `phase0`: one float64 uniform per call, which the owner adds in radians, so the origin
-//!   covers 1 rad of the cycle (the 2-D axis draws it over the whole cycle).
+//!   Draw `phase0`: one float64 uniform per call, in cycles, as the 2-D axis draws it (the owner
+//!   added it in radians, so its origin covered 1 rad only).
 //! - D33 `respiratory_motion` (`catalogue/motion_respiratory.py`): the 2-D axis' model and checks
 //!   (`respiratory.rs`) at the volume's line times, with `si_axis = "slice"` and `ap_axis = "pe"`
 //!   by default. A shift along an encoded axis is a phase; along the slices of a stack it moves
@@ -50,7 +50,7 @@ impl VolRun for Pulsatile {
         let t = times(v, self.tr_s)?;
         let phase0 = call_uniform_f64(v.ctx.draws, v.ctx.stream, "phase0", 0)?;
         let bin = |t: &f64| {
-            let phase = remainder(TAU * self.base_freq_hz * t + phase0, TAU);
+            let phase = remainder(TAU * (self.base_freq_hz * t + phase0), TAU);
             (phase / TAU * bins).clamp(0.0, bins - 1.0) as usize
         };
         let (lines, used) = distinct(&t.iter().map(bin).collect::<Vec<_>>());

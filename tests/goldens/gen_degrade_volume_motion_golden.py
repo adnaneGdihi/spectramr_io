@@ -90,7 +90,7 @@ def draws_of(axis, seed, shape, geom):
         n = 2 if geom["mode"] == "multislice_2d" else 3
         return {"rand": uniform(b, n * shots + n * d * h)}
     if axis == "pulsatile_motion":
-        return {"phase0": call()}
+        return {"phase0": call() / (2 * np.pi)}  # the owner adds it in radians, native in cycles
     if axis == "respiratory_motion":
         return {"t0": call()}
     if axis == "local_intermittent_motion":
