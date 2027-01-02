@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 
+from spectramr_io.dispatch import exact_products
 from spectramr_io.hermitian import eigh
 
 
@@ -46,8 +47,9 @@ def zca_whitener(
             "whitening would amplify the weakest eigen-channel's noise without bound."
         )
     root = evals.sqrt().to(evecs.dtype)
-    whiten = (evecs / root) @ evecs.conj().T
-    unwhiten = (evecs * root) @ evecs.conj().T
+    with exact_products(evecs):
+        whiten = (evecs / root) @ evecs.conj().T
+        unwhiten = (evecs * root) @ evecs.conj().T
     return whiten.to(torch.complex64), unwhiten.to(torch.complex64)
 
 
