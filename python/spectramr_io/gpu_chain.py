@@ -209,6 +209,11 @@ _UNEVEN = (
 _FLOAT32_WORK = {"Affine", "ElasticDeformation", "RandomElasticDeformation"}
 
 
+#: Whole-batch stages that read their grid off one image, by default ``input``. Every image has
+#: that grid, or the stage refuses the batch, so a batch without an ``input`` names its first.
+_ANY_IMAGE = {"CropOrPad"}
+
+
 def _lifted(name: str, v: Any, options: Any) -> tuple[Any, Any]:
     """``v``, an image, as the float32 the device stage ``name`` reads, and the dtype its output goes
     back to (None: it stays)."""
@@ -238,6 +243,8 @@ def _each(
             kw = {"image": image}
             lifted, back = _lifted(name, batch[image], options)
             batch = {**batch, image: lifted}
+        elif name in _ANY_IMAGE and "input" not in batch:
+            kw = {"image": next(k for k, v in batch.items() if gpu_stage._is_image(v))}
         batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds, rows=rows, **kw))
         if back is not None:
             batch[image] = {**batch[image], "data": batch[image]["data"].to(back)}

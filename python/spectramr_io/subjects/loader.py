@@ -23,7 +23,8 @@ tensors straight into that slab (``out_slots``), and any other ``collate_fn``'s 
 one (``spectramr_io.pin_batch``); keys that alias one storage stay one buffer. Slabs are recycled by
 torch's pinned allocator only: a block returns to it when the batch's last tensor is freed, and is
 handed out again once the device copies recorded on it are done, so no live batch is rewritten.
-Every other DataLoader option the plane does not implement raises instead of being ignored.
+``device="cuda"`` runs the transform on the GPU (``device_loader``). Every other DataLoader option
+the plane does not implement raises instead of being ignored.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from torch.utils.data import DataLoader, Dataset, IterableDataset, Sampler
 
 from spectramr_io import _native as native
 from spectramr_io import hooks
-from spectramr_io.subjects import draws
+from spectramr_io.subjects import device_loader, draws
 from spectramr_io.subjects.open_passes import track_pass
 from spectramr_io.subjects.resumable import ResumableSequentialSampler, SkipOnceMixin
 from spectramr_io.subjects.shard import EpochShare, ShardedOrder
@@ -167,7 +168,7 @@ class SubjectsLoader(DataLoader):
     def draw_role(self, role: str | None) -> None:
         self._plane_draw_role = draws.check_role(role)
 
-    def __init__(self, dataset, collate_fn=None, **kwargs):
+    def __init__(self, dataset, collate_fn=None, *, device=None, **kwargs):
         for key, default in _REFUSED.items():
             if key in kwargs and kwargs.pop(key) != default:
                 raise NotImplementedError(
@@ -197,6 +198,7 @@ class SubjectsLoader(DataLoader):
         super().__init__(dataset=dataset, collate_fn=collate_fn, **kwargs)
         self.num_workers, self.pin_memory = workers, pin
         self.prefetch_factor = TORCH_DEFAULT_PREFETCH if prefetch is None and workers else prefetch
+        self.device = device_loader.checked_device(device, self)
         self._plane_pass = 0
         self._plane_batches: list[list[int]] = []
         self._plane_visit = None
@@ -227,6 +229,7 @@ class SubjectsLoader(DataLoader):
                 prefetch_factor=self.prefetch_factor,
                 pin_memory=self.pin_memory,
                 drop_last=self.drop_last,
+                device=self.device,
             )
             loader.draw_role = self.draw_role
             loader.device_chain = self.device_chain
@@ -244,6 +247,8 @@ class SubjectsLoader(DataLoader):
         return collate, self.pin_memory and callable(getattr(collate, "layout", None))
 
     def __iter__(self):
+        if self.device is not None:
+            return device_loader.batches(self, self.device)
         collate, slots = self._host_collate()
         return self._open_pass(self.dataset, collate, pin=self.pin_memory, slots=slots)[0]
 
