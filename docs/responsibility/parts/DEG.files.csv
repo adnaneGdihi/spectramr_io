@@ -24,7 +24,7 @@ crates/spectramr_io/src/degrade/gamma.rs,101,cpu,impl,R-DEG-022,Elementwise gamm
 crates/spectramr_io/src/degrade/geometric.rs,147,cpu,owner,R-DEG-025,b0_geometric_distortion pull-back
 crates/spectramr_io/src/degrade/geowarp.rs,176,cpu,owner,R-DEG-026,geometric_warp and gradient nonlinearity
 crates/spectramr_io/src/degrade/gradwarp.rs,231,cpu,impl,R-DEG-026,gradwarp_residual and gradient drift slab warps
-crates/spectramr_io/src/degrade/grid.rs,29,cpu,impl,R-DEG-027,float32 unit/mm axes for slab volumes
+crates/spectramr_io/src/degrade/grid.rs,29,cpu,impl,R-DEG-027,float32 unit/mm axes for slabs and volumes
 crates/spectramr_io/src/degrade/inputs.rs,270,cpu,owner,R-DEG-003,Named auxiliary inputs and their shapes
 crates/spectramr_io/src/degrade/interference.rs,355,cpu,owner,R-DEG-016,"Spike, EMI and zipper interference"
 crates/spectramr_io/src/degrade/kplan.rs,139,cpu,owner,R-DEG-007,KPlan: host-run multiplier op description
@@ -100,3 +100,11 @@ crates/spectramr_io/src/degrade/volume/timing.rs,94,cpu,impl,R-DEG-041,Line time
 crates/spectramr_io/src/degrade/volume/warp.rs,50,cpu,impl,R-DEG-041,Slab warp along D
 crates/spectramr_io/src/degrade/warp.rs,347,cpu,owner,R-DEG-013,Pose-rendered motion via grid_sample and rigid plans
 crates/spectramr_io/src/degrade/windows.rs,315,cpu,owner,R-DEG-008,"Gibbs, apodization, zero-fill, T2*, PVE, antialias windows"
+crates/spectramr_io/src/degrade/volume/field_maps/mod.rs,0,cpu,impl,R-DEG-041,"Field and geometry volume axes: op table, host run, factor multiply"
+crates/spectramr_io/src/degrade/volume/field_maps/grids.rs,0,cpu,impl,R-DEG-041,"Smooth 3-D fields from per-axis tables: polynomial, plane waves, upsampled noise"
+crates/spectramr_io/src/degrade/volume/field_maps/phase.rs,0,cpu,impl,R-DEG-041,"Volume b0 and concomitant_phase, the phase and through-slice factor"
+crates/spectramr_io/src/degrade/volume/field_maps/dipole.rs,0,cpu,impl,R-DEG-041,Volume susceptibility
+crates/spectramr_io/src/degrade/volume/field_maps/gain.rs,0,cpu,impl,R-DEG-041,Volume bias and coil_miscal
+crates/spectramr_io/src/degrade/volume/field_maps/displace.rs,0,cpu,impl,R-DEG-041,"Volume b0_geometric_distortion, geometric_warp and gradient_nonlinearity"
+crates/spectramr_io/src/degrade/volume/field_maps/collagen.rs,0,cpu,impl,R-DEG-041,Volume magic_angle
+crates/spectramr_io/src/degrade/volume/field_maps/tests.rs,0,cpu,test-support,R-DEG-041,Field table and axis invariants

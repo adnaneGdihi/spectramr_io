@@ -16,14 +16,28 @@ pub(crate) fn mm_axis(n: usize, v: f64) -> Vec<f32> {
     (0..n).map(|i| (i as f32 - dc) * v).collect()
 }
 
-/// `field_coords`' `(y, x)` axes of an `h x w` slice: the unit axes without `voxel`, else the mm
-/// axes over `max(n // 2 v)` across `(1, h, w)` (1 when that is 0).
-pub(crate) fn field_axes(h: usize, w: usize, voxel: Option<[f64; 3]>) -> (Vec<f32>, Vec<f32>) {
-    let Some([_, vy, vx]) = voxel else {
-        return (unit_axis(h), unit_axis(w));
+/// The largest half-extent `max(n // 2 v)` of a `(D, H, W)` grid in mm (1 when that is 0).
+pub(crate) fn half_extent(shape: [usize; 3], voxel: [f64; 3]) -> f64 {
+    let half = |a: usize| (shape[a] / 2) as f64 * voxel[a];
+    let most = half(0).max(half(1)).max(half(2));
+    if most == 0.0 { 1.0 } else { most }
+}
+
+/// `field_coords`' `(z, y, x)` axes of a `(D, H, W)` grid: the unit axes without `voxel`, else the
+/// mm axes over [`half_extent`].
+pub(crate) fn volume_axes(shape: [usize; 3], voxel: Option<[f64; 3]>) -> [Vec<f32>; 3] {
+    let Some(v) = voxel else {
+        return shape.map(unit_axis);
     };
-    let half = ((h / 2) as f64 * vy).max((w / 2) as f64 * vx);
-    let half = if half == 0.0 { 1.0 } else { half } as f32;
-    let over = |a: Vec<f32>| a.into_iter().map(|v| v / half).collect();
-    (over(mm_axis(h, vy)), over(mm_axis(w, vx)))
+    let half = half_extent(shape, v) as f32;
+    std::array::from_fn(|a| {
+        let mm = mm_axis(shape[a], v[a]);
+        mm.into_iter().map(|x| x / half).collect()
+    })
+}
+
+/// [`volume_axes`]' `(y, x)` of a one-slice `h x w` grid.
+pub(crate) fn field_axes(h: usize, w: usize, voxel: Option<[f64; 3]>) -> (Vec<f32>, Vec<f32>) {
+    let [_, y, x] = volume_axes([1, h, w], voxel);
+    (y, x)
 }

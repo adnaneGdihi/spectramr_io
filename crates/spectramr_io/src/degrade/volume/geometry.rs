@@ -38,6 +38,14 @@ pub enum LineOrder {
     KyInner,
 }
 
+/// The axis of `(D, H, W)` the main field points along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum B0Axis {
+    Slice,
+    Pe,
+    Ro,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Geometry {
     pub mode: Mode,
@@ -47,6 +55,7 @@ pub struct Geometry {
     pub slice_gap_mm: f64,
     pub slice_order: SliceOrder,
     pub line_order: LineOrder,
+    pub b0_axis: B0Axis,
 }
 
 /// The geometry as the binding reads it from a dict, every field optional but `mode`.
@@ -115,13 +124,16 @@ impl Geometry {
                 ],
             )?,
         };
-        if let Some(b) = f.b0_axis.as_deref()
-            && !["slice", "pe", "ro"].contains(&b)
-        {
-            return Err(Error::Value(format!(
-                "b0_axis must be one of ['pe', 'ro', 'slice'], got {b:?}"
-            )));
-        }
+        let b0_axis = match f.b0_axis.as_deref() {
+            None | Some("slice") => B0Axis::Slice,
+            Some("pe") => B0Axis::Pe,
+            Some("ro") => B0Axis::Ro,
+            Some(b) => {
+                return Err(Error::Value(format!(
+                    "b0_axis must be one of ['pe', 'ro', 'slice'], got {b:?}"
+                )));
+            }
+        };
         let voxel_mm = match &f.voxel_mm {
             None => None,
             Some(v) => match v.as_slice() {
@@ -169,6 +181,7 @@ impl Geometry {
             slice_gap_mm: gap,
             slice_order,
             line_order,
+            b0_axis,
         })
     }
 

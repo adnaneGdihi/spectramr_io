@@ -7,6 +7,7 @@
 use super::super::super::core::error::Result;
 use super::super::{C32, DataMut};
 use super::cs::{self, Cs3Plan};
+use super::field_maps::{self, FieldPlan};
 use super::kspace::{self, KspacePlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::receive::{self, ReceivePlan};
@@ -45,6 +46,7 @@ pub(crate) enum VolPlan {
         dc: f32,
         iq: f32,
     },
+    Field(FieldPlan),
 }
 
 /// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
@@ -158,5 +160,6 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         }
         Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
+        Some(VolPlan::Field(p)) => field_maps::run_host(p, v, x, out),
     }
 }

@@ -6,7 +6,8 @@
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
 //! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
-//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]) and the axes whose owner
+//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]), the field and geometry
+//! axes ([`field_maps`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -119,6 +120,7 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+pub(crate) mod field_maps;
 mod ksample;
 pub(crate) mod kspace;
 
@@ -191,7 +193,10 @@ pub struct VolumeCall<'a> {
 
 /// Every op with a kernel of its own.
 fn all_ops() -> impl Iterator<Item = VolOp> {
-    ops().into_iter().chain(kspace::ops())
+    ops()
+        .into_iter()
+        .chain(kspace::ops())
+        .chain(field_maps::ops())
 }
 
 /// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).
