@@ -8,7 +8,8 @@
 //! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
 //! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]), the motion axes
 //! ([`motion`]), the transmit, contrast and parallel-imaging axes ([`contrast`]), the metal,
-//! chemical-shift, flow and gradient-hardware axes ([`chemistry`]) and the axes whose owner
+//! chemical-shift, flow and gradient-hardware axes ([`chemistry`]), the field and geometry axes
+//! ([`field_maps`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -125,6 +126,7 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
 
 pub(crate) mod chemistry;
 pub(crate) mod contrast;
+pub(crate) mod field_maps;
 mod ksample;
 pub(crate) mod kspace;
 pub(crate) mod motion;
@@ -204,6 +206,7 @@ fn all_ops() -> impl Iterator<Item = VolOp> {
         .chain(motion::ops())
         .chain(contrast::ops())
         .chain(chemistry::ops())
+        .chain(field_maps::ops())
 }
 
 /// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).

@@ -9,6 +9,7 @@ use super::super::{C32, Data, DataMut};
 use super::chemistry::{self, ChemPlan};
 use super::contrast::{self, ContrastPlan};
 use super::cs::{self, Cs3Plan};
+use super::field_maps::{self, FieldPlan};
 use super::kspace::{self, KspacePlan};
 use super::motion::{self, MotionPlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
@@ -51,6 +52,7 @@ pub(crate) enum VolPlan {
         dc: f32,
         iq: f32,
     },
+    Field(FieldPlan),
 }
 
 /// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
@@ -194,5 +196,6 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         }
         Some(VolPlan::Chemistry(p)) => chemistry::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
+        Some(VolPlan::Field(p)) => field_maps::run_host(p, v, x, out),
     }
 }

@@ -20,6 +20,8 @@
 //! contrast and parallel-imaging axes in [`contrast`], the metal, chemical-shift, flow and
 //! gradient-hardware axes in [`chemistry`]; the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
+//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
+//! device stage on `(B, C D, H, W)`. The field and geometry axes are in [`field_maps`].
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does, except by a plan that
 //! keeps its sign. Workspace:
@@ -45,7 +47,9 @@ use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
 mod chemistry;
+mod collagen;
 pub(in crate::backend::cuda) mod contrast;
+mod field_maps;
 mod kspace;
 mod metal;
 pub(crate) mod motion;
@@ -106,6 +110,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5], volume: bool) -> Vec<Vec<
         VolPlan::Cs(p) => sequence::cs_tables(p),
         VolPlan::Motion(p) => motion::tables(p, [d, h, w]),
         VolPlan::Chemistry(p) => chemistry::tables(p, [d, h, w], volume),
+        VolPlan::Field(p) => field_maps::tables(p, [d, h, w]),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -214,6 +219,11 @@ fn regions(
         }
         Some(VolPlan::Chemistry(p)) => {
             chemistry::regions(p, shape, (volume, ordinal), &mut r, &mut take)?;
+        }
+        Some(VolPlan::Field(p)) => {
+            let (bytes, work) = field_maps::bytes(p, shape, ordinal)?;
+            r.tmp = take(bytes);
+            r.fft = (take(work), work);
         }
         _ => {}
     }
@@ -442,6 +452,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Motion(mp) => motion::run(vd, mp, volume, (x, out)),
         VolPlan::Contrast(cp) => contrast::run(vd, cp, (x, out)),
         VolPlan::Chemistry(p) => chemistry::run(vd, volume, p, (x, out)),
+        VolPlan::Field(fp) => field_maps::run(vd, fp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),
