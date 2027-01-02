@@ -7,6 +7,7 @@ own, so the native kernels stay checked against live Python code.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 
 import torch
@@ -26,6 +27,19 @@ OWNED = frozenset(
         "phase_encode_axis", "scanner_profile", "arm_name", *_NATIVE_STAGE_FLAGS.values(),
     }
 )  # fmt: skip
+
+
+@contextlib.contextmanager
+def torch_twin():
+    """The twin on its own torch stages. Its forward asks for this library's kernels first, which
+    would compare them with themselves."""
+    from spectramr.infrastructure.physics.digital_twin import forward_pass
+
+    route, forward_pass.native_forward = forward_pass.native_forward, lambda *_a, **_k: None
+    try:
+        yield
+    finally:
+        forward_pass.native_forward = route
 
 
 def library():
@@ -71,6 +85,6 @@ def twin_stage(axis: str, x: torch.Tensor, theta: float, master: int) -> torch.T
         im_size=tuple(x.shape[-2:]), marker_type="none", progressive_degradations=[axis],
         degradation_ranges={axis: (0.0, 1.0)}, mask_axis="phase", phase_encode_axis=-2, **flags,
     )  # fmt: skip
-    with twin.isolated(axis):
+    with torch_twin(), twin.isolated(axis):
         seed = derive_axis_seed(master, f"twin_native/{axis}")
         return twin(x, corruption_factor=theta, degradation_only=True, seed=seed)[0]

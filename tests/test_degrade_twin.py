@@ -17,7 +17,7 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
-from _degrade_owner import twin_stage
+from _degrade_owner import torch_twin, twin_stage
 
 FFT_RTOL = 1e-6
 OP_BOUND = {"b0_distortion": 4}
@@ -40,7 +40,8 @@ def make_x(shape=SHAPE, seed=0):
 
 @contextlib.contextmanager
 def recording():
-    """Log ``(kind, values)`` of every torch.rand / randn / randperm / Tensor.normal_ call."""
+    """Log ``(kind, values)`` of every torch.rand / randn / randperm / Tensor.normal_ call, the
+    twin held to its torch stages."""
     log, real = [], (torch.rand, torch.randn, torch.randperm, torch.Tensor.normal_)
 
     def wrap(kind, fn):
@@ -56,7 +57,8 @@ def recording():
     )
     torch.Tensor.normal_ = wrap("normal", real[3])
     try:
-        yield log
+        with torch_twin():
+            yield log
     finally:
         torch.rand, torch.randn, torch.randperm, torch.Tensor.normal_ = real
 
