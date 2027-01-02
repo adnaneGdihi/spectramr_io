@@ -6,7 +6,7 @@ import pytest
 from _mri_physics import (
     GPU,
     alone_and_in_compose,
-    assert_refused_on_device,
+    assert_device_matches,
     rand,
     sio,
     subject,
@@ -36,12 +36,13 @@ def test_a_subject():
 def test_what_the_kernel_does_not_take_is_refused():
     with pytest.raises(TypeError, match="float32 or float64"):
         STEP(torch.zeros(2, dtype=torch.complex64))
-    with pytest.raises(ValueError, match="requires_grad=True"):
+    with pytest.raises(ValueError, match="without autograd"):
         STEP(torch.zeros(2, requires_grad=True))
 
 
 @GPU
-def test_cuda_is_refused():
-    assert_refused_on_device(STEP, _subject)
-    with pytest.raises(ValueError, match="CPU tensors"):
-        STEP(torch.zeros(2, device="cuda"))
+def test_cuda_computes_the_hosts_bits():
+    assert_device_matches(STEP, _subject, 0.0, ["input"])
+    x = rand(3, 4, 5) * 9
+    for given in (x, x.double(), x.int()):
+        assert torch.equal(STEP(given.cuda()).cpu(), STEP(given))

@@ -6,7 +6,7 @@ import pytest
 from _mri_physics import (
     GPU,
     alone_and_in_compose,
-    assert_refused_on_device,
+    assert_device_matches,
     drawn,
     rand,
     sio,
@@ -50,6 +50,24 @@ def test_motion_is_converted_with_the_voxel_size():
     drawn(_stage([("noise", 0.4)]), _subject(None))
 
 
+class _Declared(sio.DigitalTwinDegradation):
+    """A subclass with a voxel size of its own."""
+
+    def _motion_voxel_mm(self, subject):
+        return 2.0
+
+
+def _declared():
+    return _Declared(PLAN, LEVELS, pe_axis="W", run_seed=7)
+
+
+def test_a_subclass_may_say_the_voxel_size():
+    level = _stage(levels={**LEVELS, "motion_voxel_mm": 2.0})
+    for voxel in (None, (0.9, 1.1)):
+        got, want = (drawn(s, _subject(voxel))["input"].data for s in (_declared(), level))
+        assert torch.equal(got, want)
+
+
 @pytest.mark.parametrize("plan", [[("warp", 0.5), ("noise", 0.1)], [("b0", 0.5)]])
 def test_a_plan_is_refused(plan):
     with pytest.raises(ValueError):
@@ -65,5 +83,6 @@ def test_the_axis_is_required_and_recorded():
 
 
 @GPU
-def test_cuda_is_refused():
-    assert_refused_on_device(_stage(), _subject)
+def test_cuda_matches_the_host():
+    assert_device_matches(_stage(), _subject, 5e-5, ["input", "target", "kspace"])
+    assert_device_matches(_declared(), _subject, 5e-5, ["input", "target", "kspace"])

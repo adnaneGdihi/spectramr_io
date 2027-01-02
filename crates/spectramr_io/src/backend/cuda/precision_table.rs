@@ -126,6 +126,7 @@ const PRECISION: &[Row] = &[
     ("stage:Flip", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:ForegroundMaskExtractor", Bitwise, "test_stage_cuda_foreground.py"),
     ("stage:FrameDropoutTransform", Bitwise, "test_transform_cuda_intensity.py"),
+    ("stage:FrameGather", Bitwise, "test_device_plans.py"),
     ("stage:Gamma", UlpBound(2), "test_transform_cuda_intensity.py"),
     ("stage:Ghosting", RelPeak(2e-5), "test_transform_cuda.py"),
     ("stage:GraphEncodingTransform", Bitwise, "_heads_cases.py"),

@@ -45,6 +45,7 @@ pub mod espirit_run;
 pub mod espirit_stage;
 pub mod federated_pair;
 pub mod foreground;
+pub mod frame_moves;
 pub mod graph_encoding;
 pub mod hardware_field;
 pub mod hardware_unwarp;

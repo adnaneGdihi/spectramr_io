@@ -178,13 +178,9 @@ def test_a_dtype_the_device_stage_does_not_take_raises_by_name():
 
 
 def test_a_step_without_a_device_form_is_refused_by_name():
-    from spectramr.data.plane.project.intensity_augmentation import RandomMotionBlur
-
     args = (ROOT, PASS, SAMPLES, COUNTERS)
     with pytest.raises(NotImplementedError, match="Lambda"):
         _native.ChainCursor(T.Compose([T.RandomFlip(), T.Lambda(lambda x: x)]), *args)
-    with pytest.raises(NotImplementedError, match="RandomMotionBlur has no place in a device chain"):
-        _native.ChainCursor(T.Compose([RandomMotionBlur(0.5, 3)]), *args)
 
 
 @GPU

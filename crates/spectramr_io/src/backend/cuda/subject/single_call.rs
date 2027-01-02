@@ -11,7 +11,7 @@ use crate::transforms::device::{self, Call, Plan};
 use crate::transforms::project::lesion::{LESION_INPUTS, SyntheticLesion};
 
 const REAL: &[DType] = &[DType::F32];
-/// What a stage that only moves values takes (`transforms::geom::flip`).
+/// What a stage that only moves values takes (`transforms::geom`, `transforms::temporal`).
 const ANY: &[DType] = &[
     DType::F32,
     DType::Bool,
@@ -86,7 +86,12 @@ fn dtype_of(call: &Call, takes: &[DType]) -> Result<DType> {
 
 fn takes(call: &Call) -> &'static [DType] {
     match call.name {
-        "Flip" | "RandomFlip" => ANY,
+        "Flip"
+        | "RandomFlip"
+        | "FrameGather"
+        | "PhaseShiftTransform"
+        | "TemporalFlipTransform"
+        | "FrameDropoutTransform" => ANY,
         _ => REAL,
     }
 }
