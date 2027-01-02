@@ -12,7 +12,7 @@ use crate::core::error::Result;
 use crate::core::meta::Meta;
 use crate::degrade::inputs::InputShapes;
 use crate::degrade::volume::VolumeCall;
-use crate::degrade::{Call as DegCall, Inputs};
+use crate::degrade::{Call as DegCall, Inputs, Source};
 use crate::transforms::device::sim2rank::OP_BASE;
 use crate::transforms::device::{Call, input};
 use crate::transforms::project::degrade_layout::Layout;
@@ -44,11 +44,16 @@ impl Item<'_> {
         }
     }
 
-    /// Whether the call writes status codes.
-    fn checked(&self) -> bool {
-        match &self.kernel {
-            Kernel::Slices(c) => !deg::reasons(c.source, c.name).is_empty(),
-            Kernel::Volume(_) => false,
+    /// The status codes the call writes: one per sample (slice, or volume), none without reasons.
+    fn codes(&self) -> usize {
+        let (source, name, n) = match &self.kernel {
+            Kernel::Slices(c) => (c.source, c.name, c.shape[0]),
+            Kernel::Volume(c) => (Source::Registry, c.name, c.shape[0]),
+        };
+        if deg::reasons(source, name).is_empty() {
+            0
+        } else {
+            n
         }
     }
 }
@@ -120,26 +125,22 @@ pub(super) fn run(
     for (k, item) in items.iter().enumerate() {
         let at = k as u64 * per;
         let on = (dev.ordinal, dev.l.stream());
+        let codes = item.codes();
+        let bf = deg::Buffers {
+            x: cin + at,
+            out: cout + at,
+            workspace: (wsp, ws),
+            status: if codes > 0 { sd } else { 0 },
+            record: (0, 0, 0),
+        };
         match &item.kernel {
-            Kernel::Volume(v) => {
-                let at = (cin + at, cout + at, (wsp, ws));
-                deg::apply_volume(v, real, on, at, item.options, item.inputs)?;
-            }
-            Kernel::Slices(s) => {
-                let bf = deg::Buffers {
-                    x: cin + at,
-                    out: cout + at,
-                    workspace: (wsp, ws),
-                    status: if item.checked() { sd } else { 0 },
-                    record: (0, 0, 0),
-                };
-                deg::apply(s, real, on, bf, item.options, item.inputs)?;
-            }
+            Kernel::Volume(v) => deg::apply_volume(v, real, on, bf, item.options, item.inputs)?,
+            Kernel::Slices(s) => deg::apply(s, real, on, bf, item.options, item.inputs)?,
         }
-        if item.checked() {
+        if codes > 0 {
             let mut a = [
                 Arg::P(sd),
-                u(d),
+                u(codes),
                 Arg::P(bufs.status),
                 u(k),
                 Arg::U(OP_BASE as u32),

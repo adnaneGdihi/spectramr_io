@@ -190,27 +190,35 @@ pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {
     Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-/// The ramp constant `f32(-π θ max_delay_dwell)` of [`gradient_delay`]; `None` at θ <= 0.
+/// [`delay_ramp`] of a slice call.
 pub(crate) fn gradient_delay_c(o: &GradientDelay, ctx: &Ctx) -> Result<Option<f32>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "gradient_delay")?;
+    delay_ramp(o, ctx.theta)
+}
+
+/// The ramp constant `f32(-π θ max_delay_dwell)` of [`gradient_delay`]; `None` at θ <= 0.
+pub(crate) fn delay_ramp(o: &GradientDelay, theta: f64) -> Result<Option<f32>> {
     let max = o.max_delay_dwell;
     if max.is_nan() || max < 0.0 {
         return Err(Error::Value(format!(
             "max_delay_dwell must be >= 0, got {max:?}"
         )));
     }
-    if ctx.theta <= 0.0 {
-        return Ok(None);
-    }
-    Ok(Some((-std::f64::consts::PI * (ctx.theta * max)) as f32))
+    Ok((theta > 0.0).then(|| (-std::f64::consts::PI * (theta * max)) as f32))
 }
 
-/// `gradient_delay`: the hybrid `(ky, x)` space times `exp(i c s (x - W/2) / W)`, `s = ±1` by `ky`'s parity.
+/// `gradient_delay`: [`delay_lines`] after the checks.
 fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let Some(c) = gradient_delay_c(o, ctx)? else {
         return Ok(Applied::Done);
     };
+    delay_lines(c, ctx, buf)?;
+    Ok(Applied::Computed)
+}
+
+/// The hybrid `(ky, x)` space times `exp(i c s (x - W/2) / W)`, `s = ±1` by `ky`'s parity.
+pub(crate) fn delay_lines(c: f32, ctx: &Ctx, buf: &mut [C32]) -> Result<()> {
     let [_, _, h, w] = ctx.shape;
     let (wf, half) = (w as f32, (w / 2) as f32);
     let t = ramp(
@@ -225,6 +233,5 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
     in_kspace(ctx, buf, &[1], None, |p, plane, _| {
         scale_plane(ctx, plane, p, Mul::Complex(&t), Per::Point);
         Ok(())
-    })?;
-    Ok(Applied::Computed)
+    })
 }

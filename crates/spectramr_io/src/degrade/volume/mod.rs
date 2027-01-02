@@ -7,7 +7,8 @@
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
 //! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
 //! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]), the motion axes
-//! ([`motion`]), the transmit, contrast and parallel-imaging axes ([`contrast`]) and the axes whose owner
+//! ([`motion`]), the transmit, contrast and parallel-imaging axes ([`contrast`]), the metal,
+//! chemical-shift, flow and gradient-hardware axes ([`chemistry`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -42,7 +43,7 @@ mod specs;
 #[cfg(test)]
 mod tests;
 mod timing;
-mod warp;
+pub(crate) mod warp;
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
@@ -122,6 +123,7 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+pub(crate) mod chemistry;
 pub(crate) mod contrast;
 mod ksample;
 pub(crate) mod kspace;
@@ -201,6 +203,7 @@ fn all_ops() -> impl Iterator<Item = VolOp> {
         .chain(kspace::ops())
         .chain(motion::ops())
         .chain(contrast::ops())
+        .chain(chemistry::ops())
 }
 
 /// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).

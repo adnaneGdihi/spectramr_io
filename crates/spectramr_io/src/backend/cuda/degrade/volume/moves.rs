@@ -8,13 +8,15 @@ use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::degrade::volume::plan::{HistoryPlan, ShiftField, ShiftPlan};
+use crate::degrade::volume::warp::steps_moves;
 
-/// `warp_dz`'s `(steps, moves)` for a stack of `d` slices.
-fn steps_moves(d: usize) -> (f32, f32) {
-    (
-        d.saturating_sub(1).max(1) as f32,
-        if d > 1 { 1.0 } else { 0.0 },
-    )
+/// The seeded field of the modes in table 0 and its per-sample peak bits, from the three
+/// normalised axes in the tables from `axes` on.
+pub(super) fn seeded_field(vd: &Vd, axes: usize) -> Result<(u64, u64)> {
+    let (t, to) = (&vd.tabs, (vd.at(vd.r.field), vd.at(vd.r.peak)));
+    let from = (t[0], [t[axes], t[axes + 1], t[axes + 2]]);
+    smooth(vd, vd.shape[0], from, to)?;
+    Ok(to)
 }
 
 /// `n` smooth fields on `(D, H, W)` into `field` and their peaks (`n` words of bits), before the
@@ -44,14 +46,12 @@ pub(super) fn smooth(
 }
 
 pub(super) fn shift(vd: &Vd, s: &ShiftPlan, (x, out): (u64, u64)) -> Result<()> {
-    let [b, c, d, h, w] = vd.shape;
+    let [_, c, d, h, w] = vd.shape;
     let t = &vd.tabs;
     let (field, peak, kk) = match &s.field {
         ShiftField::Hz(_) => (t[0], 0u64, 0f32),
         ShiftField::Seeded { k, .. } => {
-            let field = vd.at(vd.r.field);
-            let pk = vd.at(vd.r.peak);
-            smooth(vd, b, (t[0], [t[4], t[5], t[6]]), (field, pk))?;
+            let (field, pk) = seeded_field(vd, 4)?;
             (field, pk, *k)
         }
     };

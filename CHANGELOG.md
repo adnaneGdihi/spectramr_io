@@ -26,6 +26,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `phase_scan.acquire_phase`: the echoes of a gradient echo with the phase that the object and the scanner give each of them.
 - `field_separation`: the field of an object in ppm from many scanners, known (`invariant_field`) or not (`separate_fields`).
 - `nufft3d_forward` and `nufft3d_adjoint`: the 3-D non-uniform FFT of a trajectory in radians per voxel and its adjoint, with sample weights, on CPU and CUDA. `nufft_3d.Points3d` has the adjoint too.
+- `degrade_volume` runs `metal_artifact`, `chemical_shift_phase`, `flow_ghosts`, `flow_voids`, `b0_drift`, `gradient_delay`, `gradwarp_residual` and `offres_blur_noncartesian` on volumes and multislice stacks, on CPU and CUDA.
 
 ### Changed
 

@@ -17,10 +17,12 @@
 //! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
 //! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
 //! sequence blurs are line factors of [`kspace`]), the motion axes in [`motion`], the transmit,
-//! contrast and parallel-imaging axes in [`contrast`]; the folded axes (`volume::per_slice`) are the 2-D
+//! contrast and parallel-imaging axes in [`contrast`], the metal, chemical-shift, flow and
+//! gradient-hardware axes in [`chemistry`]; the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
 //!
-//! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
+//! A real input is lifted to complex once and `|y|` returned, as the host does, except by a plan that
+//! keeps its sign. Workspace:
 //! [`Regions`]; it is sized from the same plan, so a workspace query runs the host plan too.
 
 use super::dev::{abs_n, lift_n};
@@ -42,8 +44,10 @@ use crate::degrade::{Draws, Inputs, Source};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+mod chemistry;
 pub(in crate::backend::cuda) mod contrast;
 mod kspace;
+mod metal;
 pub(crate) mod motion;
 mod moves;
 mod noise;
@@ -79,7 +83,7 @@ fn complex_bits(v: &[C32]) -> Vec<u32> {
 }
 
 /// The plan's tables in upload order, as 32-bit words.
-fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
+fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5], volume: bool) -> Vec<Vec<u32>> {
     let lin = || {
         [d, h, w]
             .into_iter()
@@ -101,6 +105,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Fold(_) => sequence::fold_tables([d, h]),
         VolPlan::Cs(p) => sequence::cs_tables(p),
         VolPlan::Motion(p) => motion::tables(p, [d, h, w]),
+        VolPlan::Chemistry(p) => chemistry::tables(p, [d, h, w], volume),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -118,10 +123,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
             t
         }
         VolPlan::Inflow(p) => {
-            let v = match &p.vessels {
-                Vessels::Discs(v) | Vessels::Map { values: v, .. } => bits(v),
-            };
-            vec![bits(&p.gain), v]
+            vec![bits(&p.gain), vessel_bits(&p.vessels)]
         }
     }
 }
@@ -210,6 +212,9 @@ fn regions(
             r.tmp = take(bytes);
             r.fft = (take(work), work);
         }
+        Some(VolPlan::Chemistry(p)) => {
+            chemistry::regions(p, shape, (volume, ordinal), &mut r, &mut take)?;
+        }
         _ => {}
     }
     r.tab = take(0);
@@ -243,7 +248,10 @@ fn prepared(
     let draws = Draws::default();
     let n = call.shape.iter().product();
     let plan = check(call, (n, n), true, opts, &draws, inputs)?.plan(call)?;
-    let tabs = plan.as_ref().map_or(Vec::new(), |p| tables(p, call.shape));
+    let volume = call.geometry.mode == Mode::Volume3d;
+    let tabs = plan
+        .as_ref()
+        .map_or(Vec::new(), |p| tables(p, call.shape, volume));
     let folded = match plan {
         Some(
             VolPlan::Gaussian { .. }
@@ -252,7 +260,6 @@ fn prepared(
         ) => noise::folded_bytes(call, ordinal, opts, inputs)?,
         _ => 0,
     };
-    let volume = call.geometry.mode == Mode::Volume3d;
     let r = regions(
         plan.as_ref(),
         &tabs,
@@ -397,6 +404,24 @@ pub fn apply_volume(
     status::fold((ordinal, stream), (status, 0), call.shape[0], record)
 }
 
+/// The vessel weights' table.
+fn vessel_bits(v: &Vessels) -> Vec<u32> {
+    match v {
+        Vessels::Discs(v) | Vessels::Map { values: v, .. } => bits(v),
+    }
+}
+
+/// The vessel weights' kernel arguments: the table at `t`, whether it holds discs, and its strides.
+fn vessel_args(t: u64, v: &Vessels) -> Vec<Arg> {
+    let (discs, strides) = match v {
+        Vessels::Discs(_) => (1, [0usize; 5]),
+        Vessels::Map { strides, .. } => (0, *strides),
+    };
+    let mut a = vec![Arg::P(t), Arg::U(discs)];
+    a.extend(strides.map(|s| Arg::L(s as u64)));
+    a
+}
+
 fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> {
     let [b, c, d, h, w] = vd.shape;
     let n = vd.n();
@@ -416,6 +441,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
         VolPlan::Motion(mp) => motion::run(vd, mp, volume, (x, out)),
         VolPlan::Contrast(cp) => contrast::run(vd, cp, (x, out)),
+        VolPlan::Chemistry(p) => chemistry::run(vd, volume, p, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),
@@ -458,12 +484,8 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Shift(s) => shift(vd, s, (x, out)),
         VolPlan::History(hp) => history(vd, hp, (x, out)),
         VolPlan::Inflow(ip) => {
-            let (discs, st) = match &ip.vessels {
-                Vessels::Discs(_) => (1, [0usize; 5]),
-                Vessels::Map { strides, .. } => (0, *strides),
-            };
-            let mut a = vec![Arg::P(x), Arg::P(out), Arg::P(t[0]), Arg::P(t[1]), u(discs)];
-            a.extend(st.iter().map(|&s| Arg::L(s as u64)));
+            let mut a = vec![Arg::P(x), Arg::P(out), Arg::P(t[0])];
+            a.extend(vessel_args(t[1], &ip.vessels));
             a.extend([u(c), u(d), u(h), u(w), Arg::L(n as u64)]);
             vd.run("vo_inflow", n, &mut a)
         }

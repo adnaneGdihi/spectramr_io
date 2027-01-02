@@ -99,7 +99,7 @@ mod tests {
     const OPTION_SIZED: [(&str, &str); 7] = [
         ("degrade/sar.rs", "try_vec(etl, 0f32"),
         ("degrade/geowarp.rs", "reserve(modes, 3 * size_of::<f32>()"),
-        ("degrade/offres.rs", "reserve_trajectory(sps, spokes)?"),
+        ("degrade/offres_blur.rs", "reserve_trajectory(sps, spokes)?"),
         (
             "degrade/sense.rs",
             "alloc::elems(&[coils, d, h, w], name, \"n_coils\")",

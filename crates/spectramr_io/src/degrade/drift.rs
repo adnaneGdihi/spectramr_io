@@ -35,9 +35,8 @@ super::op::opts!(Complex B0Drift = "b0_drift" by b0_drift {
 
 super::op::host!(super::kplan::run; b0_drift(B0Drift) = b0_drift_plan);
 
-pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
-    // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
-    voxel_mm(ctx, "b0_drift")?;
+/// The owner's checks; the echo spacing of an EPI (`None` for a spin-warp readout).
+pub(crate) fn epi_spacing(o: &B0Drift) -> Result<Option<f64>> {
     let bw = o.bw_hz_per_px;
     if bw.is_nan() || bw <= 0.0 {
         return Err(Error::Value(format!("bw_hz_per_px must be > 0, got {bw}")));
@@ -58,14 +57,31 @@ pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
             "max_offset_hz must be >= 0, got {max}"
         )));
     }
+    Ok(esp.filter(|_| epi))
+}
+
+/// A line's readout shift (px) at the drift `df` Hz.
+pub(crate) fn readout_shift(df: f64, o: &B0Drift) -> f32 {
+    (-(df / o.bw_hz_per_px)) as f32
+}
+
+/// The PE shift (px) of an EPI shot of `h` lines at the drift `df` Hz.
+pub(crate) fn epi_shift(df: f64, h: usize, esp: f64) -> f32 {
+    (-df * (h as f64 * esp)) as f32
+}
+
+pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
+    // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
+    voxel_mm(ctx, "b0_drift")?;
+    let epi = epi_spacing(o)?;
     if ctx.theta <= 0.0 {
         return Ok(KPlan::Skip(Applied::Done));
     }
     let [b, _, h, _] = ctx.shape;
-    let scale = ctx.theta * max;
-    if let Some(esp) = esp.filter(|_| epi) {
+    let scale = ctx.theta * o.max_offset_hz;
+    if let Some(esp) = epi {
         let tau = if h > 1 { 1.0 } else { 0.0 };
-        let pe = (-(scale * tau) * (h as f64 * esp)) as f32;
+        let pe = epi_shift(scale * tau, h, esp);
         // `0 + ky pe` per line as the pe/ro ramp `ky pe + kx 0`: equal but for a zero's sign.
         return Ok(KPlan::Ramp(Phase::PeRo(vec![pe; b * h], vec![0.0; b * h])));
     }
@@ -73,7 +89,7 @@ pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
     let last = t[h - 1].max(1e-30);
     let d: Vec<f32> = t
         .iter()
-        .map(|&v| (-(scale * (v / last) / bw)) as f32)
+        .map(|&v| readout_shift(scale * (v / last), o))
         .collect();
     Ok(KPlan::Ramp(Phase::Shift(d)))
 }

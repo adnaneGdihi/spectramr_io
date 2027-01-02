@@ -6,6 +6,7 @@
 
 use super::super::super::core::error::Result;
 use super::super::{C32, Data, DataMut};
+use super::chemistry::{self, ChemPlan};
 use super::contrast::{self, ContrastPlan};
 use super::cs::{self, Cs3Plan};
 use super::kspace::{self, KspacePlan};
@@ -44,6 +45,7 @@ pub(crate) enum VolPlan {
     Cs(Cs3Plan),
     Motion(MotionPlan),
     Contrast(ContrastPlan),
+    Chemistry(ChemPlan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
@@ -115,6 +117,7 @@ impl VolPlan {
         match self {
             VolPlan::Fold(_) => true,
             VolPlan::Contrast(p) => p.keeps_real(),
+            VolPlan::Chemistry(p) => p.keeps_real(),
             _ => false,
         }
     }
@@ -123,6 +126,7 @@ impl VolPlan {
 /// A plan that [`keeps_real`](VolPlan::keeps_real) on a real input.
 pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
     match plan {
+        VolPlan::Chemistry(p) => chemistry::run_image(p, v, x, out),
         VolPlan::Contrast(p) => contrast::run_host(p, v, Data::Real(x), DataMut::Real(out)),
         &VolPlan::Fold(p) => {
             out.copy_from_slice(x);
@@ -188,6 +192,7 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         Some(VolPlan::Contrast(p)) => {
             contrast::run_host(p, v, Data::Complex(x), DataMut::Complex(out))
         }
+        Some(VolPlan::Chemistry(p)) => chemistry::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
     }
 }

@@ -150,7 +150,7 @@ impl Setup {
             psi_inv,
             given,
             drawn,
-            axes: field_axes_3d(grid.dims, grid.voxel),
+            axes: field_axes_3d(grid.dims, grid.voxel).0,
         })
     }
 

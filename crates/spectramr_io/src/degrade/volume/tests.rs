@@ -528,10 +528,11 @@ fn the_ported_and_unported_lists_partition_the_registry() {
     ];
     let motion = super::motion::ops().map(|o| o.name);
     let contrast = super::contrast::ops().map(|o| o.name);
+    let chemistry: Vec<&str> = super::chemistry::ops().iter().map(|o| o.name).collect();
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
         // These families and the folded axes also run on a slice.
-        let families = [&noise[..], &receive[..], &motion[..], &contrast[..]];
+        let families = [&noise[..], &receive, &motion, &contrast, &chemistry];
         if families.iter().any(|f| f.contains(&a)) || super::per_slice::folds(a) {
             continue;
         }

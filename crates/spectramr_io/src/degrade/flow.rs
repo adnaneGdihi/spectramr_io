@@ -125,18 +125,31 @@ pub(crate) fn ghost_setup<'a>(o: &FlowGhosts, ctx: &Ctx<'a>) -> Result<Option<Gh
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
-    let (a, two_pi) = ((ctx.theta * depth) as f32, std::f64::consts::TAU as f32);
-    let cycles: Vec<f32> = line_times(h, tr * 1e-3)
+    let times = line_times(h, tr * 1e-3);
+    let m = ghost_lines(&times, tc, ctx.theta * depth, &u, b)?;
+    let given = given_vessels(ctx, "flow_ghosts")?;
+    Ok(Some((u, m, given)))
+}
+
+/// The line factors `a cos(2π (c + φ0))` of `b` samples at the line times (s), sample-major.
+pub(crate) fn ghost_lines(
+    times: &[f64],
+    tc_ms: f64,
+    a: f64,
+    u: &Src,
+    b: usize,
+) -> Result<Vec<f32>> {
+    let (a, two_pi) = (a as f32, std::f64::consts::TAU as f32);
+    let cycles: Vec<f32> = times
         .iter()
-        .map(|&t| ((t / (tc * 1e-3)) % 1.0) as f32)
+        .map(|&t| ((t / (tc_ms * 1e-3)) % 1.0) as f32)
         .collect();
-    let mut m = Vec::with_capacity(b * h);
+    let mut m = Vec::with_capacity(b * times.len());
     for s in 0..b {
         let phi = u.sample(s)?[10];
         m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + phi)).cos()));
     }
-    let given = given_vessels(ctx, "flow_ghosts")?;
-    Ok(Some((u, m, given)))
+    Ok(m)
 }
 
 fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -173,11 +186,13 @@ pub(crate) fn voids_setup<'a>(o: &FlowVoids, ctx: &Ctx<'a>) -> Result<Option<(Sr
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
-    let wash = 1.0 - ctx.theta * vmax * 0.01 * (te / 2.0) / thk;
-    Ok(Some((
-        u,
-        (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32,
-    )))
+    Ok(Some((u, washed_out(ctx.theta * vmax, te, thk))))
+}
+
+/// `f32(1 - f)`, `f` the spin-echo washout of `v` cm/s over `te` ms in a slice of `thk` mm.
+pub(crate) fn washed_out(v: f64, te: f64, thk: f64) -> f32 {
+    let wash = 1.0 - v * 0.01 * (te / 2.0) / thk;
+    (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32
 }
 
 fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {

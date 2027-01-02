@@ -144,7 +144,7 @@ impl VolRun for B1Transmit {
             }
             None => Kappa::Bright {
                 modes: smooth_draws(v.ctx, b)?,
-                axes: field_axes_3d([d, h, w], v.geom.voxel_mm),
+                axes: field_axes_3d([d, h, w], v.geom.voxel_mm).0,
                 peak: self.kappa_peak as f32,
             },
         };
