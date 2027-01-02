@@ -21,6 +21,7 @@ from spectramr_io import (
     flow_trace,
     hermitian,
     norm_entries,
+    nufft_3d,
     op_entries,
     patient_entries,
     quantiles,
@@ -113,6 +114,9 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": toeplitz_entries.apply_cpu,
         "cuda": toeplitz_entries.apply_cuda,
     },
+    # Both devices: torch's FFT, gather and scatter.
+    nufft_3d.FORWARD: {"cpu": nufft_3d.forward_entry, "cuda": nufft_3d.forward_entry},
+    nufft_3d.ADJOINT: {"cpu": nufft_3d.adjoint_entry, "cuda": nufft_3d.adjoint_entry},
     **{
         f"transform:{name}": {
             "cpu": getattr(mod, f"{name}_cpu"),

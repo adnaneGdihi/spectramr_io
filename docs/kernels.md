@@ -111,6 +111,31 @@ Peak RSS (`s/rss_nufft.py`, child `ru_maxrss`, 4 threads, the 8-coil forward and
 adjoint) over a child that imported the same modules and built the same trajectory: native +4 MiB
 (874 to 878), `torchkbnufft` +81 MiB (874 to 955).
 
+### Three dimensions (`python/spectramr_io/nufft_3d.py`)
+
+`nufft3d_forward(traj, images)` and `nufft3d_adjoint(traj, samples, size, weights=None)` are the same
+sums on `(..., D, H, W)` volumes, with `traj` float32 `(3, M)` and the window and `2N` grid above. They
+are the `nufft:forward3d` and `nufft:adjoint3d` rows of `coverage.TENSOR_OPS`. The FFT, the gather and
+the scatter are torch's on both devices. Each call builds the points; an iteration keeps
+`trajectory_points(traj, size)` and calls its `forward` and `adjoint`. On the CPU the scatter of the
+adjoint takes one thread; on CUDA its last bits change from call to call, unless torch is set to
+deterministic algorithms.
+
+`profile/bench_nufft_3d.py`, radial spokes, ms per call without the set-up, this / `torchkbnufft`. The
+CPU is a shared Xeon E5-2680 v4 node, the GPU a P100:
+
+| device | image, samples, coils | forward | adjoint |
+|---|---|---|---|
+| CPU, 1 thread | 64³, 262,144, 1 | 544 / 5733 | 1133 / 6732 |
+| CPU, 4 threads | 64³, 262,144, 1 | 207 / 2672 | 1106 / 2233 |
+| CPU, 4 threads | 64³, 262,144, 8 | 670 / 5401 | 2692 / 4500 |
+| CUDA | 64³, 262,144, 1 | 34.0 / 86.9 | 11.3 / 164.5 |
+| CUDA | 64³, 262,144, 8 | 43.2 / 166.3 | 64.7 / 213.0 |
+| CUDA | 128³, 2,097,152, 8 | 345 / 1375 | 522 / 1707 |
+
+The relative error against the dense float64 sum is at most 1.2e-5 here, and 8.5e-4 to 9.4e-4 for
+`torchkbnufft`. The last row peaks at 4.2 GiB (forward) and 5.4 GiB (adjoint) above its inputs.
+
 ### Toeplitz normal operator (`kernels/nufft/toeplitz.rs`, row 31)
 
 `Toeplitz::new(geo, k0, k1, weights)` builds `A^H W A` once per trajectory: the weighted adjoint

@@ -1,22 +1,32 @@
-"""The Fourier sum of a regular 3-D grid of cells at any points, on the tensors' device.
+"""The Fourier sum of a regular 3-D grid of cells at any points and its adjoint, on the tensors' device.
 
 ``y_j = sum_n x_n exp(-2 pi i k_j . (n - c))`` by gridding: divide by the transform of a
 Kaiser-Bessel window, pad to twice the cells, FFT, and interpolate each point from its ``WIDTH^3``
 neighbours. Window and oversampling are those of the 2-D ``kernels/nufft``, which has no third axis;
 the FFT is torch's. Points on the lines of a lattice need none of it: ``Lattice3d`` sums one axis
-after another, which is exact and far cheaper. So is an axis of one cell, a phase per point. The
-adjoints are not here.
+after another, which is exact and far cheaper. So is an axis of one cell, a phase per point.
+
+``nufft3d_forward`` and ``nufft3d_adjoint`` take a trajectory as the 2-D kernels do. They are rows of
+``coverage.TENSOR_OPS``, and build the points on each call: an iteration keeps ``trajectory_points``.
 """
 
 from __future__ import annotations
 
 import copy
 import math
+from collections.abc import MutableMapping, Sequence
 from typing import Any
 
 from spectramr_io.dispatch import exact_products
 
-__all__ = ["Lattice3d", "Points3d", "points_of"]
+__all__ = [
+    "Lattice3d", "Points3d", "nufft3d_adjoint", "nufft3d_forward", "points_of", "trajectory_points",
+]  # fmt: skip
+
+FORWARD = "nufft:forward3d"
+ADJOINT = "nufft:adjoint3d"
+#: The largest angle a trajectory takes, a few float32 steps above pi (``kernels/nufft/plan.rs``).
+_EDGE = 3.1415927410125732 * (1.0 + 8.0 * 2.0**-23)
 
 #: Taps per axis and the shape of the window on a grid twice as fine: the relative error is about 1e-5.
 WIDTH = 6
@@ -96,7 +106,11 @@ class Points3d:
         import torch
 
         if x.dtype != torch.complex64 or tuple(x.shape[1:]) != self.cells:
-            raise ValueError(f"Points3d: x must be complex64 (C, {self.cells}), got {x.shape}")
+            raise ValueError(
+                f"Points3d: x must be complex64 (C, {self.cells}), got {x.dtype} {tuple(x.shape)}"
+            )
+        if not len(x):
+            return x.new_zeros((0, self.count))
         for axis in (3, 2, 1):
             shape = [1, 1, 1, 1]
             shape[axis] = -1
@@ -123,6 +137,54 @@ class Points3d:
                 )
         out = torch.view_as_complex(out.view(self.count, coils, 2).contiguous())
         return (out * self._shift[:, None]).T
+
+    def adjoint(self, y: Any, weights: Any = None) -> Any:
+        """``(C, M)`` complex64, times ``weights`` ``(M,)`` float32 if given, to ``(C, L, h, w)``: the
+        conjugate transpose of ``forward``. On CUDA the order of the sums, so the last bits, changes from
+        call to call unless torch is set to deterministic algorithms; on the CPU they take one thread."""
+        import torch
+
+        if y.dtype != torch.complex64 or y.ndim != 2 or y.shape[1] != self.count:
+            raise ValueError(
+                f"Points3d: y must be complex64 (C, {self.count}), got {y.dtype} {tuple(y.shape)}"
+            )
+        turn = self._shift.conj()
+        if weights is not None:
+            if weights.dtype != torch.float32 or tuple(weights.shape) != (self.count,):
+                raise ValueError(f"Points3d: weights must be float32 ({self.count},)")
+            turn = turn * weights
+        if not len(y):
+            return y.new_zeros((0, *self.cells))
+        coils = y.shape[0]
+        values = torch.view_as_real((y * turn).T.contiguous()).flatten(1)
+        kz, ky, kx = (len(r) for r in self._rows)
+        (wz, wy, wx), (fz, fy, fx) = self._weights, self._first
+        across, down = (torch.arange(w.shape[1], device=y.device) for w in (wx, wy))
+        plane = (down[:, None] * kx + across).flatten()
+        flat = values.new_zeros((kz * ky * kx, 2 * coils))
+        size = max(1, _CHUNK // (coils * WIDTH**2))
+        for at in range(0, self.count, size):
+            s = slice(at, at + size)
+            index = ((fz[s] * ky + fy[s]) * kx + fx[s])[:, None] + plane
+            wyx = (wy[s][:, :, None] * wx[s][:, None, :]).flatten(1)
+            part = (values[s][:, None] * wyx[:, :, None]).flatten(0, 1)
+            for t in range(wz.shape[1]):
+                w = wz[s][:, t, None].expand(wyx.shape).reshape(-1, 1)
+                flat.index_add_(0, (index + t * ky * kx).flatten(), part * w)
+        x = torch.view_as_complex(flat.view(-1, coils, 2)).T.reshape(coils, kz, ky, kx)
+        for axis in (1, 2, 3):
+            a, n = axis - 1, self.cells[axis - 1]
+            if n == 1:
+                continue
+            shape = [1, 1, 1, 1]
+            shape[axis] = -1
+            x = x * self._ramp[a].conj().view(shape)
+            whole = x.new_zeros((*x.shape[:axis], 2 * n, *x.shape[axis + 1 :]))
+            whole.index_add_(axis, self._rows[a], x)
+            # The inverse without its 1 / 2n is the conjugate transpose of the padded FFT.
+            x = torch.fft.ifft(whole, dim=axis, norm="forward").narrow(axis, 0, n)
+            x = x * self._apod[a].view(shape)
+        return x
 
 
 def phasor(k: Any, n: int, centre: float) -> Any:
@@ -180,3 +242,72 @@ def points_of(k: Any, cells: tuple[int, int, int], origin: tuple[float, ...]) ->
     out = Points3d(k.flatten(1), cells, origin)
     out.per_line = k.shape[2]
     return out
+
+
+def trajectory_points(traj: Any, size: Sequence[int]) -> Points3d:
+    """The points of ``traj`` ``(3, M)`` float32 in radians per voxel, row 0 on image axis 0, for
+    volumes ``size`` ``(D, H, W)`` centred at ``size // 2``: the 2-D kernels' convention. An angle
+    that is not finite or outside ``[-pi, pi]`` is refused, which waits for the device."""
+    import torch
+
+    if traj.dtype != torch.float32 or traj.ndim != 2 or traj.shape[0] != 3 or not traj.shape[1]:
+        raise ValueError(
+            f"traj must be float32 (3, M), M > 0, got {traj.dtype} {tuple(traj.shape)}"
+        )
+    cells = tuple(int(n) for n in size)
+    if len(cells) != 3 or min(cells) < 1:
+        raise ValueError(f"size must be three positive sides, got {tuple(size)}")
+    k = traj.double()
+    if not bool((k.abs() <= _EDGE).all()):  # false for a NaN too
+        raise ValueError("traj: an angle is not finite or outside [-pi, pi] (radians per voxel)")
+    return Points3d(k / (2 * math.pi), cells, tuple(n // 2 for n in cells))
+
+
+def forward_entry(traj: Any, images: Any, *, frame: Any = None) -> Any:
+    """The op's entry on both devices; torch takes the caller's stream, so ``frame`` is not read."""
+    if images.ndim < 3:
+        raise ValueError(f"{FORWARD}: images must be (..., D, H, W), got {tuple(images.shape)}")
+    lead, size = images.shape[:-3], images.shape[-3:]
+    out = trajectory_points(traj, size).forward(
+        images.flatten(0, -4) if len(lead) else images[None]
+    )
+    return out.reshape(*lead, traj.shape[1])
+
+
+def adjoint_entry(
+    traj: Any, samples: Any, weights: Any = None, *, size: Sequence[int], frame: Any = None
+) -> Any:
+    """The op's entry on both devices; torch takes the caller's stream, so ``frame`` is not read."""
+    points = trajectory_points(traj, size)
+    if samples.ndim < 1 or samples.shape[-1] != points.count:
+        raise ValueError(
+            f"{ADJOINT}: samples must be (..., {points.count}), got {tuple(samples.shape)}"
+        )
+    out = points.adjoint(samples.flatten(0, -2) if samples.ndim > 1 else samples[None], weights)
+    return out.reshape(*samples.shape[:-1], *points.cells)
+
+
+def nufft3d_forward(
+    traj: Any, images: Any, *, provenance: MutableMapping[str, Any] | None = None
+) -> Any:
+    """``y_j = sum_n x_n exp(-i k_j . (n - N // 2))`` of every complex64 volume of ``images``
+    ``(..., D, H, W)``, as ``(..., M)``; ``traj`` as ``trajectory_points`` takes it. The volumes go
+    through together, with up to eight times their cells each: split a large batch."""
+    from spectramr_io import dispatch
+
+    return dispatch.op(FORWARD, traj, images, provenance=provenance)
+
+
+def nufft3d_adjoint(
+    traj: Any,
+    samples: Any,
+    size: Sequence[int],
+    weights: Any = None,
+    *,
+    provenance: MutableMapping[str, Any] | None = None,
+) -> Any:
+    """``x_n = sum_j w_j y_j exp(+i k_j . (n - N // 2))``: the adjoint of ``nufft3d_forward``, of
+    complex64 ``samples`` ``(..., M)`` and float32 ``weights`` ``(M,)``, on volumes of ``size``."""
+    from spectramr_io import dispatch
+
+    return dispatch.op(ADJOINT, traj, samples, weights, size=size, provenance=provenance)
