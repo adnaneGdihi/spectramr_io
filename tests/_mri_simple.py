@@ -7,7 +7,7 @@ import pytest
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 from _device_parity import assert_bitwise, assert_close
-from spectramr_io import _native, gpu
+from spectramr_io import gpu
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -47,8 +47,7 @@ def assert_device_matches(transform, data, tol=0.0):
     assert set(got) == set(want)
     _same(dict(got), dict(want), tol)
     loaded = sio.SubjectsDataset([data, data], transform=transform)
-    # The default host collate drops the entries a stage adds (test_subjects_mri_acquired_extent).
-    on_host = sio.SubjectsLoader(loaded, batch_size=2, collate_fn=_native.plane_collate)
+    on_host = sio.SubjectsLoader(loaded, batch_size=2)
     sio.seed(5)
     try:
         (host,), (moved,) = on_host, sio.SubjectsLoader(loaded, batch_size=2, device="cuda")

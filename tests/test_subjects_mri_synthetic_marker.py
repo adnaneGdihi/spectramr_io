@@ -34,7 +34,6 @@ def test_the_marker_follows_the_seed_and_the_sample():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="the host loader drops an entry a Rust stage adds")
 def test_the_loader_serves_the_marker():
     assert "marker" in loaded(sio.SyntheticMarkerTransform(run_seed=7), _subject)
 

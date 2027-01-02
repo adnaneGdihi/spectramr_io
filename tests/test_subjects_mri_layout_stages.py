@@ -51,7 +51,6 @@ def _data(name):
     return sio.SubjectsDataset([subject() for _ in range(3)], transform=sio.Compose([make()]))
 
 
-@pytest.mark.xfail(strict=True, reason="the host loader drops the entries a Rust stage adds")
 def test_a_host_loader_keeps_what_a_stage_adds():
     data = _data("SliceProfileTransform")
     assert set(next(iter(sio.SubjectsLoader(data, batch_size=3)))) == set(data[0])
@@ -65,7 +64,7 @@ def test_a_loader_on_cuda_gives_the_batches_of_the_host(name):
         return next(iter(sio.SubjectsLoader(_data(name), batch_size=3, **kw)))
 
     got, want = batch(device="cuda"), batch()
-    assert set(got) >= set(want)  # the host loader may lack what a stage added, see above
+    assert set(got) == set(want)
     for key, w in want.items():
         if isinstance(w, dict):
             assert got[key]["data"].is_cuda

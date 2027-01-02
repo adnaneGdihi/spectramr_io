@@ -103,9 +103,6 @@ def test_a_loader_serves_every_key_to_a_collate_fn(name):
     assert set(_batch(name, collate_fn=_settled)) == set(run(make(), subject()))
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the default collate of an all-Rust chain takes its keys from before it"
-)
 def test_the_default_collate_keeps_a_key_the_stage_adds():
     assert "phase_residual" in _batch("PhaseResidualTransform")
 

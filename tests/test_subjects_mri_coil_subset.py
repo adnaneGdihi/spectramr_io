@@ -73,7 +73,6 @@ def test_a_coil_the_subject_has_not_is_refused():
         sio.CoilSubset(keep=[0, C])(coil_subject())
 
 
-@pytest.mark.xfail(strict=True, reason="the host loader's native collate keeps the source's keys")
 def test_a_host_loader_serves_what_the_stage_adds():
     dataset = sio.SubjectsDataset([coil_subject()] * 2, transform=sio.CoilSubset(keep=[0, 2]))
     batch = next(iter(sio.SubjectsLoader(dataset, batch_size=2)))
