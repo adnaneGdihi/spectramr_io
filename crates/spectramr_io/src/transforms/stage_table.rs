@@ -24,6 +24,8 @@ use super::super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUnde
 use super::super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::super::project::combine_spec::CoilStage;
 use super::super::project::compress::SvdCompression;
+use super::super::project::degrade::Degrade;
+use super::super::project::degrade_build::DegradeCheck;
 use super::super::project::digital_twin::DigitalTwin;
 use super::super::project::double_angle_b1::DoubleAngleB1;
 use super::super::project::espirit_stage::EspiritSensitivity;
@@ -173,6 +175,7 @@ stages! {
     "SliceProfileTransform" => check_shell (SliceProfileTransformCheck, SliceProfile),
     "ResolutionDegradation" => check_call (ResolutionDegradationCheck, ResolutionStage),
     "SmartGeometricStandardization" => shell SmartGeometric,
+    "Degrade" => check_shell (DegradeCheck, Degrade),
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),

@@ -67,6 +67,7 @@ pub(crate) mod sar;
 pub(crate) mod sense;
 pub(crate) mod sense_pi;
 pub(crate) mod sequence;
+pub mod served;
 mod slab;
 mod smooth;
 pub(crate) mod spokes;

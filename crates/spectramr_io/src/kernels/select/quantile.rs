@@ -93,7 +93,7 @@ fn rank_rule() -> Result<u8> {
         // Pure-Rust tests have no torch to ask; they pin the torch <= 2.13 rule.
         RANK_UNSET if cfg!(test) => Ok(RANK_IN_DTYPE),
         RANK_UNSET => Err(Error::Value(
-            "quantile rank rule not set: import spectramr.core.native_extension first".into(),
+            "quantile rank rule not set: import spectramr_io.subjects first".into(),
         )),
         r => Ok(r),
     }

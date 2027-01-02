@@ -257,6 +257,39 @@ def _each(
     return batch
 
 
+#: Stages that plan from the values of images they only read, on the host.
+_HOST_MAPS = {"Degrade"}
+
+
+def _host_maps(
+    name: str,
+    calls: list[tuple],
+    rows: list[int],
+    now: Mapping[str, Any],
+    start: Mapping[str, Any],
+    host: Mapping[str, Any] | None,
+) -> list[tuple]:
+    """``calls`` with the voxels of each image a stage reads, from ``host``: the batch's copy
+    there stands for the device's only while no stage has written the image (``start``)."""
+    if name not in _HOST_MAPS or not calls or not calls[0][1][0]["images"]:
+        return calls
+    keys = list(calls[0][1][0]["images"].values())
+    for key in keys:
+        if key not in now:
+            raise KeyError(f"{name}: an input is read from image {key!r}, not in the batch")
+        if host is None or key not in host or now[key]["data"] is not start.get(key):
+            raise NotImplementedError(
+                f"{name} plans from the values of image {key!r} on the host, and the device's are "
+                "not copied back: the image must come through SubjectsLoader(device=...) with no "
+                "transform changing it first. Otherwise give its values as an array in inputs"
+            )
+    voxels = [[host[key]["data"][r] for key in keys] for r in rows]
+    return [
+        (image, [{**o, "image_arrays": v} for o, v in zip(options, voxels, strict=True)], seeds)
+        for image, options, seeds in calls
+    ]
+
+
 def _publish(
     batch: dict[str, Any],
     before: Mapping[str, Any],
@@ -287,6 +320,7 @@ def run_chain(
     *,
     key: PlaneKey,
     on_stage: Callable[[str, dict[str, Any]], None] | None = None,
+    host: Mapping[str, Any] | None = None,
 ) -> ChainBatch:
     """The plane chain ``chain`` (a ``Compose`` tree) on a collated batch of CUDA tensors.
 
@@ -302,7 +336,8 @@ def run_chain(
     are checked when their turn comes. Work goes to the device's current stream; nothing waits for
     it, so data checks surface in
     ``gpu.check()``, or in the batch's own ``gpu.take()``. A batch the device cannot hold as one
-    tensor per image raises :class:`UnevenBatchError`.
+    tensor per image raises :class:`UnevenBatchError`. ``host`` is the batch before its copy to
+    the device, for a stage that plans from an image's values.
     """
     from spectramr_io.subjects.batch_steps import has_batch_step, run_with_batch_steps
 
@@ -314,10 +349,10 @@ def run_chain(
     counters = [0] * b if key.counters is None else [int(k) for k in key.counters]
     root = 0 if key.root is None else int(key.root)
     cursor = _native.ChainCursor(chain, root, int(key.pass_index), samples, counters)
-    images = [v["data"] for v in batch.values() if gpu_stage._is_image(v)]
-    if not images:
+    start = {k: v["data"] for k, v in batch.items() if gpu_stage._is_image(v)}
+    if not start:
         raise ValueError("run_chain: the batch holds no image dict with CUDA data")
-    dev, single = images[0].device, set(_native.gpu_transform_ops())
+    dev, single = next(iter(start.values())).device, set(_native.gpu_transform_ops())
     out: dict[str, Any] = dict(batch)
     while (step := cursor.next(_described(out))) is not None:
         name, rows, calls, published, once = step
@@ -325,6 +360,7 @@ def run_chain(
             raise RuntimeError(NO_SEED.format(name))
         if calls and calls[0][0] is None and name in single:
             raise NotImplementedError(f"{name} runs per image, and its plan names none")
+        calls = _host_maps(name, calls, rows, out, start, host)
         whole, taken = len(rows) == b, {}
         part = out if whole else {k: _rows(v, rows, b, taken) for k, v in out.items()}
         served = {twin: kept for kept, twins in once for twin in twins}
@@ -354,10 +390,16 @@ def run_chain(
     return result
 
 
-def run_chain_parts(chain: Any, batch: Mapping[str, Any], *, key: PlaneKey) -> list[ChainBatch]:
+def run_chain_parts(
+    chain: Any,
+    batch: Mapping[str, Any],
+    *,
+    key: PlaneKey,
+    host: Mapping[str, Any] | None = None,
+) -> list[ChainBatch]:
     """:func:`run_chain` as one batch, or as a batch of one per item when its items end up unlike."""
     try:
-        return [run_chain(chain, batch, key=key)]
+        return [run_chain(chain, batch, key=key, host=host)]
     except UnevenBatchError:
         b = len(key.samples)
         if b == 1:
@@ -368,6 +410,7 @@ def run_chain_parts(chain: Any, batch: Mapping[str, Any], *, key: PlaneKey) -> l
             chain,
             {k: _rows(v, [i], b, {}) for k, v in batch.items()},
             key=PlaneKey(key.root, key.pass_index, [key.samples[i]], [counters[i]]),
+            host=host and {k: _rows(v, [i], b, {}) for k, v in host.items()},
         )
         for i in range(b)
     ]

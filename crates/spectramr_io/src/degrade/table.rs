@@ -64,16 +64,20 @@ pub struct Op {
     pub multicoil: bool,
     /// Reads [`super::Pool`]: a statistic over the call or per sample.
     pub pooled: bool,
+    /// Changes only the phase, so a magnitude image comes back unchanged.
+    pub phase_only: bool,
 }
 
 impl Op {
-    /// What a row leaves unsaid: no draws, no inputs, single-coil, nothing pooled.
+    /// What a row leaves unsaid: no draws, no inputs, single-coil, nothing pooled, a change of
+    /// magnitude.
     pub(super) const BASE: Op = Op {
         kernel: Kernel::Twin,
         draws: &[],
         inputs: &[],
         multicoil: false,
         pooled: false,
+        phase_only: false,
     };
 
     /// The options it takes: its kernel's spec, in the spec's order (the twin's are its own).
@@ -115,7 +119,7 @@ const REGISTRY: &[(&str, Row)] = &[
     ("spike", row!(complex!(interference::SpikeNoise), &["rand"])),
     ("chemical_shift", row!(complex!(chemical::ChemicalShift), &[], inputs: &["fat_fraction_map"])), ("susceptibility", row!(complex!(dipole::Susceptibility), &["randn"])), ("coil_miscal", row!(gather!(fields::CoilMiscal), &["rand"])),
     ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(gather!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
-    ("concomitant_phase", row!(complex!(phase::Concomitant), &[])),
+    ("concomitant_phase", row!(complex!(phase::Concomitant), &[], phase_only: true)),
     ("partial_fourier", row!(complex!(lines::PartialFourier), &[])),
     ("iq_ghost", row!(complex!(phase::IqGhost), &["rand"])),
     ("stimulated_echo", row!(complex!(phase::StimulatedEcho), &["rand"])), ("resolution_snr", row!(complex!(windows::ResolutionSnr), &["re", "im"])), ("respiratory_motion", row!(complex!(respiratory::RespiratoryMotion), &["t0"], inputs: &["voxel_mm"])),

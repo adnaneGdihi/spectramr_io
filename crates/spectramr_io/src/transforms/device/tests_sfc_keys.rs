@@ -61,6 +61,7 @@ fn plan(
         seeds: None,
         image: "input",
         res: &[],
+        prepared: Default::default(),
     };
     describe(&call).map(|p| p.expect("a described stage"))
 }

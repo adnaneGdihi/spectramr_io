@@ -11,8 +11,7 @@ import pytest
 
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from goldens.gen_degrade_signal_golden import GEOM, recorded
-from spectramr.data.transforms.sim2rank_sources import SOURCES
+from _degrade_owner import core_axis, registry_axis
 
 SEED = 7
 
@@ -30,8 +29,7 @@ def same_nonfinite(got, want):
 
 def test_complex_gaussian_with_an_infinite_sigma_is_nan_as_the_owner():
     opts = {"snr_min_db": -1000.0}
-    want = SOURCES["physics_registry"].bind("complex_gaussian", dict(opts), {})
-    want = want.run(x(), 1.0, SEED, geometry=GEOM, inputs={}).numpy()
+    want = registry_axis("complex_gaussian", x(), 1.0, SEED, **opts).numpy()
     xs = x().numpy()
     got = np.empty_like(xs)
     native.degrade_into("physics_registry", "complex_gaussian", xs, got, 1.0, SEED, options=opts)
@@ -40,13 +38,13 @@ def test_complex_gaussian_with_an_infinite_sigma_is_nan_as_the_owner():
 
 
 @pytest.mark.parametrize("axis", ["gaussian_noise", "rician_noise"])
-def test_core_noise_overflowing_its_scale_matches_the_owner(axis):
+def test_core_noise_overflowing_its_scale_matches_the_owner(axis, monkeypatch):
     log: list = []
-    xt = x()  # built outside the recorder, so the log holds only the owner's noise draws
-    with recorded(torch, "randn", log), torch.no_grad():
-        want = (
-            SOURCES["core_library"].bind(axis, {}, {}).run(xt, 1e39, SEED, geometry=GEOM, inputs={})
-        )
+    xt, randn = x(), torch.randn  # built before the recorder: the log holds only the noise draws
+    monkeypatch.setattr(torch, "randn", lambda *a, **k: log.append(randn(*a, **k)) or log[-1])
+    with torch.no_grad():
+        want = core_axis(axis, xt, 1e39, SEED)
+    monkeypatch.undo()
     assert len(log) == 2
     draws = {"re": log[0].reshape(-1).numpy(), "im": log[1].reshape(-1).numpy()}
     xs = x().numpy()

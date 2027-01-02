@@ -28,6 +28,7 @@ pub mod compress;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
+pub mod degrade;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
@@ -59,6 +60,7 @@ pub mod nufft_recon;
 pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
+pub mod prepared;
 pub mod qmap_ulf;
 pub mod rep;
 pub mod rep_nex;
@@ -114,6 +116,8 @@ pub struct Call<'a> {
     pub image: &'a str,
     /// Each item's resources beside its options (core handles); empty when the stage takes none.
     pub res: &'a [Vec<(String, Res)>],
+    /// Host values a body converts once for its sizing and its launch.
+    pub prepared: prepared::Prepared,
 }
 
 /// What a backend launches.
@@ -206,6 +210,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
+    row!("Degrade", degrade),
     row!("Sim2RankDegradationTransform", sim2rank),
     row!("DigitalTwinDegradation", digital_twin),
     row!("NonCartesianSimulationTransform", non_cartesian),

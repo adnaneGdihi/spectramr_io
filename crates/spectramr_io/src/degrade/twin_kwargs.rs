@@ -123,6 +123,12 @@ fn known(name: &str) -> bool {
     declared(name) && !EXTRAS.contains(&name)
 }
 
+/// The options a twin axis acts on: every accepted name but the unread ones.
+pub(super) fn acting() -> Vec<&'static str> {
+    let read = |n: &&str| known(n) && !unread().any(|u| u == *n);
+    SPEC.names().into_iter().filter(read).collect()
+}
+
 /// The owner's checks on `axis_kwargs`, then the native refusals, each by name.
 pub(super) fn check_opts(axis: &str, opts: &[(String, Meta)]) -> Result<()> {
     let owned: Vec<&str> = opts

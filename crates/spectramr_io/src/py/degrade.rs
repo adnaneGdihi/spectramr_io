@@ -6,6 +6,7 @@ use super::super::core::meta::Meta;
 use super::super::core::names::named;
 #[cfg(feature = "parity")]
 use super::super::degrade::Status;
+use super::super::degrade::served::{Acq, served};
 use super::super::degrade::{self, Call, Data, DataMut, Draws, Pool, Source};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
@@ -233,7 +234,41 @@ fn degrade_twin_defaults() -> (
     )
 }
 
+/// `(source, axis, mode, options, inputs, requires)`.
+type ServedRow = (
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    Vec<&'static str>,
+    Vec<&'static str>,
+    Vec<&'static str>,
+);
+
+/// Every axis of every source, one row per mode that serves it, in the tables' order; an axis no
+/// mode serves keeps one row whose mode is None.
+#[pyfunction]
+fn degrade_served() -> Vec<ServedRow> {
+    let mut out = Vec::new();
+    for source in [Source::Registry, Source::Core, Source::Twin] {
+        for name in degrade::names(source) {
+            let label = source.label();
+            let before = out.len();
+            for acq in Acq::ALL {
+                if let Some(s) = served(source, name, acq) {
+                    let mode = Some(acq.name());
+                    out.push((label, name, mode, s.options, s.inputs, s.requires));
+                }
+            }
+            if out.len() == before {
+                out.push((label, name, None, Vec::new(), Vec::new(), Vec::new()));
+            }
+        }
+    }
+    out
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(degrade_served, m)?)?;
     m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;

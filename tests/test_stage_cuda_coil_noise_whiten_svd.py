@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from _stage_cuda_coil_cases import (
     GPU,
@@ -22,16 +23,36 @@ from _stage_cuda_coil_cases import (
 )
 
 
+def _noise_power(x) -> float:
+    """`AcquiredNoisePower`'s value of one k-space `(C, H, W, 1)`, as its module states it: the
+    share of pixels some coil acquired, in float32, times the coils. No wheel but a parity build
+    gives a Python caller the host's own."""
+    hit = np.zeros(x.shape[1:], np.float64)
+    for coil in np.abs(x.numpy().astype(np.complex128)):
+        hit = hit + coil
+    return float(np.float32((hit > 0).sum() / hit.size)) * x.shape[0]
+
+
+def _noise_cases(dtype):
+    return {"_a": _kspace(2, dtype, 1, 3), "_b": _kspace(5, dtype, 2, 2)}
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_the_noise_power_reference_is_the_host_s(dtype) -> None:
+    for x in _noise_cases(dtype).values():
+        want = [nat.noise_power_ref(k.numpy()) for k in x]
+        assert [np.float32(_noise_power(k)) for k in x] == [np.float32(w) for w in want]
+
+
 @GPU
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_acquired_noise_power_is_bitwise_the_host(dtype) -> None:
-    e = {"_a": _kspace(2, dtype, 1, 3), "_b": _kspace(5, dtype, 2, 2)}
+    e = _noise_cases(dtype)
     opts = {"keys": ["_a", "_b"], "into": "noise_power"}
     batch = {k: v.cuda() for k, v in e.items()} | {"file_id": list(IDS)}
     dev = gpu_stage.stage("AcquiredNoisePower", batch, opts).check()
     want = torch.tensor(
-        [[nat.noise_power_ref(e[k][i].numpy()) for k in opts["keys"]] for i in range(B)],
-        dtype=torch.float32,
+        [[_noise_power(e[k][i]) for k in opts["keys"]] for i in range(B)], dtype=torch.float32
     )
     got = dev["noise_power"].cpu()
     assert got.shape == (B, 2) and got.dtype == torch.float32

@@ -185,6 +185,7 @@ mod tests {
             seeds: None,
             image: "input",
             res: &[],
+            prepared: Default::default(),
         };
         let plan = device::describe(&call)?.expect("a described stage");
         let row = OPS.iter().find(|o| o.0 == name).expect("a device body");

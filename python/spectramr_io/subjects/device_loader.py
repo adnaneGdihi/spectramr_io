@@ -126,7 +126,8 @@ class _Run:
         try:
             for part, source, group in zip(moved, host, groups, strict=True):
                 key = PlaneKey(self.root, self.pass_index, group)
-                done += run_chain_parts(self.chain, chain_input(part, source), key=key)
+                moved_in = chain_input(part, source)
+                done += run_chain_parts(self.chain, moved_in, key=key, host=source)
         finally:
             self.checks.append(gpu_status.take(self.device))
         keys = done[0].keys()
