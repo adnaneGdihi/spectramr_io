@@ -150,6 +150,47 @@ the module doc's `out + one line + index` formula does not yet account for the o
 is not investigated. The original author's figures (53 ms, 79 MiB on 50 MB VD) are not in the
 repository, so they are not quoted here; the numbers above are the re-measurement.
 
+### ECG, pulse and breathing (`read_twix_pmu`)
+
+A Siemens scan stores the physiological signals between the readouts. `read_twix_pmu(path, key=None)`
+returns them for the measurement `key` (an index; the last one by default):
+
+| key | value |
+|---|---|
+| `trigger_timestamp` | float64 `[beat]`, the times of the ECG triggers; `None` without an ECG channel |
+| `signals` | per channel (`ECG1` to `ECG4`, `PULS`, `RESP`, `EXT1`, `EXT2`): `timestamp` float64, `value` uint16, `mark` uint16, `period_ms` |
+| `line_timestamp` | uint32 `[line]`, the times of the imaging lines, as `read_twix` gives them |
+| `packet_timestamp`, `packet_duration_ms` | uint32 and float64 `[packet]`, the first sample and the length of each packet |
+| `tick_ms` | 2.5, the unit of every time above |
+| `other_sync_lines` | the number of sync lines with another name, which are not decoded (pilot tone, adjustments, the learning phase) |
+
+```python
+p = sio.read_twix_pmu("meas.dat")
+rr_ms = np.diff(p["trigger_timestamp"]) * p["tick_ms"]
+beat = np.searchsorted(p["trigger_timestamp"], p["line_timestamp"], side="right") - 1  # -1: before the first
+since_r_ms = (p["line_timestamp"] - p["trigger_timestamp"][beat]) * p["tick_ms"]       # where beat >= 0
+breathing = np.interp(p["line_timestamp"], p["signals"]["RESP"]["timestamp"], p["signals"]["RESP"]["value"])
+
+start = p["packet_timestamp"].astype(float)
+end = start + p["packet_duration_ms"] / p["tick_ms"]
+for g in np.flatnonzero(start[1:] - end[:-1] > 1):     # packets are missing: np.interp drew a line there
+    breathing[(p["line_timestamp"] > end[g]) & (p["line_timestamp"] < start[g + 1])] = np.nan
+```
+
+- All times are ticks since midnight on one clock, returned as stored. They restart at midnight, after
+  34,560,000 ticks: the samples of a packet that spans it run past that number, and the next packet and the next
+  lines start near 0. Add 34,560,000 to those before sorting, interpolating or taking differences.
+- Missing packets are not filled. A packet that lacks a channel it is long enough to sample raises.
+- A trigger held over consecutive samples counts once, at its first sample.
+- `value` is the stored number. The file gives no unit, so none is stated.
+- `mark` is one event word for all channels, sampled at each channel's period. `0x4000` is an ECG trigger;
+  the rare `0x2000` is not documented and not counted as one. `PULS` and `RESP` are sampled more coarsely and
+  keep only some of the ECG triggers: their marks are neither pulses nor breaths.
+- One packet layout is read, checked on six free-running heart scans (syngo MR XA20,
+  [Zenodo 13868462](https://zenodo.org/records/13868462)). twixtools describes it for VD and VE, and two others for
+  newer XA versions. Those, VB files and any other layout raise `NotImplementedError`; `read_twix` still reads
+  the k-space of such a file.
+
 
 ## BART `.cfl` and MATLAB v5 readers (vs numpy, scipy)
 

@@ -250,6 +250,7 @@ pub mod twix_header;
 mod twix_mdh;
 mod twix_meas;
 mod twix_pass;
+pub mod twix_pmu;
 #[cfg(test)]
 mod twix_tests;
 mod twix_walk;

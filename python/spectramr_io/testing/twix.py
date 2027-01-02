@@ -47,7 +47,25 @@ class Line:
     scan_counter: int = 1
     stamp: int = 0
     payload: int = 64  # sync lines: trailing bytes (twixtools needs a 60-byte SeqData header)
+    seq: bytes | None = None  # sync lines: the trailing bytes themselves, see `pmu_data`
     dma: int | None = None  # overrides the computed FlagsAndDMALength (corrupt-input cases)
+
+
+PMU_MAGIC = {
+    name: 0x01010000 + (k << 16)
+    for k, name in enumerate(("ECG1", "ECG2", "ECG3", "ECG4", "PULS", "RESP", "EXT1", "EXT2"))
+}
+
+
+def pmu_data(time, duration, channels, *, name="PMUData", number=0, pad=4) -> bytes:
+    """The bytes of a `PMUData` sync line. `channels` lists
+    `(name or magic, period, values, marks)`; `duration` and the periods are in 0.1 ms."""
+    body = struct.pack("<4I", 0, time, number, duration)
+    for magic, period, values, marks in channels:
+        body += struct.pack("<II", PMU_MAGIC.get(magic, magic), period)
+        body += np.column_stack([values, marks]).astype("<u2").tobytes()
+    body += struct.pack("<I", 0x01FF0000)
+    return struct.pack("<I52sI", len(body), name.encode(), 0) + body + bytes(pad)
 
 
 def _mask(flags) -> int:
@@ -80,11 +98,13 @@ def _line_bytes(fmt: str, ln: Line) -> bytes:
         _put(buf, 40 if fmt == "vd" else 20, "Q", mask)
         return bytes(buf)
     if "sync" in ln.flags:
-        total = head + ln.payload
+        seq = bytes(ln.payload) if ln.seq is None else ln.seq
+        total = head + len(seq)
         buf = bytearray(head)
         _put(buf, 0, "I", ln.dma if ln.dma is not None else total)
+        _put(buf, 12, "I", ln.stamp)
         _put(buf, 40 if fmt == "vd" else 20, "Q", mask)
-        return bytes(buf) + bytes(ln.payload)
+        return bytes(buf) + seq
     data = np.zeros((1, 0), np.complex64) if ln.data is None else np.asarray(ln.data)
     ncha, ncol = data.shape
     ids = ln.ids if ln.ids is not None else tuple(range(ncha))

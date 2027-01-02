@@ -6,7 +6,8 @@
 //! indexes the imaging lines in file order; `attrs` carries the per-line record of the selected
 //! lines (`line_counters` in the order `COUNTER_NAMES`, `line_flags` as the raw EvalInfoMask,
 //! `line_scan_counter`, `line_timestamp`, `line_channel_ids`, `imaging_line_index`), the line
-//! counts by class, the protocol scalars (`None` where absent) and the raw protocol text.
+//! counts by class, the protocol scalars (`None` where absent) and the raw protocol text. The
+//! physiological signals of the sync lines are read by `twix_pmu.rs`.
 //!
 //! Rules (twixtools `mdh_def.is_image_scan`, see `twix_mdh.rs`): ACQEND, sync, feedback,
 //! noise-adjust, phase-correction, PAT reference-only, phase-stabilisation and noname60 lines are
@@ -29,7 +30,7 @@ use super::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, out_shape, resolve};
 use super::staged;
 use super::twix_mdh::{CLASS_NAMES, COUNTER_NAMES, Format};
-use super::twix_meas::{Protocol, locate, protocol, read_header};
+use super::twix_meas::{Measurement, Protocol, locate, protocol, read_header};
 use super::twix_walk::{Scan, shape, walk};
 use std::fs::File;
 use std::path::Path;
@@ -48,16 +49,27 @@ pub struct Twix {
     shape: Vec<usize>,
 }
 
-/// The measurement index the selector key names; the last measurement when no key is given.
-fn measurement_index(key: Option<&str>, count: usize) -> Result<usize> {
-    match key {
-        None => count
+/// The measurement the selector key names, with its index; the last one when no key is given.
+pub(super) fn measurement_index(
+    key: Option<&str>,
+    ms: &[Measurement],
+) -> Result<(usize, Measurement)> {
+    let index = match key {
+        None => ms
+            .len()
             .checked_sub(1)
-            .ok_or_else(|| Error::Value("TWIX file holds no measurement".into())),
-        Some(k) => k
-            .parse::<usize>()
-            .map_err(|_| Error::Value(format!("TWIX measurement key must be an index, got {k:?}"))),
-    }
+            .ok_or_else(|| Error::Value("TWIX file holds no measurement".into()))?,
+        Some(k) => k.parse::<usize>().map_err(|_| {
+            Error::Value(format!("TWIX measurement key must be an index, got {k:?}"))
+        })?,
+    };
+    let m = *ms.get(index).ok_or_else(|| {
+        Error::Index(format!(
+            "TWIX measurement {index} is out of range; the file holds {}",
+            ms.len()
+        ))
+    })?;
+    Ok((index, m))
 }
 
 impl Reader for Twix {
@@ -68,13 +80,7 @@ impl Reader for Twix {
         let len = file.metadata()?.len();
         let (is_vd, ms) = locate(&file, len)?;
         let fmt = if is_vd { Format::Vd } else { Format::Vb };
-        let measurement = measurement_index(sel.key.as_deref(), ms.len())?;
-        let m = *ms.get(measurement).ok_or_else(|| {
-            Error::Index(format!(
-                "TWIX measurement {measurement} is out of range; the file holds {}",
-                ms.len()
-            ))
-        })?;
+        let (measurement, m) = measurement_index(sel.key.as_deref(), &ms)?;
         let header = read_header(&file, m)?;
         let scan = walk(&file, fmt, m, header.len() as u64)?;
         let (samples, channels) = shape(&scan.lines)?;
@@ -203,13 +209,13 @@ impl Twix {
     }
 }
 
-fn format_name(fmt: Format) -> &'static str {
+pub(super) fn format_name(fmt: Format) -> &'static str {
     match fmt {
         Format::Vb => "VB",
         Format::Vd => "VD/VE",
     }
 }
 
-fn array(dt: DType, shape: &[usize], bytes: Vec<u8>) -> Attr {
+pub(super) fn array(dt: DType, shape: &[usize], bytes: Vec<u8>) -> Attr {
     Attr::Array(dt, shape.to_vec(), bytes)
 }

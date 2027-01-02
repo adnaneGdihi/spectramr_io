@@ -1,5 +1,6 @@
 //! One pass over a measurement's line headers: the imaging lines are indexed (byte offset and
-//! header fields), every other line is counted by class, and the walk stops at ACQEND.
+//! header fields), the sync lines too (byte range and time), every line is counted by class,
+//! and the walk stops at ACQEND.
 //!
 //! Each step checks the line against the measurement end before reading it, with checked
 //! arithmetic on every header-derived length, so a corrupt length raises instead of reading past
@@ -8,7 +9,8 @@
 //! computed line size on an imaging line is refused (packed readouts, PackBit): the stride the
 //! oracles use is only correct when the two agree.
 //!
-//! Peak memory: one `Imaging` record (about 60 bytes) per imaging line, plus one head buffer.
+//! Peak memory: one `Imaging` record (about 60 bytes) per imaging line and 24 bytes per
+//! sync line, plus one head buffer.
 //! No sample is copied here, but the bytes ahead are hinted to the kernel: a header read costs a round
 //! trip on NFS, and the sample pass wants the same bytes next. The walk is single-threaded, so it cannot depend on a thread count.
 
@@ -25,8 +27,17 @@ pub struct Imaging {
     pub head: Head,
 }
 
+/// One sync line: its byte range and TimeStamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyncLine {
+    pub off: u64,
+    pub len: u64,
+    pub timestamp: u32,
+}
+
 pub struct Scan {
     pub lines: Vec<Imaging>,
+    pub syncs: Vec<SyncLine>,
     /// Line counts by `Class::index()`.
     pub counts: [u64; 8],
 }
@@ -34,7 +45,7 @@ pub struct Scan {
 pub fn walk(file: &File, fmt: Format, m: Measurement, first_line: u64) -> Result<Scan> {
     let end = m.off + m.len;
     let mut pos = m.off.checked_add(first_line).ok_or_else(overflow)?;
-    let mut lines = Vec::new();
+    let (mut lines, mut syncs) = (Vec::new(), Vec::new());
     let mut counts = [0u64; 8];
     let mut head_buf = vec![0u8; fmt.head_len() as usize];
     let mut ahead = Window::new(file, pos, end);
@@ -72,6 +83,13 @@ pub fn walk(file: &File, fmt: Format, m: Measurement, first_line: u64) -> Result
                 CLASS_NAMES[class.index()]
             )));
         }
+        if class == Class::Sync {
+            syncs.push(SyncLine {
+                off: pos,
+                len: size,
+                timestamp: head.timestamp,
+            });
+        }
         if class == Class::Imaging {
             let computed = fmt
                 .line_bytes(head.samples, head.channels)
@@ -87,7 +105,11 @@ pub fn walk(file: &File, fmt: Format, m: Measurement, first_line: u64) -> Result
         }
         pos = next;
     }
-    Ok(Scan { lines, counts })
+    Ok(Scan {
+        lines,
+        syncs,
+        counts,
+    })
 }
 
 fn overflow() -> Error {
