@@ -241,28 +241,34 @@ impl DisplacePlan {
         })
     }
 
-    /// The raw triple to `(dz, dy, dx)` in voxels, from the sample's peaks.
-    fn scaled(
-        &self,
-        raw: &[[f32; 3]],
-        threads: usize,
-    ) -> Box<dyn Fn([f32; 3]) -> [f32; 3] + Sync + '_> {
-        let top = |key: fn([f32; 3]) -> f32, floor| peak_abs_threads(raw, threads, key, floor);
+    /// The raw triples of a row to `(dz, dy, dx)` in voxels, from the sample's peaks.
+    fn scaled(&self, raw: &[[f32; 3]], threads: usize) -> Box<dyn Fn(&mut [[f32; 3]]) + Sync + '_> {
         match self {
             Self::Readout { gains, bw, .. } => {
-                let (smooth, noise) = (top(|t| t[0], POLY_FLOOR), top(|t| t[1], TINY));
-                Box::new(move |t| {
-                    let hz = t[0] / smooth * gains[0] + t[1] / noise * gains[1];
-                    [0.0, 0.0, hz / bw]
+                let smooth = peak_abs_threads(raw, threads, |t| t[0], POLY_FLOOR);
+                let noise = peak_abs_threads(raw, threads, |t| t[1], TINY);
+                Box::new(move |row| {
+                    for t in row {
+                        let hz = t[0] / smooth * gains[0] + t[1] / noise * gains[1];
+                        *t = [0.0, 0.0, hz / bw];
+                    }
                 })
             }
             Self::Waves { target, voxel, .. } => {
                 let norm = |t: [f32; 3]| (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
                 // torch divides the target by the peak as `reciprocal(peak) target`.
-                let scale = (1.0 / top(norm, TINY)) * target;
-                Box::new(move |t| std::array::from_fn(|a| t[a] * scale / voxel[a]))
+                let scale = (1.0 / peak_abs_threads(raw, threads, norm, TINY)) * target;
+                Box::new(move |row| {
+                    for t in row {
+                        *t = std::array::from_fn(|a| t[a] * scale / voxel[a]);
+                    }
+                })
             }
-            Self::Poly { to_px, .. } => Box::new(|t| std::array::from_fn(|a| t[a] * to_px[a])),
+            Self::Poly { to_px, .. } => Box::new(move |row| {
+                for t in row {
+                    *t = std::array::from_fn(|a| t[a] * to_px[a]);
+                }
+            }),
         }
     }
 
@@ -270,20 +276,22 @@ impl DisplacePlan {
         let [_, c, d, h, w] = v.shape;
         let (dims, n) = ([d, h, w], c * d * h * w);
         let id = dims.map(|n| (linspace_f32(-1.0, 1.0, n), steps_moves(n)));
+        let [(zs, (sz, mz)), (ys, (sy, my)), (xs, (sx, mx))] = &id;
         for (s, (src, dst)) in x.chunks(n).zip(out.chunks_mut(n)).enumerate() {
             let mut points = self.raw(s, dims, v.threads)?;
             let to_px = self.scaled(&points, v.threads);
             for_each_run(&mut points, w, v.threads, |first, run| {
-                for (i, t) in run.iter_mut().enumerate() {
-                    let (line, i) = (first + i / w, i % w);
-                    let px = to_px(*t);
-                    let at = [line / h, line % h, i];
+                for (r, row) in run.chunks_mut(w).enumerate() {
+                    let (z, y) = (zs[(first + r) / h], ys[(first + r) % h]);
+                    to_px(row);
                     // `identity + 2 flow / steps moves`, channels (x, y, z).
-                    *t = std::array::from_fn(|q| {
-                        let a = 2 - q;
-                        let (line, (steps, moves)) = &id[a];
-                        line[at[a]] + 2.0 * px[a] / steps * moves
-                    });
+                    for (t, x) in row.iter_mut().zip(xs) {
+                        *t = [
+                            x + 2.0 * t[2] / sx * mx,
+                            y + 2.0 * t[1] / sy * my,
+                            z + 2.0 * t[0] / sz * mz,
+                        ];
+                    }
                 }
             });
             grid_sample_3d(
