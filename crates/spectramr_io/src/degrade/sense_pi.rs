@@ -12,7 +12,7 @@ use super::super::core::scoped_par;
 use super::super::kernels::linalg::C64;
 use super::draws::Kind;
 use super::sense::{Grid, Setup, leave_draws};
-use super::smooth::smooth_field;
+use super::smooth::smooth_fields;
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Complex PiResidualAliasing = "pi_residual_aliasing" by pi_residual_aliasing {
@@ -54,12 +54,8 @@ fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> R
         return Ok(Applied::Identity);
     };
     let [_, _, h, w] = ctx.shape;
-    add_residual(&setup, (&u, amp), ctx, buf, |modes| {
-        let mut eps = Vec::with_capacity(modes.len() / 16 * h * w);
-        for r in modes.chunks(16) {
-            eps.extend(smooth_field(r, 1.5, h, w, ctx.threads)?);
-        }
-        Ok(eps)
+    add_residual(&setup, (&u, amp), ctx, buf, |u| {
+        smooth_fields(u, h, w, ctx.threads)
     })
 }
 

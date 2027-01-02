@@ -74,34 +74,36 @@ pub(crate) fn seeded_smooth_csm_3d(
     let (coils, hw) = (u.len() / 8, zs.len() * slice);
     let mut maps = vec![C32::new(0.0, 0.0); coils * hw];
     let threads = scoped_par::threads_for(maps.len() * 16, threads);
-    scoped_par::try_for_each_run(&mut maps, hw, threads, |first, run| -> Result<()> {
-        for (k, p) in run.chunks_mut(hw).enumerate() {
-            let c = first + k;
-            let l = lobe(c, coils, &u[c * 8..c * 8 + 8]);
-            for (&z, p) in zs.iter().zip(p.chunks_mut(slice)) {
-                plane(&l, z, ys, xs, p);
-            }
+    let d = zs.len();
+    scoped_par::try_for_each_run(&mut maps, slice, threads, |first, run| -> Result<()> {
+        for (k, p) in run.chunks_mut(slice).enumerate() {
+            let (c, z) = ((first + k) / d, (first + k) % d);
+            plane(&lobe(c, coils, &u[c * 8..][..8]), zs[z], ys, xs, p);
         }
         Ok(())
     })?;
     let mut rss = vec![0f32; hw];
-    for (c, p) in maps.chunks(hw).enumerate() {
-        for (r, v) in rss.iter_mut().zip(p) {
-            let a = <f32 as Real>::hypot(v.re, v.im);
-            *r = if c == 0 { a * a } else { *r + a * a };
+    scoped_par::try_for_each_run(&mut rss, xs.len(), threads, |first, run| -> Result<()> {
+        let at = first * xs.len();
+        for (c, p) in maps.chunks(hw).enumerate() {
+            for (r, v) in run.iter_mut().zip(&p[at..]) {
+                let a = <f32 as Real>::hypot(v.re, v.im);
+                *r = if c == 0 { a * a } else { *r + a * a };
+            }
         }
-    }
-    for r in &mut rss {
-        let s = r.sqrt();
-        *r = if s < f32::MIN_POSITIVE {
-            f32::MIN_POSITIVE
-        } else {
-            s
-        };
-    }
-    scoped_par::try_for_each_run(&mut maps, hw, threads, |_, run| -> Result<()> {
-        for p in run.chunks_mut(hw) {
-            for (v, r) in p.iter_mut().zip(&rss) {
+        for r in run {
+            let s = r.sqrt();
+            *r = if s < f32::MIN_POSITIVE {
+                f32::MIN_POSITIVE
+            } else {
+                s
+            };
+        }
+        Ok(())
+    })?;
+    scoped_par::try_for_each_run(&mut maps, slice, threads, |first, run| -> Result<()> {
+        for (k, p) in run.chunks_mut(slice).enumerate() {
+            for (v, r) in p.iter_mut().zip(&rss[(first + k) % d * slice..]) {
                 *v = C32::new(v.re / r, v.im / r);
             }
         }

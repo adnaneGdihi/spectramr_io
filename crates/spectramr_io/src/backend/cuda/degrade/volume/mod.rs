@@ -25,7 +25,7 @@
 
 use super::dev::{abs_n, lift_n};
 use super::module::MODULE;
-use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx, reasons};
+use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx};
 use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::runtime::{cublas, plan};
@@ -343,16 +343,7 @@ pub fn apply_volume(
             ws.1, r.bytes
         )));
     }
-    if !reasons(Source::Registry, call.name).is_empty() {
-        if status == 0 {
-            return Err(Error::Value(format!(
-                "{} writes a status vector: pass an int32 ({},) status buffer",
-                call.name, call.shape[0]
-            )));
-        }
-        l.check_extent(status, 4 * call.shape[0], "status")?;
-        l.zero(status, 4 * call.shape[0])?;
-    }
+    cuda::arm_status(&l, Source::Registry, call.name, call.shape[0], status)?;
     let mut vd = Vd {
         l,
         ordinal,

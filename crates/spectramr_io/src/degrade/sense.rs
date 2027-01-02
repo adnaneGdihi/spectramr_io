@@ -16,6 +16,8 @@
 //! against this float64 one, `condition(A_l) 1e-7` (see `native/tests/test_degrade_sense.py` for
 //! the measured bound). Peak memory: the maps and one `(H/R) W R` buffer per call.
 
+use std::borrow::Cow;
+
 use super::super::coils::alias::AliasPlan;
 use super::super::coils::maps_seeded::seeded_smooth_csm_3d;
 use super::super::coils::sense::Sense;
@@ -23,7 +25,9 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::alloc;
 use super::super::kernels::linalg::C64;
-use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
+use super::super::kernels::math::elementwise::{
+    CHUNK, magnitude_threads, map_chunks, try_for_chunks,
+};
 use super::draws::{Kind, segments};
 use super::grid::field_axes_3d;
 use super::inputs::voxel_mm_or_none;
@@ -172,19 +176,22 @@ impl Setup {
     }
 
     /// Sample `s`'s maps `(C, [D,] H, W)`.
-    pub fn csm(&self, ctx: &Ctx, s: usize) -> Result<Vec<C64>> {
+    pub fn csm(&self, ctx: &Ctx, s: usize) -> Result<Cow<'_, [C64]>> {
         if let Some((v, batch)) = &self.given {
             let len = self.coils * ctx.shape[2] * ctx.shape[3];
             let at = (if *batch == 1 { 0 } else { s }) * len;
-            return Ok(v[at..at + len].to_vec());
+            return Ok(Cow::Borrowed(&v[at..at + len]));
         }
         let u = &self.drawn[8 * self.coils * s..][..8 * self.coils];
         let axes = self.axes.each_ref().map(Vec::as_slice);
         let maps = seeded_smooth_csm_3d(u, axes, ctx.threads)?;
-        Ok(maps
-            .iter()
-            .map(|z| C64::new(f64::from(z.re), f64::from(z.im)))
-            .collect())
+        let mut wide = vec![C64::new(0.0, 0.0); maps.len()];
+        map_chunks(&maps, &mut wide, ctx.threads, |a, d| {
+            d.iter_mut()
+                .zip(a)
+                .for_each(|(d, z)| *d = C64::new(f64::from(z.re), f64::from(z.im)));
+        })?;
+        Ok(Cow::Owned(wide))
     }
 }
 
@@ -252,8 +259,10 @@ pub(super) fn add_gfactor_noise(
     let [b, _, h, w] = ctx.shape;
     let (hw, n) = (h * w, ctx.per_sample());
     let sense = setup.sense(w);
-    let mut g = Vec::with_capacity(b * hw);
-    for s in 0..b {
+    // Maps given once for the batch have one g-map.
+    let solved = setup.given().map_or(b, |(_, batch)| batch);
+    let mut g = Vec::with_capacity(solved * hw);
+    for s in 0..solved {
         g.extend(sense.gfactor(&setup.csm(ctx, s)?, ctx.threads)?);
     }
     let mut mag = vec![0f32; buf.len()];
@@ -271,7 +280,7 @@ pub(super) fn add_gfactor_noise(
         for (s, at, len) in segments(start, piece.len(), n) {
             let mut p = (start + at) % n % hw;
             for k in at..at + len {
-                let m = (sigma[s] * g[s * hw + p]) * root;
+                let m = (sigma[s] * g[(s % solved) * hw + p]) * root;
                 add_scaled(&mut piece[k], C32::new(r[k], i[k]), None, m);
                 p = if p + 1 == hw { 0 } else { p + 1 };
             }

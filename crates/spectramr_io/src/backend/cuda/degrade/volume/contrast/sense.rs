@@ -14,9 +14,9 @@ use crate::backend::cuda::degrade::{BLOCK, Dev};
 use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
+use crate::degrade::grid::unit_axis;
 use crate::degrade::sense::Setup;
 use crate::degrade::volume::contrast::sense::{GfactorPlan, ResidualPlan};
-use crate::degrade::volume::fields::axis;
 
 /// A member row past the plane (`volume_contrast.cu`'s `VC_PAST`).
 const PAST: u32 = 1 << 31;
@@ -95,7 +95,7 @@ fn upload_axes(dev: &Dev, at: u64, axes: &[Vec<f32>; 3]) -> Result<[u64; 3]> {
 }
 
 /// The maps, `Psi^-1` and member rows of `s` on the device: the solve kernels' first arguments
-/// (`SETS_ARGS`).
+/// (`SETS_ARGS`), which start with `maps`: the pointer, whether it is float64, one per sample.
 fn sets(vd: &Vd, dev: &Dev, ph: &Ph, s: &Setup, g: &Regions) -> Result<Vec<Arg>> {
     let [b, _, d, h, w] = vd.shape;
     let (c, vol, maps) = (s.coils, d * h * w, ph.at(g.maps));
@@ -203,13 +203,11 @@ pub(super) fn residual(vd: &Vd, dev: &Dev, p: &ResidualPlan, (x, out): (u64, u64
     let ph = Ph::new(dev)?;
     let g = Regions::residual(s, [b, d, h, w]);
     let mut a = sets(vd, dev, &ph, s, &g)?;
-    let &[Arg::P(maps), Arg::U(dbl), Arg::U(mb), ..] = a.as_slice() else {
-        unreachable!("`sets` starts with the maps")
-    };
+    let maps = [a[0], a[1], a[2]];
     let (modes, eps) = (ph.at(g.modes), ph.at(g.eps));
     dev.l.upload(modes, &p.eps)?;
     // The maps have read their axes: the launches are ordered on the stream.
-    let axes = upload_axes(dev, ph.at(g.axes), &[d, h, w].map(axis))?;
+    let axes = upload_axes(dev, ph.at(g.axes), &[d, h, w].map(unit_axis))?;
     smooth(vd, &ph, b * c, (modes, axes), (eps, ph.at(g.peak)))?;
     let (dm, total) = (ph.at(g.plane), b * s.plan.sets() * w);
     a.extend([
@@ -231,9 +229,9 @@ pub(super) fn residual(vd: &Vd, dev: &Dev, p: &ResidualPlan, (x, out): (u64, u64
     let mut a = [
         Arg::P(x),
         Arg::P(out),
-        Arg::P(maps),
-        Arg::U(dbl),
-        Arg::U(mb),
+        maps[0],
+        maps[1],
+        maps[2],
         Arg::P(dm),
         Arg::L(n as u64),
         u(c),

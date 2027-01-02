@@ -1,5 +1,5 @@
 //! D54 `imperfect_inversion` and D53 `imperfect_fat_sat` on the device: the host's checks, draws
-//! and constants (`transmit_prep::{inversion_setup, fat_sat_slice}`), then one pass adding the
+//! and constants (`transmit_prep::{inversion_slice, fat_sat_slice}`), then one pass adding the
 //! residual in phase (`phasor::add_in_phase`: `z / |z|` in float64, bitwise; the atan2 chain for
 //! a zero or non-finite `z`). D53's per-plane `p99(|x|)` is the stage's radix selection
 //! (`levels::select_levels`, bitwise the host's torch rule), its support the object support,
@@ -11,7 +11,7 @@ use crate::core::error::Result;
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::transmit_prep::{
     FatSatSetup, ImperfectFatSat, ImperfectInversion, InversionSetup, fat_sat_slice,
-    inversion_setup,
+    inversion_slice,
 };
 use crate::degrade::{Call, Ctx};
 
@@ -31,7 +31,7 @@ pub(super) fn inversion_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Re
 
 pub(super) fn inversion(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&ImperfectInversion::SPEC, opts, ImperfectInversion::read)?;
-    let Some(s) = inversion_setup(&o, ctx)? else {
+    let Some(s) = inversion_slice(&o, ctx)? else {
         return Ok(Outcome::Identity);
     };
     let ph = Ph::new(dev)?;

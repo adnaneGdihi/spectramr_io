@@ -8,7 +8,7 @@
 
 mod sense;
 
-use super::{Vd, sequence};
+use super::{Vd, moves, sequence};
 use crate::backend::cuda::degrade::phys::maps::affine;
 use crate::backend::cuda::degrade::phys::regions::{Tables, Ws};
 use crate::backend::cuda::degrade::phys::{Io, Ph, contrast, prep, transmit};
@@ -16,9 +16,9 @@ use crate::backend::cuda::degrade::{BLOCK, Dev, Layout};
 use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
+use crate::degrade::grid::unit_axis;
 use crate::degrade::transmit_signal::Signal;
 use crate::degrade::volume::contrast::{ContrastPlan, Kappa};
-use crate::degrade::volume::fields::axis;
 
 pub(in crate::backend::cuda) static CONTRAST: Module = Module {
     name: "degrade_volume_contrast.cu",
@@ -27,6 +27,7 @@ pub(in crate::backend::cuda) static CONTRAST: Module = Module {
         include_str!("../../../runtime/fconst.cuh"),
         include_str!("../../../runtime/powpos.cu"),
         include_str!("../../../runtime/sincos.cu"),
+        include_str!("../../../runtime/warp.cu"),
         include_str!("../../../runtime/sense_normal.cuh"),
         include_str!("../../volume_contrast.cu"),
     ),
@@ -91,49 +92,22 @@ fn launch(vd: &Vd) -> Result<Launch> {
     Launch::new(&CONTRAST, vd.ordinal, vd.stream)
 }
 
-/// `n` unit-peak smooth fields on `(D, H, W)` into `field` (`fields::smooth_from`), from the
-/// uniforms and the unit axes `(z, y, x)` at `modes` and `axes`; `peak` holds `n` words.
+/// `n` unit-peak smooth fields on `(D, H, W)` into `field`; `peak` holds `n` words.
 fn smooth(
     vd: &Vd,
     ph: &Ph,
     n: usize,
-    (modes, axes): (u64, [u64; 3]),
+    from: (u64, [u64; 3]),
     (field, peak): (u64, u64),
 ) -> Result<()> {
     let [_, _, d, h, w] = vd.shape;
-    let total = n * d * h * w;
-    vd.l.zero(peak, 4 * n)?;
-    let mut a = [
-        Arg::P(modes),
-        Arg::P(axes[0]),
-        Arg::P(axes[1]),
-        Arg::P(axes[2]),
-        u(d),
-        u(h),
-        u(w),
-        Arg::L(total as u64),
-        Arg::P(field),
-        Arg::P(peak),
-    ];
-    vd.run("vo_smooth", total, &mut a)?;
-    over_peak(ph, n, d * h * w, (field, peak), f32::MIN_POSITIVE)
+    moves::smooth(vd, n, from, (field, peak))?;
+    ph.over_peak(n, d * h * w, (field, peak), f32::MIN_POSITIVE)
 }
 
-/// Each of the `n` fields of `vol` values over its peak, floored at `floor`.
-fn over_peak(ph: &Ph, n: usize, vol: usize, (field, peak): (u64, u64), floor: f32) -> Result<()> {
-    let mut a = [
-        Arg::P(field),
-        Arg::P(peak),
-        u(n),
-        Arg::L(vol as u64),
-        Arg::F(floor),
-    ];
-    ph.run("ph_div_peak", n * vol, &mut a)
-}
-
-/// The unit axes of `(D, H, W)` packed into `t`, as float offsets.
-fn push_axes(t: &mut Tables, axes: [&[f32]; 3]) -> [usize; 3] {
-    axes.map(|a| t.push(a))
+/// The axes `(z, y, x)` packed into `t`, as float offsets.
+fn push_axes(t: &mut Tables, axes: &[Vec<f32>; 3]) -> [usize; 3] {
+    axes.each_ref().map(|a| t.push(a))
 }
 
 pub(super) fn run(vd: &Vd, p: &ContrastPlan, (x, out): (u64, u64)) -> Result<()> {
@@ -154,8 +128,7 @@ pub(super) fn run(vd: &Vd, p: &ContrastPlan, (x, out): (u64, u64)) -> Result<()>
         ContrastPlan::FatSat(s) => {
             let (ph, ws) = (Ph::new(dev)?, prep::fat_ws(dev.shape));
             let mut t = Tables::new();
-            let unit = [d, h, w].map(axis);
-            let ax = push_axes(&mut t, unit.each_ref().map(Vec::as_slice));
+            let ax = push_axes(&mut t, &[d, h, w].map(unit_axis));
             let (ub, uf) = (t.push(&s.u_b0), t.push(&s.u_fat));
             let base = t.upload(&ph, &ws)?;
             let at = |o: usize| base + 4 * o as u64;
@@ -178,19 +151,14 @@ pub(super) fn run(vd: &Vd, p: &ContrastPlan, (x, out): (u64, u64)) -> Result<()>
 fn scale(vd: &Vd, dev: &Dev, io: Io, signal: &Signal, kappa: &Kappa) -> Result<()> {
     let [b, _, d, h, w] = vd.shape;
     let (ph, vol) = (Ph::new(dev)?, d * h * w);
-    if let Kappa::Given(k) = kappa {
-        return transmit::given_apply(&ph, io, ph.at(0), k, signal);
-    }
     let ws = Ws::new(dev.shape, b);
     let mut t = Tables::new();
-    let l = launch(vd)?;
     let f = ph.at(ws.field);
     let planes = match kappa {
-        Kappa::Given(_) => unreachable!("returned above"),
+        Kappa::Given(k) => return transmit::given_apply(&ph, io, ph.at(0), k, signal),
         Kappa::Bright { modes, axes, peak } => {
-            let unit = [d, h, w].map(axis);
-            let ua = push_axes(&mut t, unit.each_ref().map(Vec::as_slice));
-            let fa = push_axes(&mut t, axes.each_ref().map(Vec::as_slice));
+            let ua = push_axes(&mut t, &[d, h, w].map(unit_axis));
+            let fa = push_axes(&mut t, axes);
             let un = t.push(modes);
             let base = t.upload(&ph, &ws)?;
             let at = |o: usize| base + 4 * o as u64;
@@ -209,8 +177,8 @@ fn scale(vd: &Vd, dev: &Dev, io: Io, signal: &Signal, kappa: &Kappa) -> Result<(
                 Arg::F((1.0 - 0.7f64) as f32),
                 Arg::P(pk),
             ];
-            l.run("vc_b1_shape", grid_checked(b * vol)?, BLOCK, &mut a)?;
-            over_peak(&ph, b, vol, (f, pk), 1e-12)?;
+            launch(vd)?.run("vc_b1_shape", grid_checked(b * vol)?, BLOCK, &mut a)?;
+            ph.over_peak(b, vol, (f, pk), 1e-12)?;
             affine(&ph, f, b * vol, 1.0, 1.0, *peak)?;
             b
         }
@@ -219,7 +187,7 @@ fn scale(vd: &Vd, dev: &Dev, io: Io, signal: &Signal, kappa: &Kappa) -> Result<(
             amp,
             lambda,
         } => {
-            let ax = push_axes(&mut t, axes.each_ref().map(Vec::as_slice));
+            let ax = push_axes(&mut t, axes);
             let base = t.upload(&ph, &ws)?;
             let at = |o: usize| base + 4 * o as u64;
             let mut a = [
@@ -233,7 +201,7 @@ fn scale(vd: &Vd, dev: &Dev, io: Io, signal: &Signal, kappa: &Kappa) -> Result<(
                 Arg::F(amp),
                 Arg::F(lambda),
             ];
-            l.run("vc_dielectric", grid_checked(vol)?, BLOCK, &mut a)?;
+            launch(vd)?.run("vc_dielectric", grid_checked(vol)?, BLOCK, &mut a)?;
             1
         }
     };

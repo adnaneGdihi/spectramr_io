@@ -16,12 +16,7 @@ const MAX_CYCLES: f32 = 1.5;
 
 /// The 16 uniforms per sample of `rand` (`[B, 4, 4]`) the field is built from.
 pub(super) fn smooth_draws(ctx: &Ctx, b: usize) -> Result<Vec<f32>> {
-    let draw = ctx.draw("rand", Kind::Uniform, b, N_MODES * 4)?;
-    let mut u = Vec::with_capacity(b * N_MODES * 4);
-    for bi in 0..b {
-        u.extend(draw.sample(bi)?);
-    }
-    Ok(u)
+    ctx.draw("rand", Kind::Uniform, b, N_MODES * 4)?.all(b)
 }
 
 /// The owner's normalised coordinate `2 (i - n // 2) / n` along an axis of `n`.

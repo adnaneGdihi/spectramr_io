@@ -28,13 +28,15 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::math::canon::canonical_nan;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
+use super::super::kernels::math::elementwise::{
+    CHUNK, magnitude_threads, map_chunks, try_for_chunks,
+};
 use super::super::kernels::math::phasor;
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::Kind;
 use super::inputs::{lifted_dims, lifted_map, lifted_map_to, voxel_mm_or_none};
 use super::op_read::retired_repr;
-use super::smooth::smooth_field;
+use super::smooth::smooth_fields;
 use super::support::object_support_by;
 use super::{Ctx, DataMut};
 
@@ -96,21 +98,8 @@ pub(crate) struct InversionSetup {
     pub neg_ti: f32,
 }
 
-/// The `(bm, cm)` of maps of batch and channel extents `dims` in a batch of `(b, c)`.
-pub(super) fn joint_extent(dims: [[usize; 2]; 2], (b, c): (usize, usize)) -> (usize, usize) {
-    let varies = |k: usize| dims.iter().any(|d| d[k] > 1);
-    (if varies(0) { b } else { 1 }, if varies(1) { c } else { 1 })
-}
-
 impl ImperfectInversion {
-    /// The refusal of a call without both maps.
-    pub(super) fn no_maps() -> Error {
-        Error::Value(
-            "degradation 'imperfect_inversion' requires input qmaps but none was given".into(),
-        )
-    }
-
-    pub(super) fn ti(&self) -> Result<f64> {
+    fn ti(&self) -> Result<f64> {
         match &self.ti_ms {
             Some(Meta::Float(v)) if *v > 0.0 => Ok(*v),
             Some(Meta::Int(v)) if *v > 0 => Ok(*v as f64),
@@ -123,47 +112,61 @@ impl ImperfectInversion {
             }
         }
     }
-
-    /// `f32(1 + κ)`.
-    pub(super) fn gain(&self, theta: f64) -> f32 {
-        (1.0 + (1.0 - self.max_inefficiency * theta)) as f32
-    }
 }
 
-pub(crate) fn inversion_setup(o: &ImperfectInversion, ctx: &Ctx) -> Result<Option<InversionSetup>> {
-    let axis = "imperfect_inversion";
-    voxel_mm_or_none(ctx, axis)?;
-    let (Some(t1_dims), Some(pd_dims)) = (
-        lifted_dims(ctx, "qmaps.t1", axis)?,
-        lifted_dims(ctx, "qmaps.pd", axis)?,
-    ) else {
-        return Err(ImperfectInversion::no_maps());
+/// `extent` gives a map input's batch and channel extents (`None` when absent) and `map` reads it
+/// at the `(bm, cm)` both maps vary over.
+pub(crate) fn inversion_setup(
+    o: &ImperfectInversion,
+    ctx: &Ctx,
+    extent: impl Fn(&str) -> Result<Option<[usize; 2]>>,
+    map: impl Fn(&str, (usize, usize)) -> Result<Option<Vec<f32>>>,
+) -> Result<Option<InversionSetup>> {
+    let missing = || {
+        Error::Value(
+            "degradation 'imperfect_inversion' requires input qmaps but none was given".into(),
+        )
+    };
+    let (Some(t1), Some(pd)) = (extent("qmaps.t1")?, extent("qmaps.pd")?) else {
+        return Err(missing());
     };
     let ti = o.ti()?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
-    let (bm, cm) = joint_extent([t1_dims, pd_dims].map(|d| [d[0], d[1]]), (b, c));
-    let small = [bm, cm, h, w];
-    let (Some(t1), Some(pd)) = (
-        lifted_map_to(ctx, "qmaps.t1", axis, small)?,
-        lifted_map_to(ctx, "qmaps.pd", axis, small)?,
-    ) else {
-        unreachable!("both maps were found above");
+    let over = |k: usize| {
+        if t1[k].max(pd[k]) > 1 {
+            ctx.shape[k]
+        } else {
+            1
+        }
     };
+    let (bm, cm) = (over(0), over(1));
     Ok(Some(InversionSetup {
         bm,
         cm,
-        t1,
-        pd,
-        gain: o.gain(ctx.theta),
+        t1: map("qmaps.t1", (bm, cm))?.ok_or_else(missing)?,
+        pd: map("qmaps.pd", (bm, cm))?.ok_or_else(missing)?,
+        gain: (1.0 + (1.0 - o.max_inefficiency * ctx.theta)) as f32,
         neg_ti: -ti as f32,
     }))
 }
 
+/// [`inversion_setup`] of a slice call.
+pub(crate) fn inversion_slice(o: &ImperfectInversion, ctx: &Ctx) -> Result<Option<InversionSetup>> {
+    let axis = "imperfect_inversion";
+    voxel_mm_or_none(ctx, axis)?;
+    let [_, _, h, w] = ctx.shape;
+    inversion_setup(
+        o,
+        ctx,
+        |name| Ok(lifted_dims(ctx, name, axis)?.map(|d| [d[0], d[1]])),
+        |name, (bm, cm)| lifted_map_to(ctx, name, axis, [bm, cm, h, w]),
+    )
+}
+
 fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Result<()> {
-    match inversion_setup(o, ctx)? {
+    match inversion_slice(o, ctx)? {
         Some(s) => add_recovery(&s, ctx, out),
         None => Ok(()),
     }
@@ -249,13 +252,7 @@ fn imperfect_fat_sat(o: &ImperfectFatSat, ctx: &Ctx, out: DataMut) -> Result<()>
         return Ok(());
     };
     let [_, _, h, w] = ctx.shape;
-    add_fat(&s, ctx, out, |u| {
-        let mut f = Vec::with_capacity(u.len() / 16 * h * w);
-        for u in u.chunks(16) {
-            f.extend(smooth_field(u, 1.5, h, w, ctx.threads)?);
-        }
-        Ok(f)
-    })
+    add_fat(&s, ctx, out, |u| smooth_fields(u, h, w, ctx.threads))
 }
 
 /// `out += F (1 - exp(-(ΔB0 / band)^2))` in phase; `smooth` gives the unit-peak field per sample
@@ -294,10 +291,9 @@ pub(super) fn add_fat(
         let mut mags = vec![0f32; b * c * n];
         match &out {
             DataMut::Complex(z) => magnitude_threads(z, &mut mags, ctx.threads)?,
-            DataMut::Real(x) => mags
-                .iter_mut()
-                .zip(x.iter())
-                .for_each(|(m, v)| *m = v.abs()),
+            DataMut::Real(x) => map_chunks(x, &mut mags, ctx.threads, |x, m| {
+                m.iter_mut().zip(x).for_each(|(m, v)| *m = v.abs());
+            })?,
         }
         let levels = mags
             .chunks(n)
@@ -306,7 +302,8 @@ pub(super) fn add_fat(
                 Ok(if l < 1e-12 { 1e-12 } else { l })
             })
             .collect::<Result<Vec<f32>>>()?;
-        (half_fat, object_support_by(|i| mags[i], shape, 0.0), levels)
+        let support = object_support_by(|i| mags[i], shape, 0.0, ctx.threads)?;
+        (half_fat, support, levels)
     } else {
         Default::default()
     };

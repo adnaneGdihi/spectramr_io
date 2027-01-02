@@ -176,7 +176,11 @@ impl Input {
                 at += rest % shape[d] * stride(d);
                 rest /= shape[d];
             }
-            out.extend((0..w).map(|x| v[at + x * step] as f32));
+            if step == 1 {
+                out.extend(v[at..at + w].iter().map(|&v| v as f32));
+            } else {
+                out.extend(std::iter::repeat_n(v[at] as f32, w));
+            }
         }
         Ok(out)
     }

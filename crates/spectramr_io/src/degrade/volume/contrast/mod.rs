@@ -28,7 +28,7 @@ use super::super::transmit::{
 };
 use super::super::transmit_prep::{
     FatSatSetup, ImperfectFatSat, ImperfectInversion, InversionSetup, add_fat, add_recovery,
-    fat_sat_setup, joint_extent,
+    fat_sat_setup, inversion_setup,
 };
 use super::super::transmit_signal::Signal;
 use super::super::{Data, DataMut};
@@ -179,24 +179,13 @@ impl VolRun for ImperfectFatSat {
 impl VolRun for ImperfectInversion {
     fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
         const AXIS: &str = "imperfect_inversion";
-        let (Some(t1), Some(pd)) = (extent(v, "qmaps.t1", AXIS)?, extent(v, "qmaps.pd", AXIS)?)
-        else {
-            return Err(ImperfectInversion::no_maps());
-        };
-        let ti = self.ti()?;
-        if v.theta <= 0.0 {
-            return wrap(ContrastPlan::Same);
-        }
-        let to = joint_extent([t1, pd], (v.shape[0], v.shape[1]));
-        let get = |name| map(v, name, AXIS, to).map(Option::unwrap_or_default);
-        wrap(ContrastPlan::Inversion(InversionSetup {
-            bm: to.0,
-            cm: to.1,
-            t1: get("qmaps.t1")?,
-            pd: get("qmaps.pd")?,
-            gain: self.gain(v.theta),
-            neg_ti: -ti as f32,
-        }))
+        let s = inversion_setup(
+            self,
+            v.ctx,
+            |name| extent(v, name, AXIS),
+            |name, to| map(v, name, AXIS, to),
+        )?;
+        wrap(s.map_or(ContrastPlan::Same, ContrastPlan::Inversion))
     }
 }
 

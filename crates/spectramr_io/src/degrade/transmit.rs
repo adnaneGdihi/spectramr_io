@@ -26,7 +26,7 @@ use super::grid::{field_axes, mm_axis};
 use super::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
 use super::kspace::grid;
 use super::op_read::retired_repr;
-use super::smooth::smooth_field;
+use super::smooth::smooth_fields;
 use super::support::{object_support, object_support_by};
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
 use super::{Applied, Ctx, Data, DataMut};
@@ -53,7 +53,7 @@ super::op::opts!(CoreGather DielectricB1 = "dielectric_b1" by dielectric_b1 {
 fn support(ctx: &Ctx, x: &Data) -> Result<Vec<f32>> {
     match x {
         Data::Complex(z) => object_support(z, ctx.shape, 0.0, ctx.threads),
-        Data::Real(x) => Ok(object_support_by(|i| x[i].abs(), ctx.shape, 0.0)),
+        Data::Real(x) => object_support_by(|i| x[i].abs(), ctx.shape, 0.0, ctx.threads),
     }
 }
 
@@ -175,12 +175,9 @@ fn b1_transmit(o: &B1Transmit, ctx: &Ctx, x: Data, out: DataMut) -> Result<Appli
         apply_kappa(ctx, &signal, &k, x, out)?;
         return Ok(Applied::Computed);
     }
-    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 16)?.all(b)?;
     let (ys, xs) = field_axes(h, w, voxel);
-    let mut rand = Vec::with_capacity(b * h * w);
-    for s in 0..b {
-        rand.extend(smooth_field(&u.sample(s)?, 1.5, h, w, ctx.threads)?);
-    }
+    let rand = smooth_fields(&u, h, w, ctx.threads)?;
     let full = bright_kappa([&[0.0], &ys, &xs], &rand, o.kappa_peak as f32, ctx.threads)?;
     calibrate_apply(ctx, &signal, &full, x, out)?;
     Ok(Applied::Computed)

@@ -26,7 +26,7 @@ extern "C" __global__ void vc_b1_shape(float* f, u32 b, u32 d, u32 h, u32 w, con
     float c = XS(XM(2.0f, exp_f32(XD(-r2, 0.5f))), 1.0f);
     float v = XA(XM(0.7f, c), XM(wr, f[i]));
     f[i] = v;
-    atomicMax(peak + i / vol, __float_as_uint(fabsf(v)));
+    warp_max(peak + i / vol, __float_as_uint(fabsf(v)));
 }
 
 // dielectric_b1's full map 1 + amp cos(2 pi |r| / lambda), r in mm, one volume for the batch.

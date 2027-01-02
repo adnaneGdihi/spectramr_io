@@ -118,16 +118,15 @@ impl VolPlan {
     }
 }
 
-/// A plan that [`keeps_real`](VolPlan::keeps_real) on a real input; `None` is the identity.
-pub(crate) fn run_real(plan: Option<&VolPlan>, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
-    if let Some(VolPlan::Contrast(p)) = plan {
-        return contrast::run_host(p, v, Data::Real(x), DataMut::Real(out));
-    }
-    out.copy_from_slice(x);
+/// A plan that [`keeps_real`](VolPlan::keeps_real) on a real input.
+pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
     match plan {
-        None => Ok(()),
-        Some(&VolPlan::Fold(p)) => sequence::run_fold(p, v, DataMut::Real(out)),
-        Some(_) => unreachable!("the other plans run on the lifted input"),
+        VolPlan::Contrast(p) => contrast::run_host(p, v, Data::Real(x), DataMut::Real(out)),
+        &VolPlan::Fold(p) => {
+            out.copy_from_slice(x);
+            sequence::run_fold(p, v, DataMut::Real(out))
+        }
+        _ => unreachable!("the other plans run on the lifted input"),
     }
 }
 

@@ -335,12 +335,11 @@ pub fn apply_volume(
     let vol = ch.vol(call);
     let p = ch.kernel.plan(&vol)?;
     let threads = ch.ctx.threads;
-    match (x, &mut out) {
-        (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
-        (Data::Real(s), DataMut::Real(o)) if p.as_ref().is_some_and(plan::VolPlan::keeps_real) => {
-            plan::run_real(p.as_ref(), &vol, s, o)?;
-        }
-        (Data::Real(s), DataMut::Real(o)) => {
+    let unlifted = p.as_ref().filter(|p| p.keeps_real());
+    match (x, &mut out, unlifted) {
+        (Data::Complex(s), DataMut::Complex(o), _) => plan::run_host(p.as_ref(), &vol, s, o)?,
+        (Data::Real(s), DataMut::Real(o), Some(p)) => plan::run_real(p, &vol, s, o)?,
+        (Data::Real(s), DataMut::Real(o), None) => {
             let n = s.len();
             let mut z = vec![C32::new(0.0, 0.0); n];
             map_chunks(s, &mut z, threads, |a, d| {

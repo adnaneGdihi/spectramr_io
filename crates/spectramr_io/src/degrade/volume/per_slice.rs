@@ -6,7 +6,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::inputs::{Input, Values};
-use super::super::{Call, Draws, Inputs, Source};
+use super::super::{Call, Draws, Inputs, Source, table};
 use super::geometry::Mode;
 use super::{VolumeCall, owns};
 
@@ -43,9 +43,6 @@ const MULTISLICE: [&str; 13] = [
 /// The inputs that carry a slice axis.
 const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
 
-/// Folded axes whose 2-D call states the geometry's `voxel_mm` as an input.
-const READS_VOXEL: [&str; 1] = ["sar_limited_flip"];
-
 /// Whether the volume realisation of `name` is this fold.
 pub(crate) fn folds(name: &str) -> bool {
     BOTH_MODES.contains(&name) || MULTISLICE.contains(&name)
@@ -78,7 +75,8 @@ pub(crate) fn fold<'a>(call: &VolumeCall<'a>, inputs: &Inputs) -> Result<(Call<'
         .iter()
         .map(|a| fold_input(a, call.shape))
         .collect::<Result<Vec<_>>>()?;
-    if READS_VOXEL.contains(&call.name) {
+    let two_d = table::lookup(Source::Registry, call.name)?;
+    if two_d.inputs.contains(&"voxel_mm") {
         let voxel = call.geometry.voxel_mm;
         folded.push(Input {
             name: "voxel_mm".into(),

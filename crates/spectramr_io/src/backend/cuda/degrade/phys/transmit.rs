@@ -168,9 +168,7 @@ pub(super) fn b1_transmit(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
         Arg::P(pk),
     ];
     ph.run("ph_b1_shape", b * h * w, &mut a)?;
-    let hw = (h * w) as u64;
-    let mut a = [Arg::P(f), Arg::P(pk), u(b), Arg::L(hw), Arg::F(1e-12)];
-    ph.run("ph_div_peak", b * h * w, &mut a)?;
+    ph.over_peak(b, h * w, (f, pk), 1e-12)?;
     affine(&ph, f, b * h * w, 1.0, 1.0, o.kappa_peak as f32)?;
     calibrate_apply(&ph, &ws, io, f, b, theta, &signal)
 }
