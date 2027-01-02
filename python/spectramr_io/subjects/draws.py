@@ -46,12 +46,6 @@ _DIRECT = itertools.count()
 #: The loader roles with a stream of their own.
 ROLES = ("train", "val")
 
-#: Raised by a random operation that has a scope but no root seed.
-NO_SEED = (
-    "{} draws random parameters, the draw scope gives no seed and no SeedPlan "
-    "is installed: call spectramr_io.seed(n) (spectramr installs a plan per run)"
-)
-
 _SCOPE: contextvars.ContextVar[DrawScope | None] = contextvars.ContextVar(
     "spectramr_plane_draw_scope", default=None
 )
@@ -148,7 +142,7 @@ def stream_seed(operation: str, subject: object = None) -> int:
     k = str(counter()) if counter is not None else f"s{next(scope._count)}"
     root = scope.seed if scope.seed is not None else plan_root()
     if root is None:
-        raise RuntimeError(NO_SEED.format(operation))
+        raise RuntimeError(hooks.NO_SEED.format(operation))
     return native.plane_draw_seed(root, scope.pass_index, scope.sample, operation, k)
 
 

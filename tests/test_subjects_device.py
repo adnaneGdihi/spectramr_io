@@ -8,6 +8,7 @@ import pytest
 
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
+from _device_parity import assert_bitwise, assert_close
 from spectramr_io import gpu
 
 GPU = pytest.mark.skipif(
@@ -35,8 +36,10 @@ def _subject(seed=0, shape=SHAPE, **extra):
 
 def _same(got, want, tol=2e-5):
     assert got.is_cuda and got.shape == want.shape and got.dtype == want.dtype
-    limit = tol * max(float(want.abs().max()), 1.0)
-    assert float((got.cpu().double() - want.double()).abs().max()) <= limit
+    if tol:
+        assert_close(got, want, tol, fft_specials=True)
+    else:
+        assert_bitwise(got, want)
 
 
 def _both(transform, subject):
@@ -202,7 +205,7 @@ def test_the_cpu_is_the_default_and_other_devices_raise():
     for device in (None, "cpu"):
         (batch,) = sio.SubjectsLoader(data, device=device)
         assert batch["t1"]["data"].device.type == "cpu"
-    with pytest.raises(ValueError, match="only CUDA"):
+    with pytest.raises(NotImplementedError, match="no meta backend"):
         sio.SubjectsLoader(data, device="meta")
 
 
@@ -223,6 +226,35 @@ def test_an_image_read_from_a_file_runs_on_the_device(tmp_path):
     _same(got["t1"].data, want["t1"].data)
     assert (got["t1"].affine == want["t1"].affine).all()
     assert got["t1"].path == want["t1"].path
+
+
+@GPU
+def test_images_over_one_buffer_still_share_it_on_the_device():
+    data = _subject()["t1"].data
+    subject = sio.Subject(a=sio.ScalarImage(tensor=data), b=sio.ScalarImage(tensor=data))
+    moved = subject.to("cuda")
+    assert moved["a"].data.data_ptr() == moved["b"].data.data_ptr()
+
+
+@GPU
+def test_passes_reuse_the_side_stream_and_its_memory():
+    from spectramr_io.subjects import device_loader
+
+    _, device = _loaders([_subject(k) for k in range(4)], sio.RandomNoise(), batch_size=2)
+    _passes(device, 2)
+    sio.seed(1)
+    next(iter(device))  # a pass left early gives its stream back too
+    sio.seed(None)
+    assert len(device_loader._IDLE[device.device]) == 1
+
+
+@GPU
+def test_a_loader_with_a_host_chain_and_a_device_raises():
+    loader = sio.SubjectsLoader(sio.SubjectsDataset([_subject()]), device="cuda")
+    loader.device_chain = object()
+    for serve in (iter, type(loader).device_pass):
+        with pytest.raises(ValueError, match="not both"):
+            next(iter(serve(loader)))
 
 
 def test_to_copies_and_keeps_the_fields():

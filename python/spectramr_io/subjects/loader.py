@@ -118,6 +118,14 @@ class SubjectsDataset(Dataset):
                 )
 
 
+def is_stock(dataset: Any) -> bool:
+    """Whether ``dataset``'s items are a subject of its list and its transform, no more."""
+    return (
+        isinstance(dataset, SubjectsDataset)
+        and type(dataset).__getitem__ is SubjectsDataset.__getitem__
+    )
+
+
 class _PhiloxShuffle(SkipOnceMixin, Sampler[int]):
     """Every index once per pass, in a permutation keyed by (seed, pass)."""
 
@@ -248,12 +256,14 @@ class SubjectsLoader(DataLoader):
 
     def __iter__(self):
         if self.device is not None:
-            return device_loader.batches(self, self.device)
+            return device_loader.batches(self)
         collate, slots = self._host_collate()
         return self._open_pass(self.dataset, collate, pin=self.pin_memory, slots=slots)[0]
 
     def device_pass(self) -> Any:
         """The next pass as raw batches for ``device_chain``, which draws as ``iter`` would."""
+        if self.device is not None:
+            raise ValueError("a loader has a device_chain or a device=, not both")
         chain, visits = self.device_chain, getattr(self.dataset, "device_visits", None)
         if visits is not None:
             return visits.batches(self, [len(b) for b in self._index_sampler])
@@ -289,10 +299,7 @@ class SubjectsLoader(DataLoader):
         workers: int, *, pin: bool, slots: bool,
     ) -> Any:  # fmt: skip
         window = workers * (self.prefetch_factor or 1)
-        stock = (
-            isinstance(dataset, SubjectsDataset)
-            and type(dataset).__getitem__ is SubjectsDataset.__getitem__
-        )
+        stock = is_stock(dataset)
         # The calling thread is never rebound, so a pass without threads takes no CPU set.
         cpus = (list(hooks.worker_cpus()) or None) if workers else None
         live = native.plane_item_pass(

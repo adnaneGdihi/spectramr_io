@@ -4,8 +4,9 @@ The worker threads read and collate the untransformed subjects; the copy and the
 transform then run on a side stream, ahead of the consumer (``DevicePrefetcher``). A batch holds
 what the CPU loader's holds for the same seed, pass and indices, its tensors on the device.
 Subjects whose shapes differ, or that a gate makes differ, go through the transform one by one and
-are stacked afterwards, as the CPU loader does. Device memory: ``AHEAD`` batches and the working
-set of one transform.
+are stacked afterwards, as the CPU loader does. The host waits for a batch's data checks before
+serving it, so bad data raises with its own batch. Device memory: the batch served, ``AHEAD`` more,
+and for the one in the transform its input and the working set.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import numpy as np
 import torch
 
 from spectramr_io import _native as native
+from spectramr_io import dispatch
 from spectramr_io.subjects import draws
 from spectramr_io.subjects.image import Image
 from spectramr_io.subjects.transform import Transform
@@ -25,18 +27,22 @@ from spectramr_io.subjects.transform import Transform
 #: Batches in flight.
 AHEAD = 2
 
+#: Per device, the side streams no pass is using. torch caches memory per stream, so a new stream
+#: each pass would leave the last one's cache unused until the device is full.
+_IDLE: dict[torch.device, list[Any]] = {}
+
 
 def checked_device(device: Any, loader: Any) -> torch.device | None:
     """The CUDA device of a loader given ``device``; None for the CPU. What the device path does
     not serve raises here, before a pass starts."""
-    from spectramr_io.subjects.loader import SubjectsDataset
+    from spectramr_io.subjects.loader import is_stock
 
-    if device is None or (device := torch.device(device)).type == "cpu":
+    probe = torch.empty(0, device=device or "cpu")
+    device = dispatch.device_of(probe, op="SubjectsLoader(device=...)")
+    if not probe.is_cuda:
         return None
-    if device.type != "cuda":
-        raise ValueError(f"SubjectsLoader(device={str(device)!r}): only CUDA devices and the CPU")
     dataset = loader.dataset
-    if type(dataset) is not SubjectsDataset:
+    if not is_stock(dataset):
         raise NotImplementedError(
             f"SubjectsLoader(device={str(device)!r}) runs the transform of a SubjectsDataset; "
             f"{type(dataset).__name__} makes its items on the CPU. Leave device out and wrap the "
@@ -61,11 +67,11 @@ def _layout(subject: Mapping[str, Any]) -> tuple:
     return tuple((k, one(v)) for k, v in subject.items())
 
 
-def _parts(subjects: list[Any]) -> dict[str, Any]:
+def _parts(subjects: list[Any]) -> list[dict[str, Any]]:
     """One collated batch when the subjects stack, else one per subject."""
-    if len({_layout(s) for s in subjects}) == 1:
-        return {"parts": [native.plane_collate(subjects)]}
-    return {"parts": [native.plane_collate([s]) for s in subjects]}
+    groups = [subjects] if len({_layout(s) for s in subjects}) == 1 else [[s] for s in subjects]
+    # Page-locked here, so the pass has nothing to copy a second time.
+    return [native.plane_collate(g, pin=True) for g in groups]
 
 
 def _joined(values: list[Any], key: str) -> Any:
@@ -91,66 +97,62 @@ def _joined(values: list[Any], key: str) -> Any:
 class _Run:
     """The transform of one pass, run on each copied batch in the order of ``batches``."""
 
-    def __init__(self, transform: Any, root: int | None, pass_index: int, batches: list) -> None:
+    def __init__(
+        self, transform: Any, root: int | None, pass_index: int, batches: list, device: Any
+    ) -> None:
         from spectramr_io.subjects.compose import Compose
 
-        self.chain = None if transform is None else Compose([transform])
+        self.chain = Compose([] if transform is None else [transform])
         self.root, self.pass_index, self.batches = root, pass_index, iter(batches)
-        #: The data checks of the batches made and not yet served, oldest first.
+        self.device = device
+        #: The data checks of the batches made and not yet served, oldest first. They cannot
+        #: travel in a batch, which holds tensors and plain values only.
         self.checks: deque[Any] = deque()
 
-    def __call__(self, moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, Any]:
+    def __call__(self, moved: list[Any], host: list[Any]) -> dict[str, Any]:
         from spectramr_io import gpu_status
-        from spectramr_io.gpu_chain import chain_input
+        from spectramr_io.gpu_chain import PlaneKey, chain_input, run_chain_parts
 
-        samples, done, at = [str(i) for i in next(self.batches)], [], 0
-        pairs = list(zip(moved["parts"], host["parts"], strict=True))
-        size = len(samples) // len(pairs)
-        device = torch.cuda.current_device()
+        samples, done = [str(i) for i in next(self.batches)], []
+        groups = [samples] if len(host) == 1 else [[s] for s in samples]
         try:
-            for part, source in pairs:
-                done += self._run(chain_input(part, source), samples[at : at + size])
-                at += size
+            for part, source, group in zip(moved, host, groups, strict=True):
+                key = PlaneKey(self.root, self.pass_index, group)
+                done += run_chain_parts(self.chain, chain_input(part, source), key=key)
         finally:
-            self.checks.append(gpu_status.take(device))
+            self.checks.append(gpu_status.take(self.device))
         keys = done[0].keys()
         if any(d.keys() != keys for d in done):
             raise RuntimeError("the subjects of a batch have different entries after the transform")
         return {k: _joined([d[k] for d in done], k) for k in keys}
 
-    def _run(self, batch: dict[str, Any], samples: list[str]) -> list[dict[str, Any]]:
-        from spectramr_io.gpu_chain import PlaneKey, UnevenBatchError, _rows, run_chain
 
-        if self.chain is None:
-            return [batch]
-        key = PlaneKey(self.root or 0, self.pass_index, samples)
-        try:
-            out = run_chain(self.chain, batch, key=key)
-        except UnevenBatchError:
-            if len(samples) == 1:
-                raise
-            return [
-                one
-                for i, s in enumerate(samples)
-                for one in self._run({k: _rows(v, [i], len(samples), {}) for k, v in batch.items()}, [s])
-            ]  # fmt: skip
-        if self.root is None and any(out.draws):
-            raise RuntimeError(draws.NO_SEED.format(self.chain.transforms[0].name))
-        return [dict(out)]
-
-
-def batches(loader: Any, device: torch.device) -> Iterator[dict[str, Any]]:
-    """The next pass of ``loader`` on ``device``."""
+def batches(loader: Any) -> Iterator[dict[str, Any]]:
+    """The next pass of ``loader`` on its device."""
     from spectramr_io import gpu
     from spectramr_io.prefetch import DevicePrefetcher
     from spectramr_io.subjects.loader import SubjectsDataset
 
+    if loader.device_chain is not None:
+        raise ValueError("a loader has a device_chain or a device=, not both")
     gpu.init()
     dataset = loader.dataset
     raw = SubjectsDataset(dataset._subjects, load_getitem=dataset.load_getitem)
     live, pass_index, seed = loader._open_pass(raw, _parts, pin=True, slots=False)
     root = draws.plan_root() if seed is None else seed
-    run = _Run(dataset._transform, root, pass_index, loader._plane_batches)
-    for batch in DevicePrefetcher(live, device, depth=AHEAD, on_device=run):
-        run.checks.popleft().check()
-        yield batch
+    run = _Run(dataset._transform, root, pass_index, loader._plane_batches, loader.device)
+    idle = _IDLE.setdefault(loader.device, [])
+    side = idle.pop() if idle else torch.cuda.Stream(loader.device)
+    feed = iter(
+        DevicePrefetcher(
+            live, loader.device, depth=AHEAD, stream=side, on_device=run, background=True
+        )
+    )
+    try:
+        for batch in feed:
+            run.checks.popleft().check()
+            yield batch
+            del batch  # not held while the next ones are made
+    finally:
+        feed.close()
+        idle.append(side)

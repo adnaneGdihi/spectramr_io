@@ -114,7 +114,11 @@ class Image(native.ImageCore):
 
     def to(self, device) -> Image:
         """A copy with its data on ``device``."""
-        data = self.data.to(device)  # reads a lazy image, affine included, before it is copied
+        return self._with_data(self.data.to(device))
+
+    def _with_data(self, data: torch.Tensor) -> Image:
+        """A copy that holds ``data``. The image is loaded first, for its affine to be copied."""
+        self.load()
         new = copy.copy(self)
         new.set_data(data)
         return new

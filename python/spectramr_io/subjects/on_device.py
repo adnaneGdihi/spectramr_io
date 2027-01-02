@@ -47,7 +47,7 @@ def cuda_device(data: Any) -> torch.device | None:
 
 def _batch(subject: Subject, device: torch.device) -> dict[str, Any]:
     """``subject`` as the host collate lays out a batch of one, each image's data on ``device``."""
-    from spectramr_io.gpu_stage import _META_KEYS
+    from spectramr_io.gpu_chain import stays_on_host
 
     out: dict[str, Any] = {}
     for key, v in subject.items():
@@ -56,7 +56,7 @@ def _batch(subject: Subject, device: torch.device) -> dict[str, Any]:
             data = v.data  # first: it reads a lazy image, affine included
             entry = native.plane_collate([{key: {**dict(v), "data": torch.zeros(1)}}])[key]
             out[key] = {**entry, "data": data[None].contiguous()}
-        elif isinstance(v, torch.Tensor) and not (key in _META_KEYS or key.startswith("_")):
+        elif isinstance(v, torch.Tensor) and not stays_on_host(key):
             out[key] = v.to(device)[None]
         else:
             host = v.cpu() if isinstance(v, torch.Tensor) else v
@@ -68,20 +68,22 @@ def _subject(source: Subject, before: dict[str, Any], after: Any, own: bool) -> 
     """The subject of the one item of ``after``, keeping ``source``'s classes and fields."""
     items: dict[str, Any] = {}
     for key, v in after.items():
-        old = source.get(key)
+        old, prev = source.get(key), before.get(key)
         if isinstance(v, dict) and "data" in v:
             data, affine = v["data"][0], v["affine"][0]
-            if own and data.data_ptr() == before.get(key, v)["data"].data_ptr():
+            # An image a stage added may be a view of an input.
+            if own and (prev is None or data.data_ptr() == prev["data"].data_ptr()):
                 data = data.clone()
             if isinstance(old, Image):
                 image = copy.copy(old)
                 image.set_data(data)
                 image.affine = affine
             else:
-                image = (LabelMap if v["type"][0] == "label" else ScalarImage)(data, affine)
+                made = LabelMap if v["type"][0] == "label" else ScalarImage
+                image = made(tensor=data, affine=affine)
             items[key] = image
         else:
-            items[key] = old if key in before and v is before[key] else v[0]
+            items[key] = old if v is prev else v[0]
     new = type(source)(items)
     new.applied_transforms = [*source.applied_transforms, (DEVICE_STEP, {})]
     new._plane_draws = after.draws[0]
@@ -98,16 +100,13 @@ def call(transform: Any, data: Any, device: torch.device) -> Any:
     if not isinstance(data, Subject):
         subject = Subject(image=data if isinstance(data, Image) else ScalarImage(tensor=data))
     root, pass_index, sample = draws.stage_key() or (None, 0, "")
-    start = int(subject._plane_draws)
     batch = _batch(subject, device)
-    key = PlaneKey(0 if root is None else root, pass_index, [sample], [start])
+    key = PlaneKey(root, pass_index, [sample], [int(subject._plane_draws)])
     with torch.cuda.device(device):
         try:
             done = run_chain(Compose([transform]), batch, key=key)
         finally:
             checks = gpu_status.take(device)
-    if root is None and done.draws[0] != start:
-        raise RuntimeError(draws.NO_SEED.format(transform.name))
     checks.check()
     out = _subject(subject, batch, done, bool(transform.copy))
     if subject is data:
