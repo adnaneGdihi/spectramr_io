@@ -67,7 +67,7 @@ crates/spectramr_io/src/backend/cuda/degrade/twin.rs,123,cuda,impl,R-DEG-039,Twi
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,362,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/chemistry.rs,273,cuda,impl,R-DEG-041;R-DEG-028;R-DEG-036;R-DEG-024;R-DEG-038,"Chemical-shift phase, flow, B0 drift, gradient delay, gradwarp residual and off-resonance blur on device volumes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/metal.rs,78,cuda,impl,R-DEG-041;R-DEG-030,metal_artifact on device volumes: the splat as a sorted gather
-crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,465,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
+crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,472,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
 crates/spectramr_io/src/backend/cuda/degrade/volume/sequence.rs,233,cuda,impl,R-DEG-041;R-DEG-014;R-DEG-021;R-DEG-020,"Volume TSE T2 and T1 shot blur, FOV foldover and CS artefacts on device batches"
 crates/spectramr_io/src/backend/cuda/degrade/volume_chemistry.cu,245,cuda,impl,R-DEG-041;R-DEG-030;R-DEG-028;R-DEG-036,"Volume kernels: metal map, tap lists and gather, fat-water and vessel gains, readout ramp, 3-D gradwarp pull-back"

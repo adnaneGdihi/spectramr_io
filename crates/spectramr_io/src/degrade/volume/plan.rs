@@ -96,12 +96,6 @@ pub(crate) enum Vessels {
 }
 
 impl Vessels {
-    pub(crate) fn values(&self) -> &[f32] {
-        match self {
-            Vessels::Discs(v) | Vessels::Map { values: v, .. } => v,
-        }
-    }
-
     /// The weight of element `(b, c, k, j, i)` of the `[B, C, D, H, W]` input.
     pub(crate) fn at(&self, at: [usize; 5], [_, _, _, h, w]: [usize; 5]) -> f32 {
         match self {

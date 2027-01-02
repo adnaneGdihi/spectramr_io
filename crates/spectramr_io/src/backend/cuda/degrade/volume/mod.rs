@@ -117,7 +117,7 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5], volume: bool) -> Vec<Vec<
             t
         }
         VolPlan::Inflow(p) => {
-            vec![bits(&p.gain), bits(p.vessels.values())]
+            vec![bits(&p.gain), vessel_bits(&p.vessels)]
         }
     }
 }
@@ -382,6 +382,13 @@ pub fn apply_volume(
         (true, _) => abs_n(&vd.l, n, done, out),
         (false, true) => vd.l.copy(out, x, bytes),
         (false, false) => Ok(()),
+    }
+}
+
+/// The vessel weights' table.
+fn vessel_bits(v: &Vessels) -> Vec<u32> {
+    match v {
+        Vessels::Discs(v) | Vessels::Map { values: v, .. } => bits(v),
     }
 }
 

@@ -32,7 +32,7 @@ pub(super) fn run(p: &ResidualSetup, v: &Vol, x: &[C32], out: &mut [C32]) -> Res
         let cs = p.sample(s);
         let grid = table(d * h, 3 * w, v.threads, |r, row: &mut [f32]| {
             let (k, j) = (r / h, r % h);
-            for (i, g) in row.chunks_exact_mut(3).enumerate() {
+            for (i, g) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let at = [k, j, i];
                 let flow = p.at(cs, &terms, std::array::from_fn(|a| p.axes[a][at[a]]));
                 for (a, (line, (steps, moves))) in id.iter().enumerate() {

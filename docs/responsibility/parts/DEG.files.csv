@@ -97,7 +97,7 @@ crates/spectramr_io/src/degrade/volume/history.rs,244,cpu,impl,R-DEG-041,spin_hi
 crates/spectramr_io/src/degrade/volume/history_steps.rs,100,cpu,impl,R-DEG-041,spin_history timing helpers and hop table
 crates/spectramr_io/src/degrade/volume/inflow.rs,131,cpu,impl,R-DEG-041,inflow_enhancement
 crates/spectramr_io/src/degrade/volume/mod.rs,358,cpu,owner,R-DEG-041,Volume op table and apply_volume
-crates/spectramr_io/src/degrade/volume/plan.rs,194,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
+crates/spectramr_io/src/degrade/volume/plan.rs,188,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
 crates/spectramr_io/src/degrade/volume/profile.rs,115,cpu,impl,R-DEG-041,Slice profile taps and slab coverage
 crates/spectramr_io/src/degrade/volume/pve.rs,146,cpu,impl,R-DEG-041,through_plane_pve
 crates/spectramr_io/src/degrade/volume/sequence.rs,106,cpu,impl,R-DEG-041;R-DEG-014;R-DEG-021,"Volume TSE T2 blur, T1 shot blur and FOV foldover as folds along one axis"

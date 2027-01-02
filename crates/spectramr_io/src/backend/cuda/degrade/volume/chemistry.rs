@@ -10,7 +10,7 @@
 //! - `gradwarp_residual`: one trilinear pull-back (bitwise given the plan).
 
 use super::moves::seeded_field;
-use super::{Regions, Vd, bits, complex_bits, kspace, metal, noise};
+use super::{Regions, Vd, bits, complex_bits, kspace, metal, noise, vessel_bits};
 use crate::backend::cuda::degrade::kline::delay_planes;
 use crate::backend::cuda::degrade::offres_blur::{self, FieldPlanes, live_segments};
 use crate::backend::cuda::runtime::common::u;
@@ -49,10 +49,10 @@ pub(super) fn tables(p: &ChemPlan, dims: [usize; 3], volume: bool) -> Vec<Vec<u3
             FatField::Map(m) => vec![bits(m)],
             FatField::Seeded { modes: m, .. } => modes(m, dims),
         },
-        ChemPlan::Voids(p) => vec![bits(p.vessels.values())],
+        ChemPlan::Voids(p) => vec![vessel_bits(&p.vessels)],
         ChemPlan::Ghosts(p) => {
             let lines = kspace::unshifted(&p.lines, enc, |m| m * g);
-            vec![bits(p.vessels.values()), bits(&lines)]
+            vec![vessel_bits(&p.vessels), bits(&lines)]
         }
         ChemPlan::Drift(p) if p.readout => {
             let shift = kspace::unshifted(&p.shift, enc, |s| s);
