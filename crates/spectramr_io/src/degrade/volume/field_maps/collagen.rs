@@ -11,7 +11,7 @@
 //! with that probability and never here.
 
 use super::super::super::draws::Kind;
-use super::super::super::grid::{half_extent, volume_axes};
+use super::super::super::grid::field_axes_3d;
 use super::super::super::magic::MagicAngle;
 use super::super::super::support::object_support;
 use super::super::plan::VolPlan;
@@ -84,6 +84,7 @@ impl VolRun for MagicAngle {
         }
         let [b, _, d, h, w] = v.shape;
         let dims = [d, h, w];
+        let (axes, unit) = field_axes_3d(dims, v.geom.voxel_mm);
         let scale = 1.0 + 2.0 * (cover - 0.05).max(0.0);
         let dir = v.ctx.draw("randn", Kind::Normal, b, 3)?;
         let u = v.ctx.draw("rand", Kind::Uniform, b, 2 + 4 * MAX_PATCHES)?;
@@ -103,18 +104,12 @@ impl VolRun for MagicAngle {
         let t2_max = self.t2_base + (self.t2_magic - self.t2_base) * v.theta;
         let mean: f64 = RADII.iter().map(|(a, s)| (a + 0.5 * s) * scale).product();
         wrap(FieldPlan::Collagen(CollagenPlan {
-            axes: volume_axes(dims, v.geom.voxel_mm),
+            axes,
             waves,
             picks,
             radii,
             cover,
-            fov: match v.geom.voxel_mm {
-                None => 8.0,
-                Some(vx) => {
-                    let half = half_extent(dims, vx);
-                    (0..3).map(|a| dims[a] as f64 * vx[a] / half).product()
-                }
-            },
+            fov: (0..3).map(|a| dims[a] as f64 / unit[a]).product(),
             patch: 4.0 / 3.0 * std::f64::consts::PI * mean,
             t2: [
                 -self.te as f32,

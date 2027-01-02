@@ -5,7 +5,7 @@ use super::super::{Data, DataMut, VolumeCall, apply_volume};
 use super::grids::{Poly, Upsampled, Waves};
 use crate::core::meta::Meta;
 use crate::degrade::C32;
-use crate::degrade::grid::volume_axes;
+use crate::degrade::grid::field_axes_3d;
 use crate::degrade::{Draws, Inputs};
 
 const DIMS: [usize; 3] = [5, 6, 7];
@@ -49,7 +49,7 @@ fn run(name: &str, mode: &str, threads: usize, opts: &[(String, Meta)]) -> (Vec<
 #[test]
 fn a_polynomials_mean_is_the_mean_of_its_rows() {
     let p = Poly {
-        axes: volume_axes(DIMS, Some([2.0, 1.0, 1.5])),
+        axes: field_axes_3d(DIMS, Some([2.0, 1.0, 1.5])).0,
         terms: vec![([0, 0, 1], 0.1), ([2, 0, 0], 1.0), ([1, 1, 1], 0.3)],
         comps: 1,
         coef: vec![0.5, -1.25, 2.0, 1.0, 0.0, 0.5],
@@ -67,7 +67,7 @@ fn a_polynomials_mean_is_the_mean_of_its_rows() {
 
 #[test]
 fn the_wave_tables_hold_each_angle_sum_and_difference() {
-    let axes = volume_axes(DIMS, None);
+    let axes = field_axes_3d(DIMS, None).0;
     let (f, pi) = ([1.5f32, -0.7, 2.2, 0.9], f64::from(std::f32::consts::PI));
     let waves = Waves::new(&axes, &[f], 1);
     for at in [(0, 0), (4, 5), (2, 3)] {

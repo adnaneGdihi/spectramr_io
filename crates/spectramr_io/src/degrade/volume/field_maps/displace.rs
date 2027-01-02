@@ -16,7 +16,7 @@
 use super::super::super::draws::Kind;
 use super::super::super::geometric::B0Geometric;
 use super::super::super::geowarp::{GeometricWarp, GradientNonlinearity};
-use super::super::super::grid::{half_extent, volume_axes};
+use super::super::super::grid::field_axes_3d;
 use super::super::super::kspace::table;
 use super::super::super::op_read::{endpoint_override, retired_repr};
 use super::super::plan::VolPlan;
@@ -97,7 +97,7 @@ impl VolRun for B0Geometric {
             nodes.extend_from_slice(&r[terms.len()..]);
         }
         let poly = Poly {
-            axes: volume_axes([d, h, w], v.geom.voxel_mm),
+            axes: field_axes_3d([d, h, w], v.geom.voxel_mm).0,
             terms,
             comps: 1,
             coef,
@@ -151,7 +151,7 @@ impl VolRun for GeometricWarp {
                 [f(0), f(1), f(2), r[3 * modes + m] * TWO_PI]
             }));
         }
-        let axes = volume_axes([d, h, w], Some(voxel));
+        let (axes, _) = field_axes_3d([d, h, w], Some(voxel));
         wrap(FieldPlan::Displace(DisplacePlan::Waves {
             waves: Waves::new(&axes, &waves, modes),
             target: (v.theta * self.max_amplitude_px * voxel[1]) as f32,
@@ -182,11 +182,8 @@ impl VolRun for GradientNonlinearity {
             return Ok(None);
         }
         let [b, _, d, h, w] = v.shape;
-        let (dims, terms) = ([d, h, w], gnl_terms());
-        let to_px = match v.geom.voxel_mm {
-            None => dims.map(|n| (n as f64 / 2.0) as f32),
-            Some(vx) => vx.map(|v| (half_extent(dims, vx) / v) as f32),
-        };
+        let terms = gnl_terms();
+        let (axes, to_px) = field_axes_3d([d, h, w], v.geom.voxel_mm);
         let mut coef = vec![0f32; b * 3 * terms.len()];
         let z = v.ctx.draw("randn", Kind::Normal, b, 3 * terms.len())?;
         z.fill(0, &mut coef)?;
@@ -194,12 +191,12 @@ impl VolRun for GradientNonlinearity {
         coef.iter_mut().for_each(|c| *c *= scale);
         wrap(FieldPlan::Displace(DisplacePlan::Poly {
             poly: Poly {
-                axes: volume_axes(dims, v.geom.voxel_mm),
+                axes,
                 terms,
                 comps: 3,
                 coef,
             },
-            to_px,
+            to_px: to_px.map(|n| n as f32),
         }))
     }
 }

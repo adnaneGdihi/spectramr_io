@@ -38,14 +38,6 @@ pub enum LineOrder {
     KyInner,
 }
 
-/// The axis of `(D, H, W)` the main field points along.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum B0Axis {
-    Slice,
-    Pe,
-    Ro,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Geometry {
     pub mode: Mode,
@@ -55,7 +47,8 @@ pub struct Geometry {
     pub slice_gap_mm: f64,
     pub slice_order: SliceOrder,
     pub line_order: LineOrder,
-    pub b0_axis: B0Axis,
+    /// The image axis along B0: 0 slice, 1 phase encode, 2 readout.
+    pub b0_axis: usize,
 }
 
 /// The geometry as the binding reads it from a dict, every field optional but `mode`.
@@ -125,9 +118,9 @@ impl Geometry {
             )?,
         };
         let b0_axis = match f.b0_axis.as_deref() {
-            None | Some("slice") => B0Axis::Slice,
-            Some("pe") => B0Axis::Pe,
-            Some("ro") => B0Axis::Ro,
+            None | Some("slice") => 0,
+            Some("pe") => 1,
+            Some("ro") => 2,
             Some(b) => {
                 return Err(Error::Value(format!(
                     "b0_axis must be one of ['pe', 'ro', 'slice'], got {b:?}"

@@ -7,7 +7,6 @@
 use super::super::super::draws::Kind;
 use super::super::super::kspace::{centred_freqs, table};
 use super::super::super::op::{Args, OpSpec, Refused, Spec, spec};
-use super::super::geometry::B0Axis;
 use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::grids::Upsampled;
@@ -65,11 +64,7 @@ impl VolRun for Susceptibility {
         wrap(FieldPlan::Dipole(DipolePlan {
             chi: Upsampled::new(&noise, coarse, [d, h, w]),
             k2: [squares(0, d), squares(1, h), squares(2, w)],
-            along: match v.geom.b0_axis {
-                B0Axis::Slice => 0,
-                B0Axis::Pe => 1,
-                B0Axis::Ro => 2,
-            },
+            along: v.geom.b0_axis,
             phase: (std::f64::consts::TAU * v.theta) as f32,
             drop: (-8.0 * v.theta * self.max_dropout_pct) as f32,
             slice: slice_ratio(v),

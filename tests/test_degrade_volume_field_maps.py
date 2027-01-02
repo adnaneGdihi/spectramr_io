@@ -158,3 +158,11 @@ def test_a_tissue_without_collagen_is_the_identity():
     x = own.image((1, 1, 4, 8, 8))
     options = {"tissue_class": "brain", "collagen_fraction": 7.0}
     np.testing.assert_array_equal(_run("magic_angle", x, 1.0, own.VOL, options), x)
+
+
+def test_every_field_axis_is_in_the_volume_table():
+    ported, unported = nat.degrade_volume_table()
+    assert set(AXES) <= set(ported) and not set(AXES) & set(unported)
+    assert "slice_pve" in unported
+    with pytest.raises(ValueError, match="no volume realisation"):
+        _run("slice_pve", own.image((1, 1, 2, 4, 4)), 0.5, own.VOL)

@@ -11,11 +11,11 @@
 
 use super::super::super::draws::Kind;
 use super::super::super::field_maps::B0;
-use super::super::super::grid::volume_axes;
+use super::super::super::grid::field_axes_3d;
 use super::super::super::kspace::{grid, table};
 use super::super::super::op::{Args, OpSpec, Refused, Spec, spec};
 use super::super::super::op_read::endpoint_override;
-use super::super::geometry::{B0Axis, Mode};
+use super::super::geometry::Mode;
 use super::super::plan::VolPlan;
 use super::super::{Vol, VolRun};
 use super::grids::{Poly, phasor};
@@ -131,7 +131,7 @@ impl VolRun for B0 {
         coef.iter_mut().for_each(|c| *c *= s as f32);
         wrap(FieldPlan::B0(B0Plan {
             poly: Poly {
-                axes: volume_axes([d, h, w], v.geom.voxel_mm),
+                axes: field_axes_3d([d, h, w], v.geom.voxel_mm).0,
                 terms: exps.map(|e| (e, 1.0)).to_vec(),
                 comps: 1,
                 coef,
@@ -180,12 +180,8 @@ pub(crate) struct ConcomitantPlan {
 
 impl VolRun for Concomitant {
     fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
-        let axis = match v.geom.b0_axis {
-            B0Axis::Slice => None,
-            B0Axis::Pe => Some("pe"),
-            B0Axis::Ro => Some("ro"),
-        };
-        if let Some(a) = axis {
+        if v.geom.b0_axis != 0 {
+            let a = ["slice", "pe", "ro"][v.geom.b0_axis];
             return Err(Error::Value(format!(
                 "concomitant_phase supports b0_axis='slice' only, got '{a}': the Maxwell field \
                  model fixes B0 along the slice axis (D)"

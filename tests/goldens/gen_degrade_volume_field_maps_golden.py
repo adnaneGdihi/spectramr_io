@@ -100,7 +100,9 @@ def _bin_middle(weights, idx):
 
 
 def _layout(axis, log, b):
-    """The recorded draws as ``{name: flat float32}``."""
+    """The recorded draws as ``{name: flat float32}``, empty for the identity."""
+    if not log:
+        return {}
     if axis == "magic_angle":
         normals, uniforms = [], []
         for s in range(b):
@@ -115,7 +117,7 @@ def _layout(axis, log, b):
         rows = [v.ravel() for _, v, _ in log]
         if axis == "b0_geometric_distortion":  # the coefficients, then the coarse grids
             rows = [v for s in range(b) for v in (rows[s], rows[b + s])]
-        out = {log[0][0]: rows} if log else {}
+        out = {log[0][0]: rows}
     return {k: np.concatenate(v).astype(np.float32) for k, v in out.items()}
 
 

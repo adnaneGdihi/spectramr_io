@@ -8,7 +8,7 @@
 //! - displacement ([`displace`]): `b0_geometric_distortion` (D10b), `geometric_warp` (D20),
 //!   `gradient_nonlinearity` (D21).
 //!
-//! Fields are built on the owner's coordinates (`grid::volume_axes`: mm over the largest
+//! Fields are built on the owner's coordinates (`grid::field_axes_3d`: mm over the largest
 //! half-extent, or each axis over its own FOV). A factor is made once per subject and multiplied
 //! into every coil. Equivalence given the owner's draws: the polynomials, the noise upsampling
 //! and the grids bitwise; the cosine modes by angle addition in float64 against the owner's `cos`

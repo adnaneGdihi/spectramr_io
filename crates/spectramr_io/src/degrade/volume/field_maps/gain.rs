@@ -8,7 +8,7 @@
 
 use super::super::super::draws::Kind;
 use super::super::super::fields::CoilMiscal;
-use super::super::super::grid::volume_axes;
+use super::super::super::grid::field_axes_3d;
 use super::super::super::kspace::table;
 use super::super::super::level::Bias;
 use super::super::plan::VolPlan;
@@ -41,7 +41,7 @@ impl VolRun for Bias {
         }
         let [b, _, d, h, w] = v.shape;
         let u = v.ctx.draw("rand", Kind::Uniform, b, 6)?;
-        let axes = volume_axes([d, h, w], v.geom.voxel_mm);
+        let (axes, _) = field_axes_3d([d, h, w], v.geom.voxel_mm);
         let mut cos = [const { Vec::new() }; 3];
         for s in 0..b {
             let r = u.sample(s)?;
@@ -87,7 +87,7 @@ impl VolRun for CoilMiscal {
                 [f(2), f(1), f(0), r[12 + m] * TWO_PI]
             }));
         }
-        let axes = volume_axes([d, h, w], v.geom.voxel_mm);
+        let (axes, _) = field_axes_3d([d, h, w], v.geom.voxel_mm);
         wrap(FieldPlan::Miscal(MiscalPlan {
             waves: Waves::new(&axes, &modes, 4),
             a: (v.theta * self.max_relative_error) as f32,
