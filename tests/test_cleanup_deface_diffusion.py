@@ -9,6 +9,7 @@ from _spatial_device import device
 from _spatial_phantom import DEVICES, affine, grid, head, surface_error, turn
 from spectramr_io import spatial
 from spectramr_io.cleanup import correct_diffusion, deface, rotate_bvecs
+from spectramr_io.spatial.register import blurred
 
 AT = grid((64, 80, 64), (2.8, 2.8, 3.0))
 
@@ -84,3 +85,16 @@ def test_rotate_bvecs_turns_back_and_refusals() -> None:
         correct_diffusion(data, small, [0], np.zeros((2, 3)))
     with pytest.raises(ValueError, match="kind"):
         correct_diffusion(data, small, [0, 1000], np.zeros((2, 3)), kind="quadratic")
+
+
+def test_a_still_volume_of_a_cut_head_is_not_stretched() -> None:
+    """Without a margin at the faces that cut the head, the fit was 1.7 to 2 mm off."""
+    fine, scan = grid((92, 110, 92), (2.0, 2.0, 2.0)), grid((56, 64, 40), (3.6, 3.6, 4.0))
+    draw = torch.Generator().manual_seed(1)
+    still = []
+    for contrast in ("T2", "T1"):
+        smooth = blurred(head(fine, contrast=contrast)[0], fine, 1.9)
+        seen = spatial.resample_to(*smooth, scan, np.eye(4))
+        still.append(seen + 0.02 * torch.randn(scan.size, generator=draw))
+    got = correct_diffusion(torch.stack(still), scan, [0, 1000], [[0, 0, 0], [1, 0, 0]])
+    assert surface_error(got.matrices[1], np.eye(4)) < 0.7
