@@ -72,7 +72,7 @@ pub fn served(source: Source, name: &str, acq: Acq) -> Option<Served> {
                 Source::Core => Vec::new(),
                 Source::Twin => twin_kwargs::acting(),
             };
-            (options, op.inputs, op.multicoil)
+            (options, op.inputs.to_vec(), op.multicoil)
         }
         Acq::Volume(mode) => {
             let (options, inputs) = (source == Source::Registry)
@@ -93,7 +93,7 @@ pub fn served(source: Source, name: &str, acq: Acq) -> Option<Served> {
     requires.extend(multicoil.then_some(Requirement::Multicoil.name()));
     Some(Served {
         options,
-        inputs: inputs.to_vec(),
+        inputs,
         requires,
     })
 }

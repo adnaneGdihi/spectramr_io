@@ -1,22 +1,21 @@
 //! What a volume axis takes, read from the op that runs it: its options and its named inputs. A
-//! per-slice fold runs the 2-D op, so its row comes from the 2-D table.
+//! per-slice fold runs the 2-D op, so its row comes from the 2-D table; the voxel size is the
+//! geometry's, never an input.
 
 use super::super::table::{self, Source};
 use super::geometry::Mode;
 use super::{all_ops, owns, per_slice};
 
 /// The `(options, inputs)` of `name` in `mode`; `None` when the axis does not serve it.
-pub(crate) fn described(
-    name: &str,
-    mode: Mode,
-) -> Option<(Vec<&'static str>, &'static [&'static str])> {
+pub(crate) fn described(name: &str, mode: Mode) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
     if per_slice::folds(name) && !owns(name, mode) {
         let op = table::lookup(Source::Registry, name).ok()?;
-        return Some((op.names(), op.inputs));
+        let inputs = op.inputs.iter().filter(|i| **i != "voxel_mm");
+        return Some((op.names(), inputs.copied().collect()));
     }
     all_ops()
         .find(|o| o.name == name && o.modes.contains(&mode))
-        .map(|o| (o.spec.names(), o.inputs))
+        .map(|o| (o.spec.names(), o.inputs.to_vec()))
 }
 
 #[cfg(test)]
@@ -73,6 +72,8 @@ mod tests {
         let (options, inputs) = described("chemical_shift", Mode::Volume3d).unwrap();
         assert_eq!(inputs, ["fat_fraction_map"]);
         assert!(!options.is_empty());
+        let sar = described("sar_limited_flip", Mode::Volume3d).unwrap();
+        assert!(sar.1.is_empty(), "the geometry holds the voxel size");
         assert!(described("no_such_axis", Mode::Volume3d).is_none());
     }
 }
