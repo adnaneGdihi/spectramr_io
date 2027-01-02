@@ -3,6 +3,7 @@
 
 use super::core::twix::Twix;
 use super::core::twix_header;
+use super::core::twix_pmu;
 use super::read::{Record, dict, read_new, read_out, selector, to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -44,6 +45,22 @@ fn read_twix_header<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, 
     dict(py, &attrs)
 }
 
+/// The ECG, pulse and respiratory signals of a measurement (`key` as in `read_twix`) and its ECG
+/// triggers, in ticks of `tick_ms` on the clock of `line_timestamp`: `signals[name]` holds
+/// `timestamp`, the raw `value`, `mark` and `period_ms`. Layout and units: docs/readers.md.
+#[pyfunction]
+#[pyo3(signature = (path, key=None))]
+fn read_twix_pmu<'py>(
+    py: Python<'py>,
+    path: PathBuf,
+    key: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let attrs = py
+        .detach(|| twix_pmu::read(&path, key))
+        .map_err(|e| to_py("twix", e))?;
+    dict(py, &attrs)
+}
+
 /// `(version, n_scans)` of `detect_twix_version`: `("vd", measurements)` or `("vb", 1)`.
 #[pyfunction]
 fn detect_twix_version(py: Python<'_>, path: PathBuf) -> PyResult<(&'static str, u32)> {
@@ -57,5 +74,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_twix_header, m)?)?;
     m.add_function(wrap_pyfunction!(detect_twix_version, m)?)?;
     m.add_function(wrap_pyfunction!(read_twix, m)?)?;
+    m.add_function(wrap_pyfunction!(read_twix_pmu, m)?)?;
     m.add_function(wrap_pyfunction!(read_twix_into, m)?)
 }

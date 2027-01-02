@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Added
 
+- `read_twix_pmu`: the ECG, pulse and respiratory signals of a Siemens TWIX measurement and its ECG triggers, on the clock of the readouts.
 - Training without spectramr: `VolumeDataset` and `SliceDataset` for a torch `DataLoader`, and torchio's API (`Subject`, `ScalarImage`, `Compose`, the transforms, `SubjectsDataset`, `SubjectsLoader`, the patch samplers, `Queue`, `GridAggregator`) on `spectramr_io`, in `spectramr_io.subjects`. `seed` seeds the random transforms.
 - `phase_budget.phase_budget`: the phase of every cell at a sample of a scan, apart by cause (encoding, field of the scanner and of the tissue, concomitant field, pulses, receive coils).
 - `phase_phantom`: balls and tubes of known susceptibility in a bath, drawn from a seed, with their field in closed form.
