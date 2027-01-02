@@ -26,7 +26,8 @@ found = fmri.fdr_threshold(task.p, 0.05, mask=brain)
 ## Head motion
 
 `correct_motion` lays every volume over a reference volume (the middle one by default) with
-`spatial.register`, rigid, by mutual information. The fits run outwards from the reference and each
+`spatial.register`, rigid, by their correlation. Points within
+12 mm of a face of the scan are left out of the comparison (`Level.margin_mm`). The fits run outwards from the reference and each
 starts from its neighbour's result. It returns the resampled series, the matrices from reference to
 volume (LPS), their six parameters in the order `framewise_displacement` takes, and `covered`: the
 voxels every volume holds. Voxels outside it were filled with 0 at some time and must be left out.
@@ -40,10 +41,11 @@ white noise added), four volumes per row, error on a sphere of 70 mm radius:
 | motion (mm) | noise | largest error (mm) |
 |---|---|---|
 | 0.5 | 2 % | 0.03 |
-| 0.5 | 5 % | 0.05 |
-| 2.5 | 2 % | 0.06 |
-| 2.5 | 5 % | 0.09 |
-| 7.5 | 2 % | 0.07 |
+| 0.5 | 5 % | 0.06 |
+| 2.5 | 2 % | 0.08 |
+| 2.5 | 5 % | 0.10 |
+| 7.5 | 2 % | 0.04 |
+| 7.5 | 5 % | 0.04 |
 
 It takes about 1.5 s a volume (64 x 64 x 36) on one CPU thread. Motion within a volume, changes of
 the susceptibility distortion with the head's position and spin-history effects are not corrected.

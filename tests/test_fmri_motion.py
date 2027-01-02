@@ -81,3 +81,15 @@ def test_a_wrong_series_or_reference_is_refused(series) -> None:
         correct_motion(series.movedim(-1, 0), SCAN)
     with pytest.raises(ValueError, match="reference must be in"):
         correct_motion(series, SCAN, reference=4)
+
+
+def test_a_head_that_lies_still_is_not_moved() -> None:
+    """Mutual information turned the last volume by 0.2 mm or more. A brighter first volume must not
+    matter either."""
+    smooth, at = blurred(head(FINE)[0], FINE, 1.9)
+    still = spatial.resample_to(smooth, at, SCAN, np.eye(4))
+    draw = torch.Generator().manual_seed(5)
+    gains = (1.5, 1.0, 0.95)
+    x = torch.stack([g * still + 0.01 * torch.randn(SCAN.size, generator=draw) for g in gains], -1)
+    got = correct_motion(x, SCAN, reference=0)
+    assert max(surface_error(m, np.eye(4)) for m in got.matrices) < 0.06

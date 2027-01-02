@@ -2621,7 +2621,7 @@ python/spectramr_io/spatial/normalise.py,167,py,owner,R-SPATIAL-007,to_template 
 python/spectramr_io/spatial/register.py,276,py,owner,R-SPATIAL-003,Multi-resolution BFGS search over rigid and affine transforms
 python/spectramr_io/spatial/resample.py,62,py,owner,R-SPATIAL-002,resample_to: folds the transform into the target grid of resample:grid
 python/spectramr_io/spatial/sampling.py,84,py,impl,R-SPATIAL-002,Linear and nearest samples at free positions with ITK's border rule
-python/spectramr_io/spatial/similarity.py,83,py,impl,R-SPATIAL-003,Mutual information and mean squares with their slopes
+python/spectramr_io/spatial/similarity.py,113,py,impl,R-SPATIAL-003,Mutual information and correlation and mean squares with their slopes
 python/spectramr_io/spectrum_fit.py,47,py,impl,R-TWIN-043,Linear least squares on the pools of a sequence
 python/spectramr_io/spin_blood.py,197,py,impl,R-TWIN-075,The blood of flowing maps as spins that go through the slice
 python/spectramr_io/spin_compartments.py,274,py,impl,R-TWIN-075,"Pools of a cell from bound pools, fibres, capillary blood and tensors"

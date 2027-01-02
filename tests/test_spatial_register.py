@@ -8,6 +8,7 @@ import torch
 from _spatial_device import device
 from _spatial_phantom import DEVICES, affine, grid, head, surface_error, turn
 from spectramr_io import spatial
+from spectramr_io.spatial.similarity import METRICS
 
 FIXED = grid((56, 68, 60), (3.0, 3.0, 3.0))
 MOVING = grid((72, 84, 36), (2.4, 2.4, 5.0))
@@ -106,3 +107,21 @@ def test_intensity_matching_undoes_a_gain_curve() -> None:
     assert (spatial.match_intensities(bent, x) - x).abs().mean() < 0.02
     with pytest.raises(ValueError, match="points"):
         spatial.match_intensities(bent, x, points=0)
+
+
+def test_correlation_ignores_gain_and_offset_and_its_slope_is_exact() -> None:
+    draw = torch.Generator().manual_seed(0)
+    fixed = torch.rand(40, generator=draw, dtype=torch.float64)
+    moving = torch.rand(2, 40, generator=draw, dtype=torch.float64)
+    inside = torch.rand(2, 40, generator=draw) > 0.2
+    measure = METRICS["correlation"](fixed)
+    value, slope = measure(moving, inside)
+    want = [np.corrcoef(fixed[k], m[k])[0, 1] for m, k in zip(moving, inside, strict=True)]
+    np.testing.assert_allclose(value, want, atol=1e-12)
+    np.testing.assert_allclose(measure(3 * moving + 7, inside)[0], value, atol=1e-12)
+    probe = moving.clone().requires_grad_()
+    measure(probe, inside)[0].sum().backward()
+    np.testing.assert_allclose(slope, probe.grad, atol=1e-12)
+    for one in (measure, METRICS["correlation"](torch.full_like(fixed, 0.1))):
+        flat, still = one(torch.full_like(moving, 0.1), inside)
+        assert not flat.any() and not still.any()
