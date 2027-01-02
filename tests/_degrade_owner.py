@@ -1,0 +1,76 @@
+"""spectraMR's degradation binders, rebuilt over its current simulators for the reference tests.
+
+spectraMR dropped ``sim2rank_sources`` once the native table served every axis; the simulators it
+bound (``DEGRADATION_REGISTRY``, ``DEGRADATION_LIBRARY``, ``DigitalTwinSimulator``) are still its
+own, so the native kernels stay checked against live Python code.
+"""
+
+from __future__ import annotations
+
+import inspect
+
+import torch
+from spectramr.config.schemas.severity_axes import NATIVE_DEGRADATION_AXES
+from spectramr.infrastructure.physics.degradations.geometry import AcquisitionMode
+from spectramr.infrastructure.physics.degradations.registry import (
+    DEGRADATION_REGISTRY,
+    derive_axis_seed,
+)
+from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
+
+#: The twin's constructor kwargs its source sets itself; ``axis_kwargs`` may set any other.
+OWNED = frozenset(
+    {
+        "im_size", "marker_type", "progressive_degradations", "degradation_ranges",
+        "degradation_schedule", "degradation_schedules", "severity_axes", "mask_axis",
+        "phase_encode_axis", "scanner_profile", "arm_name", *_NATIVE_STAGE_FLAGS.values(),
+    }
+)  # fmt: skip
+
+
+def library():
+    from spectramr.core.metrics.meta_evaluation.simulator import DEGRADATION_LIBRARY
+
+    return DEGRADATION_LIBRARY
+
+
+def axes(source: str) -> list[str]:
+    """The names ``source`` offers, in its owner's order."""
+    return {
+        "physics_registry": lambda: list(DEGRADATION_REGISTRY),
+        "core_library": lambda: list(library()),
+        "twin_native": lambda: sorted(NATIVE_DEGRADATION_AXES),
+    }[source]()
+
+
+def no_slice_reason(axis: str) -> str:
+    """Why registry axis ``axis`` does not run slice by slice."""
+    spec = DEGRADATION_REGISTRY[axis]
+    detail = spec.unsupported_detail.get(AcquisitionMode.SLICE_2D, "")
+    return (
+        f"axis {axis!r} has no 2-D slice implementation (supported: "
+        f"{sorted(m.value for m in spec.supported_modes)}); this transform degrades each "
+        f"slice independently" + (f": {detail}" if detail else ".")
+    )
+
+
+def bind_options(axis: str, **options) -> None:
+    """``options`` against the live kernel's own signature."""
+    impl = DEGRADATION_REGISTRY[axis].implementations[AcquisitionMode.SLICE_2D]
+    inspect.signature(impl.kernel).bind_partial(**options)
+
+
+def twin_stage(axis: str, x: torch.Tensor, theta: float, master: int) -> torch.Tensor:
+    """The twin's stage ``axis`` alone on the slices ``x``, seeded as the native call seeds it."""
+    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
+
+    flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
+    if axis in _NATIVE_STAGE_FLAGS:
+        flags[_NATIVE_STAGE_FLAGS[axis]] = True
+    twin = DigitalTwinSimulator(
+        im_size=tuple(x.shape[-2:]), marker_type="none", progressive_degradations=[axis],
+        degradation_ranges={axis: (0.0, 1.0)}, mask_axis="phase", phase_encode_axis=-2, **flags,
+    )  # fmt: skip
+    with twin.isolated(axis):
+        seed = derive_axis_seed(master, f"twin_native/{axis}")
+        return twin(x, corruption_factor=theta, degradation_only=True, seed=seed)[0]

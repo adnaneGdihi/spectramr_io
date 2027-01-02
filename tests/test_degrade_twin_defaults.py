@@ -14,7 +14,7 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 pytest.importorskip("torch")
 
-from spectramr.data.transforms.sim2rank_twin_source import _OWNED
+from _degrade_owner import OWNED as _OWNED
 from spectramr.infrastructure.physics.digital_twin import (
     fields,
     image_geometry,
