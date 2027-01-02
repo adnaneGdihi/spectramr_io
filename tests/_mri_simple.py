@@ -7,15 +7,15 @@ import pytest
 sio = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 from _device_parity import assert_bitwise, assert_close
-from spectramr_io import gpu
+from spectramr_io import _native, gpu
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
 
 
-def subject(shape=(2, 12, 10, 6), seed=0, dtype=torch.float32):
-    g = torch.Generator().manual_seed(seed)
+def subject(shape=(2, 12, 10, 6), dtype=torch.float32):
+    g = torch.Generator().manual_seed(0)
     x = torch.rand(shape, generator=g, dtype=torch.float64) + 0.05
     x = torch.complex(x, x.flip(0)) if dtype.is_complex else x
     return sio.Subject(
@@ -24,8 +24,8 @@ def subject(shape=(2, 12, 10, 6), seed=0, dtype=torch.float32):
     )
 
 
-def drawn(transform, data, sample="s", pass_index=0, seed=3):
-    with sio.draw_scope(sample, pass_index=pass_index, seed=seed):
+def drawn(transform, data, sample="s", seed=3):
+    with sio.draw_scope(sample, seed=seed):
         return transform(data)
 
 
@@ -46,13 +46,14 @@ def assert_device_matches(transform, data, tol=0.0):
     got = drawn(transform, data.to("cuda"))
     assert set(got) == set(want)
     _same(dict(got), dict(want), tol)
+    loaded = sio.SubjectsDataset([data, data], transform=transform)
+    # The default host collate drops the entries a stage adds (test_subjects_mri_acquired_extent).
+    on_host = sio.SubjectsLoader(loaded, batch_size=2, collate_fn=_native.plane_collate)
     sio.seed(5)
-    batches = []
-    for device in (None, "cuda"):
-        loaded = sio.SubjectsDataset([data, data], transform=transform)
-        batches += list(sio.SubjectsLoader(loaded, batch_size=2, device=device))
-    sio.seed(None)
-    host, moved = batches
+    try:
+        (host,), (moved,) = on_host, sio.SubjectsLoader(loaded, batch_size=2, device="cuda")
+    finally:
+        sio.seed(None)
     assert set(moved) == set(host)
     _same(moved, host, tol)
 

@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import pytest
 from _mri_simple import GPU, assert_device_matches, sio, subject, torch
 
 
-@pytest.mark.parametrize("wrap", [lambda t: t, lambda t: sio.Compose([t])])
-def test_the_grid_is_the_inputs(wrap):
-    out = wrap(sio.CoordinateGridTransform())(subject())
+def test_the_grid_is_the_inputs():
+    out = sio.CoordinateGridTransform()(subject())
     assert out["coords"].shape == (1, 3, 12, 10, 6)
     assert tuple(out["coord_resolution"]) == (12, 10, 6)
     assert torch.equal(out["coords"][0, 0, :, 0, 0], torch.linspace(-1, 1, 12))
-    index = wrap(sio.CoordinateGridTransform(normalize=False, include_batch_dim=False))(subject())
+    chained = sio.Compose([sio.CoordinateGridTransform()])(subject())
+    assert torch.equal(chained["coords"], out["coords"])
+    index = sio.CoordinateGridTransform(normalize=False, include_batch_dim=False)(subject())
     assert index["coords"][:, 7, 4, 2].tolist() == [7.0, 4.0, 2.0]
 
 

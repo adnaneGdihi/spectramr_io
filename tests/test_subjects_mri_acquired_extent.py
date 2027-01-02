@@ -25,6 +25,13 @@ def test_a_padded_slice_and_a_subject_without_a_stamp_are_refused():
         sio.RefuseSpatialAugmentationOfPaddedSlice()(subject())
 
 
+@pytest.mark.xfail(strict=True, reason="the native host collate takes its keys from the input")
+def test_the_default_host_loader_serves_an_entry_a_stage_adds():
+    data = sio.SubjectsDataset([subject(), subject()], transform=sio.StampAcquiredExtent())
+    (batch,) = sio.SubjectsLoader(data, batch_size=2)
+    assert "acquired_extent" in batch
+
+
 @GPU
 def test_the_device_stamps_and_refuses_as_the_host():
     assert_device_matches(_chain(), subject())

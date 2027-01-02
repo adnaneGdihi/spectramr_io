@@ -13,6 +13,9 @@ class StampAcquiredExtent(NativeStage, Transform):
 
 
 class RefuseSpatialAugmentationOfPaddedSlice(NativeStage, Transform):
-    """Raise when a spatial augmentation ran on a zero-padded slice."""
+    """Raise when a spatial augmentation ran on a zero-padded slice.
+
+    It reads the stamp of ``StampAcquiredExtent`` and refuses a subject without one.
+    """
 
     _plane_stage = "RefuseSpatialAugmentationOfPaddedSlice"

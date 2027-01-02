@@ -6,10 +6,11 @@ import pytest
 from _mri_simple import GPU, assert_device_matches, sio, subject, torch
 
 
-@pytest.mark.parametrize("wrap", [lambda t: t, lambda t: sio.Compose([t])])
-def test_kspace_is_cut_about_its_centre_and_the_grid_follows(wrap):
+def test_kspace_is_cut_about_its_centre_and_the_grid_follows():
     data = subject(dtype=torch.complex64)
-    out = wrap(sio.KSpaceTruncation((6, 4), True))(data)
+    out = sio.KSpaceTruncation((6, 4), True)(data)
+    chained = sio.Compose([sio.KSpaceTruncation((6, 4), True)])(data)
+    assert torch.equal(chained["input"].data, out["input"].data)
     assert torch.equal(out["input"].data, data["input"].data[:, 3:9, 3:7])
     assert out["input"].affine.diagonal().tolist() == [2.0, 2.5, 1.0, 1.0]
     assert out["native_matrix"].tolist() == [12, 10]

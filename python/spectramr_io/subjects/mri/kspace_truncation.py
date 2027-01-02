@@ -11,7 +11,7 @@ class KSpaceTruncation(NativeStage, Transform):
 
     With ``kspace_dataset`` the images ``input``, ``target``, ``kspace`` and ``measured_kspace``
     hold k-space and are cut as they are; every other image is resampled through its Fourier
-    transform.
+    transform, and a label map there is refused.
     """
 
     _plane_stage = "KSpaceTruncation"

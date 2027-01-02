@@ -43,8 +43,10 @@ def test_the_values_are_those_of_the_draw():
     assert float(ratio.max() - ratio.min()) < 1e-5
     got = drawn(sio.RandomContrast((0.5, 0.5)), subject())["input"].data
     assert torch.allclose(got, (x - x.mean()) * 0.5 + x.mean(), atol=1e-6)
-    noisy = drawn(sio.RandomRicianNoise(0.0), subject())["input"].data
-    assert torch.allclose(noisy, x, atol=1e-6)
+    # Of a zero image the noise is Rayleigh: its mean square is 2 sigma^2.
+    empty = sio.Subject(input=sio.ScalarImage(tensor=torch.zeros(1, 32, 32, 32)))
+    noise = drawn(sio.RandomRicianNoise(0.5), empty)["input"].data
+    assert float(noise.min()) >= 0 and abs(float(noise.square().mean()) - 0.5) < 0.02
 
 
 def _blurred(transform, sample="s"):
