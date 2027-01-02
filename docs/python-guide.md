@@ -228,7 +228,7 @@ print(len(table["physics_registry"]), table["physics_registry"]["gibbs"]["slice"
 
 noisy = sio.Degrade("rician", (0.2, 0.8), phase_encode_axis=-1)
 thick = sio.Degrade("slice_crosstalk", 0.5, phase_encode_axis=-1, mode="multislice_2d",
-                    geometry={"slice_thickness_mm": 3.0})
+                    geometry={"slice_thickness_mm": 1.0})
 degraded = sio.Compose([noisy, thick])(subjects[0])
 print(degraded.history[0].theta, degraded.history[0].seed)
 ```
@@ -242,7 +242,8 @@ A row of the table names the `options` of an axis (`axis_kwargs=`), the `inputs`
 
 ```python
 maps = {"qmaps": {"t1": "t1_map", "t2": "t2_map", "pd": "pd_map"}}
-inversion = sio.Degrade("imperfect_inversion", 0.5, phase_encode_axis=-1, inputs=maps)
+inversion = sio.Degrade("imperfect_inversion", 0.5, phase_encode_axis=-1, inputs=maps,
+                        axis_kwargs={"ti_ms": 900.0})
 ```
 
 An image named there is not degraded itself. On CUDA it must reach `Degrade` as it was loaded, through

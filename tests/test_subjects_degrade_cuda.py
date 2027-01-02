@@ -36,7 +36,10 @@ def _loader(subjects, chain, device):
     sio.seed(11)
     try:
         loader = sio.SubjectsLoader(
-            sio.SubjectsDataset(subjects, transform=chain), 2, num_workers=2, device=device
+            sio.SubjectsDataset(subjects, transform=chain),
+            batch_size=2,
+            num_workers=2,
+            device=device,
         )
         return list(loader)
     finally:
@@ -70,7 +73,7 @@ def test_a_volume_axis_is_the_direct_device_call(mode):
     sub, axis = subject(), "nyquist_ghost"
 
     def run(x, options, inputs, voxel):
-        geometry = {"mode": mode, "voxel_mm": voxel, **GEOMETRY}
+        geometry = {"mode": mode, "voxel_mm": voxel, **GEOMETRY[mode]}
         x = torch.from_numpy(x).cuda()
         return degrade_volume(axis, x, 0.7, 9, geometry, options=options, inputs=inputs)
 
@@ -87,7 +90,7 @@ def test_a_subject_call_and_a_pipeline_draw_the_cpu_s_values():
             sio.RandomFlip(axes=(0, 1)),
             sio.Degrade("rician", (0.2, 0.9), phase_encode_axis=-1, include=["scan"]),
             sio.Degrade("slice_crosstalk", (0.2, 0.9), phase_encode_axis=-2, include=["scan"],
-                        mode="multislice_2d", geometry=GEOMETRY),
+                        mode="multislice_2d", geometry=GEOMETRY["multislice_2d"]),
         ]
     )  # fmt: skip
     sub = sio.Subject(scan=image(voxels()))

@@ -3,6 +3,10 @@ draws and history, its inputs, and what it refuses."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -60,6 +64,21 @@ def test_the_first_spatial_axis_can_be_the_phase_encode_axis(mode):
     for pe, got in out.items():
         assert_bitwise(got, direct(*row, sub, 0.7, 9, pe=pe))
     assert not torch.equal(out[-2], out[-1])
+
+
+def test_every_axis_runs_in_a_process_that_never_imports_spectramr():
+    # A process of its own: this one's conftest already told the extension torch's quantile rule.
+    code = (
+        "import sys; from _degrade_subjects import ROWS, TABLE, subject, transform\n"
+        "for s, a, m in ROWS:\n"
+        "    real = 'complex' not in TABLE[s][a][m]['requires']\n"
+        "    transform(s, a, m, seed=1)(subject(real=real))\n"
+        "assert 'spectramr' not in sys.modules"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=Path(__file__).parent, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 def test_the_list_is_the_native_tables():
@@ -140,7 +159,9 @@ def _batches(workers):
     sio.seed(11)
     data = sio.SubjectsDataset([subject(i) for i in range(5)], transform=chain)
     try:
-        return [b["scan"]["data"] for b in sio.SubjectsLoader(data, 2, num_workers=workers)]
+        return [
+            b["scan"]["data"] for b in sio.SubjectsLoader(data, batch_size=2, num_workers=workers)
+        ]
     finally:
         sio.seed(None)
 
@@ -171,7 +192,7 @@ def test_a_draw_needs_a_seed():
         ({"axis": "slice_crosstalk"}, ValueError, "does not run in mode .slice."),
         ({"source": "core_library", "axis": "contrast", "mode": "volume_3d"}, ValueError,
          "does not run in mode"),
-        ({"geometry": GEOMETRY}, ValueError, "takes none"),
+        ({"geometry": GEOMETRY["multislice_2d"]}, ValueError, "takes none"),
         ({"mode": "volume_3d", "geometry": {"gap": 1}}, TypeError, "no field"),
         ({"axis": "imperfect_inversion"}, ValueError, "requires input qmaps"),
         ({"axis": "imperfect_inversion", "inputs": QMAPS, "include": ["t1_map"]}, ValueError,

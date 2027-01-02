@@ -13,7 +13,10 @@ SHAPE = (2, 24, 20, 7)
 #: Spacings along (W, H, D); the slices run along D.
 SPACING = (1.5, 1.0, 3.0)
 AFFINE = torch.diag(torch.tensor([*SPACING, 1.0], dtype=torch.float64))
-GEOMETRY = {"slice_thickness_mm": 3.0}
+#: What each mode's geometry is given besides its voxel size.
+GEOMETRY = {"multislice_2d": {"slice_thickness_mm": 3.0}, "volume_3d": {}}
+#: The options an axis has no default for.
+OPTIONS = {"imperfect_inversion": {"ti_ms": 900.0}}
 QMAPS = {"qmaps": {"t1": "t1_map", "t2": "t2_map", "pd": "pd_map"}}
 #: The core operations that take a statistic over the whole call.
 POOLED = {"gaussian_noise", "rician_noise", "contrast"}
@@ -47,8 +50,9 @@ def inputs_of(source, axis, mode):
 
 def transform(source, axis, mode, theta=0.6, *, pe=-1, **kw):
     kw.setdefault("inputs", inputs_of(source, axis, mode))
+    kw.setdefault("axis_kwargs", OPTIONS.get(axis, {}))
     if mode != "slice":
-        kw.setdefault("geometry", GEOMETRY)
+        kw.setdefault("geometry", GEOMETRY[mode])
     return sio.Degrade(axis, theta, source=source, mode=mode, phase_encode_axis=pe,
                        include=["scan"], **kw)  # fmt: skip
 
@@ -72,6 +76,7 @@ def direct(source, axis, mode, sub, theta, seed, *, pe=-1, options=None, arrays=
     """The native call on ``sub["scan"]``, in the subject's layout. ``run`` takes its arguments in
     place of the host entry point."""
     row = TABLE[source][axis][mode]
+    options = options or OPTIONS.get(axis)
     w, h, d = SPACING
     voxel = [d, w, h] if pe == -2 else [d, h, w]
     inputs = dict(arrays or {})
@@ -91,7 +96,7 @@ def direct(source, axis, mode, sub, theta, seed, *, pe=-1, options=None, arrays=
             source, axis, x, out, theta, seed, options=options, inputs=inputs or None, pool=pool
         )
     else:
-        geometry = {"mode": mode, "voxel_mm": voxel, **GEOMETRY}
+        geometry = {"mode": mode, "voxel_mm": voxel, **GEOMETRY[mode]}
         sio._native.degrade_volume_into(
             axis, x, out, theta, seed, geometry, options, None, inputs or None
         )

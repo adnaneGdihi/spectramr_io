@@ -16,9 +16,15 @@ import numpy as np
 import torch
 
 from spectramr_io import _native as native
+from spectramr_io.gpu import _torch_ranks_in_input_dtype
 from spectramr_io.subjects.transform import IntensityTransform, NativeStage
 
 Inputs = Mapping[str, Any]
+
+# Axes that scale by a percentile rank it as the installed torch does, and the extension never
+# imports torch to ask. Set here, so a copy unpickled in another process has it too.
+if native.quantile_rank_rule() is None:
+    native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
 def degradations() -> dict[str, dict[str, dict[str, dict[str, tuple[str, ...]]]]]:
