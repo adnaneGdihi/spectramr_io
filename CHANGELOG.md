@@ -34,7 +34,6 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 
 ### Changed
 
-- `pulsatile_motion` on a whole volume draws its start over the full heartbeat, as on a slice; it covered 1 radian. Results for a seed differ from before.
 - `Subject.history` replays a subclass that keeps its parent's name with that subclass, not with either of the two.
 - `CropOrPad` in a CUDA chain takes a batch with no image named `input`.
 - 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
