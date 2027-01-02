@@ -20,6 +20,10 @@ Versions follow [Semantic Versioning](https://semver.org/). A release tag needs 
 - `CropOrPad` in a CUDA chain takes a batch with no image named `input`.
 - 3-D NIfTI volumes (and channel-first stacks of them) are reordered to C order by a cache-blocked, threaded kernel, and `Ghosting`/`Spike` thread the loops around their FFTs; outputs are unchanged.
 
+### Fixed
+
+- A `SubjectsLoader` batch on the host holds the entries a native transform adds, changes or removes; it held those of the subject before the transforms.
+
 ## [0.1.4]
 
 ### Changed data

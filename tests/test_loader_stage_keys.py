@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import spectramr_io as sio
 import torch
+from _multi_domain_support import same
 from spectramr_io.subjects.transform import NativeStage, Transform
 
 
@@ -37,11 +38,14 @@ def _dataset(transform, n=4):
     )
 
 
-_LAST = sio.Lambda(lambda x: x)
+_PINNED = pytest.param(
+    True,
+    marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="page-locking needs CUDA"),
+)
 
 
 @pytest.mark.parametrize("workers", [0, 2])
-@pytest.mark.parametrize("pin", [False, pytest.param(True, marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="page-locking needs CUDA"))])  # fmt: skip
+@pytest.mark.parametrize("pin", [False, _PINNED])
 @pytest.mark.parametrize("chain", [_AddsImage(), sio.Compose([sio.Flip(0), _AddsImage()])])
 def test_an_added_image_reaches_the_batch(chain, workers, pin):
     dataset = _dataset(chain)
@@ -56,15 +60,14 @@ def test_an_added_image_reaches_the_batch(chain, workers, pin):
         assert batch["age"].tolist() == [r["age"] for r in rows]
 
 
-def test_the_batch_equals_the_one_after_a_python_step():
+@pytest.mark.parametrize("stage", [_AddsImage(), sio.Flip(0)], ids=["adds", "flips"])
+def test_the_batch_equals_the_one_after_a_python_step(stage):
     """A Python last step hands the subject back, so it is the reference for the fast path."""
-    for stage in (_AddsImage(), sio.Flip(0)):
-        a = next(iter(sio.SubjectsLoader(_dataset(stage), batch_size=4)))
-        b = next(iter(sio.SubjectsLoader(_dataset(sio.Compose([stage, _LAST])), batch_size=4)))
-        assert list(a) == list(b)
-        for key in a:
-            x, y = (v[key]["data"] if "data" in v[key] else v[key] for v in (a, b)) if isinstance(a[key], dict) else (a[key], b[key])  # fmt: skip
-            assert torch.equal(x, y) if torch.is_tensor(x) else x == y
+    handed_back = sio.Compose([stage, sio.Lambda(lambda x: x)])
+    batches = [
+        next(iter(sio.SubjectsLoader(_dataset(t), batch_size=4))) for t in (stage, handed_back)
+    ]
+    same(*batches)
 
 
 def test_the_datasets_own_subjects_are_left_alone():
