@@ -79,6 +79,12 @@ def init() -> None:
     _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
+def ensure_quantile_rank_rule() -> None:
+    """Rank quantiles as the installed torch does, unless the process already chose a rule."""
+    if _native.quantile_rank_rule() is None:
+        _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
+
+
 def set_kernel_cache(directory: str | Path | None) -> None:
     """Keep the compiled kernel modules in ``directory`` (absolute, created if missing), so a later
     process reads them instead of compiling; ``None``, the default, compiles in every process.

@@ -10,6 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io._stage_names import STAGES
+from spectramr_io.gpu import ensure_quantile_rank_rule
+
+# The native quantile refuses to run until a rule is chosen, and stages here take quantiles.
+ensure_quantile_rank_rule()
 
 _MODULE_OF = {name: module for module, names in STAGES.items() for name in names}
 __all__ = sorted(_MODULE_OF)
