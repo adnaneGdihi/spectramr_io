@@ -54,8 +54,11 @@ class DigitalTwinDegradation(Transform):
         self.plan_levels = dict(plan_levels or {})
 
     def apply_transform(self, subject: Any) -> Any:
-        levels = self._levels(subject, 1)[0]
-        overrides = None if levels == self.plan_levels else {"plan_levels": levels}
+        overrides = None
+        if any(name == "motion" for name, _ in self.plan_stages):
+            voxel_mm = self._motion_voxel_mm(subject)
+            if voxel_mm != self.plan_levels.get("motion_voxel_mm"):
+                overrides = {"plan_levels": {**self.plan_levels, "motion_voxel_mm": voxel_mm}}
         return native.plane_stage_apply(self, subject, overrides)
 
     _plane_native_apply = apply_transform
@@ -75,21 +78,26 @@ class DigitalTwinDegradation(Transform):
         return {**done, **{k: batch[k] for k in stamps}}
 
     def _levels(self, stamps: Any, n: int) -> list[dict[str, Any]]:
-        """Each of the ``n`` items' levels, with the mean in-plane voxel size its motion is converted
-        with."""
+        """Each of the ``n`` items' levels, its motion converted with its own voxel size."""
         if all(name != "motion" for name, _ in self.plan_stages):
             return [self.plan_levels] * n
-        if "motion_voxel_mm" in self.plan_levels:
-            one = float(self.plan_levels["motion_voxel_mm"])
-            return [{**self.plan_levels, "motion_voxel_mm": one}] * n
         rows = batch_voxel_spacing(stamps)
+        items = [{} if rows is None else {VOXEL_SPACING_KEY: rows[i : i + 1]} for i in range(n)]
+        return [{**self.plan_levels, "motion_voxel_mm": self._motion_voxel_mm(s)} for s in items]
+
+    def _motion_voxel_mm(self, subject: Any) -> float:
+        """The mean in-plane voxel size the motion of ``subject`` is converted with. On the device
+        ``subject`` holds the item's voxel size stamp only."""
+        if "motion_voxel_mm" in self.plan_levels:
+            return float(self.plan_levels["motion_voxel_mm"])
+        rows = batch_voxel_spacing(subject)
         if rows is None:
             raise ValueError(
                 "DigitalTwinDegradation: motion is in mm and the voxel size is unknown; set the "
                 f"level motion_voxel_mm or stamp the subject's {VOXEL_SPACING_KEY}"
             )
-        sizes = [0.5 * (row_mm + col_mm) for row_mm, col_mm in rows.tolist()]
-        return [{**self.plan_levels, "motion_voxel_mm": mm} for mm in sizes]
+        row_mm, col_mm = rows[0].tolist()
+        return 0.5 * (row_mm + col_mm)
 
     def applied_record(self) -> dict[str, Any]:
         """The declared axis and seed, for the provenance of a sample. An SNR in dB is a power

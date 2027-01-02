@@ -30,7 +30,7 @@ TOL = 1e-3
 #: Host stages a chain never holds: a dataset head runs each on options it computes per item.
 DATASET_LEVEL = C.DATASET_LEVEL | {"UnitRange"}
 #: Stages whose class is a Python step around the native one, which a chain refuses.
-PYTHON_STEP = {"DigitalTwinDegradation", "Sim2RankDegradationTransform"}
+PYTHON_STEP = {"Sim2RankDegradationTransform"}
 #: Stages the host runs only when each image is declared to them: no second image is added.
 ONE_IMAGE = {"OperatorConsistentAugmentation"}
 #: Stages that refuse an image on a second grid, which the host moves on its own.
