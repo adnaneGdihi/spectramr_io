@@ -527,11 +527,12 @@ fn the_ported_and_unported_lists_partition_the_registry() {
         "receiver_gain_drift",
     ];
     let motion = super::motion::ops().map(|o| o.name);
+    let contrast = super::contrast::ops().map(|o| o.name);
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        // The noise family, the receive chain, the motion and the folded axes also run on a slice.
-        let own = noise.contains(&a) || receive.contains(&a) || motion.contains(&a);
-        if own || super::per_slice::folds(a) {
+        // These families and the folded axes also run on a slice.
+        let families = [&noise[..], &receive[..], &motion[..], &contrast[..]];
+        if families.iter().any(|f| f.contains(&a)) || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

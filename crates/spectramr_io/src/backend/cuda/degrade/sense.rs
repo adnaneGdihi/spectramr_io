@@ -14,12 +14,12 @@ use crate::backend::cuda::degrade::{Call, Dev, Outcome};
 use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::coils::maps_seeded::lobe;
-use crate::core::error::{Error, Result};
+use crate::core::error::Result;
 use crate::degrade::Ctx;
 use crate::degrade::grid::unit_axis;
 use crate::degrade::noise::normal_pair;
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::sense::{GfactorNoise, Setup, gfactor_setup};
+use crate::degrade::sense::{GfactorNoise, Grid, Setup, gfactor_setup};
 use crate::degrade::sense_pi::{PiResidualAliasing, pi_setup};
 use crate::kernels::alloc;
 
@@ -77,9 +77,21 @@ fn pi_planes([b, c, h, w]: [usize; 4]) -> usize {
     aligned(64 * b * c) + aligned(4 * b * c * h * w) + aligned(4 * b * c) + aligned(8 * b * h * w)
 }
 
+/// The seeded maps' lobes, 8 values a coil (`sn_maps`'s `lobe`), sample-major.
+pub(super) fn lobes(setup: &Setup) -> Vec<f32> {
+    let c = setup.coils;
+    let u = setup.drawn().0.chunks(8).enumerate();
+    u.flat_map(|(i, u)| {
+        let l = lobe(i % c, c, u);
+        let ([a, b, d], [e, f, g]) = (l.centre, l.tilt);
+        [a, b, d, l.width, e, f, g, l.phi0]
+    })
+    .collect()
+}
+
 /// The `setup.coils` maps of every sample into `maps`, tables at `tab`: the `coil_maps` input in
 /// float64, else the seeded maps (complex64, unit RSS); `Psi^-1` when `coil_covariance` is given.
-fn maps(dev: &Dev, setup: &Setup, name: &str, (tab, maps): (u64, u64)) -> Result<Maps> {
+fn maps(dev: &Dev, setup: &Setup, (tab, maps): (u64, u64)) -> Result<Maps> {
     let [b, _, h, w] = dev.shape;
     let c = setup.coils;
     let ax = tab + aligned(32 * b * c) as u64;
@@ -101,21 +113,8 @@ fn maps(dev: &Dev, setup: &Setup, name: &str, (tab, maps): (u64, u64)) -> Result
             psi,
         });
     }
-    let (src, ys, xs) = setup
-        .drawn()
-        .ok_or_else(|| Error::Value(format!("{name}: no coil-map draw")))?;
-    let mut lobes = Vec::with_capacity(8 * b * c);
-    for s in 0..b {
-        let v = src.sample(s)?;
-        for k in 0..c {
-            let l = lobe(k, c, &v[8 * k..8 * k + 8]);
-            lobes.extend(l.centre);
-            lobes.push(l.width);
-            lobes.extend(l.tilt);
-            lobes.push(l.phi0);
-        }
-    }
-    dev.l.upload(tab, &lobes)?;
+    let [_, ys, xs] = setup.drawn().1;
+    dev.l.upload(tab, &lobes(setup))?;
     dev.l.upload(ax, ys)?;
     dev.l.upload(ax + 4 * h as u64, xs)?;
     let n = b * c * h * w;
@@ -142,7 +141,7 @@ fn maps(dev: &Dev, setup: &Setup, name: &str, (tab, maps): (u64, u64)) -> Result
 /// D64 on complex `(x, out)`.
 pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
     let o = bind(&GfactorNoise::SPEC, opts, GfactorNoise::read)?;
-    let Some((setup, scale)) = gfactor_setup(&o, ctx)? else {
+    let Some((setup, scale)) = gfactor_setup(&o, ctx, &Grid::of_slice(ctx, GF)?)? else {
         return Ok(Outcome::Identity);
     };
     let [b, c, h, w] = dev.shape;
@@ -151,7 +150,7 @@ pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) ->
     let base = dev.lay.extra;
     let (tab, mp) = (dev.at(base), dev.at(base + tb));
     let g = dev.at(base + tb + mb);
-    let m = maps(dev, &setup, GF, (tab, mp))?;
+    let m = maps(dev, &setup, (tab, mp))?;
     let (r, sets) = (setup.plan.size(), setup.plan.sets());
     let a = [
         Arg::P(m.at),
@@ -170,7 +169,13 @@ pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) ->
     let lb = base + tb + mb + aligned(4 * b * h * w);
     let lv = Levels::new(lb, b, b * c);
     let scr = dev.at(lb + lv.bytes);
-    solve(dev, Solve::Gfactor, (k, r, b * sets * w), scr, &a)?;
+    solve(
+        &dev.l,
+        (Solve::Gfactor, "sn_gfactor"),
+        (k, r, b * sets * w),
+        scr,
+        &a,
+    )?;
     signal_levels(dev, &lv, x, dev.at(dev.lay.buf), scale)?;
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let (seed, stride, off_re) = normal(&re)?;
@@ -203,7 +208,7 @@ pub(super) fn pi_residual(
     (x, out): (u64, u64),
 ) -> Result<Outcome> {
     let o = bind(&PiResidualAliasing::SPEC, opts, PiResidualAliasing::read)?;
-    let Some((setup, eps, amp)) = pi_setup(&o, ctx)? else {
+    let Some((setup, eps, amp)) = pi_setup(&o, ctx, &Grid::of_slice(ctx, PI)?)? else {
         return Ok(Outcome::Identity);
     };
     let [b, c, h, w] = dev.shape;
@@ -222,11 +227,11 @@ pub(super) fn pi_residual(
         take(4 * b * c),
         take(8 * b * h * w),
     );
-    let mm = maps(dev, &setup, PI, (tab, mp))?;
+    let mm = maps(dev, &setup, (tab, mp))?;
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
     let mut m = Vec::with_capacity(16 * b * c);
     for s in 0..b {
-        for r in eps.sample(s)?.chunks(4) {
+        for r in eps[16 * c * s..][..16 * c].chunks(4) {
             m.extend([0, 1, 2].map(|k| (2.0 * r[k] - 1.0) * 1.5f32));
             m.push(two_pi * r[3]);
         }
@@ -269,7 +274,13 @@ pub(super) fn pi_residual(
         Arg::F(amp),
     ];
     let scr = dev.at(base + tb + mb + pi_planes(dev.shape));
-    solve(dev, Solve::Unfold, (c, r, b * sets * w), scr, &a)?;
+    solve(
+        &dev.l,
+        (Solve::Unfold, "sn_unfold"),
+        (c, r, b * sets * w),
+        scr,
+        &a,
+    )?;
     let mut a = [
         Arg::P(x),
         Arg::P(out),

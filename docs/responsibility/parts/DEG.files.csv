@@ -81,6 +81,8 @@ crates/spectramr_io/src/degrade/twin_side.rs,37,cpu,impl,R-DEG-039,"Twin side ou
 crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names and order
 crates/spectramr_io/src/degrade/twin_steps.rs,204,cpu,impl,R-DEG-039,Stages as plans shared host/device
 crates/spectramr_io/src/degrade/undersample.rs,269,cpu,owner,R-DEG-009,Cartesian and VD line masks
+crates/spectramr_io/src/degrade/volume/contrast/mod.rs,237,cpu,impl,R-DEG-041,"Volume transmit, fat saturation, inversion and field contrast plans and host run"
+crates/spectramr_io/src/degrade/volume/contrast/sense.rs,78,cpu,impl,R-DEG-041,Volume gfactor_noise and pi_residual_aliasing plans and host run
 crates/spectramr_io/src/degrade/volume/crosstalk.rs,53,cpu,impl,R-DEG-041,slice_crosstalk
 crates/spectramr_io/src/degrade/volume/cs.rs,148,cpu,impl,R-DEG-041;R-DEG-020,Volume cs_recon_artifacts plan and host iteration
 crates/spectramr_io/src/degrade/volume/fields.rs,83,cpu,impl,R-DEG-041,Smooth random 3-D field

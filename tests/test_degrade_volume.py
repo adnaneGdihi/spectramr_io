@@ -62,6 +62,10 @@ PER_SLICE = [
     "stimulated_echo", "t1_shot_blur", "t2star_blur", "tse_t2_blur", "vd_cartesian", "vd_undersamp",
     "zero_fill_interp",
 ]
+CONTRAST = [
+    "b1_transmit", "dielectric_b1", "field_contrast", "gfactor_noise", "imperfect_fat_sat",
+    "imperfect_inversion", "pi_residual_aliasing", "sar_limited_flip",
+]
 
 
 def _x(shape=SHAPE, seed=3) -> np.ndarray:
@@ -253,7 +257,9 @@ def test_mode_refusals_carry_the_owners_text_and_class() -> None:
 
 def test_an_axis_without_a_volume_port_is_refused_by_name() -> None:
     ported, unported = nat.degrade_volume_table()
-    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE + PER_SLICE + RECEIVE + MOTION)
+    assert sorted(ported) == sorted(
+        VOLUME_ONLY + NOISE + PER_SLICE + RECEIVE + MOTION + CONTRAST
+    )
     x = _x()
     for name in ("b0", "slice_pve"):
         assert name in unported

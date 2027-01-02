@@ -17,29 +17,41 @@ fn steps_moves(d: usize) -> (f32, f32) {
     )
 }
 
+/// `n` smooth fields on `(D, H, W)` into `field` and their peaks (`n` words of bits), before the
+/// division (`fields::smooth_from`), from the uniforms `modes` and the unit axes `(z, y, x)`.
+pub(super) fn smooth(
+    vd: &Vd,
+    n: usize,
+    (modes, axes): (u64, [u64; 3]),
+    (field, peak): (u64, u64),
+) -> Result<()> {
+    let [_, _, d, h, w] = vd.shape;
+    let total = n * d * h * w;
+    vd.l.zero(peak, 4 * n)?;
+    let mut a = [
+        Arg::P(modes),
+        Arg::P(axes[0]),
+        Arg::P(axes[1]),
+        Arg::P(axes[2]),
+        u(d),
+        u(h),
+        u(w),
+        Arg::L(total as u64),
+        Arg::P(field),
+        Arg::P(peak),
+    ];
+    vd.run("vo_smooth", total, &mut a)
+}
+
 pub(super) fn shift(vd: &Vd, s: &ShiftPlan, (x, out): (u64, u64)) -> Result<()> {
     let [b, c, d, h, w] = vd.shape;
     let t = &vd.tabs;
-    let m = b * d * h * w;
     let (field, peak, kk) = match &s.field {
         ShiftField::Hz(_) => (t[0], 0u64, 0f32),
         ShiftField::Seeded { k, .. } => {
             let field = vd.at(vd.r.field);
             let pk = vd.at(vd.r.peak);
-            vd.l.zero(pk, 4 * b)?;
-            let mut a = [
-                Arg::P(t[0]),
-                Arg::P(t[4]),
-                Arg::P(t[5]),
-                Arg::P(t[6]),
-                u(d),
-                u(h),
-                u(w),
-                Arg::L(m as u64),
-                Arg::P(field),
-                Arg::P(pk),
-            ];
-            vd.run("vo_smooth", m, &mut a)?;
+            smooth(vd, b, (t[0], [t[4], t[5], t[6]]), (field, pk))?;
             (field, pk, *k)
         }
     };

@@ -115,7 +115,7 @@ pub(super) fn cs_bytes(shape: [usize; 5], p: &Cs3Plan, ordinal: i32) -> Result<(
 }
 
 /// The 2-D stage's device view of the volume, for [`signal_levels`].
-fn level_dev(vd: &Vd) -> Result<Dev> {
+pub(super) fn level_dev(vd: &Vd) -> Result<Dev> {
     let [b, c, d, h, w] = vd.shape;
     let lay = Layout {
         buf: 0,

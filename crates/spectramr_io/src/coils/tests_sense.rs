@@ -19,9 +19,10 @@ fn the_sets_partition_the_padded_plane_and_scatter_inverts_gather() {
         let src: Vec<f32> = (0..h * w).map(|i| i as f32 + 1.0).collect();
         let (mut dst, mut set) = (vec![0f32; h * w], vec![0f32; r]);
         for y0 in 0..plan.sets() {
+            let rows: Vec<_> = plan.members(y0).collect();
             for x in 0..w {
-                gather(&src, w, &plan, (y0, x), Pad::Zero, &mut set);
-                scatter(&mut dst, w, &plan, (y0, x), &set);
+                gather(&src, w, &rows, x, Pad::Zero, &mut set);
+                scatter(&mut dst, w, &rows, x, &set);
             }
         }
         assert_eq!(dst, src, "h={h} r={r}");
@@ -33,10 +34,36 @@ fn a_padded_member_reads_the_edge_or_zero() {
     let plan = AliasPlan::new(5, 2).unwrap();
     let src = [1f32, 2.0, 3.0, 4.0, 5.0];
     let mut set = [0f32; 2];
-    gather(&src, 1, &plan, (2, 0), Pad::Replicate, &mut set);
+    let rows: Vec<_> = plan.members(2).collect();
+    gather(&src, 1, &rows, 0, Pad::Replicate, &mut set);
     assert_eq!(set, [3.0, 5.0]);
-    gather(&src, 1, &plan, (2, 0), Pad::Zero, &mut set);
+    gather(&src, 1, &rows, 0, Pad::Zero, &mut set);
     assert_eq!(set, [3.0, 0.0]);
+}
+
+#[test]
+fn caipi_sets_partition_the_padded_plane_on_the_owners_lattice() {
+    for (plane, rate, shift) in [
+        ([4, 8], [2, 2], 1),
+        ([5, 7], [2, 2], 1),
+        ([6, 12], [3, 2], 2),
+        ([3, 9], [3, 1], 0),
+        ([4, 8], [2, 4], 7),
+    ] {
+        let plan = AliasPlan::caipi(plane, rate, shift).unwrap();
+        let mut seen = vec![0u8; plan.sets() * plan.size()];
+        for set in 0..plan.sets() {
+            (0..plan.size()).for_each(|j| seen[plan.member(set, j)] += 1);
+        }
+        assert!(seen.iter().all(|&v| v == 1), "{plane:?} {rate:?} {shift}");
+    }
+    // Set (z0, y0) = (1, 0) of a 4 x 8 plane: partner q = 1 sits 2 slices on, H / (R_y R_z) = 2
+    // rows back.
+    let plan = AliasPlan::caipi([4, 8], [2, 2], 1).unwrap();
+    let rows: Vec<usize> = (0..4).map(|j| plan.member(4, j)).collect();
+    assert_eq!(rows, [8, 3 * 8 + 6, 8 + 4, 3 * 8 + 2]);
+    let e = AliasPlan::caipi([4, 6], [2, 2], 1).unwrap_err().to_string();
+    assert!(e.contains("CAIPI shift 1 needs"), "{e}");
 }
 
 /// Two coils that each see one of the two aliased rows only: the unfolding is exact, `g = 1`.

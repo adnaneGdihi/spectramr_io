@@ -18,21 +18,21 @@ use super::field_contrast::clamp_min;
 
 const SUM_BLOCK: usize = 4096;
 
-/// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), each sample then scaled so `Σ |y|` over `x`'s
+/// `x` times the ratio (`(B', C', H, W)`, `B'` = `bm` 1 or B, `C'` 1 or C), each sample then scaled so `Σ |y|` over `x`'s
 /// support (`|x| > 0.1 max |x|`) equals `Σ |x|`; `mags` fills `|v|` of one block.
 pub(super) fn rescale<T: Elem>(
     ctx: &Ctx,
     buf: &mut [T],
-    ratio: &[f32],
+    (ratio, bm): (&[f32], usize),
     mags: impl Fn(&[T], &mut [f32], usize) -> Result<()> + Sync,
 ) -> Result<()> {
-    let [b, c, h, w] = ctx.shape;
+    let [_, c, h, w] = ctx.shape;
     let (n, t) = (h * w, ctx.threads);
     let per = (c * n).max(1);
-    let cm = ratio.len() / (b * n).max(1);
+    let cm = ratio.len() / (bm * n).max(1);
     let mut mask = vec![0u8; per];
     for (s, z) in buf.chunks_mut(per).enumerate() {
-        let r = &ratio[s * cm * n..(s + 1) * cm * n];
+        let r = &ratio[s % bm * cm * n..][..cm * n];
         let peak = peak(z, t, &mags)?;
         let cut = 0.1f32 * peak;
         let sum_x = block_sums(&mut mask, t, |at, m, a| {

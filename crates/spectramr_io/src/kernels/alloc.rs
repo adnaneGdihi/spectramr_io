@@ -102,7 +102,7 @@ mod tests {
         ("degrade/offres.rs", "reserve_trajectory(sps, spokes)?"),
         (
             "degrade/sense.rs",
-            "alloc::elems(&[coils, h, w], name, \"n_coils\")",
+            "alloc::elems(&[coils, d, h, w], name, \"n_coils\")",
         ),
         ("degrade/cs.rs", "alloc::try_vec(hp, false"),
         ("backend/cuda/degrade/sense.rs", "fits(ws.ordinal, maps, GF"),

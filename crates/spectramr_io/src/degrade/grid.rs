@@ -1,4 +1,4 @@
-//! Coordinates of a one-slice volume, one owner for the owners' grids (`blocks/volume_fields.py::
+//! Coordinates of a slice or a volume, one owner for the owners' grids (`blocks/volume_fields.py::
 //! mm_grid`, `volume/fields_maps.py::field_coords`), in float32 as torch builds them: the unit
 //! axis `2 centred_freqs(n)` (one FOV spans 2), the mm axis `(i - n // 2) v`, and the field axis
 //! (the mm axis over the largest half-extent, or the unit axis without a voxel size).
@@ -16,14 +16,22 @@ pub(crate) fn mm_axis(n: usize, v: f64) -> Vec<f32> {
     (0..n).map(|i| (i as f32 - dc) * v).collect()
 }
 
-/// `field_coords`' `(y, x)` axes of an `h x w` slice: the unit axes without `voxel`, else the mm
-/// axes over `max(n // 2 v)` across `(1, h, w)` (1 when that is 0).
+/// `field_coords`' `(y, x)` axes of an `h x w` slice.
 pub(crate) fn field_axes(h: usize, w: usize, voxel: Option<[f64; 3]>) -> (Vec<f32>, Vec<f32>) {
-    let Some([_, vy, vx]) = voxel else {
-        return (unit_axis(h), unit_axis(w));
+    let [_, ys, xs] = field_axes_3d([1, h, w], voxel);
+    (ys, xs)
+}
+
+/// `field_coords`' `(z, y, x)` axes: the unit axes without `voxel`, else the mm axes over the
+/// largest half-extent `max(n // 2 v)` (1 when that is 0).
+pub(crate) fn field_axes_3d(dims: [usize; 3], voxel: Option<[f64; 3]>) -> [Vec<f32>; 3] {
+    let Some(voxel) = voxel else {
+        return dims.map(unit_axis);
     };
-    let half = ((h / 2) as f64 * vy).max((w / 2) as f64 * vx);
+    let half = (0..3).fold(0f64, |m, k| m.max((dims[k] / 2) as f64 * voxel[k]));
     let half = if half == 0.0 { 1.0 } else { half } as f32;
-    let over = |a: Vec<f32>| a.into_iter().map(|v| v / half).collect();
-    (over(mm_axis(h, vy)), over(mm_axis(w, vx)))
+    [0, 1, 2].map(|k| {
+        let a = mm_axis(dims[k], voxel[k]);
+        a.into_iter().map(|v| v / half).collect()
+    })
 }

@@ -5,7 +5,8 @@
 //! (θ = 0, after the op's own option checks).
 
 use super::super::super::core::error::Result;
-use super::super::{C32, DataMut};
+use super::super::{C32, Data, DataMut};
+use super::contrast::{self, ContrastPlan};
 use super::cs::{self, Cs3Plan};
 use super::kspace::{self, KspacePlan};
 use super::motion::{self, MotionPlan};
@@ -42,6 +43,7 @@ pub(crate) enum VolPlan {
     Fold(FoldPlan),
     Cs(Cs3Plan),
     Motion(MotionPlan),
+    Contrast(ContrastPlan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
@@ -107,6 +109,29 @@ impl Vessels {
     }
 }
 
+impl VolPlan {
+    /// Whether the op runs on a real input as it is, so its sign is kept.
+    pub(crate) fn keeps_real(&self) -> bool {
+        match self {
+            VolPlan::Fold(_) => true,
+            VolPlan::Contrast(p) => p.keeps_real(),
+            _ => false,
+        }
+    }
+}
+
+/// A plan that [`keeps_real`](VolPlan::keeps_real) on a real input.
+pub(crate) fn run_real(plan: &VolPlan, v: &Vol, x: &[f32], out: &mut [f32]) -> Result<()> {
+    match plan {
+        VolPlan::Contrast(p) => contrast::run_host(p, v, Data::Real(x), DataMut::Real(out)),
+        &VolPlan::Fold(p) => {
+            out.copy_from_slice(x);
+            sequence::run_fold(p, v, DataMut::Real(out))
+        }
+        _ => unreachable!("the other plans run on the lifted input"),
+    }
+}
+
 /// `plan` on the host: the identity for `None`.
 pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
     match plan {
@@ -160,6 +185,9 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         }
         Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
         Some(VolPlan::Motion(p)) => motion::run_host(p, v, x, out),
+        Some(VolPlan::Contrast(p)) => {
+            contrast::run_host(p, v, Data::Complex(x), DataMut::Complex(out))
+        }
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
     }
 }

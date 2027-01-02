@@ -461,6 +461,30 @@ stream's values injected at the documented layout; the readout phase of the moti
 kspace_undersample's kept lines shrink with θ; core motion's moved lines and `emi_burst`'s burst
 lines at a lower θ are a subset of the higher θ's, with the same values.
 
+### Volume transmit, contrast and parallel-imaging axes (`tests/test_degrade_volume_contrast.py`)
+
+`degrade_volume_into` and `gpu_volume.degrade_volume` run b1_transmit, dielectric_b1,
+imperfect_fat_sat, imperfect_inversion, sar_limited_flip, field_contrast, gfactor_noise and
+pi_residual_aliasing on `(B, C, D, H, W)` in both modes (`degrade/volume/contrast/`). They reuse the
+slice laws on `(B, C, D H, W)`, so a statistic (the calibration mean, the `p99`, the support) is the
+whole volume's; the fields and seeded coil maps are functions of `(z, y, x)`. `kappa_map`,
+`fat_map`, `b0_map_hz` and the inversion's `qmaps` broadcast to the 5-D input as torch broadcasts;
+the `qmaps` of field_contrast must be `(1|B, 1|C, D, H, W)`, `coil_maps` `(1|B, C, [D,] H, W)`.
+
+- The first four and field_contrast run in the input's dtype: a real image keeps its sign. The other
+  three return `|y|` of a real image.
+- `acceleration` is `(R_pe, R_slice)` and `caipi_shift` the CAIPI shift: the aliased sets live on the
+  `(D, H)` plane (`coils/alias.rs`).
+- sar_limited_flip is the slice op on `(B, C D, H, W)` in both modes: each slice, or each kz
+  partition, is its own ky echo train.
+- On CUDA a singular SENSE solve, where the host raises, is reported by `gpu_status.check`. A `p99`
+  over more than 2^24 values (`C D H W` of a sample for gfactor_noise, `D H W` of a channel for
+  imperfect_fat_sat) is refused there, as in the slice stage.
+- Parity given the owner's draws, relative to the output's peak: within 9e-7 of the owner for the
+  float32 axes. The owner solves SENSE in complex64, this crate in float64; against the owner run in
+  complex128 gfactor_noise is within 5e-7 and pi_residual_aliasing within 7e-6, while the complex64
+  owner is itself up to 3e-2 away from that on ill-conditioned maps.
+
 ### Throughput (`degrade_into` vs the owner through its binder)
 
 Input `(1, 16, 320, 320)` complex64: one slice with 16 coils (`rician` on its magnitude), θ = 0.6,

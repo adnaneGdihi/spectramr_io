@@ -11,12 +11,13 @@
 //! Equivalence: the owner's float32 order; `exp`, `sin`, `cos` libm against SLEEF (`powf` is libm
 //! in both), the FFT pair and the two support sums (float64 here, torch's float32 cascade): the
 //! ratio's error is the FFT pair's of the plane's peak signal, relative to the voxel's signal.
-//! Peak memory: two complex signal planes per map plane (`2 B C' H W`, `C'` 1 or C) and the
+//! Peak memory: two complex signal planes per map plane (`2 B' C' H W`, `B'` 1 or B, `C'` 1 or C) and the
 //! support mask `N` bytes.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
+use super::super::core::shape::repr as tuple;
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{magnitude_threads, try_for_chunks};
 use super::field_rescale::rescale;
@@ -104,8 +105,9 @@ fn flip(o: &FieldContrast) -> Result<f64> {
 }
 
 /// The maps' channel extent after `_maps`' checks: 1, or C when a map varies over the coils.
-fn check_maps(ctx: &Ctx) -> Result<usize> {
-    let [b, c, h, w] = ctx.shape;
+/// `spatial` is the input's `(H, W)` or `(D, H, W)`.
+fn check_maps(ctx: &Ctx, spatial: &[usize]) -> Result<usize> {
+    let [b, c, ..] = ctx.shape;
     if MAPS.iter().all(|m| ctx.inputs.get(m).is_none()) {
         return Err(Error::Value(format!(
             "degradation '{AXIS}' requires input qmaps but none was given"
@@ -122,13 +124,16 @@ fn check_maps(ctx: &Ctx) -> Result<usize> {
             continue;
         };
         let s = &m.shape;
-        if !(s.len() == 4 && [1, b].contains(&s[0]) && [1, c].contains(&s[1]) && s[2..] == [h, w]) {
-            let dims: Vec<String> = s.iter().map(usize::to_string).collect();
+        if !(s.len() == 2 + spatial.len()
+            && [1, b].contains(&s[0])
+            && [1, c].contains(&s[1])
+            && s[2..] == *spatial)
+        {
             return Err(Error::Value(format!(
-                "{AXIS}: qmaps['{}'] must be (B|1, C|1, ...) with spatial shape ({h}, {w}), got \
-                 torch.Size([{}])",
+                "{AXIS}: qmaps['{}'] must be (B|1, C|1, ...) with spatial shape {}, got \
+                 torch.Size({s:?})",
                 &name[6..],
-                dims.join(", ")
+                tuple(spatial)
             )));
         }
         if name != MAPS[2] && s[1] > 1 {
@@ -196,12 +201,11 @@ fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Re
 }
 
 /// A call past every check (`None` at θ = 0): the maps' batch and channel extents, `T1` and `T2`
-/// broadcast to `(B', C', H, W)`, and the target and source Ernst constants. `B'` is `B` when
-/// `full` was asked (the host) or a map varies over the batch, else 1.
+/// broadcast to `(B', C', H, W)`, and the target and source Ernst constants. `B'` is `B` when a
+/// map varies over the batch, else 1.
 pub(crate) struct Setup {
-    // The maps' extents; the host derives them from the maps' length instead.
-    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub bm: usize,
+    // The host derives it from the maps' length.
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub cm: usize,
     pub t1: Vec<f32>,
@@ -210,7 +214,12 @@ pub(crate) struct Setup {
     pub src: Ernst,
 }
 
-pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result<Option<Setup>> {
+/// `ctx` may hold a volume's slices in its `H` (`[B, C, D H, W]`); `spatial` is the maps' own.
+pub(crate) fn contrast_setup(
+    o: &FieldContrast,
+    ctx: &Ctx,
+    spatial: &[usize],
+) -> Result<Option<Setup>> {
     let b_src = positive("b0_T", &o.b0_T, 3.0)?;
     let floor = positive("floor_field_T", &o.floor_field_T, 0.05)?;
     if b_src <= floor {
@@ -241,7 +250,7 @@ pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result
         positive("beta", &o.beta, 0.35)?,
         positive("gamma_t2", &o.gamma_t2, 0.05)?,
     );
-    let cm = check_maps(ctx)?;
+    let cm = check_maps(ctx, spatial)?;
     if ctx.theta == 0.0 {
         return Ok(None);
     }
@@ -249,12 +258,10 @@ pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result
     let varies = MAPS[..2]
         .iter()
         .any(|m| ctx.inputs.get(m).is_some_and(|a| a.shape[0] > 1));
-    let bm = if full || varies { b } else { 1 };
+    let bm = if varies { b } else { 1 };
     let get = |name| {
-        ctx.inputs
-            .get(name)
-            .expect("checked")
-            .broadcast(AXIS, [bm, cm, h, w])
+        let m = ctx.inputs.get(name).expect("checked");
+        m.broadcast_as(&[m.shape[0], m.shape[1], h, w], AXIS, [bm, cm, h, w])
     };
     let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
     let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
@@ -270,18 +277,25 @@ pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result
 }
 
 fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
-    let Some(Setup {
-        t1, t2, tgt, src, ..
-    }) = contrast_setup(o, ctx, true)?
-    else {
-        return Ok(());
-    };
     let [_, _, h, w] = ctx.shape;
-    let t = ctx.threads;
-    let (s_tgt, s_src) = (
-        signal(&tgt, &t1, &t2, h, w, t)?,
-        signal(&src, &t1, &t2, h, w, t)?,
-    );
+    match contrast_setup(o, ctx, &[h, w])? {
+        Some(s) => reweight(&s, ctx, h, out),
+        None => Ok(()),
+    }
+}
+
+/// `out` times the signal ratio of `s` over slices of `h` rows, rescaled.
+pub(super) fn reweight(s: &Setup, ctx: &Ctx, h: usize, out: DataMut) -> Result<()> {
+    let Setup {
+        bm,
+        t1,
+        t2,
+        tgt,
+        src,
+        ..
+    } = s;
+    let (w, t) = (ctx.shape[3], ctx.threads);
+    let (s_tgt, s_src) = (signal(tgt, t1, t2, h, w, t)?, signal(src, t1, t2, h, w, t)?);
     let mut ratio = vec![0f32; t1.len()];
     try_for_chunks(&mut ratio, t, |at, r| {
         for (k, r) in r.iter_mut().enumerate() {
@@ -294,8 +308,8 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
         Ok(())
     })?;
     match out {
-        DataMut::Complex(o) => rescale(ctx, o, &ratio, magnitude_threads),
-        DataMut::Real(o) => rescale(ctx, o, &ratio, |x, d, _| {
+        DataMut::Complex(o) => rescale(ctx, o, (&ratio, *bm), magnitude_threads),
+        DataMut::Real(o) => rescale(ctx, o, (&ratio, *bm), |x, d, _| {
             d.iter_mut().zip(x).for_each(|(d, v)| *d = v.abs());
             Ok(())
         }),
