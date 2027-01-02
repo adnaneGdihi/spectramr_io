@@ -125,6 +125,23 @@ def test_an_input_image_not_in_the_batch_is_refused_by_name():
 
 
 @GPU
+@pytest.mark.parametrize("mode", ["slice", "volume_3d"])
+def test_a_singular_solve_raises_as_on_the_cpu(mode):
+    lead = (7, 2) if mode == "slice" else (1, 2, 7)
+    singular = {
+        "coil_maps": torch.ones((*lead, 20, 24), dtype=torch.complex64),
+        "coil_covariance": torch.zeros((2, 2), dtype=torch.float64),
+    }
+    change = transform("physics_registry", "gfactor_noise", mode, seed=1, inputs=singular)
+    with pytest.raises(ValueError, match="singular"):
+        change(subject())
+    gpu.check()
+    with pytest.raises(ValueError, match="singular"):
+        _loader([subject()], change, "cuda")
+        gpu.check()
+
+
+@GPU
 def test_the_status_record_keeps_no_input_array():
     from spectramr_io import gpu_status
 
