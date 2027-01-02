@@ -40,15 +40,15 @@ _LAZY = {
     # torchio's names (``spectramr_io.subjects``), so ``sio.`` stands where ``tio.`` did.
     **dict.fromkeys(
         (
-            "Affine", "BiasField", "Blur", "Compose", "Crop", "CropOrPad", "ElasticDeformation",
-            "Flip", "Gamma", "Ghosting", "GridAggregator", "GridSampler", "Image",
+            "Affine", "BiasField", "Blur", "Compose", "Crop", "CropOrPad", "Degrade",
+            "ElasticDeformation", "Flip", "Gamma", "Ghosting", "GridAggregator", "GridSampler", "Image",
             "IntensityTransform", "LabelMap", "LabelSampler", "Lambda", "Noise", "OneOf", "Pad",
             "PatchSampler", "Queue", "RandomAffine", "RandomAnisotropy", "RandomBiasField",
             "RandomBlur", "RandomElasticDeformation", "RandomFlip", "RandomGamma",
             "RandomGhosting", "RandomNoise", "RandomSpike", "Resample", "RescaleIntensity",
             "Resize", "ScalarImage", "SpatialTransform", "Spike", "Subject", "SubjectsDataset",
             "SubjectsLoader", "Transform", "UniformSampler", "WeightedSampler", "ZNormalization",
-            "draw_scope", "seed",
+            "degradations", "draw_scope", "seed",
         ),
         "subjects",
     ),

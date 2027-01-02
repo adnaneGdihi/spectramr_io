@@ -217,6 +217,40 @@ with the transforms on 8 CPU threads (Tesla P100). Three things raise instead of
 step with no GPU form (`Lambda`, your own Python transform), `device=` on a `Queue`, and replaying the history of a subject
 transformed on the GPU.
 
+### Degrade images
+
+`sio.Degrade` applies one scanner fault or acquisition limit, at a severity `theta` from 0 (none) to
+1. A `(low, high)` range draws one value per image:
+
+```python
+table = sio.degradations()                               # {source: {axis: {mode: row}}}
+print(len(table["physics_registry"]), table["physics_registry"]["gibbs"]["slice"])
+
+noisy = sio.Degrade("rician", (0.2, 0.8), phase_encode_axis=-1)
+thick = sio.Degrade("slice_crosstalk", 0.5, phase_encode_axis=-1, mode="multislice_2d",
+                    geometry={"slice_thickness_mm": 3.0})
+degraded = sio.Compose([noisy, thick])(subjects[0])
+print(degraded.history[0].theta, degraded.history[0].seed)
+```
+
+`phase_encode_axis` is `-2` for the first spatial axis of the image and `-1` for the second; the
+slices run along the third. `mode="slice"` degrades each slice on its own, `"multislice_2d"` and
+`"volume_3d"` the image as one volume acquired that way. Voxel sizes come from the affine.
+
+A row of the table names the `options` of an axis (`axis_kwargs=`), the `inputs` it reads and what it
+`requires`. An input is an image of the subject, by name, or an array:
+
+```python
+maps = {"qmaps": {"t1": "t1_map", "t2": "t2_map", "pd": "pd_map"}}
+inversion = sio.Degrade("imperfect_inversion", 0.5, phase_encode_axis=-1, inputs=maps)
+```
+
+An image named there is not degraded itself. On CUDA it must reach `Degrade` as it was loaded, through
+`SubjectsLoader(device="cuda")`: the kernels plan from its values on the host, and the device's are
+never copied back. An axis that needs coils, a complex image or a map raises when it is missing.
+
+### Differences from torchio
+
 It covers a subset of torchio. The differences:
 
 - **Seeds.** Draws come from `sio.seed`, or from `sio.draw_scope(...)`, never from `torch.manual_seed`,
